@@ -8,7 +8,7 @@ time and disk of `git worktree add`: on a 100k-file repo, 4.4 s and 95 MB instea
 |---|---|
 | [`packages/cow-worktree`](packages/cow-worktree) | The core, in Python: `create_worktree()`, the `cow-worktree` CLI, a Claude Code hook adapter, tests and benchmarks. Its [README](packages/cow-worktree/README.md) explains how it works and its caveats. |
 | [`apps/website`](apps/website) | Demo site (Vite, React, TypeScript) that replays measured benchmark runs as a race against `git worktree add`. |
-| [`apps/desktop`](apps/desktop) | Electron app (React renderer): chats in a sidebar grouped by project, then worktree. A chat started on "New worktree" creates one with `cow-worktree`. Projects and chats are saved as JSON in the OS app-data folder (found with `env-paths`; `~/Library/Application Support/efficient-worktrees` on macOS). |
+| [`apps/desktop`](apps/desktop) | Electron app (React renderer): chats in a sidebar grouped by project, then worktree. A chat started on "New worktree" creates one with `cow-worktree`. The project picker suggests repos you've used with Claude Code, Codex or OpenCode. Projects and chats are saved as JSON in the OS app-data folder (found with `env-paths`; `~/Library/Application Support/efficient-worktrees` on macOS). |
 
 ## Setup
 

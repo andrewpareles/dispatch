@@ -1,11 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, type MessageBoxOptions } from "electron";
 import { randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AppState, CreateThreadInput, Project, Thread, Worktree } from "../shared/types";
+import type { AppState, CreateThreadInput, Project, Thread, ThreadMenuAction, Worktree } from "../shared/types";
 import { createWorktree, listWorktrees, mainWorktreePath } from "./git";
 import { Store } from "./store";
+import { suggestProjects } from "./suggestions";
 
 // `--smoke-test` loads the window without showing it, checks that the UI rendered,
 // saves a screenshot and quits (exit code 1 on failure). `--hidden` only keeps the
@@ -58,16 +59,28 @@ function cleanText(value: unknown): string {
   return text;
 }
 
+async function requireThread(id: unknown): Promise<Thread> {
+  const thread = await store.thread(String(id));
+  if (!thread) throw new Error("Chat not found.");
+  return thread;
+}
+
 function registerIpc(): void {
   ipcMain.handle("state:get", () => loadState());
 
-  ipcMain.handle("project:add", async (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    const options = { properties: ["openDirectory" as const] };
-    const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-    if (picked.canceled || picked.filePaths.length === 0) return { state: await loadState(), projectId: null };
+  ipcMain.handle("project:suggest", async () => suggestProjects((await store.projects()).map((p) => p.path)));
 
-    const root = await mainWorktreePath(picked.filePaths[0]);
+  ipcMain.handle("project:add", async (event, dir?: unknown) => {
+    let folder = typeof dir === "string" ? dir : null;
+    if (!folder) {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const options = { properties: ["openDirectory" as const] };
+      const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+      if (picked.canceled || picked.filePaths.length === 0) return { state: await loadState(), projectId: null };
+      folder = picked.filePaths[0];
+    }
+
+    const root = await mainWorktreePath(folder);
     const projects = await store.projects();
     let project = projects.find((p) => p.path === root);
     if (!project) {
@@ -107,13 +120,57 @@ function registerIpc(): void {
 
   ipcMain.handle("thread:send", async (_event, threadId: string, value: unknown) => {
     const text = cleanText(value);
-    const thread = await store.thread(String(threadId));
-    if (!thread) throw new Error("Thread not found.");
+    const thread = await requireThread(threadId);
     const now = Date.now();
     thread.messages.push({ id: randomUUID(), role: "user", text, createdAt: now });
     thread.updatedAt = now;
     await store.saveThread(thread);
     return loadState();
+  });
+
+  ipcMain.handle("thread:rename", async (_event, threadId: string, value: unknown) => {
+    const title = typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+    if (!title) throw new Error("Name is empty.");
+    const thread = await requireThread(threadId);
+    thread.title = title;
+    await store.saveThread(thread);
+    return loadState();
+  });
+
+  ipcMain.handle("thread:archive", async (_event, threadId: string, archived: unknown) => {
+    const thread = await requireThread(threadId);
+    if (archived) thread.archivedAt = Date.now();
+    else delete thread.archivedAt;
+    await store.saveThread(thread);
+    return loadState();
+  });
+
+  ipcMain.handle("thread:delete", async (event, threadId: string) => {
+    const thread = await requireThread(threadId);
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const options: MessageBoxOptions = {
+      type: "warning",
+      message: `Delete “${thread.title}”?`,
+      detail: "This can’t be undone.",
+      buttons: ["Delete", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    };
+    const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+    if (response !== 0) return { state: await loadState(), deleted: false };
+    await store.deleteThread(thread.id);
+    return { state: await loadState(), deleted: true };
+  });
+
+  // Native context menu; the choice goes back to the page, which handles it.
+  ipcMain.handle("thread:menu", (event, threadId: string) => {
+    const choose = (action: ThreadMenuAction) => () => event.sender.send("thread:menu-action", threadId, action);
+    Menu.buildFromTemplate([
+      { label: "Rename", click: choose("rename") },
+      { label: "Archive", click: choose("archive") },
+      { type: "separator" },
+      { label: "Delete…", click: choose("delete") },
+    ]).popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined });
   });
 }
 

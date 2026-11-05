@@ -1,22 +1,25 @@
 import { ChevronDown, Folder, FolderPlus, GitBranch } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { AppState } from "../shared/types";
+import type { AppState, Suggestion } from "../shared/types";
 import { errorMessage } from "./api";
 import { Composer } from "./Composer";
 import { projectTarget, type Target } from "./target";
 
-const ADD_PROJECT = "__add_project__";
+const CHOOSE_FOLDER = "__choose_folder__";
+const SUGGESTED = "suggested:";
 const NEW_WORKTREE = "__new_worktree__";
 
 interface NewChatProps {
   state: AppState;
+  suggestions: Suggestion[];
   target: Target | null;
   onTargetChange(target: Target): void;
-  onAddProject(): Promise<void>;
+  /** Adds the repo at `path`, or asks for a folder. */
+  onAddProject(path?: string): Promise<void>;
   onSubmit(target: Target, text: string): Promise<void>;
 }
 
-export function NewChat({ state, target, onTargetChange, onAddProject, onSubmit }: NewChatProps) {
+export function NewChat({ state, suggestions, target, onTargetChange, onAddProject, onSubmit }: NewChatProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const project = state.projects.find((p) => p.id === target?.projectId);
@@ -30,7 +33,27 @@ export function NewChat({ state, target, onTargetChange, onAddProject, onSubmit 
       throw err;
     }
   }
-  const addProject = () => void attempt(onAddProject).catch(() => {});
+  const addProject = (path?: string) => void attempt(() => onAddProject(path)).catch(() => {});
+
+  const pickProject = (value: string) => {
+    if (value === CHOOSE_FOLDER) addProject();
+    else if (value.startsWith(SUGGESTED)) addProject(value.slice(SUGGESTED.length));
+    else onTargetChange(projectTarget(state, value));
+  };
+  const addOptions = (
+    <>
+      <option value={CHOOSE_FOLDER}>Choose folder…</option>
+      {suggestions.length > 0 && (
+        <optgroup label="Suggested">
+          {suggestions.map((s) => (
+            <option key={s.path} value={SUGGESTED + s.path}>
+              {s.label}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
 
   return (
     <div className="new-chat">
@@ -50,18 +73,23 @@ export function NewChat({ state, target, onTargetChange, onAddProject, onSubmit 
           }}
         >
           {project ? (
-            <Picker
-              label="Project"
-              icon={<Folder size={14} />}
-              value={project.id}
-              options={[
-                ...state.projects.map((p) => ({ value: p.id, label: p.name })),
-                { value: ADD_PROJECT, label: "Add project…" },
-              ]}
-              onChange={(value) => (value === ADD_PROJECT ? addProject() : onTargetChange(projectTarget(state, value)))}
-            />
+            <Picker label="Project" icon={<Folder size={14} />} display={project.name} value={project.id} onChange={pickProject}>
+              {state.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+              {addOptions}
+            </Picker>
+          ) : suggestions.length > 0 ? (
+            <Picker label="Project" icon={<FolderPlus size={14} />} display="Add project" value="" onChange={pickProject}>
+              <option value="" disabled hidden>
+                Add project
+              </option>
+              {addOptions}
+            </Picker>
           ) : (
-            <button type="button" className="pill" onClick={addProject}>
+            <button type="button" className="pill" onClick={() => addProject()}>
               <FolderPlus size={14} />
               Add project
             </button>
@@ -70,15 +98,19 @@ export function NewChat({ state, target, onTargetChange, onAddProject, onSubmit 
             <Picker
               label="Worktree"
               icon={<GitBranch size={14} />}
+              display={project.worktrees.find((w) => w.path === target?.worktreePath)?.label ?? "New worktree"}
               value={target?.worktreePath ?? NEW_WORKTREE}
-              options={[
-                ...project.worktrees.map((w) => ({ value: w.path, label: w.label })),
-                { value: NEW_WORKTREE, label: "New worktree" },
-              ]}
               onChange={(value) =>
                 onTargetChange({ projectId: project.id, worktreePath: value === NEW_WORKTREE ? null : value })
               }
-            />
+            >
+              {project.worktrees.map((w) => (
+                <option key={w.path} value={w.path}>
+                  {w.label}
+                </option>
+              ))}
+              <option value={NEW_WORKTREE}>New worktree</option>
+            </Picker>
           )}
         </Composer>
         {error && <p className="error">{error}</p>}
@@ -90,24 +122,21 @@ export function NewChat({ state, target, onTargetChange, onAddProject, onSubmit 
 interface PickerProps {
   label: string;
   icon: ReactNode;
+  display: string;
   value: string;
-  options: { value: string; label: string }[];
   onChange(value: string): void;
+  children: ReactNode;
 }
 
 /** A pill showing the current choice; a transparent native <select> on top opens the menu. */
-function Picker({ label, icon, value, options, onChange }: PickerProps) {
+function Picker({ label, icon, display, value, onChange, children }: PickerProps) {
   return (
     <span className="pill">
       {icon}
-      <span className="pill-label">{options.find((o) => o.value === value)?.label}</span>
+      <span className="pill-label">{display}</span>
       <ChevronDown size={12} />
       <select className="pill-select" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
+        {children}
       </select>
     </span>
   );

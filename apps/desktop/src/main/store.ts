@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Thread } from "../shared/types";
 
@@ -49,6 +49,11 @@ export class Store {
 
   async saveThread(thread: Thread): Promise<void> {
     await writeJson(this.file("threads", `${thread.id}.json`), thread);
+  }
+
+  async deleteThread(id: string): Promise<void> {
+    if (!/^[0-9a-f-]{36}$/.test(id)) return;
+    await rm(this.file("threads", `${id}.json`), { force: true });
   }
 
   private file(...parts: string[]): string {
