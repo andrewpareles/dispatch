@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AppState, CreateThreadInput, Project, SortableKind, Thread, Worktree } from "../shared/types";
+import { registerAiIpc } from "./ai";
 import { createWorktree, deleteWorktree, listWorktrees, mainWorktreePath } from "./git";
 import { arrange, sameList, serialized } from "./layout";
 import { projectStatus } from "./status";
@@ -118,6 +119,8 @@ function messageBox(sender: WebContents, options: MessageBoxOptions) {
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
 function registerIpc(): void {
+  registerAiIpc(store);
+
   ipcMain.handle("state:get", () => loadState());
 
   ipcMain.handle("project:suggest", async () =>

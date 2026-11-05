@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AppState, SortableKind, Suggestion, Thread, Worktree } from "../shared/types";
 import { api } from "./api";
+import { chatFor } from "./chat";
 import { mergePrompt } from "./merge";
 import { NewChat } from "./NewChat";
 import { stateKey, useAppState, useStableCallbacks, useSuggestions, useUpdateState } from "./queries";
@@ -134,6 +135,15 @@ export function App() {
     openSettings: () => setSettingsOpen(true),
   });
 
+  // A finished reply has been saved to its thread: fetch the state with it.
+  useEffect(
+    () =>
+      api.onReplyChunk((_threadId, chunk) => {
+        if (chunk === null) void client.invalidateQueries({ queryKey: stateKey });
+      }),
+    [client],
+  );
+
   if (!state) return null;
 
   return (
@@ -170,6 +180,8 @@ export function App() {
               client.setQueryData(stateKey, next);
               void client.invalidateQueries({ queryKey: ["status", target.projectId] });
               setView({ kind: "thread", threadId });
+              const created = next.threads.find((t) => t.id === threadId);
+              if (created) void chatFor(created).regenerate(); // the first reply
             }}
           />
         )}

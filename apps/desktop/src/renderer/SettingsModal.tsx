@@ -1,6 +1,7 @@
 import { ArchiveRestore, Trash2, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import type { AppState } from "../shared/types";
+import { AiSettings } from "./settings/AiSettings";
 import { Tip } from "./Tip";
 
 interface SettingsModalProps {
@@ -31,6 +32,7 @@ export function SettingsModal({ open, onOpenChange, state, onUnarchive, onDelete
               </button>
             </Dialog.Close>
           </header>
+          <AiSettings />
           <section className="modal-section">
             <h3>Archived chats</h3>
             {archived.length === 0 ? (

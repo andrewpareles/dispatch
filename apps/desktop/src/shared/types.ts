@@ -1,3 +1,5 @@
+import type { UIMessageChunk } from "ai";
+
 export interface Worktree {
   path: string;
   /** Branch name, or the folder name for a detached HEAD. */
@@ -33,7 +35,7 @@ export interface Project {
 
 export interface Message {
   id: string;
-  role: "user";
+  role: "user" | "assistant";
   text: string;
   createdAt: number;
 }
@@ -80,6 +82,25 @@ export interface CreateThreadInput {
   worktreeName?: string;
 }
 
+export type Provider = "anthropic" | "openai";
+
+export interface ModelOption {
+  /** The provider's model ID, e.g. "claude-fable-5-1". */
+  id: string;
+  provider: Provider;
+  label: string;
+}
+
+/** What the page may know about the AI settings: never the keys themselves. */
+export interface AiSettings {
+  /** The last 4 characters of each saved key; providers without a key are missing. */
+  keys: Partial<Record<Provider, string>>;
+  /** Models of the providers that have a key, most capable first. */
+  models: ModelOption[];
+  /** The model replies come from, or null when there's no key. */
+  model: string | null;
+}
+
 /** What the preload script exposes to the page as `window.api`. */
 export interface Api {
   platform: string;
@@ -105,4 +126,14 @@ export interface Api {
    */
   reorder(kind: SortableKind, parent: string | null, ids: string[]): Promise<AppState>;
   setDot(key: string, on: boolean): Promise<AppState>;
+  getAiSettings(): Promise<AiSettings>;
+  /** The key is encrypted and kept in the main process. */
+  saveApiKey(provider: Provider, key: string): Promise<AiSettings>;
+  clearApiKey(provider: Provider): Promise<AiSettings>;
+  setModel(modelId: string): Promise<AiSettings>;
+  /** Starts a reply to the thread as saved; it streams through `onReplyChunk`. */
+  reply(threadId: string): Promise<void>;
+  stopReply(threadId: string): Promise<void>;
+  /** `chunk` is null once the reply has ended and been saved. Returns an unsubscribe function. */
+  onReplyChunk(listener: (threadId: string, chunk: UIMessageChunk | null) => void): () => void;
 }

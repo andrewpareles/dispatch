@@ -1,4 +1,4 @@
-import { ArrowUp, LoaderCircle } from "lucide-react";
+import { ArrowUp, LoaderCircle, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 interface ComposerProps {
@@ -10,6 +10,8 @@ interface ComposerProps {
   initialText?: string;
   /** Sends `initialText` as soon as the composer mounts. */
   autoSubmit?: boolean;
+  /** Shows a stop button instead of the send button. */
+  onStop?: () => void;
   /** Controls shown next to the send button, e.g. project and worktree pickers. */
   children?: ReactNode;
 }
@@ -21,6 +23,7 @@ export function Composer({
   canSubmit = true,
   initialText = "",
   autoSubmit = false,
+  onStop,
   children,
 }: ComposerProps) {
   const [text, setText] = useState(initialText);
@@ -79,9 +82,15 @@ export function Composer({
       />
       <div className="composer-bar">
         <div className="composer-options">{children}</div>
-        <button type="submit" className="send" disabled={!ready} aria-label="Send">
-          {busy ? <LoaderCircle size={16} className="spin" /> : <ArrowUp size={16} />}
-        </button>
+        {onStop ? (
+          <button type="button" className="send" aria-label="Stop" onClick={onStop}>
+            <Square size={11} fill="currentColor" />
+          </button>
+        ) : (
+          <button type="submit" className="send" disabled={!ready} aria-label="Send">
+            {busy ? <LoaderCircle size={16} className="spin" /> : <ArrowUp size={16} />}
+          </button>
+        )}
       </div>
     </form>
   );

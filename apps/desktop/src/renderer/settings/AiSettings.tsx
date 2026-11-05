@@ -1,0 +1,124 @@
+import { useEffect, useState } from "react";
+import type { AiSettings as Settings, Provider } from "../../shared/types";
+import { api, errorMessage } from "../api";
+import "./AiSettings.css";
+
+const PROVIDERS: { id: Provider; label: string; placeholder: string }[] = [
+  { id: "anthropic", label: "Anthropic", placeholder: "sk-ant-…" },
+  { id: "openai", label: "OpenAI", placeholder: "sk-…" },
+];
+
+/** The API keys and Chat sections of Settings. */
+export function AiSettings() {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function apply(request: Promise<Settings>): Promise<void> {
+    setError(null);
+    try {
+      setSettings(await request);
+    } catch (err) {
+      setError(errorMessage(err));
+      throw err;
+    }
+  }
+
+  useEffect(() => {
+    apply(api.getAiSettings()).catch(() => {});
+  }, []);
+
+  if (!settings) return error && <p className="error">{error}</p>;
+
+  return (
+    <>
+      <section className="modal-section ai-settings">
+        <h3>API keys</h3>
+        {PROVIDERS.map((p) => (
+          <ApiKey
+            key={p.id}
+            label={p.label}
+            placeholder={p.placeholder}
+            hint={settings.keys[p.id]}
+            onSave={(key) => apply(api.saveApiKey(p.id, key))}
+            onClear={() => apply(api.clearApiKey(p.id))}
+          />
+        ))}
+        {error && <p className="error">{error}</p>}
+      </section>
+      <section className="modal-section ai-settings">
+        <h3>Chat</h3>
+        {settings.models.length === 0 ? (
+          <p className="empty">Add an API key to choose a model</p>
+        ) : (
+          <label className="setting">
+            <span className="setting-label">Default model</span>
+            <select
+              value={settings.model ?? ""}
+              onChange={(e) => apply(api.setModel(e.target.value)).catch(() => {})}
+            >
+              {PROVIDERS.filter((p) => settings.keys[p.id]).map((p) => (
+                <optgroup key={p.id} label={p.label}>
+                  {settings.models
+                    .filter((m) => m.provider === p.id)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        )}
+      </section>
+    </>
+  );
+}
+
+interface ApiKeyProps {
+  label: string;
+  placeholder: string;
+  /** The saved key's last 4 characters, if there is one. */
+  hint: string | undefined;
+  onSave(key: string): Promise<void>;
+  onClear(): Promise<void>;
+}
+
+/** A saved key shows only its hint and can be cleared; otherwise there's a field to paste one. */
+function ApiKey({ label, placeholder, hint, onSave, onClear }: ApiKeyProps) {
+  const [draft, setDraft] = useState("");
+  return (
+    <form
+      className="setting"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(draft).then(() => setDraft(""), () => {});
+      }}
+    >
+      <span className="setting-label">{label}</span>
+      {hint ? (
+        <>
+          <span className="key-hint">••••{hint}</span>
+          <button type="button" className="button" aria-label={`Clear ${label} key`} onClick={() => onClear().catch(() => {})}>
+            Clear
+          </button>
+        </>
+      ) : (
+        <>
+          <input
+            type="password"
+            aria-label={`${label} API key`}
+            placeholder={placeholder}
+            value={draft}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <button type="submit" className="button" aria-label={`Save ${label} key`} disabled={!draft.trim()}>
+            Save
+          </button>
+        </>
+      )}
+    </form>
+  );
+}

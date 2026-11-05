@@ -659,6 +659,21 @@ button {
   user-select: text;
 }
 
+.reply-pending {
+  align-self: flex-start;
+  color: var(--faint);
+}
+
+/* The only scroll anchor: while a reply grows, the view stays at the bottom unless scrolled up. */
+.messages-inner > * {
+  overflow-anchor: none;
+}
+
+.messages-inner > .scroll-anchor {
+  height: 1px;
+  overflow-anchor: auto;
+}
+
 .thread-composer {
   padding: 0 32px 24px;
 }
