@@ -26,7 +26,6 @@ const api: Api = {
   deleteThread: (threadId) => ipcRenderer.invoke("thread:delete", threadId),
   getStatus: (projectId) => ipcRenderer.invoke("status:get", projectId),
   reorder: (kind, parent, ids) => ipcRenderer.invoke("layout:reorder", kind, parent, ids),
-  setDot: (key, on) => ipcRenderer.invoke("layout:dot", key, on),
   getAiSettings: () => ipcRenderer.invoke("ai:settings"),
   saveApiKey: (provider, key) => ipcRenderer.invoke("ai:save-key", provider, key),
   clearApiKey: (provider) => ipcRenderer.invoke("ai:clear-key", provider),

@@ -91,7 +91,7 @@ function loadState(): Promise<AppState> {
     }
 
     if (changed) await store.saveLayout(layout);
-    return { projects, threads: orderedThreads, dots: layout.dots, replying: replyingThreads(), approvals: pendingApprovals() };
+    return { projects, threads: orderedThreads, replying: replyingThreads(), approvals: pendingApprovals() };
   });
 }
 
@@ -315,16 +315,6 @@ function registerIpc(): void {
       else if (kind === "worktree" && parent) layout.worktrees[parent] = ids;
       else if (kind === "chat" && parent) layout.chats[parent] = ids;
       else throw new Error("Invalid list.");
-      await store.saveLayout(layout);
-    });
-    return loadState();
-  });
-
-  ipcMain.handle("layout:dot", async (_event, key: unknown, on: unknown) => {
-    if (typeof key !== "string" || !/^(project|worktree|chat):./.test(key)) throw new Error("Invalid item.");
-    await serialized(async () => {
-      const layout = await store.layout();
-      layout.dots = on ? [...new Set([...layout.dots, key])] : layout.dots.filter((d) => d !== key);
       await store.saveLayout(layout);
     });
     return loadState();

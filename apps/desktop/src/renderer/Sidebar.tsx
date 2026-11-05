@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { ChevronRight, Circle, Ellipsis, GitBranch, Merge, Plus, Settings, SquarePen, Triangle } from "lucide-react";
+import { ChevronRight, Ellipsis, GitBranch, Merge, Plus, Settings, SquarePen, Triangle } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import {
   createContext,
@@ -56,7 +56,6 @@ export interface SidebarActions {
   finishRename(threadId: string, title: string | null): void;
   archive(threadId: string): void;
   remove(threadId: string): void;
-  toggleDot(key: string): void;
   reorder(kind: SortableKind, parent: string | null, ids: string[]): void;
   openSettings(): void;
 }
@@ -146,7 +145,6 @@ export const Sidebar = memo(function Sidebar({ state, view, renamingId, actions 
   );
 
   const tree = useMemo(() => ({ actions, toggle, clickChat }), [actions, toggle, clickChat]);
-  const dots = useMemo(() => new Set(state.dots), [state.dots]);
   const replying = useMemo(() => new Set(state.replying), [state.replying]);
   // A small movement threshold keeps plain clicks working on draggable rows.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -184,7 +182,6 @@ export const Sidebar = memo(function Sidebar({ state, view, renamingId, actions 
                   selectedThreadId={selectedThreadId}
                   renamingId={renamingId}
                   collapsed={collapsed}
-                  dots={dots}
                   replying={replying}
                 />
               ))}
@@ -205,7 +202,6 @@ interface GroupProps {
   selectedThreadId: string | null;
   renamingId: string | null;
   collapsed: ReadonlySet<string>;
-  dots: ReadonlySet<string>;
   /** Chats with a reply in progress. */
   replying: ReadonlySet<string>;
 }
@@ -225,7 +221,6 @@ const ProjectGroup = memo(function ProjectGroup({ project, ...group }: GroupProp
   const statuses = useProjectStatus(project.id);
   const sortable = useSortableItem("project", null, project.id);
   const open = !group.collapsed.has(project.id);
-  const dotKey = `project:${project.id}`;
   const draftHere = group.draft?.projectId === project.id;
   // Branches with work no other branch has (the main worktree is what a new one starts from).
   const unmerged = useMemo(
@@ -252,7 +247,6 @@ const ProjectGroup = memo(function ProjectGroup({ project, ...group }: GroupProp
         heading
         chevron={open}
         label={project.name}
-        dot={group.dots.has(dotKey)}
         dragProps={sortable.dragProps}
         onClick={() => toggle(project.id)}
         indicators={activity && <ActivityDot {...activity} />}
@@ -267,7 +261,6 @@ const ProjectGroup = memo(function ProjectGroup({ project, ...group }: GroupProp
                 <Merge size={14} className="merge-icon" />
               </RowButton>
             )}
-            <DotButton on={group.dots.has(dotKey)} onClick={() => actions.toggleDot(dotKey)} />
             <RowButton label="New worktree" onClick={() => actions.newWorktree(project.id)}>
               <Plus size={14} />
             </RowButton>
@@ -308,14 +301,12 @@ const WorktreeGroup = memo(function WorktreeGroup({
   selectedThreadId,
   renamingId,
   collapsed,
-  dots,
   replying,
 }: GroupProps & { project: Project; worktree: Worktree; status: WorktreeStatus | undefined }) {
   const { actions, toggle } = useContext(TreeContext);
   const sortable = useSortableItem("worktree", project.id, worktree.path);
   const key = worktreeKey(project.id, worktree.path);
   const open = !collapsed.has(key);
-  const dotKey = `worktree:${worktree.path}`;
   const chats = threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path && !t.archivedAt);
   const activity = rollUp(chats, replying, selectedThreadId);
 
@@ -326,7 +317,6 @@ const WorktreeGroup = memo(function WorktreeGroup({
         chevron={open}
         icon={<GitBranch size={14} />}
         label={worktree.label}
-        dot={dots.has(dotKey)}
         dragProps={sortable.dragProps}
         onClick={() => toggle(key)}
         indicators={
@@ -342,12 +332,9 @@ const WorktreeGroup = memo(function WorktreeGroup({
             : [{ label: "Delete…", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true }]
         }
         buttons={
-          <>
-            <DotButton on={dots.has(dotKey)} onClick={() => actions.toggleDot(dotKey)} />
-            <RowButton label="New chat" onClick={() => actions.newChatIn(project.id, worktree.path)}>
-              <Plus size={14} />
-            </RowButton>
-          </>
+          <RowButton label="New chat" onClick={() => actions.newChatIn(project.id, worktree.path)}>
+            <Plus size={14} />
+          </RowButton>
         }
       />
       {open && (
@@ -363,7 +350,6 @@ const WorktreeGroup = memo(function WorktreeGroup({
                 worktreePath={worktree.path}
                 selected={t.id === selectedThreadId}
                 renaming={t.id === renamingId}
-                dot={dots.has(`chat:${t.id}`)}
                 activity={chatActivity(t, replying, selectedThreadId)}
               />
             ))}
@@ -381,19 +367,16 @@ const ChatRow = memo(function ChatRow({
   worktreePath,
   selected,
   renaming,
-  dot,
   activity,
 }: {
   thread: Thread;
   worktreePath: string;
   selected: boolean;
   renaming: boolean;
-  dot: boolean;
   activity: Activity | null;
 }) {
   const { actions, clickChat } = useContext(TreeContext);
   const sortable = useSortableItem("chat", worktreePath, thread.id, renaming);
-  const dotKey = `chat:${thread.id}`;
 
   // Radix menus give focus back to their trigger when they close; after Rename the
   // inline input needs to keep it.
@@ -440,14 +423,12 @@ const ChatRow = memo(function ChatRow({
           >
             {/* Lines the name up with the project's and the worktree icon. */}
             <span className="chevron" />
-            {dot && <span className="dot" aria-hidden />}
             <span className="label">{thread.title}</span>
             {activity && <ActivityDot activity={activity} label={activity === "replying" ? "In progress" : "Unread"} />}
           </button>
         )}
         {!renaming && (
           <span className="row-buttons">
-            <DotButton on={dot} onClick={() => actions.toggleDot(dotKey)} />
             <DropdownMenu.Root>
               <Tip label="More">
                 <DropdownMenu.Trigger asChild>
@@ -520,7 +501,6 @@ interface RowProps {
   /** A section heading (projects): small, muted, with its expand caret after the name. */
   heading?: boolean;
   selected?: boolean;
-  dot?: boolean;
   onClick?(): void;
   /** Drag listeners and attributes from dnd-kit. */
   dragProps?: object;
@@ -536,7 +516,7 @@ function Row({ menu, ...props }: RowProps) {
   return menu ? <RowContextMenu entries={menu}>{rowContent(props)}</RowContextMenu> : rowContent(props);
 }
 
-function rowContent({ depth = 0, chevron, icon, label, heading, selected, dot, onClick, dragProps, indicators, buttons }: RowProps) {
+function rowContent({ depth = 0, chevron, icon, label, heading, selected, onClick, dragProps, indicators, buttons }: RowProps) {
   return (
     <div className={clsx("row", `depth-${depth}`, selected && "selected")}>
       <button
@@ -551,7 +531,6 @@ function rowContent({ depth = 0, chevron, icon, label, heading, selected, dot, o
           <span className="chevron">{chevron !== null && <ChevronRight size={12} className={clsx(chevron && "open")} />}</span>
         )}
         {icon}
-        {dot && <span className="dot" aria-hidden />}
         <span className={clsx("label", heading && "heading")}>{label}</span>
         {heading && typeof chevron === "boolean" && (
           <Triangle size={7} fill="currentColor" className={clsx("caret", chevron && "open")} aria-hidden />
@@ -568,17 +547,6 @@ function RowButton({ label, onClick, children }: { label: string; onClick(): voi
     <Tip label={label}>
       <button type="button" className="row-button" aria-label={label} onClick={onClick}>
         {children}
-      </button>
-    </Tip>
-  );
-}
-
-function DotButton({ on, onClick }: { on: boolean; onClick(): void }) {
-  const label = on ? "Remove purple dot" : "Add purple dot";
-  return (
-    <Tip label={label}>
-      <button type="button" className="row-button" aria-label={label} aria-pressed={on} onClick={onClick}>
-        <Circle size={11} className={clsx(on && "dot-on")} />
       </button>
     </Tip>
   );

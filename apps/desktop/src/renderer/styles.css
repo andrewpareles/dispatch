@@ -13,7 +13,6 @@
   --accent: #0f766e;
   --on-accent: #ffffff;
   --danger: #b42318;
-  --dot: #8b5cf6;
   --busy: #ea7a0c;
   --unread: #2f6fed;
   --added: #1a7f37;
@@ -42,7 +41,6 @@
     --accent: #2dd4bf;
     --on-accent: #06302a;
     --danger: #f97066;
-    --dot: #a78bfa;
     --busy: #f59a3c;
     --unread: #5b93ff;
     --added: #3fb950;
@@ -218,14 +216,6 @@ button {
   transform: rotate(180deg);
 }
 
-.dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--dot);
-}
-
 /* A chat's reply in progress (orange) or unread (blue), rolled up into its worktree and project. */
 .activity {
   flex: none;
@@ -243,9 +233,8 @@ button {
 }
 
 /*
- * Hover buttons, ending with the purple dot toggle and "+" or "…". Their box keeps its
- * space while hidden, so the label and indicators never move, and right-aligned the dot
- * and "+"/"…" line up across rows.
+ * Hover buttons, ending with "+" or "…". Their box keeps its space while hidden, so the
+ * label and indicators never move, and right-aligned the "+"/"…" line up across rows.
  */
 .row-buttons {
   display: flex;
@@ -284,11 +273,6 @@ button {
 /* Lucide's merge icon points up; turned, its two branches join and head right. */
 .merge-icon {
   transform: rotate(90deg);
-}
-
-.dot-on {
-  color: var(--dot);
-  fill: var(--dot);
 }
 
 /* Status: uncommitted line counts and merge state. */

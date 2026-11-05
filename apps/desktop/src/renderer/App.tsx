@@ -139,13 +139,6 @@ export function App() {
         })
         .catch(report);
     },
-    toggleDot: (key: string) => {
-      const on = !state?.dots.includes(key);
-      update(
-        () => api.setDot(key, on),
-        (s) => ({ ...s, dots: on ? [...s.dots, key] : s.dots.filter((d) => d !== key) }),
-      ).catch(report);
-    },
     reorder: (kind: SortableKind, parent: string | null, ids: string[]) =>
       update(() => api.reorder(kind, parent, ids), (s) => reorderState(s, kind, parent, ids)).catch(report),
     openSettings: () => setSettingsOpen(true),

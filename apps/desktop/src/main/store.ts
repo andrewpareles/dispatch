@@ -11,14 +11,13 @@ export interface StoredProject {
   removedAt?: number;
 }
 
-/** Sidebar organization: manual order of each list, and purple dots. */
+/** Sidebar organization: the order each list was dragged into. */
 export interface Layout {
   projects: string[];
   /** Project id -> worktree paths. */
   worktrees: Record<string, string[]>;
   /** Worktree path -> thread ids. */
   chats: Record<string, string[]>;
-  dots: string[];
 }
 
 /** Plain JSON on disk: `projects.json`, plus one file per thread in `threads/`. */
@@ -70,7 +69,8 @@ export class Store {
 
   async layout(): Promise<Layout> {
     const saved = await readJson<Partial<Layout>>(this.file("sidebar.json"));
-    return { projects: [], worktrees: {}, chats: {}, dots: [], ...saved };
+    // Only the known lists, so anything older versions saved (like purple dots) is dropped.
+    return { projects: saved?.projects ?? [], worktrees: saved?.worktrees ?? {}, chats: saved?.chats ?? {} };
   }
 
   async saveLayout(layout: Layout): Promise<void> {

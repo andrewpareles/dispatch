@@ -87,8 +87,6 @@ export interface AppState {
   projects: Project[];
   /** In sidebar order within each worktree. */
   threads: Thread[];
-  /** Items marked with a purple dot: "project:<id>", "worktree:<path>" or "chat:<id>". */
-  dots: string[];
   /** Chats with a reply in progress. */
   replying: string[];
   /** Tool calls waiting for the user to allow them. */
@@ -167,7 +165,6 @@ export interface Api {
    * (parent: project id) or a worktree's chats (parent: worktree path).
    */
   reorder(kind: SortableKind, parent: string | null, ids: string[]): Promise<AppState>;
-  setDot(key: string, on: boolean): Promise<AppState>;
   getAiSettings(): Promise<AiSettings>;
   /** The key is encrypted and kept in the main process. */
   saveApiKey(provider: Provider, key: string): Promise<AiSettings>;
