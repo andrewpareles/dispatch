@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { ChevronRight, Circle, Ellipsis, GitBranch, Merge, Plus, Settings, SquarePen } from "lucide-react";
+import { ChevronRight, Circle, Ellipsis, GitBranch, Merge, Plus, Settings, SquarePen, Triangle } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import {
   createContext,
@@ -34,7 +34,8 @@ import {
 } from "react";
 import type { AppState, Project, SortableKind, Thread, Worktree, WorktreeStatus } from "../shared/types";
 import type { View } from "./App";
-import { WorktreeIndicators } from "./Indicators";
+import { chatActivity, rollUp, type Activity } from "./activity";
+import { ActivityDot, WorktreeIndicators } from "./Indicators";
 import { useProjectStatus } from "./queries";
 import type { Target } from "./target";
 import { Tip } from "./Tip";
@@ -146,6 +147,7 @@ export const Sidebar = memo(function Sidebar({ state, view, renamingId, actions 
 
   const tree = useMemo(() => ({ actions, toggle, clickChat }), [actions, toggle, clickChat]);
   const dots = useMemo(() => new Set(state.dots), [state.dots]);
+  const replying = useMemo(() => new Set(state.replying), [state.replying]);
   // A small movement threshold keeps plain clicks working on draggable rows.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
@@ -183,6 +185,7 @@ export const Sidebar = memo(function Sidebar({ state, view, renamingId, actions 
                   renamingId={renamingId}
                   collapsed={collapsed}
                   dots={dots}
+                  replying={replying}
                 />
               ))}
             </SortableContext>
@@ -203,6 +206,8 @@ interface GroupProps {
   renamingId: string | null;
   collapsed: ReadonlySet<string>;
   dots: ReadonlySet<string>;
+  /** Chats with a reply in progress. */
+  replying: ReadonlySet<string>;
 }
 
 function useSortableItem(kind: SortableKind, parent: string | null, id: string, disabled = false) {
@@ -231,16 +236,26 @@ const ProjectGroup = memo(function ProjectGroup({ project, ...group }: GroupProp
       }),
     [project.worktrees, statuses],
   );
+  const activity = useMemo(
+    () =>
+      rollUp(
+        group.threads.filter((t) => t.projectId === project.id && !t.archivedAt),
+        group.replying,
+        group.selectedThreadId,
+      ),
+    [group.threads, group.replying, group.selectedThreadId, project.id],
+  );
 
   return (
     <div ref={sortable.ref} style={sortable.style} className={clsx("group", sortable.dragging && "dragging")}>
       <Row
+        heading
         chevron={open}
         label={project.name}
-        strong
         dot={group.dots.has(dotKey)}
         dragProps={sortable.dragProps}
         onClick={() => toggle(project.id)}
+        indicators={activity && <ActivityDot {...activity} />}
         menu={[{ label: "Remove", run: () => actions.removeProject(project.id) }]}
         buttons={
           <>
@@ -294,6 +309,7 @@ const WorktreeGroup = memo(function WorktreeGroup({
   renamingId,
   collapsed,
   dots,
+  replying,
 }: GroupProps & { project: Project; worktree: Worktree; status: WorktreeStatus | undefined }) {
   const { actions, toggle } = useContext(TreeContext);
   const sortable = useSortableItem("worktree", project.id, worktree.path);
@@ -301,6 +317,7 @@ const WorktreeGroup = memo(function WorktreeGroup({
   const open = !collapsed.has(key);
   const dotKey = `worktree:${worktree.path}`;
   const chats = threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path && !t.archivedAt);
+  const activity = rollUp(chats, replying, selectedThreadId);
 
   return (
     <div ref={sortable.ref} style={sortable.style} className={clsx("group", sortable.dragging && "dragging")}>
@@ -312,7 +329,12 @@ const WorktreeGroup = memo(function WorktreeGroup({
         dot={dots.has(dotKey)}
         dragProps={sortable.dragProps}
         onClick={() => toggle(key)}
-        indicators={<WorktreeIndicators status={status} />}
+        indicators={
+          <>
+            {activity && <ActivityDot {...activity} />}
+            <WorktreeIndicators status={status} />
+          </>
+        }
         // The main worktree is the repository itself; only the project can go.
         menu={
           worktree.isMain
@@ -342,6 +364,7 @@ const WorktreeGroup = memo(function WorktreeGroup({
                 selected={t.id === selectedThreadId}
                 renaming={t.id === renamingId}
                 dot={dots.has(`chat:${t.id}`)}
+                activity={chatActivity(t, replying, selectedThreadId)}
               />
             ))}
           </SortableContext>
@@ -359,12 +382,14 @@ const ChatRow = memo(function ChatRow({
   selected,
   renaming,
   dot,
+  activity,
 }: {
   thread: Thread;
   worktreePath: string;
   selected: boolean;
   renaming: boolean;
   dot: boolean;
+  activity: Activity | null;
 }) {
   const { actions, clickChat } = useContext(TreeContext);
   const sortable = useSortableItem("chat", worktreePath, thread.id, renaming);
@@ -417,6 +442,7 @@ const ChatRow = memo(function ChatRow({
             <span className="chevron" />
             {dot && <span className="dot" aria-hidden />}
             <span className="label">{thread.title}</span>
+            {activity && <ActivityDot activity={activity} label={activity === "replying" ? "In progress" : "Unread"} />}
           </button>
         )}
         {!renaming && (
@@ -491,7 +517,8 @@ interface RowProps {
   chevron?: boolean | null;
   icon?: ReactNode;
   label: string;
-  strong?: boolean;
+  /** A section heading (projects): small, muted, with its expand caret after the name. */
+  heading?: boolean;
   selected?: boolean;
   dot?: boolean;
   onClick?(): void;
@@ -509,7 +536,7 @@ function Row({ menu, ...props }: RowProps) {
   return menu ? <RowContextMenu entries={menu}>{rowContent(props)}</RowContextMenu> : rowContent(props);
 }
 
-function rowContent({ depth = 0, chevron, icon, label, strong, selected, dot, onClick, dragProps, indicators, buttons }: RowProps) {
+function rowContent({ depth = 0, chevron, icon, label, heading, selected, dot, onClick, dragProps, indicators, buttons }: RowProps) {
   return (
     <div className={clsx("row", `depth-${depth}`, selected && "selected")}>
       <button
@@ -520,12 +547,15 @@ function rowContent({ depth = 0, chevron, icon, label, strong, selected, dot, on
         {...dragProps}
         onClick={onClick}
       >
-        {chevron !== undefined && (
+        {!heading && chevron !== undefined && (
           <span className="chevron">{chevron !== null && <ChevronRight size={12} className={clsx(chevron && "open")} />}</span>
         )}
         {icon}
         {dot && <span className="dot" aria-hidden />}
-        <span className={clsx("label", strong && "strong")}>{label}</span>
+        <span className={clsx("label", heading && "heading")}>{label}</span>
+        {heading && typeof chevron === "boolean" && (
+          <Triangle size={7} fill="currentColor" className={clsx("caret", chevron && "open")} aria-hidden />
+        )}
         {indicators}
       </button>
       {buttons && <span className="row-buttons">{buttons}</span>}

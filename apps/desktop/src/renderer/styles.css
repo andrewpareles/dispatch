@@ -14,6 +14,8 @@
   --on-accent: #ffffff;
   --danger: #b42318;
   --dot: #8b5cf6;
+  --busy: #ea7a0c;
+  --unread: #2f6fed;
   --added: #1a7f37;
   --removed: #cf222e;
   --pr: #b45309;
@@ -41,6 +43,8 @@
     --on-accent: #06302a;
     --danger: #f97066;
     --dot: #a78bfa;
+    --busy: #f59a3c;
+    --unread: #5b93ff;
     --added: #3fb950;
     --removed: #f85149;
     --pr: #d29922;
@@ -81,9 +85,10 @@ button {
   cursor: default;
 }
 
+/* No focus rings, from the keyboard or otherwise. */
+:focus,
 :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
 }
 
 .app {
@@ -124,7 +129,7 @@ button {
 }
 
 .tree > .group + .group {
-  margin-top: 8px;
+  margin-top: 14px;
 }
 
 /* Lifted while being dragged. */
@@ -195,8 +200,22 @@ button {
   text-overflow: ellipsis;
 }
 
-.label.strong {
-  font-weight: 600;
+/* Projects read as small section headings, with the expand caret after the name. */
+.label.heading {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.caret {
+  flex: none;
+  color: var(--faint);
+  transform: rotate(90deg);
+  transition: transform 0.15s;
+}
+
+.caret.open {
+  transform: rotate(180deg);
 }
 
 .dot {
@@ -205,6 +224,22 @@ button {
   height: 7px;
   border-radius: 50%;
   background: var(--dot);
+}
+
+/* A chat's reply in progress (orange) or unread (blue), rolled up into its worktree and project. */
+.activity {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.activity.replying {
+  background: var(--busy);
+}
+
+.activity.unread {
+  background: var(--unread);
 }
 
 /*
@@ -662,16 +697,6 @@ button {
 .reply-pending {
   align-self: flex-start;
   color: var(--faint);
-}
-
-/* The only scroll anchor: while a reply grows, the view stays at the bottom unless scrolled up. */
-.messages-inner > * {
-  overflow-anchor: none;
-}
-
-.messages-inner > .scroll-anchor {
-  height: 1px;
-  overflow-anchor: auto;
 }
 
 .thread-composer {

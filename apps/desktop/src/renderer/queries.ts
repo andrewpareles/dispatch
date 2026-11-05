@@ -1,12 +1,34 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
-import type { AppState, Suggestion, WorktreeStatus } from "../shared/types";
+import type { AiSettings, AppState, Suggestion, WorktreeStatus } from "../shared/types";
 import { api } from "./api";
 
 export const stateKey = ["state"] as const;
 
 export function useAppState(): AppState | undefined {
   return useQuery({ queryKey: stateKey, queryFn: api.getState }).data;
+}
+
+/** Shared by Settings and the model pickers, so they always agree. */
+export const aiSettingsKey = ["ai-settings"] as const;
+
+export function useAiSettings(): AiSettings | undefined {
+  return useQuery({ queryKey: aiSettingsKey, queryFn: api.getAiSettings }).data;
+}
+
+/** Makes `model` the default for new chats, showing it right away. */
+export function useSetDefaultModel(): (model: string) => void {
+  const client = useQueryClient();
+  return useCallback(
+    (model: string) => {
+      client.setQueryData<AiSettings>(aiSettingsKey, (settings) => settings && { ...settings, model });
+      api.setModel(model).then(
+        (next) => client.setQueryData(aiSettingsKey, next),
+        () => void client.invalidateQueries({ queryKey: aiSettingsKey }),
+      );
+    },
+    [client],
+  );
 }
 
 /** Git status of a project's worktrees, refreshed every few seconds while the window is visible. */

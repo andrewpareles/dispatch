@@ -1,7 +1,17 @@
 import clsx from "clsx";
 import { Clock, Square, SquareCheck } from "lucide-react";
 import type { MergeState, WorktreeStatus } from "../shared/types";
+import type { Activity } from "./activity";
 import { Tip } from "./Tip";
+
+/** Orange while a reply is in progress, blue while one is unread. */
+export function ActivityDot({ activity, label }: { activity: Activity; label: string }) {
+  return (
+    <Tip label={label}>
+      <span className={clsx("activity", activity)} role="img" aria-label={label} />
+    </Tip>
+  );
+}
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 

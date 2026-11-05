@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { LanguageModel, UIMessageChunk } from "ai";
 import type { AiSettings, ModelOption, Provider, Thread } from "../shared/types";
+import { serialized } from "./layout";
 import { fakeEncryptor, safeStorageEncryptor, Secrets } from "./secrets";
 import { readJson, writeJson, type Store } from "./store";
 
@@ -10,10 +11,13 @@ import { readJson, writeJson, type Store } from "./store";
 // prompt), and replies come from the AI SDK's mock model instead of a provider.
 const mockAi = process.argv.includes("--mock-ai");
 
-/** Most capable first; the first one whose provider has a key is the default. */
+/**
+ * The first one whose provider has a key is the default: Opus 5.5, Anthropic's recommended
+ * model (Fable 5.1 is stronger but costs 2.5x as much), or the first OpenAI model.
+ */
 const MODELS: ModelOption[] = [
-  { id: "claude-fable-5-1", provider: "anthropic", label: "Claude Fable 5.1" },
   { id: "claude-opus-5-5", provider: "anthropic", label: "Claude Opus 5.5" },
+  { id: "claude-fable-5-1", provider: "anthropic", label: "Claude Fable 5.1" },
   { id: "claude-sonnet-5-5", provider: "anthropic", label: "Claude Sonnet 5.5" },
   { id: "claude-haiku-5-5", provider: "anthropic", label: "Claude Haiku 5.5" },
   { id: "gpt-6-astra", provider: "openai", label: "GPT-6 Astra" },
@@ -24,12 +28,27 @@ const MODELS: ModelOption[] = [
 
 const PROVIDER_NAMES: Record<Provider, string> = { anthropic: "Anthropic", openai: "OpenAI" };
 
-/** Settings → API keys and Chat, and assistant replies streamed to the page. */
-export function registerAiIpc(store: Store): void {
+/** Replies being started or streamed, by thread ID. */
+const replies = new Map<string, AbortController>();
+/** Those that are streaming. */
+const streaming = new Set<string>();
+
+/** Chats with a reply in progress. */
+export function replyingThreads(): string[] {
+  return [...streaming];
+}
+
+export function isModel(id: unknown): id is string {
+  return MODELS.some((m) => m.id === id);
+}
+
+/**
+ * Settings → API keys and Chat, and assistant replies streamed to the page. `onChange` runs
+ * when a reply starts or ends.
+ */
+export function registerAiIpc(store: Store, onChange: () => void): void {
   const secrets = new Secrets(path.join(store.dir, "api-keys.json"), mockAi ? fakeEncryptor : safeStorageEncryptor);
   const settingsFile = path.join(store.dir, "chat-settings.json");
-  /** Replies in progress, by thread ID. */
-  const replies = new Map<string, AbortController>();
 
   async function settings(): Promise<AiSettings> {
     const keys = await secrets.hints();
@@ -68,13 +87,21 @@ export function registerAiIpc(store: Store): void {
       const thread = await store.thread(id);
       if (!thread) throw new Error("Chat not found.");
       if (thread.messages.at(-1)?.role !== "user") throw new Error("There's no message to reply to.");
-      const { model: modelId } = await settings();
+      const { model: defaultModel, models } = await settings();
+      // The chat's own model, unless its provider's key has been cleared since.
+      const modelId = models.some((m) => m.id === thread.model) ? thread.model : defaultModel;
       const option = MODELS.find((m) => m.id === modelId);
       if (!option) throw new Error("Add an API key in Settings to get replies.");
       const apiKey = await secrets.get(option.provider).catch(() => null);
       if (!apiKey) throw new Error(`Couldn't read the ${PROVIDER_NAMES[option.provider]} key. Save it again in Settings.`);
       const model = await languageModel(option, apiKey);
-      void streamReply(event.sender, thread, option, model, controller.signal).finally(() => replies.delete(id));
+      streaming.add(id);
+      onChange();
+      void streamReply(event.sender, thread, option, model, controller.signal).finally(() => {
+        replies.delete(id);
+        streaming.delete(id);
+        onChange();
+      });
     } catch (err) {
       replies.delete(id);
       throw err;
@@ -130,13 +157,16 @@ export function registerAiIpc(store: Store): void {
   }
 
   async function saveReply(threadId: string, messageId: string, text: string): Promise<void> {
-    // Read the thread again: it may have been renamed, archived or deleted while the reply streamed.
-    const thread = await store.thread(threadId);
-    if (!thread) return;
-    const now = Date.now();
-    thread.messages.push({ id: messageId, role: "assistant", text, createdAt: now });
-    thread.updatedAt = now;
-    await store.saveThread(thread);
+    // Read the thread again: it may have been renamed, archived or deleted while the reply
+    // streamed. Serialized with the other writes to it, so neither overwrites the other.
+    await serialized(async () => {
+      const thread = await store.thread(threadId);
+      if (!thread) return;
+      const now = Date.now();
+      thread.messages.push({ id: messageId, role: "assistant", text, createdAt: now });
+      thread.updatedAt = now;
+      await store.saveThread(thread);
+    });
   }
 
   // Links in replies open in the browser; the app window never navigates away.

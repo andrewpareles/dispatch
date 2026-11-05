@@ -1,9 +1,11 @@
-import { Check, ChevronDown, Folder, FolderPlus, GitBranch } from "lucide-react";
-import { Select } from "radix-ui";
-import { useState, type ReactNode } from "react";
+import { Folder, FolderPlus, GitBranch } from "lucide-react";
+import { useState } from "react";
 import type { AppState, Suggestion } from "../shared/types";
 import { errorMessage } from "./api";
 import { Composer } from "./Composer";
+import { ModelPicker } from "./ModelPicker";
+import { Picker } from "./Picker";
+import { useSetDefaultModel } from "./queries";
 import { projectTarget, type Target } from "./target";
 
 const CHOOSE_FOLDER = "__choose_folder__";
@@ -21,6 +23,7 @@ interface NewChatProps {
   /** Adds the repo at `path`, or asks for a folder. */
   onAddProject(path?: string): Promise<void>;
   onSubmit(target: Target, text: string): Promise<void>;
+  onOpenSettings(): void;
 }
 
 export function NewChat({
@@ -32,7 +35,9 @@ export function NewChat({
   onTargetChange,
   onAddProject,
   onSubmit,
+  onOpenSettings,
 }: NewChatProps) {
+  const setDefaultModel = useSetDefaultModel();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const project = state.projects.find((p) => p.id === target?.projectId);
@@ -116,6 +121,8 @@ export function NewChat({
               }
             />
           )}
+          {/* Picking one here makes it the default, as in Settings. */}
+          <ModelPicker onChange={setDefaultModel} onOpenSettings={onOpenSettings} />
         </Composer>
         {error && <p className="error">{error}</p>}
       </div>
@@ -123,64 +130,3 @@ export function NewChat({
   );
 }
 
-interface Option {
-  value: string;
-  label: string;
-}
-
-interface PickerProps {
-  label: string;
-  icon: ReactNode;
-  value: string;
-  placeholder?: string;
-  options: Option[];
-  groups?: { label: string; options: Option[] }[];
-  onChange(value: string): void;
-}
-
-function Picker({ label, icon, value, placeholder, options, groups = [], onChange }: PickerProps) {
-  return (
-    <Select.Root value={value} onValueChange={onChange}>
-      <Select.Trigger className="pill" aria-label={label}>
-        {icon}
-        <span className="pill-label">
-          <Select.Value placeholder={placeholder} />
-        </span>
-        <Select.Icon>
-          <ChevronDown size={12} />
-        </Select.Icon>
-      </Select.Trigger>
-      <Select.Portal>
-        <Select.Content className="menu select-menu" position="popper" side="bottom" align="start" sideOffset={6}>
-          <Select.Viewport>
-            {options.map((o) => (
-              <PickerItem key={o.value} {...o} />
-            ))}
-            {groups
-              .filter((g) => g.options.length > 0)
-              .map((g) => (
-                <Select.Group key={g.label}>
-                  <Select.Separator className="menu-separator" />
-                  <Select.Label className="menu-label">{g.label}</Select.Label>
-                  {g.options.map((o) => (
-                    <PickerItem key={o.value} {...o} />
-                  ))}
-                </Select.Group>
-              ))}
-          </Select.Viewport>
-        </Select.Content>
-      </Select.Portal>
-    </Select.Root>
-  );
-}
-
-function PickerItem({ value, label }: Option) {
-  return (
-    <Select.Item value={value} className="menu-item">
-      <Select.ItemText>{label}</Select.ItemText>
-      <Select.ItemIndicator className="menu-check">
-        <Check size={12} />
-      </Select.ItemIndicator>
-    </Select.Item>
-  );
-}

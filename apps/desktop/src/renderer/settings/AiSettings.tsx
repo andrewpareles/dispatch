@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import type { AiSettings as Settings, Provider } from "../../shared/types";
 import { api, errorMessage } from "../api";
+import { Picker } from "../Picker";
+import { aiSettingsKey as settingsKey } from "../queries";
 import "./AiSettings.css";
 
 const PROVIDERS: { id: Provider; label: string; placeholder: string }[] = [
@@ -10,24 +13,17 @@ const PROVIDERS: { id: Provider; label: string; placeholder: string }[] = [
 
 /** The API keys and Chat sections of Settings. */
 export function AiSettings() {
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const client = useQueryClient();
+  const query = useQuery({ queryKey: settingsKey, queryFn: api.getAiSettings });
+  // Every change answers with the new settings.
+  const change = useMutation({
+    mutationFn: (request: () => Promise<Settings>) => request(),
+    onSuccess: (next) => client.setQueryData(settingsKey, next),
+  });
+  const settings = query.data;
+  const error = change.error ?? query.error;
 
-  async function apply(request: Promise<Settings>): Promise<void> {
-    setError(null);
-    try {
-      setSettings(await request);
-    } catch (err) {
-      setError(errorMessage(err));
-      throw err;
-    }
-  }
-
-  useEffect(() => {
-    apply(api.getAiSettings()).catch(() => {});
-  }, []);
-
-  if (!settings) return error && <p className="error">{error}</p>;
+  if (!settings) return error ? <p className="error">{errorMessage(error)}</p> : null;
 
   return (
     <>
@@ -39,36 +35,29 @@ export function AiSettings() {
             label={p.label}
             placeholder={p.placeholder}
             hint={settings.keys[p.id]}
-            onSave={(key) => apply(api.saveApiKey(p.id, key))}
-            onClear={() => apply(api.clearApiKey(p.id))}
+            onSave={(key) => change.mutateAsync(() => api.saveApiKey(p.id, key))}
+            onClear={() => change.mutateAsync(() => api.clearApiKey(p.id))}
           />
         ))}
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error">{errorMessage(error)}</p>}
       </section>
       <section className="modal-section ai-settings">
         <h3>Chat</h3>
         {settings.models.length === 0 ? (
           <p className="empty">Add an API key to choose a model</p>
         ) : (
-          <label className="setting">
+          <div className="setting">
             <span className="setting-label">Default model</span>
-            <select
+            <Picker
+              label="Default model"
               value={settings.model ?? ""}
-              onChange={(e) => apply(api.setModel(e.target.value)).catch(() => {})}
-            >
-              {PROVIDERS.filter((p) => settings.keys[p.id]).map((p) => (
-                <optgroup key={p.id} label={p.label}>
-                  {settings.models
-                    .filter((m) => m.provider === p.id)
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+              groups={PROVIDERS.filter((p) => settings.keys[p.id]).map((p) => ({
+                label: p.label,
+                options: settings.models.filter((m) => m.provider === p.id).map((m) => ({ value: m.id, label: m.label })),
+              }))}
+              onChange={(model) => void change.mutateAsync(() => api.setModel(model)).catch(() => {})}
+            />
+          </div>
         )}
       </section>
     </>
@@ -80,8 +69,8 @@ interface ApiKeyProps {
   placeholder: string;
   /** The saved key's last 4 characters, if there is one. */
   hint: string | undefined;
-  onSave(key: string): Promise<void>;
-  onClear(): Promise<void>;
+  onSave(key: string): Promise<unknown>;
+  onClear(): Promise<unknown>;
 }
 
 /** A saved key shows only its hint and can be cleared; otherwise there's a field to paste one. */

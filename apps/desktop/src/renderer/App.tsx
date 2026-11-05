@@ -1,15 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { AppState, SortableKind, Suggestion, Thread, Worktree } from "../shared/types";
+import { isUnread } from "./activity";
 import { api } from "./api";
-import { chatFor } from "./chat";
 import { mergePrompt } from "./merge";
 import { NewChat } from "./NewChat";
-import { stateKey, useAppState, useStableCallbacks, useSuggestions, useUpdateState } from "./queries";
+import { stateKey, useAiSettings, useAppState, useStableCallbacks, useSuggestions, useUpdateState } from "./queries";
 import { SettingsModal } from "./SettingsModal";
 import { Sidebar } from "./Sidebar";
 import { projectTarget, type Target } from "./target";
-import { ThreadView } from "./ThreadView";
+
+// The chat view brings the AI SDK and the Markdown renderer, so it loads when a chat first opens.
+const ThreadView = lazy(() => import("./ThreadView").then((m) => ({ default: m.ThreadView })));
 
 /** Either the new-chat page (with the draft's project/worktree) or an existing chat. */
 export type View = { kind: "new"; target: Target | null; send?: Send } | { kind: "thread"; threadId: string };
@@ -25,6 +27,7 @@ interface Send {
 
 export function App() {
   const state = useAppState();
+  const aiSettings = useAiSettings();
   const suggestions = useSuggestions();
   const update = useUpdateState();
   const client = useQueryClient();
@@ -135,14 +138,19 @@ export function App() {
     openSettings: () => setSettingsOpen(true),
   });
 
-  // A finished reply has been saved to its thread: fetch the state with it.
-  useEffect(
-    () =>
-      api.onReplyChunk((_threadId, chunk) => {
-        if (chunk === null) void client.invalidateQueries({ queryKey: stateKey });
-      }),
-    [client],
-  );
+  // A reply started, or ended and was saved: fetch the state again.
+  useEffect(() => api.onStateChanged(() => void client.invalidateQueries({ queryKey: stateKey })), [client]);
+
+  // The open chat's replies are seen as they arrive.
+  const openUnread = thread !== undefined && isUnread(thread);
+  useEffect(() => {
+    if (!openUnread || !thread) return;
+    const readAt = Date.now();
+    update(
+      () => api.markRead(thread.id),
+      (s) => ({ ...s, threads: s.threads.map((t) => (t.id === thread.id ? { ...t, readAt } : t)) }),
+    ).catch(report);
+  }, [openUnread, thread?.id]);
 
   if (!state) return null;
 
@@ -152,11 +160,20 @@ export function App() {
       <main className="main">
         <div className="titlebar" />
         {thread ? (
-          <ThreadView
-            key={thread.id}
-            thread={thread}
-            onSend={(text) => update(() => api.sendMessage(thread.id, text))}
-          />
+          <Suspense fallback={null}>
+            <ThreadView
+              key={thread.id}
+              thread={thread}
+              onSend={(text) => update(() => api.sendMessage(thread.id, text))}
+              onModelChange={(model) =>
+                update(
+                  () => api.setThreadModel(thread.id, model),
+                  (s) => ({ ...s, threads: s.threads.map((t) => (t.id === thread.id ? { ...t, model } : t)) }),
+                ).catch(report)
+              }
+              onOpenSettings={actions.openSettings}
+            />
+          </Suspense>
         ) : (
           <NewChat
             key={send?.id}
@@ -175,13 +192,19 @@ export function App() {
               );
               if (projectId) startNew(projectTarget(next, projectId));
             }}
+            onOpenSettings={actions.openSettings}
             onSubmit={async (target, text) => {
-              const { state: next, threadId } = await api.createThread({ ...target, text, worktreeName: send?.worktreeName });
+              const { state: next, threadId } = await api.createThread({
+                ...target,
+                text,
+                worktreeName: send?.worktreeName,
+                model: aiSettings?.model ?? undefined,
+              });
               client.setQueryData(stateKey, next);
               void client.invalidateQueries({ queryKey: ["status", target.projectId] });
               setView({ kind: "thread", threadId });
               const created = next.threads.find((t) => t.id === threadId);
-              if (created) void chatFor(created).regenerate(); // the first reply
+              if (created) void import("./chat").then(({ chatFor }) => chatFor(created).regenerate()); // the first reply
             }}
           />
         )}

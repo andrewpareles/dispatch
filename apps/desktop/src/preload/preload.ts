@@ -13,6 +13,13 @@ const api: Api = {
   sendMessage: (threadId, text) => ipcRenderer.invoke("thread:send", threadId, text),
   renameThread: (threadId, title) => ipcRenderer.invoke("thread:rename", threadId, title),
   archiveThread: (threadId, archived) => ipcRenderer.invoke("thread:archive", threadId, archived),
+  markRead: (threadId) => ipcRenderer.invoke("thread:read", threadId),
+  setThreadModel: (threadId, model) => ipcRenderer.invoke("thread:model", threadId, model),
+  onStateChanged: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on("state:changed", handler);
+    return () => ipcRenderer.removeListener("state:changed", handler);
+  },
   deleteThread: (threadId) => ipcRenderer.invoke("thread:delete", threadId),
   getStatus: (projectId) => ipcRenderer.invoke("status:get", projectId),
   reorder: (kind, parent, ids) => ipcRenderer.invoke("layout:reorder", kind, parent, ids),

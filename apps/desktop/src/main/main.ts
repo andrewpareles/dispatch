@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AppState, CreateThreadInput, Project, SortableKind, Thread, Worktree } from "../shared/types";
-import { registerAiIpc } from "./ai";
+import { isModel, registerAiIpc, replyingThreads } from "./ai";
 import { createWorktree, deleteWorktree, listWorktrees, mainWorktreePath } from "./git";
 import { arrange, sameList, serialized } from "./layout";
 import { projectStatus } from "./status";
@@ -87,7 +87,7 @@ function loadState(): Promise<AppState> {
     }
 
     if (changed) await store.saveLayout(layout);
-    return { projects, threads: orderedThreads, dots: layout.dots };
+    return { projects, threads: orderedThreads, dots: layout.dots, replying: replyingThreads() };
   });
 }
 
@@ -118,8 +118,22 @@ function messageBox(sender: WebContents, options: MessageBoxOptions) {
 
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
+/** Changes a saved chat, serialized with every other write to it (replies too), so none is lost. */
+function updateThread(id: unknown, change: (thread: Thread) => void): Promise<void> {
+  return serialized(async () => {
+    const thread = await requireThread(id);
+    change(thread);
+    await store.saveThread(thread);
+  });
+}
+
+/** Tells every window the state changed without it asking, so it fetches it again. */
+function stateChanged(): void {
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send("state:changed");
+}
+
 function registerIpc(): void {
-  registerAiIpc(store);
+  registerAiIpc(store, stateChanged);
 
   ipcMain.handle("state:get", () => loadState());
 
@@ -217,6 +231,7 @@ function registerIpc(): void {
       title: text.split("\n")[0].trim().slice(0, 80),
       createdAt: now,
       updatedAt: now,
+      model: isModel(input.model) ? input.model : undefined,
       messages: [{ id: randomUUID(), role: "user", text, createdAt: now }],
     };
     await store.saveThread(thread);
@@ -225,28 +240,43 @@ function registerIpc(): void {
 
   ipcMain.handle("thread:send", async (_event, threadId: string, value: unknown) => {
     const text = cleanText(value);
-    const thread = await requireThread(threadId);
-    const now = Date.now();
-    thread.messages.push({ id: randomUUID(), role: "user", text, createdAt: now });
-    thread.updatedAt = now;
-    await store.saveThread(thread);
+    await updateThread(threadId, (thread) => {
+      const now = Date.now();
+      thread.messages.push({ id: randomUUID(), role: "user", text, createdAt: now });
+      thread.updatedAt = now;
+    });
     return loadState();
   });
 
   ipcMain.handle("thread:rename", async (_event, threadId: string, value: unknown) => {
     const title = typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 200) : "";
     if (!title) throw new Error("Name is empty.");
-    const thread = await requireThread(threadId);
-    thread.title = title;
-    await store.saveThread(thread);
+    await updateThread(threadId, (thread) => {
+      thread.title = title;
+    });
     return loadState();
   });
 
   ipcMain.handle("thread:archive", async (_event, threadId: string, archived: unknown) => {
-    const thread = await requireThread(threadId);
-    if (archived) thread.archivedAt = Date.now();
-    else delete thread.archivedAt;
-    await store.saveThread(thread);
+    await updateThread(threadId, (thread) => {
+      if (archived) thread.archivedAt = Date.now();
+      else delete thread.archivedAt;
+    });
+    return loadState();
+  });
+
+  ipcMain.handle("thread:model", async (_event, threadId: string, model: unknown) => {
+    if (!isModel(model)) throw new Error("Unknown model.");
+    await updateThread(threadId, (thread) => {
+      thread.model = model;
+    });
+    return loadState();
+  });
+
+  ipcMain.handle("thread:read", async (_event, threadId: string) => {
+    await updateThread(threadId, (thread) => {
+      thread.readAt = Date.now();
+    });
     return loadState();
   });
 

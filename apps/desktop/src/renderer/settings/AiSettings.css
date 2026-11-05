@@ -17,8 +17,7 @@
   width: 104px;
 }
 
-.setting input,
-.setting select {
+.setting input {
   flex: 1;
   min-width: 0;
   height: 28px;
@@ -30,11 +29,6 @@
   color: var(--text);
   font: inherit;
   user-select: text;
-}
-
-.setting input:focus-visible,
-.setting select:focus-visible {
-  border-color: var(--accent);
 }
 
 .setting input::placeholder {

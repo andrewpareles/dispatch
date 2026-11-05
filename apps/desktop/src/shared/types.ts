@@ -51,6 +51,10 @@ export interface Thread {
   updatedAt: number;
   /** Set while archived: hidden from the sidebar, listed in settings. */
   archivedAt?: number;
+  /** When the user last had it open; a reply that came after is unread. */
+  readAt?: number;
+  /** The model its replies come from: the default when unset, or when that model's key is gone. */
+  model?: string;
   messages: Message[];
 }
 
@@ -61,6 +65,8 @@ export interface AppState {
   threads: Thread[];
   /** Items marked with a purple dot: "project:<id>", "worktree:<path>" or "chat:<id>". */
   dots: string[];
+  /** Chats with a reply in progress. */
+  replying: string[];
 }
 
 /** What can be reordered by dragging; each kind only within its parent. */
@@ -80,6 +86,8 @@ export interface CreateThreadInput {
   text: string;
   /** What a new worktree's branch is named after; the message if not given. */
   worktreeName?: string;
+  /** The model for its replies; the default if not given. */
+  model?: string;
 }
 
 export type Provider = "anthropic" | "openai";
@@ -95,7 +103,7 @@ export interface ModelOption {
 export interface AiSettings {
   /** The last 4 characters of each saved key; providers without a key are missing. */
   keys: Partial<Record<Provider, string>>;
-  /** Models of the providers that have a key, most capable first. */
+  /** Models of the providers that have a key; the first is the default. */
   models: ModelOption[];
   /** The model replies come from, or null when there's no key. */
   model: string | null;
@@ -116,6 +124,12 @@ export interface Api {
   sendMessage(threadId: string, text: string): Promise<AppState>;
   renameThread(threadId: string, title: string): Promise<AppState>;
   archiveThread(threadId: string, archived: boolean): Promise<AppState>;
+  /** Marks the chat as seen now, so its replies so far aren't unread. */
+  markRead(threadId: string): Promise<AppState>;
+  /** The model the chat's replies come from from now on. */
+  setThreadModel(threadId: string, model: string): Promise<AppState>;
+  /** Called when the state changed without the page asking, e.g. a reply started or ended. Returns an unsubscribe function. */
+  onStateChanged(listener: () => void): () => void;
   /** Asks for confirmation first; `deleted` is false if the user cancelled. */
   deleteThread(threadId: string): Promise<{ state: AppState; deleted: boolean }>;
   /** Git state of each of a project's worktrees, keyed by worktree path. */
