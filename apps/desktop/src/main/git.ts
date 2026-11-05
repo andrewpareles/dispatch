@@ -1,0 +1,61 @@
+import { execFile } from "node:child_process";
+import path from "node:path";
+import { promisify } from "node:util";
+import type { Worktree } from "../shared/types";
+
+const exec = promisify(execFile);
+
+// Running from the monorepo (dist/main -> packages/cow-worktree). A packaged app will
+// need to ship this script and point here instead.
+const COW_WORKTREE = path.join(__dirname, "..", "..", "..", "..", "packages", "cow-worktree", "cow_worktree.py");
+
+export async function listWorktrees(repo: string): Promise<Worktree[]> {
+  const { stdout } = await exec("git", ["worktree", "list", "--porcelain", "-z"], {
+    cwd: repo,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  // Records of NUL-terminated "key value" lines, each starting with "worktree <path>".
+  const records: Record<string, string>[] = [];
+  for (const line of stdout.split("\0")) {
+    if (line.startsWith("worktree ")) {
+      records.push({ worktree: line.slice("worktree ".length) });
+    } else if (line && records.length > 0) {
+      const space = line.indexOf(" ");
+      records[records.length - 1][space < 0 ? line : line.slice(0, space)] = space < 0 ? "" : line.slice(space + 1);
+    }
+  }
+  return records
+    .map((r, i) => ({ r, isMain: i === 0 }))
+    .filter(({ r }) => !("bare" in r) && !("prunable" in r))
+    .map(({ r, isMain }) => ({
+      path: r.worktree,
+      label: r.branch?.replace(/^refs\/heads\//, "") ?? path.basename(r.worktree),
+      isMain,
+    }));
+}
+
+/** The main worktree of the repository containing `dir`. */
+export async function mainWorktreePath(dir: string): Promise<string> {
+  let worktrees: Worktree[];
+  try {
+    worktrees = await listWorktrees(dir);
+  } catch {
+    throw new Error(`${path.basename(dir)} isn't a git repository.`);
+  }
+  const main = worktrees.find((w) => w.isMain);
+  if (!main) throw new Error(`${path.basename(dir)} has no main worktree.`);
+  return main.path;
+}
+
+/** Make a new worktree on a new branch with the copy-on-write tool from packages/cow-worktree. */
+export async function createWorktree(repo: string, branch: string): Promise<Worktree> {
+  try {
+    const { stdout } = await exec("python3", [COW_WORKTREE, branch], { cwd: repo, maxBuffer: 16 * 1024 * 1024 });
+    const dest = stdout.trim().split("\n").pop();
+    if (!dest) throw new Error("cow_worktree didn't print the new worktree's path.");
+    return { path: dest, label: branch, isMain: false };
+  } catch (err) {
+    const stderr = (err as { stderr?: string }).stderr?.trim();
+    throw new Error(stderr ? stderr.replace(/^cow_worktree: /gm, "") : (err as Error).message);
+  }
+}

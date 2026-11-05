@@ -1,0 +1,68 @@
+import { ArrowUp, LoaderCircle } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
+interface ComposerProps {
+  placeholder: string;
+  /** Resolves when sent; rejects to keep the text (the caller shows the error). */
+  onSubmit(text: string): Promise<void>;
+  busy?: boolean;
+  canSubmit?: boolean;
+  /** Controls shown next to the send button, e.g. project and worktree pickers. */
+  children?: ReactNode;
+}
+
+export function Composer({ placeholder, onSubmit, busy = false, canSubmit = true, children }: ComposerProps) {
+  const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const ready = canSubmit && !busy && text.trim().length > 0;
+
+  // Grow with the text, up to the max height set in CSS.
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+
+  async function submit() {
+    if (!ready) return;
+    try {
+      await onSubmit(text.trim());
+      setText("");
+    } catch {
+      // keep the text so nothing is lost
+    }
+  }
+
+  return (
+    <form
+      className="composer"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <textarea
+        ref={input}
+        rows={1}
+        value={text}
+        placeholder={placeholder}
+        autoFocus
+        readOnly={busy}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void submit();
+          }
+        }}
+      />
+      <div className="composer-bar">
+        <div className="composer-options">{children}</div>
+        <button type="submit" className="send" disabled={!ready} aria-label="Send">
+          {busy ? <LoaderCircle size={16} className="spin" /> : <ArrowUp size={16} />}
+        </button>
+      </div>
+    </form>
+  );
+}

@@ -1,0 +1,74 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { Thread } from "../shared/types";
+
+export interface StoredProject {
+  id: string;
+  name: string;
+  path: string;
+}
+
+/** Plain JSON on disk: `projects.json`, plus one file per thread in `threads/`. */
+export class Store {
+  constructor(readonly dir: string) {}
+
+  async projects(): Promise<StoredProject[]> {
+    return (await readJson<StoredProject[]>(this.file("projects.json"))) ?? [];
+  }
+
+  async saveProjects(projects: StoredProject[]): Promise<void> {
+    await writeJson(this.file("projects.json"), projects);
+  }
+
+  async threads(): Promise<Thread[]> {
+    let names: string[];
+    try {
+      names = await readdir(this.file("threads"));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw err;
+    }
+    const threads = await Promise.all(
+      names
+        .filter((name) => name.endsWith(".json"))
+        .map((name) =>
+          readJson<Thread>(this.file("threads", name)).catch((err) => {
+            console.error(`skipping unreadable thread ${name}:`, err);
+            return null;
+          }),
+        ),
+    );
+    return threads.filter((thread): thread is Thread => thread !== null);
+  }
+
+  async thread(id: string): Promise<Thread | null> {
+    if (!/^[0-9a-f-]{36}$/.test(id)) return null;
+    return readJson<Thread>(this.file("threads", `${id}.json`));
+  }
+
+  async saveThread(thread: Thread): Promise<void> {
+    await writeJson(this.file("threads", `${thread.id}.json`), thread);
+  }
+
+  private file(...parts: string[]): string {
+    return path.join(this.dir, ...parts);
+  }
+}
+
+async function readJson<T>(file: string): Promise<T | null> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as T;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+/** Write to a temp file and rename it into place, so a crash never leaves half a file. */
+async function writeJson(file: string, data: unknown): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  await writeFile(tmp, JSON.stringify(data, null, 2));
+  await rename(tmp, file);
+}
