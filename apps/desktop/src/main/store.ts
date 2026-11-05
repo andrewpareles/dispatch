@@ -7,6 +7,18 @@ export interface StoredProject {
   id: string;
   name: string;
   path: string;
+  /** Set while removed from the app. Its chats are kept, and come back if it's added again. */
+  removedAt?: number;
+}
+
+/** Sidebar organization: manual order of each list, and purple dots. */
+export interface Layout {
+  projects: string[];
+  /** Project id -> worktree paths. */
+  worktrees: Record<string, string[]>;
+  /** Worktree path -> thread ids. */
+  chats: Record<string, string[]>;
+  dots: string[];
 }
 
 /** Plain JSON on disk: `projects.json`, plus one file per thread in `threads/`. */
@@ -54,6 +66,15 @@ export class Store {
   async deleteThread(id: string): Promise<void> {
     if (!/^[0-9a-f-]{36}$/.test(id)) return;
     await rm(this.file("threads", `${id}.json`), { force: true });
+  }
+
+  async layout(): Promise<Layout> {
+    const saved = await readJson<Partial<Layout>>(this.file("sidebar.json"));
+    return { projects: [], worktrees: {}, chats: {}, dots: [], ...saved };
+  }
+
+  async saveLayout(layout: Layout): Promise<void> {
+    await writeJson(this.file("sidebar.json"), layout);
   }
 
   private file(...parts: string[]): string {

@@ -1,5 +1,5 @@
 import { ArrowUp, LoaderCircle } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 interface ComposerProps {
   placeholder: string;
@@ -7,12 +7,23 @@ interface ComposerProps {
   onSubmit(text: string): Promise<void>;
   busy?: boolean;
   canSubmit?: boolean;
+  initialText?: string;
+  /** Sends `initialText` as soon as the composer mounts. */
+  autoSubmit?: boolean;
   /** Controls shown next to the send button, e.g. project and worktree pickers. */
   children?: ReactNode;
 }
 
-export function Composer({ placeholder, onSubmit, busy = false, canSubmit = true, children }: ComposerProps) {
-  const [text, setText] = useState("");
+export function Composer({
+  placeholder,
+  onSubmit,
+  busy = false,
+  canSubmit = true,
+  initialText = "",
+  autoSubmit = false,
+  children,
+}: ComposerProps) {
+  const [text, setText] = useState(initialText);
   const input = useRef<HTMLTextAreaElement>(null);
   const ready = canSubmit && !busy && text.trim().length > 0;
 
@@ -33,6 +44,15 @@ export function Composer({ placeholder, onSubmit, busy = false, canSubmit = true
       // keep the text so nothing is lost
     }
   }
+
+  // On mount only. The ref stops StrictMode's second effect run from sending it again.
+  const autoSubmitted = useRef(false);
+  useEffect(() => {
+    if (autoSubmit && !autoSubmitted.current) {
+      autoSubmitted.current = true;
+      void submit();
+    }
+  }, []);
 
   return (
     <form

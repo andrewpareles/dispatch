@@ -1,10 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, type MessageBoxOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, type MessageBoxOptions, type WebContents } from "electron";
 import { randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AppState, CreateThreadInput, Project, Thread, ThreadMenuAction, Worktree } from "../shared/types";
-import { createWorktree, listWorktrees, mainWorktreePath } from "./git";
+import type { AppState, CreateThreadInput, Project, SortableKind, Thread, Worktree } from "../shared/types";
+import { createWorktree, deleteWorktree, listWorktrees, mainWorktreePath } from "./git";
+import { arrange, sameList, serialized } from "./layout";
+import { projectStatus } from "./status";
 import { Store } from "./store";
 import { suggestProjects } from "./suggestions";
 
@@ -23,27 +25,69 @@ async function dataDir(): Promise<string> {
   return envPaths("efficient-worktrees", { suffix: "" }).data;
 }
 
-async function loadState(): Promise<AppState> {
-  const [stored, threads] = await Promise.all([store.projects(), store.threads()]);
-  threads.sort((a, b) => b.updatedAt - a.updatedAt);
-  const lastActive = (w: Worktree) => threads.find((t) => t.worktreePath === w.path)?.updatedAt ?? 0;
+/** Worktrees as git lists them, plus any a chat still points at after git forgot them. */
+async function projectWorktrees(project: { id: string; path: string }, threads: Thread[]): Promise<Worktree[]> {
+  const worktrees = await listWorktrees(project.path).catch(() => [] as Worktree[]);
+  for (const t of threads) {
+    if (t.projectId === project.id && !worktrees.some((w) => w.path === t.worktreePath)) {
+      worktrees.push({ path: t.worktreePath, label: t.worktreeLabel, branch: null, isMain: false });
+    }
+  }
+  return worktrees;
+}
 
-  const projects = await Promise.all(
-    stored.map(async (project): Promise<Project> => {
-      const worktrees = await listWorktrees(project.path).catch(() => [] as Worktree[]);
-      // A thread stays visible even if git no longer knows its worktree.
-      for (const t of threads) {
-        if (t.projectId === project.id && !worktrees.some((w) => w.path === t.worktreePath)) {
-          worktrees.push({ path: t.worktreePath, label: t.worktreeLabel, isMain: false });
-        }
+/**
+ * Everything in sidebar order. Lists keep the order the user dragged them into; anything
+ * new goes on top and that position is saved, so it stays put afterwards.
+ */
+function loadState(): Promise<AppState> {
+  return serialized(async () => {
+    const [allProjects, allThreads, layout] = await Promise.all([store.projects(), store.threads(), store.layout()]);
+    // Removed projects stay on file, chats and all, in case they're added again.
+    const stored = allProjects.filter((p) => !p.removedAt);
+    const shown = new Set(stored.map((p) => p.id));
+    const threads = allThreads.filter((t) => shown.has(t.projectId));
+    let changed = false;
+    const keep = (saved: string[] | undefined, order: string[]) => {
+      if (!sameList(saved, order)) changed = true;
+      return order;
+    };
+
+    // Newly added projects are at the end of projects.json, so reverse to put the newest first.
+    const ordered = arrange([...stored].reverse(), (p) => p.id, layout.projects);
+    layout.projects = keep(layout.projects, ordered.order);
+
+    const projects = await Promise.all(
+      ordered.items.map(async (project): Promise<Project> => {
+        const worktrees = await projectWorktrees(project, threads);
+        worktrees.sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.label.localeCompare(b.label));
+        const arranged = arrange(worktrees, (w) => w.path, layout.worktrees[project.id]);
+        layout.worktrees[project.id] = keep(layout.worktrees[project.id], arranged.order);
+        return { ...project, worktrees: arranged.items };
+      }),
+    );
+
+    // Chats per worktree, newest first for ones not placed yet.
+    const byWorktree = new Map<string, Thread[]>();
+    for (const t of [...threads].sort((a, b) => b.createdAt - a.createdAt)) {
+      byWorktree.set(t.worktreePath, [...(byWorktree.get(t.worktreePath) ?? []), t]);
+    }
+    const orderedThreads: Thread[] = [];
+    for (const [worktreePath, list] of byWorktree) {
+      const arranged = arrange(list, (t) => t.id, layout.chats[worktreePath]);
+      layout.chats[worktreePath] = keep(layout.chats[worktreePath], arranged.order);
+      orderedThreads.push(...arranged.items);
+    }
+    for (const worktreePath of Object.keys(layout.chats)) {
+      if (!byWorktree.has(worktreePath)) {
+        delete layout.chats[worktreePath];
+        changed = true;
       }
-      worktrees.sort(
-        (a, b) => Number(b.isMain) - Number(a.isMain) || lastActive(b) - lastActive(a) || a.label.localeCompare(b.label),
-      );
-      return { ...project, worktrees };
-    }),
-  );
-  return { projects, threads };
+    }
+
+    if (changed) await store.saveLayout(layout);
+    return { projects, threads: orderedThreads, dots: layout.dots };
+  });
 }
 
 /** e.g. "Fix the login bug" -> "fix-the-login-bug-3f9a". */
@@ -65,10 +109,20 @@ async function requireThread(id: unknown): Promise<Thread> {
   return thread;
 }
 
+/** A message box on the window that asked, if it's still open. */
+function messageBox(sender: WebContents, options: MessageBoxOptions) {
+  const win = BrowserWindow.fromWebContents(sender);
+  return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
+}
+
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+
 function registerIpc(): void {
   ipcMain.handle("state:get", () => loadState());
 
-  ipcMain.handle("project:suggest", async () => suggestProjects((await store.projects()).map((p) => p.path)));
+  ipcMain.handle("project:suggest", async () =>
+    suggestProjects((await store.projects()).filter((p) => !p.removedAt).map((p) => p.path)),
+  );
 
   ipcMain.handle("project:add", async (event, dir?: unknown) => {
     let folder = typeof dir === "string" ? dir : null;
@@ -86,8 +140,55 @@ function registerIpc(): void {
     if (!project) {
       project = { id: randomUUID(), name: path.basename(root), path: root };
       await store.saveProjects([...projects, project]);
+    } else if (project.removedAt) {
+      delete project.removedAt;
+      await store.saveProjects(projects);
     }
     return { state: await loadState(), projectId: project.id };
+  });
+
+  ipcMain.handle("project:remove", async (_event, projectId: unknown) => {
+    const projects = await store.projects();
+    const project = projects.find((p) => p.id === projectId);
+    if (!project) throw new Error("Project not found.");
+    project.removedAt = Date.now();
+    await store.saveProjects(projects);
+    return loadState();
+  });
+
+  ipcMain.handle("worktree:delete", async (event, projectId: unknown, worktreePath: unknown) => {
+    const project = (await store.projects()).find((p) => p.id === projectId);
+    if (!project) throw new Error("Project not found.");
+    const worktree = (await listWorktrees(project.path)).find((w) => w.path === worktreePath);
+    if (worktree?.isMain) throw new Error("The main worktree can't be deleted.");
+    const chats = (await store.threads()).filter((t) => t.projectId === project.id && t.worktreePath === worktreePath);
+    if (!worktree && chats.length === 0) throw new Error("Worktree not found.");
+
+    const label = worktree?.label ?? chats[0].worktreeLabel;
+    const parts: string[] = [];
+    if (worktree) parts.push("its folder");
+    if (worktree?.branch) parts.push(`the ${worktree.branch} branch`);
+    if (chats.length > 0) parts.push(chats.length === 1 ? "its chat" : `its ${chats.length} chats`);
+    const { response } = await messageBox(event.sender, {
+      type: "warning",
+      message: `Delete “${label}”?`,
+      detail: `This deletes ${list.format(parts)}. This is irreversible.`,
+      buttons: ["Delete", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) return { state: await loadState(), deleted: false };
+
+    if (worktree) {
+      await deleteWorktree(project.path, worktree).catch((err: Error) =>
+        messageBox(event.sender, { type: "error", message: `Couldn’t delete “${label}”`, detail: err.message }),
+      );
+    }
+    // The chats go with the folder; if it's still there, they stay.
+    const remaining = await listWorktrees(project.path).catch(() => null);
+    const deleted = remaining !== null && !remaining.some((w) => w.path === worktreePath);
+    if (deleted) await Promise.all(chats.map((t) => store.deleteThread(t.id)));
+    return { state: await loadState(), deleted };
   });
 
   ipcMain.handle("thread:create", async (_event, input: CreateThreadInput) => {
@@ -97,7 +198,8 @@ function registerIpc(): void {
 
     let worktree: Worktree | undefined;
     if (input.worktreePath === null) {
-      worktree = await createWorktree(project.path, branchName(text));
+      const name = typeof input.worktreeName === "string" && input.worktreeName.trim() ? input.worktreeName : text;
+      worktree = await createWorktree(project.path, branchName(name));
     } else {
       worktree = (await listWorktrees(project.path)).find((w) => w.path === input.worktreePath);
       if (!worktree) throw new Error("Worktree not found.");
@@ -147,30 +249,46 @@ function registerIpc(): void {
 
   ipcMain.handle("thread:delete", async (event, threadId: string) => {
     const thread = await requireThread(threadId);
-    const win = BrowserWindow.fromWebContents(event.sender);
-    const options: MessageBoxOptions = {
+    const { response } = await messageBox(event.sender, {
       type: "warning",
       message: `Delete “${thread.title}”?`,
       detail: "This can’t be undone.",
       buttons: ["Delete", "Cancel"],
       defaultId: 1,
       cancelId: 1,
-    };
-    const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+    });
     if (response !== 0) return { state: await loadState(), deleted: false };
     await store.deleteThread(thread.id);
     return { state: await loadState(), deleted: true };
   });
 
-  // Native context menu; the choice goes back to the page, which handles it.
-  ipcMain.handle("thread:menu", (event, threadId: string) => {
-    const choose = (action: ThreadMenuAction) => () => event.sender.send("thread:menu-action", threadId, action);
-    Menu.buildFromTemplate([
-      { label: "Rename", click: choose("rename") },
-      { label: "Archive", click: choose("archive") },
-      { type: "separator" },
-      { label: "Delete…", click: choose("delete") },
-    ]).popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined });
+  ipcMain.handle("status:get", async (_event, projectId: string) => {
+    const project = (await store.projects()).find((p) => p.id === projectId);
+    if (!project) return {};
+    return projectStatus(project.path, await projectWorktrees(project, await store.threads()));
+  });
+
+  ipcMain.handle("layout:reorder", async (_event, kind: SortableKind, parent: string | null, ids: unknown) => {
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Invalid order.");
+    await serialized(async () => {
+      const layout = await store.layout();
+      if (kind === "project") layout.projects = ids;
+      else if (kind === "worktree" && parent) layout.worktrees[parent] = ids;
+      else if (kind === "chat" && parent) layout.chats[parent] = ids;
+      else throw new Error("Invalid list.");
+      await store.saveLayout(layout);
+    });
+    return loadState();
+  });
+
+  ipcMain.handle("layout:dot", async (_event, key: unknown, on: unknown) => {
+    if (typeof key !== "string" || !/^(project|worktree|chat):./.test(key)) throw new Error("Invalid item.");
+    await serialized(async () => {
+      const layout = await store.layout();
+      layout.dots = on ? [...new Set([...layout.dots, key])] : layout.dots.filter((d) => d !== key);
+      await store.saveLayout(layout);
+    });
+    return loadState();
   });
 }
 

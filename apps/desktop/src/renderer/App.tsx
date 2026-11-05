@@ -1,129 +1,211 @@
-import { useEffect, useRef, useState } from "react";
-import type { AppState, Suggestion, Thread, ThreadMenuAction } from "../shared/types";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import type { AppState, SortableKind, Suggestion, Thread, Worktree } from "../shared/types";
 import { api } from "./api";
+import { mergePrompt } from "./merge";
 import { NewChat } from "./NewChat";
+import { stateKey, useAppState, useStableCallbacks, useSuggestions, useUpdateState } from "./queries";
 import { SettingsModal } from "./SettingsModal";
 import { Sidebar } from "./Sidebar";
 import { projectTarget, type Target } from "./target";
 import { ThreadView } from "./ThreadView";
 
-/** Either the new-chat page (with the draft's project/worktree) or an existing thread. */
-export type View = { kind: "new"; target: Target | null } | { kind: "thread"; threadId: string };
+/** Either the new-chat page (with the draft's project/worktree) or an existing chat. */
+export type View = { kind: "new"; target: Target | null; send?: Send } | { kind: "thread"; threadId: string };
+
+/** A message the new-chat page sends as soon as it opens. */
+interface Send {
+  /** Remounts the page for each one, so it starts fresh and goes out once. */
+  id: number;
+  text: string;
+  /** What the new worktree's branch is named after, instead of the message. */
+  worktreeName: string;
+}
 
 export function App() {
-  const [state, setState] = useState<AppState | null>(null);
-  const [view, setView] = useState<View>({ kind: "new", target: null });
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const state = useAppState();
+  const suggestions = useSuggestions();
+  const update = useUpdateState();
+  const client = useQueryClient();
+  const [chosenView, setView] = useState<View | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const onMenuAction = useRef<(threadId: string, action: ThreadMenuAction) => void>(() => {});
 
-  useEffect(() => {
-    void api.getState().then((loaded) => {
-      setState(loaded);
-      setView({ kind: "new", target: loaded.projects[0] ? projectTarget(loaded, loaded.projects[0].id) : null });
-    });
-    // Slower (reads other agents' history and asks git about each folder), so it arrives later.
-    api.suggestProjects().then(setSuggestions, () => {});
-    return api.onThreadMenu((threadId, action) => onMenuAction.current(threadId, action));
-  }, []);
+  // Until the user picks something, start on a new chat in the first project.
+  const view: View = chosenView ?? {
+    kind: "new",
+    target: state?.projects[0] ? projectTarget(state, state.projects[0].id) : null,
+  };
+  const thread = view.kind === "thread" ? state?.threads.find((t) => t.id === view.threadId) : undefined;
+  const send = view.kind === "new" ? view.send : undefined;
+  const startNew = (target: Target | null) => setView({ kind: "new", target });
+  const report = (err: unknown) => console.error(err);
+
+  // If an archived or deleted chat is open, go to a new chat in the same worktree.
+  const leave = (gone: Thread | undefined) =>
+    gone &&
+    setView((current) =>
+      current?.kind === "thread" && current.threadId === gone.id
+        ? { kind: "new", target: { projectId: gone.projectId, worktreePath: gone.worktreePath } }
+        : current,
+    );
+
+  /** Whether `current` shows something in the project (and in the worktree, if given). */
+  const showing = (current: View | null, projectId: string, worktreePath?: string) => {
+    const at =
+      current?.kind === "new" ? current.target : current?.kind === "thread" ? state?.threads.find((t) => t.id === current.threadId) : null;
+    return !!at && at.projectId === projectId && (worktreePath === undefined || at.worktreePath === worktreePath);
+  };
+
+  const actions = useStableCallbacks({
+    newChat: () => {
+      if (thread) startNew({ projectId: thread.projectId, worktreePath: thread.worktreePath });
+      else if (view.kind === "new" && view.target) startNew(view.target);
+      else startNew(state?.projects[0] ? projectTarget(state, state.projects[0].id) : null);
+    },
+    newWorktree: (projectId: string) => startNew({ projectId, worktreePath: null }),
+    startMerge: (projectId: string, worktrees: Worktree[]) =>
+      setView({
+        kind: "new",
+        target: { projectId, worktreePath: null },
+        send: { id: Date.now(), text: mergePrompt(worktrees, state?.threads ?? []), worktreeName: "merge" },
+      }),
+    newChatIn: (projectId: string, worktreePath: string) => startNew({ projectId, worktreePath }),
+    removeProject: (projectId: string) => {
+      update(
+        () => api.removeProject(projectId),
+        (s) => ({
+          ...s,
+          projects: s.projects.filter((p) => p.id !== projectId),
+          threads: s.threads.filter((t) => t.projectId !== projectId),
+        }),
+      )
+        .then(() => setView((current) => (showing(current, projectId) ? null : current)))
+        .catch(report);
+    },
+    deleteWorktree: (projectId: string, worktreePath: string) => {
+      api
+        .deleteWorktree(projectId, worktreePath)
+        .then(({ state: next, deleted }) => {
+          client.setQueryData(stateKey, next);
+          void client.invalidateQueries({ queryKey: ["status", projectId] });
+          if (!deleted) return;
+          setView((current) =>
+            showing(current, projectId, worktreePath) ? { kind: "new", target: projectTarget(next, projectId) } : current,
+          );
+        })
+        .catch(report);
+    },
+    openThread: (threadId: string) => setView({ kind: "thread", threadId }),
+    startRename: (threadId: string) => setRenamingId(threadId),
+    finishRename: (threadId: string, title: string | null) => {
+      setRenamingId(null);
+      if (!title) return;
+      update(
+        () => api.renameThread(threadId, title),
+        (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, title } : t)) }),
+      ).catch(report);
+    },
+    archive: (threadId: string) => {
+      const gone = state?.threads.find((t) => t.id === threadId);
+      update(() => api.archiveThread(threadId, true))
+        .then(() => leave(gone))
+        .catch(report);
+    },
+    remove: (threadId: string) => {
+      const gone = state?.threads.find((t) => t.id === threadId);
+      api
+        .deleteThread(threadId)
+        .then(({ state: next, deleted }) => {
+          client.setQueryData(stateKey, next);
+          if (deleted) leave(gone);
+        })
+        .catch(report);
+    },
+    toggleDot: (key: string) => {
+      const on = !state?.dots.includes(key);
+      update(
+        () => api.setDot(key, on),
+        (s) => ({ ...s, dots: on ? [...s.dots, key] : s.dots.filter((d) => d !== key) }),
+      ).catch(report);
+    },
+    reorder: (kind: SortableKind, parent: string | null, ids: string[]) =>
+      update(() => api.reorder(kind, parent, ids), (s) => reorderState(s, kind, parent, ids)).catch(report),
+    openSettings: () => setSettingsOpen(true),
+  });
 
   if (!state) return null;
 
-  const thread: Thread | undefined =
-    view.kind === "thread" ? state.threads.find((t) => t.id === view.threadId) : undefined;
-  const startNew = (target: Target | null) => setView({ kind: "new", target });
-
-  // New chat from the top of the sidebar: stay where the user is.
-  const newChat = () => {
-    if (thread) startNew({ projectId: thread.projectId, worktreePath: thread.worktreePath });
-    else if (view.kind === "new" && view.target) startNew(view.target);
-    else startNew(state.projects[0] ? projectTarget(state, state.projects[0].id) : null);
-  };
-
-  // Leaving an open chat that was archived or deleted: start a new one in the same worktree.
-  const leave = (gone: Thread | undefined) => {
-    if (gone && view.kind === "thread" && view.threadId === gone.id) {
-      startNew({ projectId: gone.projectId, worktreePath: gone.worktreePath });
-    }
-  };
-
-  const rename = async (threadId: string, title: string) => {
-    setRenamingId(null);
-    setState({ ...state, threads: state.threads.map((t) => (t.id === threadId ? { ...t, title } : t)) });
-    setState(await api.renameThread(threadId, title));
-  };
-  const archive = async (threadId: string, archived: boolean) => {
-    const target = state.threads.find((t) => t.id === threadId);
-    setState(await api.archiveThread(threadId, archived));
-    if (archived) leave(target);
-  };
-  const remove = async (threadId: string) => {
-    const target = state.threads.find((t) => t.id === threadId);
-    const { state: next, deleted } = await api.deleteThread(threadId);
-    setState(next);
-    if (deleted) leave(target);
-  };
-  const report = (err: unknown) => console.error(err);
-
-  onMenuAction.current = (threadId, action) => {
-    if (action === "rename") setRenamingId(threadId);
-    else if (action === "archive") archive(threadId, true).catch(report);
-    else remove(threadId).catch(report);
-  };
-
   return (
     <div className="app">
-      <Sidebar
-        state={state}
-        view={view}
-        renamingId={renamingId}
-        onNewChat={newChat}
-        onNewWorktree={(projectId) => startNew({ projectId, worktreePath: null })}
-        onNewChatIn={(projectId, worktreePath) => startNew({ projectId, worktreePath })}
-        onOpenThread={(threadId) => setView({ kind: "thread", threadId })}
-        onRenameStart={setRenamingId}
-        onRename={(threadId, title) => rename(threadId, title).catch(report)}
-        onRenameCancel={() => setRenamingId(null)}
-        onThreadMenu={(threadId) => api.showThreadMenu(threadId).catch(report)}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
+      <Sidebar state={state} view={view} renamingId={renamingId} actions={actions} />
       <main className="main">
         <div className="titlebar" />
         {thread ? (
           <ThreadView
             key={thread.id}
             thread={thread}
-            onSend={async (text) => setState(await api.sendMessage(thread.id, text))}
+            onSend={(text) => update(() => api.sendMessage(thread.id, text))}
           />
         ) : (
           <NewChat
+            key={send?.id}
             state={state}
             suggestions={suggestions}
             target={view.kind === "new" ? view.target : null}
-            onTargetChange={startNew}
+            initialText={send?.text}
+            autoSubmit={send !== undefined}
+            // Keeps a pending send, so picking another target doesn't reset the composer.
+            onTargetChange={(target) => setView({ kind: "new", target, send })}
             onAddProject={async (path) => {
               const { state: next, projectId } = await api.addProject(path);
-              setState(next);
-              setSuggestions((current) => current.filter((s) => !next.projects.some((p) => p.path === s.path)));
+              client.setQueryData(stateKey, next);
+              client.setQueryData<Suggestion[]>(["suggestions"], (current) =>
+                current?.filter((s) => !next.projects.some((p) => p.path === s.path)),
+              );
               if (projectId) startNew(projectTarget(next, projectId));
             }}
             onSubmit={async (target, text) => {
-              const { state: next, threadId } = await api.createThread({ ...target, text });
-              setState(next);
+              const { state: next, threadId } = await api.createThread({ ...target, text, worktreeName: send?.worktreeName });
+              client.setQueryData(stateKey, next);
+              void client.invalidateQueries({ queryKey: ["status", target.projectId] });
               setView({ kind: "thread", threadId });
             }}
           />
         )}
       </main>
-      {settingsOpen && (
-        <SettingsModal
-          state={state}
-          onClose={() => setSettingsOpen(false)}
-          onUnarchive={(threadId) => archive(threadId, false).catch(report)}
-          onDelete={(threadId) => remove(threadId).catch(report)}
-        />
-      )}
+      <SettingsModal
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        state={state}
+        onUnarchive={(threadId) => update(() => api.archiveThread(threadId, false)).catch(report)}
+        onDelete={actions.remove}
+      />
     </div>
   );
+}
+
+/** The state with one list in the new order, matching what the main process will save. */
+function reorderState(state: AppState, kind: SortableKind, parent: string | null, ids: string[]): AppState {
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  const byRank =
+    <T,>(key: (item: T) => string) =>
+    (a: T, b: T) =>
+      (rank.get(key(a)) ?? 0) - (rank.get(key(b)) ?? 0);
+
+  if (kind === "project") return { ...state, projects: [...state.projects].sort(byRank((p) => p.id)) };
+  if (kind === "worktree") {
+    return {
+      ...state,
+      projects: state.projects.map((p) =>
+        p.id === parent ? { ...p, worktrees: [...p.worktrees].sort(byRank((w) => w.path)) } : p,
+      ),
+    };
+  }
+  // Chats: reorder this worktree's chats within the positions they already occupy.
+  const slots = state.threads.flatMap((t, i) => (t.worktreePath === parent ? [i] : []));
+  const sorted = slots.map((i) => state.threads[i]).sort(byRank((t) => t.id));
+  const threads = [...state.threads];
+  slots.forEach((slot, k) => (threads[slot] = sorted[k]));
+  return { ...state, threads };
 }

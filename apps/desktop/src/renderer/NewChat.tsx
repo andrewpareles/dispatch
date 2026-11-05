@@ -1,4 +1,5 @@
-import { ChevronDown, Folder, FolderPlus, GitBranch } from "lucide-react";
+import { Check, ChevronDown, Folder, FolderPlus, GitBranch } from "lucide-react";
+import { Select } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import type { AppState, Suggestion } from "../shared/types";
 import { errorMessage } from "./api";
@@ -13,13 +14,25 @@ interface NewChatProps {
   state: AppState;
   suggestions: Suggestion[];
   target: Target | null;
+  /** A message to start with, sent right away if `autoSubmit`. */
+  initialText?: string;
+  autoSubmit?: boolean;
   onTargetChange(target: Target): void;
   /** Adds the repo at `path`, or asks for a folder. */
   onAddProject(path?: string): Promise<void>;
   onSubmit(target: Target, text: string): Promise<void>;
 }
 
-export function NewChat({ state, suggestions, target, onTargetChange, onAddProject, onSubmit }: NewChatProps) {
+export function NewChat({
+  state,
+  suggestions,
+  target,
+  initialText,
+  autoSubmit,
+  onTargetChange,
+  onAddProject,
+  onSubmit,
+}: NewChatProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const project = state.projects.find((p) => p.id === target?.projectId);
@@ -40,20 +53,10 @@ export function NewChat({ state, suggestions, target, onTargetChange, onAddProje
     else if (value.startsWith(SUGGESTED)) addProject(value.slice(SUGGESTED.length));
     else onTargetChange(projectTarget(state, value));
   };
-  const addOptions = (
-    <>
-      <option value={CHOOSE_FOLDER}>Choose folder…</option>
-      {suggestions.length > 0 && (
-        <optgroup label="Suggested">
-          {suggestions.map((s) => (
-            <option key={s.path} value={SUGGESTED + s.path}>
-              {s.label}
-            </option>
-          ))}
-        </optgroup>
-      )}
-    </>
-  );
+  const addOptions = [{ value: CHOOSE_FOLDER, label: "Choose folder…" }];
+  const suggested = [
+    { label: "Suggested", options: suggestions.map((s) => ({ value: SUGGESTED + s.path, label: s.label })) },
+  ];
 
   return (
     <div className="new-chat">
@@ -62,6 +65,8 @@ export function NewChat({ state, suggestions, target, onTargetChange, onAddProje
           placeholder="Describe a task"
           busy={busy}
           canSubmit={target !== null}
+          initialText={initialText}
+          autoSubmit={autoSubmit}
           onSubmit={async (text) => {
             if (!target) return;
             setBusy(true);
@@ -73,21 +78,24 @@ export function NewChat({ state, suggestions, target, onTargetChange, onAddProje
           }}
         >
           {project ? (
-            <Picker label="Project" icon={<Folder size={14} />} display={project.name} value={project.id} onChange={pickProject}>
-              {state.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-              {addOptions}
-            </Picker>
+            <Picker
+              label="Project"
+              icon={<Folder size={14} />}
+              value={project.id}
+              options={[...state.projects.map((p) => ({ value: p.id, label: p.name })), ...addOptions]}
+              groups={suggested}
+              onChange={pickProject}
+            />
           ) : suggestions.length > 0 ? (
-            <Picker label="Project" icon={<FolderPlus size={14} />} display="Add project" value="" onChange={pickProject}>
-              <option value="" disabled hidden>
-                Add project
-              </option>
-              {addOptions}
-            </Picker>
+            <Picker
+              label="Project"
+              icon={<FolderPlus size={14} />}
+              value=""
+              placeholder="Add project"
+              options={addOptions}
+              groups={suggested}
+              onChange={pickProject}
+            />
           ) : (
             <button type="button" className="pill" onClick={() => addProject()}>
               <FolderPlus size={14} />
@@ -98,19 +106,15 @@ export function NewChat({ state, suggestions, target, onTargetChange, onAddProje
             <Picker
               label="Worktree"
               icon={<GitBranch size={14} />}
-              display={project.worktrees.find((w) => w.path === target?.worktreePath)?.label ?? "New worktree"}
               value={target?.worktreePath ?? NEW_WORKTREE}
+              options={[
+                ...project.worktrees.map((w) => ({ value: w.path, label: w.label })),
+                { value: NEW_WORKTREE, label: "New worktree" },
+              ]}
               onChange={(value) =>
                 onTargetChange({ projectId: project.id, worktreePath: value === NEW_WORKTREE ? null : value })
               }
-            >
-              {project.worktrees.map((w) => (
-                <option key={w.path} value={w.path}>
-                  {w.label}
-                </option>
-              ))}
-              <option value={NEW_WORKTREE}>New worktree</option>
-            </Picker>
+            />
           )}
         </Composer>
         {error && <p className="error">{error}</p>}
@@ -119,25 +123,64 @@ export function NewChat({ state, suggestions, target, onTargetChange, onAddProje
   );
 }
 
+interface Option {
+  value: string;
+  label: string;
+}
+
 interface PickerProps {
   label: string;
   icon: ReactNode;
-  display: string;
   value: string;
+  placeholder?: string;
+  options: Option[];
+  groups?: { label: string; options: Option[] }[];
   onChange(value: string): void;
-  children: ReactNode;
 }
 
-/** A pill showing the current choice; a transparent native <select> on top opens the menu. */
-function Picker({ label, icon, display, value, onChange, children }: PickerProps) {
+function Picker({ label, icon, value, placeholder, options, groups = [], onChange }: PickerProps) {
   return (
-    <span className="pill">
-      {icon}
-      <span className="pill-label">{display}</span>
-      <ChevronDown size={12} />
-      <select className="pill-select" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-        {children}
-      </select>
-    </span>
+    <Select.Root value={value} onValueChange={onChange}>
+      <Select.Trigger className="pill" aria-label={label}>
+        {icon}
+        <span className="pill-label">
+          <Select.Value placeholder={placeholder} />
+        </span>
+        <Select.Icon>
+          <ChevronDown size={12} />
+        </Select.Icon>
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Content className="menu select-menu" position="popper" side="bottom" align="start" sideOffset={6}>
+          <Select.Viewport>
+            {options.map((o) => (
+              <PickerItem key={o.value} {...o} />
+            ))}
+            {groups
+              .filter((g) => g.options.length > 0)
+              .map((g) => (
+                <Select.Group key={g.label}>
+                  <Select.Separator className="menu-separator" />
+                  <Select.Label className="menu-label">{g.label}</Select.Label>
+                  {g.options.map((o) => (
+                    <PickerItem key={o.value} {...o} />
+                  ))}
+                </Select.Group>
+              ))}
+          </Select.Viewport>
+        </Select.Content>
+      </Select.Portal>
+    </Select.Root>
+  );
+}
+
+function PickerItem({ value, label }: Option) {
+  return (
+    <Select.Item value={value} className="menu-item">
+      <Select.ItemText>{label}</Select.ItemText>
+      <Select.ItemIndicator className="menu-check">
+        <Check size={12} />
+      </Select.ItemIndicator>
+    </Select.Item>
   );
 }

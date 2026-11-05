@@ -27,11 +27,10 @@ export async function listWorktrees(repo: string): Promise<Worktree[]> {
   return records
     .map((r, i) => ({ r, isMain: i === 0 }))
     .filter(({ r }) => !("bare" in r) && !("prunable" in r))
-    .map(({ r, isMain }) => ({
-      path: r.worktree,
-      label: r.branch?.replace(/^refs\/heads\//, "") ?? path.basename(r.worktree),
-      isMain,
-    }));
+    .map(({ r, isMain }) => {
+      const branch = r.branch?.replace(/^refs\/heads\//, "") ?? null;
+      return { path: r.worktree, label: branch ?? path.basename(r.worktree), branch, isMain };
+    });
 }
 
 /** The main worktree of the repository containing `dir`. */
@@ -47,13 +46,23 @@ export async function mainWorktreePath(dir: string): Promise<string> {
   return main.path;
 }
 
+/** Delete a worktree's folder, uncommitted changes and all, then its branch. */
+export async function deleteWorktree(repo: string, worktree: Worktree): Promise<void> {
+  try {
+    await exec("git", ["worktree", "remove", "--force", worktree.path], { cwd: repo });
+    if (worktree.branch) await exec("git", ["branch", "-D", worktree.branch], { cwd: repo });
+  } catch (err) {
+    throw new Error((err as { stderr?: string }).stderr?.trim() || (err as Error).message);
+  }
+}
+
 /** Make a new worktree on a new branch with the copy-on-write tool from packages/cow-worktree. */
 export async function createWorktree(repo: string, branch: string): Promise<Worktree> {
   try {
     const { stdout } = await exec("python3", [COW_WORKTREE, branch], { cwd: repo, maxBuffer: 16 * 1024 * 1024 });
     const dest = stdout.trim().split("\n").pop();
     if (!dest) throw new Error("cow_worktree didn't print the new worktree's path.");
-    return { path: dest, label: branch, isMain: false };
+    return { path: dest, label: branch, branch, isMain: false };
   } catch (err) {
     const stderr = (err as { stderr?: string }).stderr?.trim();
     throw new Error(stderr ? stderr.replace(/^cow_worktree: /gm, "") : (err as Error).message);

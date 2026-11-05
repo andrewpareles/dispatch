@@ -13,6 +13,13 @@
   --accent: #0f766e;
   --on-accent: #ffffff;
   --danger: #b42318;
+  --dot: #8b5cf6;
+  --added: #1a7f37;
+  --removed: #cf222e;
+  --pr: #b45309;
+  --merged: #1a7f37;
+  --tooltip: #262422;
+  --on-tooltip: #f4f2ee;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
   line-height: 1.45;
@@ -33,6 +40,13 @@
     --accent: #2dd4bf;
     --on-accent: #06302a;
     --danger: #f97066;
+    --dot: #a78bfa;
+    --added: #3fb950;
+    --removed: #f85149;
+    --pr: #d29922;
+    --merged: #3fb950;
+    --tooltip: #3a3835;
+    --on-tooltip: #f4f2ee;
   }
 }
 
@@ -109,8 +123,18 @@ button {
   padding: 0 8px 16px;
 }
 
-.project + .project {
+.tree > .group + .group {
   margin-top: 8px;
+}
+
+/* Lifted while being dragged. */
+.group.dragging,
+.row.dragging {
+  position: relative;
+  z-index: 2;
+  border-radius: 8px;
+  background: var(--sidebar);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.14);
 }
 
 .row {
@@ -142,14 +166,6 @@ button {
   text-align: left;
 }
 
-.depth-1 .row-main {
-  padding-left: 20px;
-}
-
-.depth-2 .row-main {
-  padding-left: 58px;
-}
-
 .chevron {
   display: inline-flex;
   flex: none;
@@ -170,7 +186,10 @@ button {
   color: var(--muted);
 }
 
+/* Doesn't grow, so the indicators follow the text; shrinks with an ellipsis before they do. */
 .label {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -180,27 +199,100 @@ button {
   font-weight: 600;
 }
 
-.row-action {
-  display: none;
+.dot {
   flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dot);
+}
+
+/*
+ * Hover buttons, ending with the purple dot toggle and "+" or "…". Their box keeps its
+ * space while hidden, so the label and indicators never move, and right-aligned the dot
+ * and "+"/"…" line up across rows.
+ */
+.row-buttons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  margin-right: 3px;
+  visibility: hidden;
+}
+
+.row:hover .row-buttons,
+.row:focus-within .row-buttons,
+/* aria-expanded, not data-state: the tooltip on a menu button overwrites its data-state. */
+.row-buttons:has([aria-expanded="true"]) {
+  visibility: visible;
+}
+
+.row-button {
+  display: grid;
   place-items: center;
   width: 22px;
   height: 22px;
-  margin-right: 4px;
+  padding: 0; /* buttons' default side padding pushes an icon this wide off center */
   border: 0;
   border-radius: 5px;
   background: none;
   color: var(--muted);
 }
 
-.row:hover .row-action,
-.row-action:focus-visible {
-  display: grid;
-}
-
-.row-action:hover {
+.row-button:hover,
+.row-button[aria-expanded="true"] {
   background: var(--selected);
   color: var(--text);
+}
+
+/* Lucide's merge icon points up; turned, its two branches join and head right. */
+.merge-icon {
+  transform: rotate(90deg);
+}
+
+.dot-on {
+  color: var(--dot);
+  fill: var(--dot);
+}
+
+/* Status: uncommitted line counts and merge state. */
+.indicators {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: 2px;
+  color: var(--faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.diff .added {
+  color: var(--added);
+}
+
+.diff .removed {
+  color: var(--removed);
+}
+
+.merge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.merge.pr-open {
+  color: var(--pr);
+}
+
+.merge.merged {
+  color: var(--merged);
 }
 
 .row-input {
@@ -222,27 +314,99 @@ button {
   padding: 8px;
 }
 
-/* Settings */
+/* Menus, tooltips (Radix) */
+
+.menu {
+  z-index: 50;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--input);
+  color: var(--text);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.16);
+  font-size: 13px;
+}
+
+.select-menu {
+  min-width: var(--radix-select-trigger-width);
+  max-height: var(--radix-select-content-available-height);
+}
+
+.menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 28px 0 10px;
+  border-radius: 6px;
+  outline: none;
+  user-select: none;
+}
+
+.menu-item[data-highlighted] {
+  background: var(--selected);
+}
+
+.menu-item.danger {
+  color: var(--danger);
+}
+
+.menu-check {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.menu-label {
+  padding: 6px 10px 2px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.tooltip {
+  z-index: 60;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--tooltip);
+  color: var(--on-tooltip);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+/* Settings (Radix Dialog) */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(0 0 0 / 0.32);
+}
 
 .modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
   width: min(560px, calc(100vw - 48px));
   max-height: min(640px, calc(100vh - 96px));
-  padding: 0;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 14px;
+  outline: none;
   background: var(--bg);
   color: var(--text);
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.24);
-}
-
-.modal[open] {
-  display: flex;
-  flex-direction: column;
-}
-
-.modal::backdrop {
-  background: rgb(0 0 0 / 0.32);
+  transform: translate(-50%, -50%);
 }
 
 .modal-header {
@@ -253,7 +417,7 @@ button {
   padding: 14px 14px 4px 20px;
 }
 
-.modal-header h2 {
+.modal-title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -315,6 +479,7 @@ button {
   place-items: center;
   width: 26px;
   height: 26px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -408,14 +573,10 @@ button {
   color: var(--muted);
 }
 
-.pill:hover {
+.pill:hover,
+.pill[data-state="open"] {
   background: var(--hover);
   color: var(--text);
-}
-
-.pill:has(.pill-select:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
 }
 
 .pill svg {
@@ -428,19 +589,13 @@ button {
   text-overflow: ellipsis;
 }
 
-.pill-select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-}
-
 .send {
   display: grid;
   flex: none;
   place-items: center;
   width: 30px;
   height: 30px;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   background: var(--accent);
