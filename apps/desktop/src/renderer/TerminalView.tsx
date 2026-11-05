@@ -8,9 +8,8 @@ import { api } from "./api";
  * A worktree's shell. It runs in the main process and keeps running when this view is
  * closed; the view draws it and sends it keystrokes.
  */
-export function TerminalView({ cwd, active }: { cwd: string; active: boolean }) {
+export function TerminalView({ cwd }: { cwd: string }) {
   const host = useRef<HTMLDivElement>(null);
-  const terminal = useRef<Terminal | null>(null);
 
   useEffect(() => {
     const el = host.current!;
@@ -32,7 +31,6 @@ export function TerminalView({ cwd, active }: { cwd: string; active: boolean }) 
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
-    terminal.current = term;
 
     const resize = () => {
       if (!el.offsetParent) return; // hidden: nothing to measure
@@ -73,13 +71,8 @@ export function TerminalView({ cwd, active }: { cwd: string; active: boolean }) 
       offData();
       offExit();
       term.dispose();
-      terminal.current = null;
     };
   }, [cwd]);
-
-  useEffect(() => {
-    if (active) terminal.current?.focus();
-  }, [active]);
 
   return <div className="terminal-view" ref={host} />;
 }

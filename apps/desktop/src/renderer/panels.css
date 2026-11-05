@@ -1,5 +1,45 @@
-/* The chat beside the terminal and browser panel. */
+/* The bar over the chat and its panes: the chat's name, and the pane toggles. */
+.main-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px 0 24px;
+  border-bottom: 1px solid var(--border);
+  -webkit-app-region: drag;
+}
 
+/* As tall as the sidebar's strip with the traffic lights, so the two line up. */
+[data-platform="darwin"] .main-header {
+  height: 48px;
+}
+
+.main-header-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.panel-toggles {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+
+.icon-button.on {
+  background: var(--selected);
+  color: var(--text);
+}
+
+/* The chat beside the terminal and browser panes. */
 .main-split {
   flex: 1;
   min-height: 0;
@@ -11,93 +51,70 @@
   min-width: 0;
 }
 
+.side-split {
+  height: 100%;
+}
+
 .split-handle {
   position: relative;
   width: 1px;
   background: var(--border);
 }
 
-/* Easier to grab than the 1px line. */
-.split-handle::after {
+.split-handle-row {
+  position: relative;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Easier to grab than the 1px lines. */
+.split-handle::after,
+.split-handle-row::after {
   position: absolute;
   inset: 0 -4px;
   content: "";
 }
 
-.panel-toggles {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  width: max-content;
-  height: 100%;
-  margin-left: auto;
-  padding-right: 12px;
-  -webkit-app-region: no-drag;
+.split-handle-row::after {
+  inset: -4px 0;
 }
 
-.icon-button.on {
-  background: var(--selected);
-  color: var(--text);
-}
-
-.side-panel {
+.pane {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-width: 0;
 }
 
-.side-panel-bar {
+.pane-header {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  height: 36px;
-  padding: 0 6px 0 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.side-panel-tabs {
-  display: flex;
-  flex: 1;
-  gap: 2px;
-}
-
-.side-panel-tab {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
+  height: 36px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-size: 12px;
 }
 
-.side-panel-tab:hover {
-  background: var(--hover);
-}
-
-.side-panel-tab[data-state="active"] {
-  background: var(--selected);
+.pane-title {
   color: var(--text);
+  font-weight: 500;
 }
 
-.side-panel-content {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
+.pane-detail {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-/* Kept mounted so the shell's view and the page survive switching tabs. */
-.side-panel-content[data-state="inactive"] {
-  display: none;
+.pane-close {
+  margin-left: auto;
 }
 
-.side-panel-content > .empty {
+.pane > .empty {
   margin: 16px;
 }
 
@@ -111,6 +128,11 @@
   height: 100%;
 }
 
+/* xterm's stylesheet makes this black, which shows in the strip under the last whole line. */
+.terminal-view .xterm .xterm-viewport {
+  background-color: var(--bg);
+}
+
 .browser-view {
   display: flex;
   flex: 1;
@@ -119,19 +141,15 @@
 }
 
 .browser-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
   gap: 2px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
+  padding-left: 6px;
 }
 
 .browser-address {
   flex: 1;
   min-width: 0;
   height: 26px;
-  margin-left: 4px;
+  margin: 0 4px;
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 13px;

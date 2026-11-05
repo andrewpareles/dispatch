@@ -17,8 +17,9 @@ import "./panels.css";
 
 // The chat view brings the AI SDK and the Markdown renderer, so it loads when a chat first opens.
 const ThreadView = lazy(() => import("./ThreadView").then((m) => ({ default: m.ThreadView })));
-// The terminal (xterm.js) and browser panel load when first opened.
-const SidePanel = lazy(() => import("./SidePanel").then((m) => ({ default: m.SidePanel })));
+// The terminal (xterm.js) and browser panes load when one is first opened.
+const TerminalPane = lazy(() => import("./Panes").then((m) => ({ default: m.TerminalPane })));
+const BrowserPane = lazy(() => import("./Panes").then((m) => ({ default: m.BrowserPane })));
 
 /** Either the new-chat page (with the draft's project/worktree) or an existing chat. */
 export type View = { kind: "new"; target: Target | null; send?: Send } | { kind: "thread"; threadId: string };
@@ -42,7 +43,9 @@ export function App() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** The terminal or browser beside the chat, or neither. */
-  const [panel, setPanel] = useState<PanelKind | null>(null);
+  /** The terminal and browser panes beside the chat, each open or closed on its own. */
+  const [panes, setPanes] = useState<Record<PanelKind, boolean>>({ terminal: false, browser: false });
+  const showPane = (kind: PanelKind, open = true) => setPanes((current) => ({ ...current, [kind]: open }));
 
   // Until the user picks something, start on a new chat in the first project.
   const view: View = chosenView ?? {
@@ -56,6 +59,7 @@ export function App() {
   const at = thread ?? (view.kind === "new" ? view.target : null);
   const atProject = state?.projects.find((p) => p.id === at?.projectId);
   const cwd = at?.worktreePath ?? atProject?.worktrees.find((w) => w.isMain)?.path ?? atProject?.path ?? null;
+  const worktreeLabel = atProject?.worktrees.find((w) => w.path === cwd)?.label ?? null;
   const report = (err: unknown) => console.error(err);
 
   // If an archived or deleted chat is open, go to a new chat in the same worktree.
@@ -146,7 +150,7 @@ export function App() {
     /** A command from a reply's ▶ button, in the shown chat's terminal. */
     runCommand: (command: string) => {
       if (!cwd) return;
-      setPanel("terminal");
+      showPane("terminal");
       void api.terminalRun(cwd, command).catch(report);
     },
   });
@@ -155,7 +159,7 @@ export function App() {
   useEffect(() => api.onStateChanged(() => void client.invalidateQueries({ queryKey: stateKey })), [client]);
 
   // The agent opened a page or ran a command in the terminal: show it.
-  useEffect(() => api.onShowPanel(setPanel), []);
+  useEffect(() => api.onShowPanel((kind) => showPane(kind)), []);
 
   // The open chat's replies are seen as they arrive.
   const openUnread = thread !== undefined && isUnread(thread);
@@ -174,23 +178,24 @@ export function App() {
     <div className="app">
       <Sidebar state={state} view={view} renamingId={renamingId} actions={actions} />
       <main className="main">
-        <div className="titlebar">
+        <header className="main-header">
+          <h1 className="main-header-title">{thread?.title ?? "New chat"}</h1>
           <div className="panel-toggles">
             {(["terminal", "browser"] as const).map((kind) => (
               <Tip key={kind} label={kind === "terminal" ? "Terminal" : "Browser"}>
                 <button
                   type="button"
-                  className={clsx("icon-button", panel === kind && "on")}
+                  className={clsx("icon-button", panes[kind] && "on")}
                   aria-label={kind === "terminal" ? "Terminal" : "Browser"}
-                  aria-pressed={panel === kind}
-                  onClick={() => setPanel((current) => (current === kind ? null : kind))}
+                  aria-pressed={panes[kind]}
+                  onClick={() => showPane(kind, !panes[kind])}
                 >
                   {kind === "terminal" ? <SquareTerminal size={15} /> : <Globe size={15} />}
                 </button>
               </Tip>
             ))}
           </div>
-        </div>
+        </header>
         <Group orientation="horizontal" className="main-split">
           <Panel id="chat" minSize="360px" className="main-pane">
             {thread ? (
@@ -246,18 +251,25 @@ export function App() {
               />
             )}
           </Panel>
-          {panel && (
+          {(panes.browser || panes.terminal) && (
             <>
               <Separator className="split-handle" />
               <Panel id="side" defaultSize="45%" minSize="300px">
                 <Suspense fallback={null}>
-                  <SidePanel
-                    tab={panel}
-                    onTabChange={setPanel}
-                    onClose={() => setPanel(null)}
-                    cwd={cwd}
-                    browserCovered={settingsOpen}
-                  />
+                  <Group orientation="vertical" className="side-split">
+                    {panes.browser && (
+                      <Panel id="browser" minSize="160px">
+                        {/* The page is a native view drawn over the app, so it hides while a dialog is open. */}
+                        <BrowserPane visible={!settingsOpen} onClose={() => showPane("browser", false)} />
+                      </Panel>
+                    )}
+                    {panes.browser && panes.terminal && <Separator className="split-handle-row" />}
+                    {panes.terminal && (
+                      <Panel id="terminal" minSize="120px">
+                        <TerminalPane cwd={cwd} worktree={worktreeLabel} onClose={() => showPane("terminal", false)} />
+                      </Panel>
+                    )}
+                  </Group>
                 </Suspense>
               </Panel>
             </>

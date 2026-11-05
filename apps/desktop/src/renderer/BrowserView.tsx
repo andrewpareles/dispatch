@@ -10,7 +10,7 @@ const blank = (url: string | undefined) => !url || url === "about:blank";
  * The browser panel's toolbar, and the box the page goes in: the page itself is a separate
  * web view the main process lays over that box, so it's told where the box is.
  */
-export function BrowserView({ visible }: { visible: boolean }) {
+export function BrowserView({ visible, closeButton }: { visible: boolean; closeButton?: ReactNode }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<BrowserState | null>(null);
   const [address, setAddress] = useState("");
@@ -52,7 +52,7 @@ export function BrowserView({ visible }: { visible: boolean }) {
   return (
     <div className="browser-view">
       <form
-        className="browser-bar"
+        className="pane-header browser-bar"
         onSubmit={(e) => {
           e.preventDefault();
           if (!address.trim()) return;
@@ -83,6 +83,7 @@ export function BrowserView({ visible }: { visible: boolean }) {
           onBlur={() => setEditing(false)}
           onChange={(e) => setAddress(e.target.value)}
         />
+        {closeButton}
       </form>
       <div className="browser-viewport" ref={viewport}>
         {blank(page?.url) && <p className="empty">Pages you or the agent open show here.</p>}
