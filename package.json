@@ -1,0 +1,21 @@
+{
+  "name": "efficient-worktrees",
+  "private": true,
+  "description": "Git worktrees made by copy-on-write cloning: a Python core, a demo website and a desktop app.",
+  "packageManager": "pnpm@9.12.3",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @efficient-worktrees/website dev",
+    "desktop": "pnpm --filter @efficient-worktrees/desktop start",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron"
+    ]
+  }
+}

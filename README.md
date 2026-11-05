@@ -1,0 +1,55 @@
+# Efficient Worktrees
+
+Git worktrees made by copy-on-write cloning your checkout instead of writing out every file.
+The new worktree comes with your `node_modules`, `.env` and build caches, in a fraction of the
+time and disk of `git worktree add`: on a 100k-file repo, 4.4 s and 95 MB instead of 12.2 s and 1.9 GB.
+
+| Path | What it is |
+|---|---|
+| [`packages/cow-worktree`](packages/cow-worktree) | The core, in Python: `create_worktree()`, the `cow-worktree` CLI, a Claude Code hook adapter, tests and benchmarks. Its [README](packages/cow-worktree/README.md) explains how it works and its caveats. |
+| [`apps/website`](apps/website) | Demo site (Vite, React, TypeScript) that replays measured benchmark runs as a race against `git worktree add`. |
+| [`apps/desktop`](apps/desktop) | Electron app. A placeholder for now. |
+
+## Setup
+
+You need Node 20.19+, pnpm 9 and Python 3.9+. The copy-on-write path needs macOS with APFS;
+elsewhere the tool falls back to a normal checkout.
+
+```bash
+pnpm install
+```
+
+## Commands
+
+Run these from the repo root:
+
+```bash
+pnpm dev        # website dev server
+pnpm desktop    # build and open the Electron app
+pnpm test       # the Python core's tests
+pnpm build      # build the website (apps/website/dist) and the desktop app
+pnpm typecheck
+```
+
+`pnpm --filter @efficient-worktrees/desktop smoke` loads the desktop app without showing a window.
+It checks that the preload bridge works, saves a screenshot to the temp dir, and exits non-zero on failure.
+
+## Updating the website's numbers
+
+The race on the website replays `apps/website/src/data/medium.json` and `large.json`. Both are
+written by the benchmark script. Regenerate them on a quiet machine, which takes about 15 minutes:
+
+```bash
+cd packages/cow-worktree
+python3 bench/make_repo.py /tmp/cow-bench/medium
+python3 bench/bench.py /tmp/cow-bench/medium --runs 3 --json ../../apps/website/src/data/medium.json
+python3 bench/make_repo.py /tmp/cow-bench/large --tracked 100000 --ignored 150000
+python3 bench/bench.py /tmp/cow-bench/large --runs 2 --json ../../apps/website/src/data/large.json
+rm -rf /tmp/cow-bench
+```
+
+## Layout notes
+
+- This is a pnpm workspace (`pnpm-workspace.yaml`) covering `apps/*` and `packages/*`.
+- `packages/cow-worktree/package.json` exists only so `pnpm test` runs the Python tests.
+- `.claude/launch.json` lets Claude Code start the website for previews.

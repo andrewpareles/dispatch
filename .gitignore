@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tsbuildinfo
+__pycache__/
+*.egg-info/
+.DS_Store
+*.log
+
+# Claude Code creates worktrees here in the main checkout
+.claude/worktrees/

@@ -1,0 +1,19 @@
+{
+  "name": "@efficient-worktrees/desktop",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Efficient Worktrees desktop app (placeholder).",
+  "type": "commonjs",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "pnpm run build && electron .",
+    "smoke": "pnpm run build && electron . --smoke-test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "electron": "^45.2.3",
+    "typescript": "^7.0.2"
+  }
+}
