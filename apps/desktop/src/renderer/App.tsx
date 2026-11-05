@@ -1,6 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { Globe, SquareTerminal } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import type { AppState, SortableKind, Suggestion, Thread, Worktree } from "../shared/types";
+import { Group, Panel, Separator } from "react-resizable-panels";
+import type { AppState, PanelKind, SortableKind, Suggestion, Thread, Worktree } from "../shared/types";
 import { isUnread } from "./activity";
 import { api } from "./api";
 import { mergePrompt } from "./merge";
@@ -9,9 +12,13 @@ import { stateKey, useAiSettings, useAppState, useStableCallbacks, useSuggestion
 import { SettingsModal } from "./SettingsModal";
 import { Sidebar } from "./Sidebar";
 import { projectTarget, type Target } from "./target";
+import { Tip } from "./Tip";
+import "./panels.css";
 
 // The chat view brings the AI SDK and the Markdown renderer, so it loads when a chat first opens.
 const ThreadView = lazy(() => import("./ThreadView").then((m) => ({ default: m.ThreadView })));
+// The terminal (xterm.js) and browser panel load when first opened.
+const SidePanel = lazy(() => import("./SidePanel").then((m) => ({ default: m.SidePanel })));
 
 /** Either the new-chat page (with the draft's project/worktree) or an existing chat. */
 export type View = { kind: "new"; target: Target | null; send?: Send } | { kind: "thread"; threadId: string };
@@ -34,6 +41,8 @@ export function App() {
   const [chosenView, setView] = useState<View | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** The terminal or browser beside the chat, or neither. */
+  const [panel, setPanel] = useState<PanelKind | null>(null);
 
   // Until the user picks something, start on a new chat in the first project.
   const view: View = chosenView ?? {
@@ -43,6 +52,10 @@ export function App() {
   const thread = view.kind === "thread" ? state?.threads.find((t) => t.id === view.threadId) : undefined;
   const send = view.kind === "new" ? view.send : undefined;
   const startNew = (target: Target | null) => setView({ kind: "new", target });
+  // The worktree of what's shown (a new worktree's project's main one): the terminal is its shell.
+  const at = thread ?? (view.kind === "new" ? view.target : null);
+  const atProject = state?.projects.find((p) => p.id === at?.projectId);
+  const cwd = at?.worktreePath ?? atProject?.worktrees.find((w) => w.isMain)?.path ?? atProject?.path ?? null;
   const report = (err: unknown) => console.error(err);
 
   // If an archived or deleted chat is open, go to a new chat in the same worktree.
@@ -136,10 +149,20 @@ export function App() {
     reorder: (kind: SortableKind, parent: string | null, ids: string[]) =>
       update(() => api.reorder(kind, parent, ids), (s) => reorderState(s, kind, parent, ids)).catch(report),
     openSettings: () => setSettingsOpen(true),
+    answerApproval: (id: string, allowed: boolean) => void api.answerApproval(id, allowed).catch(report),
+    /** A command from a reply's ▶ button, in the shown chat's terminal. */
+    runCommand: (command: string) => {
+      if (!cwd) return;
+      setPanel("terminal");
+      void api.terminalRun(cwd, command).catch(report);
+    },
   });
 
-  // A reply started, or ended and was saved: fetch the state again.
+  // A reply started or ended, or a tool call started or stopped waiting: fetch the state again.
   useEffect(() => api.onStateChanged(() => void client.invalidateQueries({ queryKey: stateKey })), [client]);
+
+  // The agent opened a page or ran a command in the terminal: show it.
+  useEffect(() => api.onShowPanel(setPanel), []);
 
   // The open chat's replies are seen as they arrive.
   const openUnread = thread !== undefined && isUnread(thread);
@@ -158,56 +181,95 @@ export function App() {
     <div className="app">
       <Sidebar state={state} view={view} renamingId={renamingId} actions={actions} />
       <main className="main">
-        <div className="titlebar" />
-        {thread ? (
-          <Suspense fallback={null}>
-            <ThreadView
-              key={thread.id}
-              thread={thread}
-              onSend={(text) => update(() => api.sendMessage(thread.id, text))}
-              onModelChange={(model) =>
-                update(
-                  () => api.setThreadModel(thread.id, model),
-                  (s) => ({ ...s, threads: s.threads.map((t) => (t.id === thread.id ? { ...t, model } : t)) }),
-                ).catch(report)
-              }
-              onOpenSettings={actions.openSettings}
-            />
-          </Suspense>
-        ) : (
-          <NewChat
-            key={send?.id}
-            state={state}
-            suggestions={suggestions}
-            target={view.kind === "new" ? view.target : null}
-            initialText={send?.text}
-            autoSubmit={send !== undefined}
-            // Keeps a pending send, so picking another target doesn't reset the composer.
-            onTargetChange={(target) => setView({ kind: "new", target, send })}
-            onAddProject={async (path) => {
-              const { state: next, projectId } = await api.addProject(path);
-              client.setQueryData(stateKey, next);
-              client.setQueryData<Suggestion[]>(["suggestions"], (current) =>
-                current?.filter((s) => !next.projects.some((p) => p.path === s.path)),
-              );
-              if (projectId) startNew(projectTarget(next, projectId));
-            }}
-            onOpenSettings={actions.openSettings}
-            onSubmit={async (target, text) => {
-              const { state: next, threadId } = await api.createThread({
-                ...target,
-                text,
-                worktreeName: send?.worktreeName,
-                model: aiSettings?.model ?? undefined,
-              });
-              client.setQueryData(stateKey, next);
-              void client.invalidateQueries({ queryKey: ["status", target.projectId] });
-              setView({ kind: "thread", threadId });
-              const created = next.threads.find((t) => t.id === threadId);
-              if (created) void import("./chat").then(({ chatFor }) => chatFor(created).regenerate()); // the first reply
-            }}
-          />
-        )}
+        <div className="titlebar">
+          <div className="panel-toggles">
+            {(["terminal", "browser"] as const).map((kind) => (
+              <Tip key={kind} label={kind === "terminal" ? "Terminal" : "Browser"}>
+                <button
+                  type="button"
+                  className={clsx("icon-button", panel === kind && "on")}
+                  aria-label={kind === "terminal" ? "Terminal" : "Browser"}
+                  aria-pressed={panel === kind}
+                  onClick={() => setPanel((current) => (current === kind ? null : kind))}
+                >
+                  {kind === "terminal" ? <SquareTerminal size={15} /> : <Globe size={15} />}
+                </button>
+              </Tip>
+            ))}
+          </div>
+        </div>
+        <Group orientation="horizontal" className="main-split">
+          <Panel id="chat" minSize="360px" className="main-pane">
+            {thread ? (
+              <Suspense fallback={null}>
+                <ThreadView
+                  key={thread.id}
+                  thread={thread}
+                  approvals={state.approvals.filter((a) => a.threadId === thread.id)}
+                  onAnswer={actions.answerApproval}
+                  onRun={actions.runCommand}
+                  onSend={(text) => update(() => api.sendMessage(thread.id, text))}
+                  onModelChange={(model) =>
+                    update(
+                      () => api.setThreadModel(thread.id, model),
+                      (s) => ({ ...s, threads: s.threads.map((t) => (t.id === thread.id ? { ...t, model } : t)) }),
+                    ).catch(report)
+                  }
+                  onOpenSettings={actions.openSettings}
+                />
+              </Suspense>
+            ) : (
+              <NewChat
+                key={send?.id}
+                state={state}
+                suggestions={suggestions}
+                target={view.kind === "new" ? view.target : null}
+                initialText={send?.text}
+                autoSubmit={send !== undefined}
+                // Keeps a pending send, so picking another target doesn't reset the composer.
+                onTargetChange={(target) => setView({ kind: "new", target, send })}
+                onAddProject={async (path) => {
+                  const { state: next, projectId } = await api.addProject(path);
+                  client.setQueryData(stateKey, next);
+                  client.setQueryData<Suggestion[]>(["suggestions"], (current) =>
+                    current?.filter((s) => !next.projects.some((p) => p.path === s.path)),
+                  );
+                  if (projectId) startNew(projectTarget(next, projectId));
+                }}
+                onOpenSettings={actions.openSettings}
+                onSubmit={async (target, text) => {
+                  const { state: next, threadId } = await api.createThread({
+                    ...target,
+                    text,
+                    worktreeName: send?.worktreeName,
+                    model: aiSettings?.model ?? undefined,
+                  });
+                  client.setQueryData(stateKey, next);
+                  void client.invalidateQueries({ queryKey: ["status", target.projectId] });
+                  setView({ kind: "thread", threadId });
+                  const created = next.threads.find((t) => t.id === threadId);
+                  if (created) void import("./chat").then(({ chatFor }) => chatFor(created).regenerate()); // the first reply
+                }}
+              />
+            )}
+          </Panel>
+          {panel && (
+            <>
+              <Separator className="split-handle" />
+              <Panel id="side" defaultSize="45%" minSize="300px">
+                <Suspense fallback={null}>
+                  <SidePanel
+                    tab={panel}
+                    onTabChange={setPanel}
+                    onClose={() => setPanel(null)}
+                    cwd={cwd}
+                    browserCovered={settingsOpen}
+                  />
+                </Suspense>
+              </Panel>
+            </>
+          )}
+        </Group>
       </main>
       <SettingsModal
         open={settingsOpen}

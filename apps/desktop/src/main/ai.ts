@@ -1,8 +1,10 @@
-import { app, ipcMain, shell, type WebContents } from "electron";
+import { BrowserWindow, ipcMain, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { LanguageModel, UIMessageChunk } from "ai";
+import type { LanguageModel, UIMessage, UIMessageChunk } from "ai";
 import type { AiSettings, ModelOption, Provider, Thread } from "../shared/types";
+import { createTools, systemPrompt, type ToolContext } from "./agent";
+import { answerApproval, requestApproval } from "./approvals";
 import { serialized } from "./layout";
 import { fakeEncryptor, safeStorageEncryptor, Secrets } from "./secrets";
 import { readJson, writeJson, type Store } from "./store";
@@ -28,6 +30,9 @@ const MODELS: ModelOption[] = [
 
 const PROVIDER_NAMES: Record<Provider, string> = { anthropic: "Anthropic", openai: "OpenAI" };
 
+/** How many model calls a reply may make: each tool round trip is one. */
+const MAX_STEPS = 50;
+
 /** Replies being started or streamed, by thread ID. */
 const replies = new Map<string, AbortController>();
 /** Those that are streaming. */
@@ -42,19 +47,27 @@ export function isModel(id: unknown): id is string {
   return MODELS.some((m) => m.id === id);
 }
 
+interface SavedSettings {
+  model?: string;
+  autoApprove?: boolean;
+}
+
 /**
  * Settings → API keys and Chat, and assistant replies streamed to the page. `onChange` runs
- * when a reply starts or ends.
+ * when a reply starts or ends, and when a tool call starts or stops waiting for approval.
  */
 export function registerAiIpc(store: Store, onChange: () => void): void {
   const secrets = new Secrets(path.join(store.dir, "api-keys.json"), mockAi ? fakeEncryptor : safeStorageEncryptor);
   const settingsFile = path.join(store.dir, "chat-settings.json");
 
+  const saved = async (): Promise<SavedSettings> => (await readJson<SavedSettings>(settingsFile)) ?? {};
+  const save = (change: SavedSettings) => serialized(async () => writeJson(settingsFile, { ...(await saved()), ...change }));
+
   async function settings(): Promise<AiSettings> {
     const keys = await secrets.hints();
     const models = MODELS.filter((m) => keys[m.provider]);
-    const saved = (await readJson<{ model?: string }>(settingsFile))?.model;
-    return { keys, models, model: (models.find((m) => m.id === saved) ?? models[0])?.id ?? null };
+    const { model, autoApprove = false } = await saved();
+    return { keys, models, model: (models.find((m) => m.id === model) ?? models[0])?.id ?? null, autoApprove };
   }
 
   ipcMain.handle("ai:settings", () => settings());
@@ -72,10 +85,17 @@ export function registerAiIpc(store: Store, onChange: () => void): void {
   });
 
   ipcMain.handle("ai:set-model", async (_event, model: unknown) => {
-    if (!MODELS.some((m) => m.id === model)) throw new Error("Unknown model.");
-    await writeJson(settingsFile, { model });
+    if (!isModel(model)) throw new Error("Unknown model.");
+    await save({ model });
     return settings();
   });
+
+  ipcMain.handle("ai:set-auto-approve", async (_event, on: unknown) => {
+    await save({ autoApprove: on === true });
+    return settings();
+  });
+
+  ipcMain.handle("ai:approve", (_event, id: unknown, allowed: unknown) => answerApproval(String(id), allowed === true));
 
   // Resolves once the reply has started streaming; rejects if it can't start (no key, say).
   ipcMain.handle("ai:reply", async (event, threadId: unknown) => {
@@ -87,17 +107,28 @@ export function registerAiIpc(store: Store, onChange: () => void): void {
       const thread = await store.thread(id);
       if (!thread) throw new Error("Chat not found.");
       if (thread.messages.at(-1)?.role !== "user") throw new Error("There's no message to reply to.");
-      const { model: defaultModel, models } = await settings();
+      const { model: defaultModel, models, autoApprove } = await settings();
       // The chat's own model, unless its provider's key has been cleared since.
       const modelId = models.some((m) => m.id === thread.model) ? thread.model : defaultModel;
       const option = MODELS.find((m) => m.id === modelId);
       if (!option) throw new Error("Add an API key in Settings to get replies.");
       const apiKey = await secrets.get(option.provider).catch(() => null);
       if (!apiKey) throw new Error(`Couldn't read the ${PROVIDER_NAMES[option.provider]} key. Save it again in Settings.`);
-      const model = await languageModel(option, apiKey);
+      const ctx: ToolContext = {
+        threadId: id,
+        cwd: thread.worktreePath,
+        worktreeLabel: thread.worktreeLabel,
+        window: BrowserWindow.fromWebContents(event.sender),
+        model: await languageModel(option, apiKey),
+        signal: controller.signal,
+        approve: (toolCallId, tool, summary) =>
+          autoApprove
+            ? Promise.resolve(true)
+            : requestApproval({ id: toolCallId, threadId: id, tool, summary }, controller.signal, onChange),
+      };
       streaming.add(id);
       onChange();
-      void streamReply(event.sender, thread, option, model, controller.signal).finally(() => {
+      void streamReply(event.sender, thread, option, ctx).finally(() => {
         replies.delete(id);
         streaming.delete(id);
         onChange();
@@ -112,23 +143,26 @@ export function registerAiIpc(store: Store, onChange: () => void): void {
     replies.get(String(threadId))?.abort();
   });
 
-  /** Sends the reply's UI message chunks to the page, then null once it's saved. */
-  async function streamReply(
-    page: WebContents,
-    thread: Thread,
-    option: ModelOption,
-    model: LanguageModel,
-    abortSignal: AbortSignal,
-  ): Promise<void> {
+  /** Runs the agent loop, sending the reply's UI message chunks to the page, then null once it's saved. */
+  async function streamReply(page: WebContents, thread: Thread, option: ModelOption, ctx: ToolContext): Promise<void> {
     const send = (chunk: UIMessageChunk | null) => {
       if (!page.isDestroyed()) page.send("ai:chunk", thread.id, chunk);
     };
     try {
-      const { streamText, toUIMessageStream } = await import("ai");
+      const { convertToModelMessages, stepCountIs, streamText, toUIMessageStream } = await import("ai");
+      const tools = createTools(ctx, store);
+      const history: UIMessage[] = thread.messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        parts: m.parts ?? [{ type: "text", text: m.text }],
+      }));
       const result = streamText({
-        model,
-        messages: thread.messages.map((m) => ({ role: m.role, content: m.text })),
-        abortSignal,
+        model: ctx.model,
+        system: systemPrompt(ctx),
+        messages: await convertToModelMessages(history, { tools, ignoreIncompleteToolCalls: true }),
+        tools,
+        stopWhen: stepCountIs(MAX_STEPS),
+        abortSignal: ctx.signal,
         // Claude models other than Haiku hand turns their safety classifiers decline to a fallback model.
         providerOptions:
           option.provider === "anthropic" && option.id !== "claude-haiku-5-5"
@@ -142,9 +176,7 @@ export function registerAiIpc(store: Store, onChange: () => void): void {
         sendReasoning: false,
         onError: errorText,
         onEnd: async ({ responseMessage, finishReason }) => {
-          const text = responseMessage.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
-          if (text.trim()) await saveReply(thread.id, responseMessage.id, text);
-          else declined = finishReason === "content-filter";
+          if (!(await saveReply(thread.id, responseMessage))) declined = finishReason === "content-filter";
         },
       });
       for await (const chunk of chunks) send(chunk);
@@ -156,30 +188,29 @@ export function registerAiIpc(store: Store, onChange: () => void): void {
     }
   }
 
-  async function saveReply(threadId: string, messageId: string, text: string): Promise<void> {
+  /** Saves the reply's text and finished tool calls; false when there's nothing to save. */
+  async function saveReply(threadId: string, reply: UIMessage): Promise<boolean> {
+    // A tool call cut off before its result (the reply was stopped) can't be sent back to a model.
+    const parts = reply.parts.filter((part) => {
+      if (part.type === "text") return part.text.trim() !== "";
+      if (part.type === "step-start") return true;
+      if ("toolCallId" in part) return part.state === "output-available" || part.state === "output-error";
+      return false;
+    });
+    if (!parts.some((part) => part.type !== "step-start")) return false;
+    const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
     // Read the thread again: it may have been renamed, archived or deleted while the reply
     // streamed. Serialized with the other writes to it, so neither overwrites the other.
     await serialized(async () => {
       const thread = await store.thread(threadId);
       if (!thread) return;
       const now = Date.now();
-      thread.messages.push({ id: messageId, role: "assistant", text, createdAt: now });
+      thread.messages.push({ id: reply.id, role: "assistant", text, parts, createdAt: now });
       thread.updatedAt = now;
       await store.saveThread(thread);
     });
+    return true;
   }
-
-  // Links in replies open in the browser; the app window never navigates away.
-  app.on("web-contents-created", (_event, contents) => {
-    contents.setWindowOpenHandler(({ url }) => {
-      openInBrowser(url);
-      return { action: "deny" };
-    });
-    contents.on("will-navigate", (event) => {
-      event.preventDefault();
-      openInBrowser(event.url);
-    });
-  });
 }
 
 function toProvider(value: unknown): Provider {
@@ -189,10 +220,6 @@ function toProvider(value: unknown): Provider {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function openInBrowser(url: string): void {
-  if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
 }
 
 async function languageModel(option: ModelOption, apiKey: string): Promise<LanguageModel> {
@@ -205,16 +232,53 @@ async function languageModel(option: ModelOption, apiKey: string): Promise<Langu
   return createOpenAI({ apiKey })(option.id);
 }
 
-/** Streams sample Markdown quoting the last message, word by word. The message "fail" fails instead. */
+/**
+ * Streams sample Markdown quoting the last message, word by word. "fail" fails instead, and
+ * "/tool <name> <json>" calls that tool and then reports its result, so checks can drive every tool.
+ */
 async function mockModel(option: ModelOption): Promise<LanguageModel> {
   const [{ simulateReadableStream }, { MockLanguageModelV4 }] = await Promise.all([import("ai"), import("ai/test")]);
+  const usage = {
+    inputTokens: { total: 0, noCache: 0, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 0, text: 0, reasoning: undefined },
+  };
+  const finish = (reason: "stop" | "tool-calls") => ({ type: "finish" as const, finishReason: { unified: reason, raw: undefined }, usage });
+  const words = (text: string) => [
+    { type: "text-start" as const, id: "text" },
+    ...text.split(/(?<= )/).map((delta) => ({ type: "text-delta" as const, id: "text", delta })),
+    { type: "text-end" as const, id: "text" },
+  ];
   return new MockLanguageModelV4({
     provider: option.provider,
     modelId: option.id,
     doStream: async ({ prompt }) => {
       const last = prompt[prompt.length - 1];
+      if (last?.role === "tool") {
+        const result = last.content.find((part) => part.type === "tool-result");
+        const output = result && "output" in result ? result.output : null;
+        return {
+          stream: simulateReadableStream({
+            initialDelayInMs: 100,
+            chunkDelayInMs: 10,
+            chunks: [...words(`Tool result: ${JSON.stringify(output).slice(0, 4000)}`), finish("stop")],
+          }),
+        };
+      }
       const asked = last?.role === "user" ? last.content.map((part) => (part.type === "text" ? part.text : "")).join("") : "";
       if (asked.trim() === "fail") throw new Error("The mock request failed.");
+      const call = /^\/tool\s+(\w+)\s*([\s\S]*)$/.exec(asked.trim());
+      if (call) {
+        return {
+          stream: simulateReadableStream({
+            initialDelayInMs: 100,
+            chunkDelayInMs: 10,
+            chunks: [
+              { type: "tool-call" as const, toolCallId: `call-${randomUUID().slice(0, 8)}`, toolName: call[1], input: call[2].trim() || "{}" },
+              finish("tool-calls"),
+            ],
+          }),
+        };
+      }
       const reply = [
         `**${option.label}** (mock) got:`,
         "",
@@ -227,25 +291,16 @@ async function mockModel(option: ModelOption): Promise<LanguageModel> {
         'const reply = "done";',
         "```",
         "",
+        "```bash",
+        "echo mock-run-button",
+        "```",
+        "",
         "| Provider | Model |",
         "| --- | --- |",
         `| ${PROVIDER_NAMES[option.provider]} | \`${option.id}\` |`,
       ].join("\n");
-      const usage = {
-        inputTokens: { total: 0, noCache: 0, cacheRead: undefined, cacheWrite: undefined },
-        outputTokens: { total: 0, text: 0, reasoning: undefined },
-      };
       return {
-        stream: simulateReadableStream({
-          initialDelayInMs: 300,
-          chunkDelayInMs: 40,
-          chunks: [
-            { type: "text-start", id: "text" },
-            ...reply.split(/(?<= )/).map((delta) => ({ type: "text-delta" as const, id: "text", delta })),
-            { type: "text-end", id: "text" },
-            { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage },
-          ],
-        }),
+        stream: simulateReadableStream({ initialDelayInMs: 300, chunkDelayInMs: 40, chunks: [...words(reply), finish("stop")] }),
       };
     },
   });

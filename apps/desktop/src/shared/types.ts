@@ -1,4 +1,4 @@
-import type { UIMessageChunk } from "ai";
+import type { UIMessage, UIMessageChunk } from "ai";
 
 export interface Worktree {
   path: string;
@@ -36,9 +36,33 @@ export interface Project {
 export interface Message {
   id: string;
   role: "user" | "assistant";
+  /** The reply's text, without its tool calls. */
   text: string;
+  /** A reply's text and tool calls, in order, as the AI SDK has them; just `text` when missing. */
+  parts?: UIMessage["parts"];
   createdAt: number;
 }
+
+/** A tool call waiting for the user to allow it. */
+export interface Approval {
+  /** The tool call's ID. */
+  id: string;
+  threadId: string;
+  tool: string;
+  /** What it will do, e.g. the command. */
+  summary: string;
+}
+
+/** The browser panel's page, for its toolbar. */
+export interface BrowserState {
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
+
+export type PanelKind = "terminal" | "browser";
 
 export interface Thread {
   id: string;
@@ -67,6 +91,8 @@ export interface AppState {
   dots: string[];
   /** Chats with a reply in progress. */
   replying: string[];
+  /** Tool calls waiting for the user to allow them. */
+  approvals: Approval[];
 }
 
 /** What can be reordered by dragging; each kind only within its parent. */
@@ -107,6 +133,8 @@ export interface AiSettings {
   models: ModelOption[];
   /** The model replies come from, or null when there's no key. */
   model: string | null;
+  /** Commands and file changes run without asking first. */
+  autoApprove: boolean;
 }
 
 /** What the preload script exposes to the page as `window.api`. */
@@ -150,4 +178,28 @@ export interface Api {
   stopReply(threadId: string): Promise<void>;
   /** `chunk` is null once the reply has ended and been saved. Returns an unsubscribe function. */
   onReplyChunk(listener: (threadId: string, chunk: UIMessageChunk | null) => void): () => void;
+  setAutoApprove(on: boolean): Promise<AiSettings>;
+  /** Allows or denies a tool call that's waiting (see `AppState.approvals`). */
+  answerApproval(id: string, allowed: boolean): Promise<void>;
+
+  /** Starts the worktree's shell if needed; resolves to what it shows so far, up to output chunk `seq`. */
+  terminalOpen(cwd: string): Promise<{ screen: string; seq: number }>;
+  terminalInput(cwd: string, data: string): void;
+  terminalResize(cwd: string, cols: number, rows: number): void;
+  /** Types a command into the worktree's terminal and presses Return. */
+  terminalRun(cwd: string, command: string): Promise<void>;
+  /** Output from any worktree's shell, numbered per shell. Returns an unsubscribe function. */
+  onTerminalData(listener: (cwd: string, data: string, seq: number) => void): () => void;
+  onTerminalExit(listener: (cwd: string) => void): () => void;
+
+  /** Where the browser panel shows the page, in window coordinates; null hides it. */
+  browserBounds(rect: { x: number; y: number; width: number; height: number } | null): void;
+  browserState(): Promise<BrowserState>;
+  browserNavigate(url: string): Promise<void>;
+  browserBack(): void;
+  browserForward(): void;
+  browserReload(): void;
+  onBrowserState(listener: (state: BrowserState) => void): () => void;
+  /** The agent is using a panel, so it should be open. Returns an unsubscribe function. */
+  onShowPanel(listener: (panel: PanelKind) => void): () => void;
 }

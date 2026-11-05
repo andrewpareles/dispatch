@@ -1,0 +1,113 @@
+/* A reply: its text and tool calls, in order. */
+.reply {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-call {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.tool-call.failed {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+
+.tool-call-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-align: left;
+}
+
+button.tool-call-head:hover {
+  background: var(--hover);
+}
+
+.tool-call-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tool-call-chevron {
+  flex: none;
+  color: var(--faint);
+  transition: transform 0.15s;
+}
+
+.tool-call[data-state="open"] .tool-call-chevron {
+  transform: rotate(90deg);
+}
+
+.tool-call-body {
+  border-top: 1px solid var(--border);
+}
+
+.tool-call-body pre {
+  max-height: 320px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.tool-call-body pre + pre {
+  border-top: 1px solid var(--border);
+}
+
+.tool-call-body pre.error {
+  color: var(--danger);
+}
+
+.tool-call-image {
+  display: block;
+  max-width: 100%;
+  border-top: 1px solid var(--border);
+}
+
+.approval {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bubble);
+}
+
+.approval-label {
+  flex: 1;
+  color: var(--muted);
+}
+
+.approval .button {
+  height: 26px;
+  padding: 0 12px;
+}
+
+.button.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.08);
+}

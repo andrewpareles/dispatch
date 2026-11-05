@@ -1,0 +1,157 @@
+/* The chat beside the terminal and browser panel. */
+
+.main-split {
+  flex: 1;
+  min-height: 0;
+}
+
+.main-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.split-handle {
+  position: relative;
+  width: 1px;
+  background: var(--border);
+}
+
+/* Easier to grab than the 1px line. */
+.split-handle::after {
+  position: absolute;
+  inset: 0 -4px;
+  content: "";
+}
+
+.panel-toggles {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  height: 100%;
+  margin-left: auto;
+  padding-right: 12px;
+  -webkit-app-region: no-drag;
+}
+
+.icon-button.on {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+
+.side-panel-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 6px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.side-panel-tabs {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+}
+
+.side-panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.side-panel-tab:hover {
+  background: var(--hover);
+}
+
+.side-panel-tab[data-state="active"] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.side-panel-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Kept mounted so the shell's view and the page survive switching tabs. */
+.side-panel-content[data-state="inactive"] {
+  display: none;
+}
+
+.side-panel-content > .empty {
+  margin: 16px;
+}
+
+.terminal-view {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 0 0 12px;
+}
+
+.terminal-view .xterm {
+  height: 100%;
+}
+
+.browser-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.browser-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.browser-address {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  margin-left: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  user-select: text;
+}
+
+.browser-address::placeholder {
+  color: var(--faint);
+}
+
+/* The page is a native view laid over this box. */
+.browser-viewport {
+  flex: 1;
+  min-height: 0;
+}
+
+.browser-viewport > .empty {
+  margin: 16px;
+}

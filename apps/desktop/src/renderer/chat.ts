@@ -45,7 +45,7 @@ export function chatFor(thread: Thread): Chat<UIMessage> {
     chat = new Chat<UIMessage>({
       id: thread.id,
       transport,
-      messages: thread.messages.map((m) => ({ id: m.id, role: m.role, parts: [{ type: "text", text: m.text }] })),
+      messages: thread.messages.map((m) => ({ id: m.id, role: m.role, parts: m.parts ?? [{ type: "text", text: m.text }] })),
     });
     chats.set(thread.id, chat);
   }

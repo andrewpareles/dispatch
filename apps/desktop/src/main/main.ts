@@ -1,15 +1,19 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, type MessageBoxOptions, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type MessageBoxOptions, type WebContents } from "electron";
 import { randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AppState, CreateThreadInput, Project, SortableKind, Thread, Worktree } from "../shared/types";
 import { isModel, registerAiIpc, replyingThreads } from "./ai";
+import { pendingApprovals } from "./approvals";
+import { registerBrowserIpc } from "./browser";
 import { createWorktree, deleteWorktree, listWorktrees, mainWorktreePath } from "./git";
 import { arrange, sameList, serialized } from "./layout";
 import { projectStatus } from "./status";
 import { Store } from "./store";
 import { suggestProjects } from "./suggestions";
+import { stopAllTasks } from "./tasks";
+import { closeTerminals, registerTerminalIpc } from "./terminal";
 
 // `--smoke-test` loads the window without showing it, checks that the UI rendered,
 // saves a screenshot and quits (exit code 1 on failure). `--hidden` only keeps the
@@ -87,7 +91,7 @@ function loadState(): Promise<AppState> {
     }
 
     if (changed) await store.saveLayout(layout);
-    return { projects, threads: orderedThreads, dots: layout.dots, replying: replyingThreads() };
+    return { projects, threads: orderedThreads, dots: layout.dots, replying: replyingThreads(), approvals: pendingApprovals() };
   });
 }
 
@@ -134,6 +138,8 @@ function stateChanged(): void {
 
 function registerIpc(): void {
   registerAiIpc(store, stateChanged);
+  registerTerminalIpc();
+  registerBrowserIpc();
 
   ipcMain.handle("state:get", () => loadState());
 
@@ -346,6 +352,20 @@ function createWindow(): BrowserWindow {
     },
   });
 
+  // Links in replies open in the user's browser; the app's window never navigates away. (The
+  // browser panel's page is a separate web contents, which navigates freely.)
+  const openOutside = (url: string) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+  };
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openOutside(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event) => {
+    event.preventDefault();
+    openOutside(event.url);
+  });
+
   win.loadFile(path.join(__dirname, "..", "renderer", "index.html"));
 
   if (smokeTest) {
@@ -386,6 +406,12 @@ app.whenReady().then(async () => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+// Background tasks and terminal shells end with the app.
+app.on("before-quit", () => {
+  stopAllTasks();
+  closeTerminals();
 });
 
 app.on("window-all-closed", () => {

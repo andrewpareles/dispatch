@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Switch } from "radix-ui";
 import { useState } from "react";
 import type { AiSettings as Settings, Provider } from "../../shared/types";
 import { api, errorMessage } from "../api";
@@ -59,6 +60,16 @@ export function AiSettings() {
             />
           </div>
         )}
+        <label className="setting setting-switch">
+          <span>Ask before running commands or changing files</span>
+          <Switch.Root
+            className="switch"
+            checked={!settings.autoApprove}
+            onCheckedChange={(ask) => void change.mutateAsync(() => api.setAutoApprove(!ask)).catch(() => {})}
+          >
+            <Switch.Thumb className="switch-thumb" />
+          </Switch.Root>
+        </label>
       </section>
     </>
   );
