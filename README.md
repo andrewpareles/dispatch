@@ -8,7 +8,7 @@ time and disk of `git worktree add`: on a 100k-file repo, 4.4 s and 95 MB instea
 |---|---|
 | [`packages/cow-worktree`](packages/cow-worktree) | The core, in Python: `create_worktree()`, the `cow-worktree` CLI, a Claude Code hook adapter, tests and benchmarks. Its [README](packages/cow-worktree/README.md) explains how it works and its caveats. |
 | [`apps/website`](apps/website) | Demo site (Vite, React, TypeScript) that replays measured benchmark runs as a race against `git worktree add`. |
-| [`apps/desktop`](apps/desktop) | Electron app (React renderer): chats in a sidebar grouped by project, then worktree. A chat started on "New worktree" creates one with `cow-worktree`. The project picker suggests repos you've used with Claude Code, Codex or OpenCode. Projects and chats are saved as JSON in the OS app-data folder (found with `env-paths`; `~/Library/Application Support/efficient-worktrees` on macOS). |
+| [`apps/desktop`](apps/desktop) | Electron app (React renderer): chats in a sidebar grouped by project, then worktree. A chat started on "New worktree" creates one with `cow-worktree`. The project picker suggests repos you've used with Claude Code, Codex or OpenCode. Chats reply with Claude or OpenAI models through the Vercel AI SDK; API keys are added in Settings and encrypted with Electron `safeStorage`. Projects and chats are saved as JSON in the OS app-data folder (found with `env-paths`; `~/Library/Application Support/efficient-worktrees` on macOS). |
 
 ## Setup
 
@@ -34,6 +34,8 @@ pnpm typecheck
 `pnpm --filter @efficient-worktrees/desktop smoke` loads the desktop app without showing a window.
 It checks that the UI rendered, saves a screenshot to the temp dir, and exits non-zero on failure.
 Set `EFFICIENT_WORKTREES_DATA_DIR` to point the app at a scratch data folder instead of your real one.
+Pass `--mock-ai` (e.g. `electron . --hidden --mock-ai` in `apps/desktop`) to get replies from the AI SDK's mock model
+and keep API keys out of the system keychain, so nothing calls a provider or raises a Keychain prompt.
 
 ## Updating the website's numbers
 

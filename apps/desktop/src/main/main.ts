@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AppState, CreateThreadInput, Project, Thread, ThreadMenuAction, Worktree } from "../shared/types";
+import { registerAiIpc } from "./ai";
 import { createWorktree, listWorktrees, mainWorktreePath } from "./git";
 import { Store } from "./store";
 import { suggestProjects } from "./suggestions";
@@ -66,6 +67,8 @@ async function requireThread(id: unknown): Promise<Thread> {
 }
 
 function registerIpc(): void {
+  registerAiIpc(store);
+
   ipcMain.handle("state:get", () => loadState());
 
   ipcMain.handle("project:suggest", async () => suggestProjects((await store.projects()).map((p) => p.path)));

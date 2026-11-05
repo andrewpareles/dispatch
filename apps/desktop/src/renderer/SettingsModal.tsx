@@ -1,6 +1,7 @@
 import { ArchiveRestore, Trash2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { AppState } from "../shared/types";
+import { AiSettings } from "./settings/AiSettings";
 
 interface SettingsModalProps {
   state: AppState;
@@ -36,6 +37,7 @@ export function SettingsModal({ state, onClose, onUnarchive, onDelete }: Setting
           <X size={16} />
         </button>
       </header>
+      <AiSettings />
       <section className="modal-section">
         <h3>Archived chats</h3>
         {archived.length === 0 ? (

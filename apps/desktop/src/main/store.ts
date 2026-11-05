@@ -61,7 +61,7 @@ export class Store {
   }
 }
 
-async function readJson<T>(file: string): Promise<T | null> {
+export async function readJson<T>(file: string): Promise<T | null> {
   try {
     return JSON.parse(await readFile(file, "utf8")) as T;
   } catch (err) {
@@ -71,7 +71,7 @@ async function readJson<T>(file: string): Promise<T | null> {
 }
 
 /** Write to a temp file and rename it into place, so a crash never leaves half a file. */
-async function writeJson(file: string, data: unknown): Promise<void> {
+export async function writeJson(file: string, data: unknown): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${randomUUID()}.tmp`;
   await writeFile(tmp, JSON.stringify(data, null, 2));

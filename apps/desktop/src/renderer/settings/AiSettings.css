@@ -1,0 +1,66 @@
+/* Settings: API keys and the default model */
+
+/* Unlike the archived chats, these sections never shrink to scroll. */
+.ai-settings {
+  flex: none;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+}
+
+.setting-label {
+  flex: none;
+  width: 104px;
+}
+
+.setting input,
+.setting select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  outline: 0;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+.setting input:focus-visible,
+.setting select:focus-visible {
+  border-color: var(--accent);
+}
+
+.setting input::placeholder {
+  color: var(--faint);
+}
+
+.key-hint {
+  flex: 1;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.button {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: none;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.button:disabled {
+  opacity: 0.4;
+}

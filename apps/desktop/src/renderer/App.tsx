@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AppState, Suggestion, Thread, ThreadMenuAction } from "../shared/types";
 import { api } from "./api";
+import { chatFor } from "./chat";
 import { NewChat } from "./NewChat";
 import { SettingsModal } from "./SettingsModal";
 import { Sidebar } from "./Sidebar";
@@ -27,6 +28,15 @@ export function App() {
     api.suggestProjects().then(setSuggestions, () => {});
     return api.onThreadMenu((threadId, action) => onMenuAction.current(threadId, action));
   }, []);
+
+  // A finished reply has been saved to its thread, which also moves the thread up.
+  useEffect(
+    () =>
+      api.onReplyChunk((_threadId, chunk) => {
+        if (chunk === null) api.getState().then(setState, console.error);
+      }),
+    [],
+  );
 
   if (!state) return null;
 
@@ -112,6 +122,8 @@ export function App() {
               const { state: next, threadId } = await api.createThread({ ...target, text });
               setState(next);
               setView({ kind: "thread", threadId });
+              const created = next.threads.find((t) => t.id === threadId);
+              if (created) void chatFor(created).regenerate(); // the first reply
             }}
           />
         )}

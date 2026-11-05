@@ -18,6 +18,17 @@ const api: Api = {
     ipcRenderer.on("thread:menu-action", handler);
     return () => ipcRenderer.removeListener("thread:menu-action", handler);
   },
+  getAiSettings: () => ipcRenderer.invoke("ai:settings"),
+  saveApiKey: (provider, key) => ipcRenderer.invoke("ai:save-key", provider, key),
+  clearApiKey: (provider) => ipcRenderer.invoke("ai:clear-key", provider),
+  setModel: (modelId) => ipcRenderer.invoke("ai:set-model", modelId),
+  reply: (threadId) => ipcRenderer.invoke("ai:reply", threadId),
+  stopReply: (threadId) => ipcRenderer.invoke("ai:stop", threadId),
+  onReplyChunk: (listener) => {
+    const handler = (_event: IpcRendererEvent, ...args: Parameters<typeof listener>) => listener(...args);
+    ipcRenderer.on("ai:chunk", handler);
+    return () => ipcRenderer.removeListener("ai:chunk", handler);
+  },
 };
 
 contextBridge.exposeInMainWorld("api", api);
