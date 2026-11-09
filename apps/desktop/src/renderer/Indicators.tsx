@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { Clock, Square, SquareCheck } from "lucide-react";
-import type { MergeState, WorktreeStatus } from "../shared/types";
+import type { WorktreeStatus } from "../shared/types";
 import type { Activity } from "./activity";
 import { Tip } from "./Tip";
 
@@ -15,35 +15,36 @@ export function ActivityDot({ activity, label }: { activity: Activity; label: st
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
-/** A worktree's uncommitted line counts and merge state. */
-export function WorktreeIndicators({ status }: { status: WorktreeStatus | undefined }) {
-  if (!status) return null;
-  const pr = status.pr ? `Pull request #${status.pr.number} in progress` : "Pull request in progress";
+/** A worktree's uncommitted lines added and removed; clicking shows the changes. */
+export function LineCounts({ status, onClick }: { status: WorktreeStatus | undefined; onClick(): void }) {
+  if (!status || (status.added === 0 && status.removed === 0)) return null;
+  const { added, removed } = status;
   return (
-    <span className="indicators">
-      <Diff added={status.added} removed={status.removed} label="Uncommitted changes" />
-      {status.merge !== "none" && (
-        <Merge state={status.merge} label={{ unmerged: "Not yet merged", "pr-open": pr, merged: "Merged" }[status.merge]} />
-      )}
-    </span>
-  );
-}
-
-function Diff({ added, removed, label }: { added: number; removed: number; label: string }) {
-  if (added === 0 && removed === 0) return null;
-  return (
-    <Tip label={label}>
-      <span className="diff" role="img" aria-label={`${label}: ${added} lines added, ${removed} removed`}>
+    <Tip label="Uncommitted changes">
+      <button
+        type="button"
+        className="line-counts"
+        aria-label={`Uncommitted changes: ${added} lines added, ${removed} removed`}
+        onClick={onClick}
+      >
         <span className="added">+{compact.format(added)}</span>
         <span className="removed">−{compact.format(removed)}</span>
-      </span>
+      </button>
     </Tip>
   );
 }
 
 const icons = { unmerged: Square, "pr-open": Clock, merged: SquareCheck };
 
-function Merge({ state, label }: { state: Exclude<MergeState, "none">; label: string }) {
+/**
+ * Whether the worktree's branch is merged, waiting in a pull request, or neither. One status at a
+ * time, in the same place: while there are uncommitted lines, those show instead.
+ */
+export function MergeIndicator({ status }: { status: WorktreeStatus | undefined }) {
+  if (!status || status.merge === "none" || status.added + status.removed > 0) return null;
+  const state = status.merge;
+  const pr = status.pr ? `Pull request #${status.pr.number} in progress` : "Pull request in progress";
+  const label = { unmerged: "Not yet merged", "pr-open": pr, merged: "Merged" }[state];
   const Icon = icons[state];
   return (
     <Tip label={label}>

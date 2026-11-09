@@ -39,7 +39,7 @@ export async function mainWorktreePath(dir: string): Promise<string> {
   try {
     worktrees = await listWorktrees(dir);
   } catch {
-    throw new Error(`${path.basename(dir)} isn't a git repository.`);
+    throw new Error(`${path.basename(dir)} isn’t a git repository.`);
   }
   const main = worktrees.find((w) => w.isMain);
   if (!main) throw new Error(`${path.basename(dir)} has no main worktree.`);

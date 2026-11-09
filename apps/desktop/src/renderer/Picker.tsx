@@ -16,10 +16,12 @@ interface PickerProps {
   /** Listed after `options`, each under its heading. */
   groups?: { label: string; options: Option[] }[];
   onChange(value: string): void;
+  /** Which edge of the pill the list lines up with. */
+  align?: "start" | "end";
 }
 
 /** A pill-shaped dropdown. */
-export function Picker({ label, icon, value, placeholder, options = [], groups = [], onChange }: PickerProps) {
+export function Picker({ label, icon, value, placeholder, options = [], groups = [], onChange, align = "start" }: PickerProps) {
   const shown = groups.filter((g) => g.options.length > 0);
   return (
     <Select.Root value={value} onValueChange={onChange}>
@@ -28,12 +30,12 @@ export function Picker({ label, icon, value, placeholder, options = [], groups =
         <span className="pill-label">
           <Select.Value placeholder={placeholder} />
         </span>
-        <Select.Icon>
+        <Select.Icon className="pill-chevron">
           <ChevronDown size={12} />
         </Select.Icon>
       </Select.Trigger>
       <Select.Portal>
-        <Select.Content className="menu select-menu" position="popper" side="bottom" align="start" sideOffset={6}>
+        <Select.Content className="menu select-menu" position="popper" side="bottom" align={align} sideOffset={6}>
           <Select.Viewport>
             {options.map((o) => (
               <PickerItem key={o.value} {...o} />

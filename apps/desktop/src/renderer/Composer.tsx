@@ -1,4 +1,4 @@
-import { ArrowUp, LoaderCircle, Square } from "lucide-react";
+import { CornerDownLeft, LoaderCircle, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 interface ComposerProps {
@@ -12,8 +12,10 @@ interface ComposerProps {
   autoSubmit?: boolean;
   /** Shows a stop button instead of the send button. */
   onStop?: () => void;
-  /** Controls shown next to the send button, e.g. project and worktree pickers. */
+  /** Controls under the bar at the left, e.g. project and worktree pickers. */
   children?: ReactNode;
+  /** Controls under the bar at the right, e.g. the model picker. */
+  trailing?: ReactNode;
 }
 
 export function Composer({
@@ -25,6 +27,7 @@ export function Composer({
   autoSubmit = false,
   onStop,
   children,
+  trailing,
 }: ComposerProps) {
   const [text, setText] = useState(initialText);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -65,33 +68,49 @@ export function Composer({
         void submit();
       }}
     >
-      <textarea
-        ref={input}
-        rows={1}
-        value={text}
-        placeholder={placeholder}
-        autoFocus
-        readOnly={busy}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void submit();
-          }
+      {/* Clicking around the text still puts the cursor in it. */}
+      <div
+        className="composer-box"
+        onMouseDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          e.preventDefault();
+          input.current?.focus();
         }}
-      />
-      <div className="composer-bar">
-        <div className="composer-options">{children}</div>
+      >
+        <textarea
+          ref={input}
+          rows={1}
+          value={text}
+          placeholder={placeholder}
+          autoFocus
+          readOnly={busy}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && onStop) {
+              e.preventDefault();
+              onStop();
+            } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+        />
         {onStop ? (
           <button type="button" className="send" aria-label="Stop" onClick={onStop}>
-            <Square size={11} fill="currentColor" />
+            <Square size={12} fill="currentColor" strokeWidth={0} />
           </button>
         ) : (
           <button type="submit" className="send" disabled={!ready} aria-label="Send">
-            {busy ? <LoaderCircle size={16} className="spin" /> : <ArrowUp size={16} />}
+            {busy ? <LoaderCircle size={16} className="spin" /> : <CornerDownLeft size={19} strokeWidth={1.75} />}
           </button>
         )}
       </div>
+      {(children || trailing) && (
+        <div className="composer-footer">
+          <div className="composer-options">{children}</div>
+          {trailing}
+        </div>
+      )}
     </form>
   );
 }

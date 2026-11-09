@@ -1,6 +1,6 @@
 import type { Thread } from "../shared/types";
 
-/** A chat's state in the sidebar: a reply in progress (orange) or one not seen yet (blue). */
+/** A chat's state on its tab and in the sidebar: a reply in progress (orange) or one not seen yet (blue). */
 export type Activity = "replying" | "unread";
 
 /** The newest message is a reply that came after the user last had the chat open. */

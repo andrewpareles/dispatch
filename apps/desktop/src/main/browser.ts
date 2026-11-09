@@ -1,10 +1,13 @@
 import { BrowserWindow, ipcMain, WebContentsView, type Rectangle, type WebContents } from "electron";
 import type { BrowserState } from "../shared/types";
+import { handleShortcuts } from "./shortcuts";
 
 interface Pane {
   view: WebContentsView;
   /** Where the panel shows the page, in window coordinates; null while it's closed. */
   bounds: Rectangle | null;
+  /** Whether the page has been laid out in the panel yet; it keeps that size while closed. */
+  placed: boolean;
   console: string[];
 }
 
@@ -33,7 +36,8 @@ function pane(win: BrowserWindow): Pane {
   });
   view.setVisible(false);
   win.contentView.addChildView(view);
-  const created: Pane = { view, bounds: null, console: [] };
+  handleShortcuts(win, view.webContents, true);
+  const created: Pane = { view, bounds: null, placed: false, console: [] };
   const wc = view.webContents;
   wc.on("console-message", (details) => {
     created.console.push(`[${details.level}] ${details.message}`);
@@ -61,7 +65,10 @@ function pane(win: BrowserWindow): Pane {
 }
 
 function place(p: Pane): void {
-  if (p.bounds) p.view.setBounds(p.bounds);
+  if (p.bounds) {
+    p.view.setBounds(p.bounds);
+    p.placed = true;
+  }
   p.view.setVisible(p.bounds !== null);
 }
 
@@ -87,13 +94,13 @@ async function load(wc: WebContents, url: string): Promise<void> {
 }
 
 /**
- * Opens the panel on the browser. Clicks, typing and screenshots then wait for it to report
- * where the page goes, so they land on a page that's laid out and drawn.
+ * The browser, once its panel (which the tools open beside their chat) has laid the page out:
+ * clicks, typing and screenshots wait for that the first time, so they land on a page that's laid
+ * out and drawn. After that the page keeps its size, also while its chat isn't the one shown.
  */
 async function ready(win: BrowserWindow, laidOut = true): Promise<Pane> {
   const p = pane(win);
-  win.webContents.send("panel:show", "browser");
-  for (let i = 0; laidOut && i < 30 && !p.bounds; i++) await sleep(100);
+  for (let i = 0; laidOut && i < 30 && !p.placed; i++) await sleep(100);
   return p;
 }
 

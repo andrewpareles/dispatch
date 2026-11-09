@@ -28,3 +28,8 @@ export function requestApproval(approval: Approval, signal: AbortSignal, onChang
 export function answerApproval(id: string, allowed: boolean): void {
   pending.get(id)?.resolve(allowed);
 }
+
+/** Allows every tool call that's waiting, as when the user turns off asking. */
+export function allowWaiting(): void {
+  for (const { resolve } of [...pending.values()]) resolve(true);
+}

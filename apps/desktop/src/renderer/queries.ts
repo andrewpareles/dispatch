@@ -1,6 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
-import type { AiSettings, AppState, Suggestion, WorktreeStatus } from "../shared/types";
+import type { AgentThread, AiSettings, AppState, Suggestion, WorktreeStatus } from "../shared/types";
 import { api } from "./api";
 
 export const stateKey = ["state"] as const;
@@ -31,6 +31,21 @@ export function useSetDefaultModel(): (model: string) => void {
   );
 }
 
+/** Turns asking before commands and file changes off (true) or on, showing it right away. */
+export function useSetAutoApprove(): (on: boolean) => void {
+  const client = useQueryClient();
+  return useCallback(
+    (on: boolean) => {
+      client.setQueryData<AiSettings>(aiSettingsKey, (settings) => settings && { ...settings, autoApprove: on });
+      api.setAutoApprove(on).then(
+        (next) => client.setQueryData(aiSettingsKey, next),
+        () => void client.invalidateQueries({ queryKey: aiSettingsKey }),
+      );
+    },
+    [client],
+  );
+}
+
 /** Git status of a project's worktrees, refreshed every few seconds while the window is visible. */
 export function useProjectStatus(projectId: string): Record<string, WorktreeStatus> | undefined {
   return useQuery({
@@ -42,6 +57,24 @@ export function useProjectStatus(projectId: string): Record<string, WorktreeStat
   }).data;
 }
 
+const noAgentThreads: AgentThread[] = [];
+
+/** Other coding agents' chats in a project's worktrees, newest first. */
+export const agentThreadsQuery = (projectId: string) =>
+  queryOptions({ queryKey: ["agent-threads", projectId], queryFn: () => api.getAgentThreads(projectId) });
+
+/** `agentThreadsQuery`, looked for again every few seconds. */
+export function useAgentThreads(projectId: string | null): AgentThread[] {
+  return (
+    useQuery({
+      ...agentThreadsQuery(projectId ?? ""),
+      enabled: projectId !== null,
+      refetchInterval: 10_000,
+      refetchOnWindowFocus: true,
+    }).data ?? noAgentThreads
+  );
+}
+
 const noSuggestions: Suggestion[] = [];
 
 export function useSuggestions(): Suggestion[] {
@@ -49,17 +82,31 @@ export function useSuggestions(): Suggestion[] {
 }
 
 /**
- * Shows `optimistic` right away, then whatever state the main process returns.
+ * Shows `optimistic` right away, then whatever state the main process returns, with the
+ * optimistic changes still on their way laid over it: a reply to an earlier change can come
+ * back after a later one was shown, and mustn't undo it for a moment.
  * On failure the state is refetched, undoing the optimistic change.
  */
 export function useUpdateState() {
   const client = useQueryClient();
+  const pending = useRef(new Map<number, (state: AppState) => AppState>());
+  const count = useRef(0);
   return useCallback(
     async (request: () => Promise<AppState>, optimistic?: (state: AppState) => AppState) => {
-      if (optimistic) client.setQueryData<AppState>(stateKey, (state) => state && optimistic(state));
+      const id = ++count.current;
+      // A fetch already on its way has the state from before this change: it's dropped.
+      void client.cancelQueries({ queryKey: stateKey }, { revert: false });
+      // Shown with whatever else changes at the same time, e.g. the tab shown after one closes.
+      if (optimistic) {
+        pending.current.set(id, optimistic);
+        client.setQueryData<AppState>(stateKey, (state) => state && optimistic(state));
+      }
       try {
-        client.setQueryData(stateKey, await request());
+        const next = await request();
+        pending.current.delete(id);
+        client.setQueryData(stateKey, [...pending.current.values()].reduce((state, change) => change(state), next));
       } catch (err) {
+        pending.current.delete(id);
         void client.invalidateQueries({ queryKey: stateKey });
         throw err;
       }

@@ -16,6 +16,7 @@ const api: Api = {
   addProject: (path) => ipcRenderer.invoke("project:add", path),
   removeProject: (projectId) => ipcRenderer.invoke("project:remove", projectId),
   deleteWorktree: (projectId, worktreePath) => ipcRenderer.invoke("worktree:delete", projectId, worktreePath),
+  worktreeDeletion: (projectId, worktreePath) => ipcRenderer.invoke("worktree:deletion", projectId, worktreePath),
   createThread: (input) => ipcRenderer.invoke("thread:create", input),
   sendMessage: (threadId, text) => ipcRenderer.invoke("thread:send", threadId, text),
   renameThread: (threadId, title) => ipcRenderer.invoke("thread:rename", threadId, title),
@@ -25,6 +26,11 @@ const api: Api = {
   onStateChanged: (listener) => listen("state:changed", listener),
   deleteThread: (threadId) => ipcRenderer.invoke("thread:delete", threadId),
   getStatus: (projectId) => ipcRenderer.invoke("status:get", projectId),
+  getDiff: (worktreePath) => ipcRenderer.invoke("diff:get", worktreePath),
+  getAgentThreads: (projectId) => ipcRenderer.invoke("agents:threads", projectId),
+  readAgentThread: (agent, id) => ipcRenderer.invoke("agents:read", agent, id),
+  setAgentTab: (agent, id, open) => ipcRenderer.invoke("layout:agentTab", agent, id, open),
+  archiveWorktree: (projectId, worktreePath, archived) => ipcRenderer.invoke("worktree:archive", projectId, worktreePath, archived),
   reorder: (kind, parent, ids) => ipcRenderer.invoke("layout:reorder", kind, parent, ids),
   getAiSettings: () => ipcRenderer.invoke("ai:settings"),
   saveApiKey: (provider, key) => ipcRenderer.invoke("ai:save-key", provider, key),
@@ -51,6 +57,10 @@ const api: Api = {
   browserReload: () => ipcRenderer.send("browser:reload"),
   onBrowserState: (listener) => listen("browser:state", listener),
   onShowPanel: (listener) => listen("panel:show", listener),
+  onOpenSettings: (listener) => listen("settings:open", listener),
+  onCommand: (listener) => listen("app:command", listener),
+  getTheme: () => ipcRenderer.invoke("theme:get"),
+  setTheme: (theme) => ipcRenderer.invoke("theme:set", theme),
 };
 
 contextBridge.exposeInMainWorld("api", api);

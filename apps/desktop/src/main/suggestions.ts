@@ -21,7 +21,8 @@ export async function suggestProjects(exclude: Iterable<string>): Promise<Sugges
   const sources = await Promise.all(
     [claudeCode(home), codex(home), openCode(home)].map((source) =>
       source.catch((err) => {
-        console.error("project suggestions:", err);
+        // OpenCode's database is locked for a moment while it writes; it's read again next time.
+        if (!/database is locked/.test(String(err))) console.error("project suggestions:", err);
         return [] as Candidate[];
       }),
     ),

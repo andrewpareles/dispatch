@@ -1,4 +1,4 @@
-import { KeyRound, Sparkles } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import type { Provider } from "../shared/types";
 import { Picker } from "./Picker";
 import { useAiSettings } from "./queries";
@@ -30,13 +30,13 @@ export function ModelPicker({ value, onChange, onOpenSettings }: ModelPickerProp
   return (
     <Picker
       label="Model"
-      icon={<Sparkles size={14} />}
       value={current ?? ""}
       groups={providers.map((provider) => ({
         label: PROVIDER_NAMES[provider],
         options: settings.models.filter((m) => m.provider === provider).map((m) => ({ value: m.id, label: m.label })),
       }))}
       onChange={onChange}
+      align="end"
     />
   );
 }

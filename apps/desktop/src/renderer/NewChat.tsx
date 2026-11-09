@@ -4,6 +4,7 @@ import type { AppState, Suggestion } from "../shared/types";
 import { errorMessage } from "./api";
 import { Composer } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
+import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
 import { useSetDefaultModel } from "./queries";
 import { projectTarget, type Target } from "./target";
@@ -56,7 +57,7 @@ export function NewChat({
   const pickProject = (value: string) => {
     if (value === CHOOSE_FOLDER) addProject();
     else if (value.startsWith(SUGGESTED)) addProject(value.slice(SUGGESTED.length));
-    else onTargetChange(projectTarget(state, value));
+    else onTargetChange(projectTarget(value));
   };
   const addOptions = [{ value: CHOOSE_FOLDER, label: "Choose folder…" }];
   const suggested = [
@@ -72,6 +73,13 @@ export function NewChat({
           canSubmit={target !== null}
           initialText={initialText}
           autoSubmit={autoSubmit}
+          // Picking one here makes it the default, as in Settings.
+          trailing={
+            <>
+              <ModelPicker onChange={setDefaultModel} onOpenSettings={onOpenSettings} />
+              <PermissionPicker />
+            </>
+          }
           onSubmit={async (text) => {
             if (!target) return;
             setBusy(true);
@@ -121,8 +129,6 @@ export function NewChat({
               }
             />
           )}
-          {/* Picking one here makes it the default, as in Settings. */}
-          <ModelPicker onChange={setDefaultModel} onOpenSettings={onOpenSettings} />
         </Composer>
         {error && <p className="error">{error}</p>}
       </div>

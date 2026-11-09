@@ -1,8 +1,50 @@
-/* Settings: API keys and the default model */
+/* Settings: a sidebar of sections, the chosen one beside it, and its rows */
 
-/* Unlike the archived chats, these sections never shrink to scroll. */
-.ai-settings {
+/* One size for every section, so switching between them doesn't resize the dialog. */
+.modal.settings {
+  width: min(720px, calc(100vw - 48px));
+  height: min(480px, calc(100vh - 96px));
+}
+
+.settings-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.settings-nav {
+  display: flex;
   flex: none;
+  flex-direction: column;
+  gap: 1px;
+  width: 172px;
+  padding: 8px 10px 12px 12px;
+}
+
+.settings-nav-item {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.settings-nav-item:hover {
+  background: var(--hover);
+}
+
+.settings-nav-item[data-state="active"] {
+  background: var(--selected);
+}
+
+.settings-page {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 6px 20px 20px 10px;
 }
 
 .setting {
@@ -42,23 +84,6 @@
   font-size: 12px;
 }
 
-.button {
-  flex: none;
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: none;
-}
-
-.button:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.button:disabled {
-  opacity: 0.4;
-}
-
 .setting-switch {
   justify-content: space-between;
   gap: 16px;
@@ -92,4 +117,8 @@
 
 .switch-thumb[data-state="checked"] {
   transform: translateX(16px);
+}
+
+.button.invisible {
+  visibility: hidden;
 }

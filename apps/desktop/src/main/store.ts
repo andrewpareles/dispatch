@@ -11,13 +11,15 @@ export interface StoredProject {
   removedAt?: number;
 }
 
-/** Sidebar organization: the order each list was dragged into. */
+/** The order the sidebar's lists were dragged into, and which other agents' chats are tabs. */
 export interface Layout {
   projects: string[];
   /** Project id -> worktree paths. */
   worktrees: Record<string, string[]>;
-  /** Worktree path -> thread ids. */
-  chats: Record<string, string[]>;
+  /** See `AppState.agentTabs`. */
+  agentTabs: Record<string, boolean>;
+  /** Worktrees archived out of the sidebar, by path; they're still on disk. */
+  archivedWorktrees: string[];
 }
 
 /** Plain JSON on disk: `projects.json`, plus one file per thread in `threads/`. */
@@ -69,8 +71,13 @@ export class Store {
 
   async layout(): Promise<Layout> {
     const saved = await readJson<Partial<Layout>>(this.file("sidebar.json"));
-    // Only the known lists, so anything older versions saved (like purple dots) is dropped.
-    return { projects: saved?.projects ?? [], worktrees: saved?.worktrees ?? {}, chats: saved?.chats ?? {} };
+    // Only what's known, so anything older versions saved (like purple dots) is dropped.
+    return {
+      projects: saved?.projects ?? [],
+      worktrees: saved?.worktrees ?? {},
+      agentTabs: saved?.agentTabs ?? {},
+      archivedWorktrees: saved?.archivedWorktrees ?? [],
+    };
   }
 
   async saveLayout(layout: Layout): Promise<void> {

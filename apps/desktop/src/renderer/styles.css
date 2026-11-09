@@ -13,6 +13,7 @@
   --accent: #0f766e;
   --on-accent: #ffffff;
   --danger: #b42318;
+  --on-danger: #ffffff;
   --busy: #ea7a0c;
   --unread: #2f6fed;
   --added: #1a7f37;
@@ -41,6 +42,7 @@
     --accent: #2dd4bf;
     --on-accent: #06302a;
     --danger: #f97066;
+    --on-danger: #2b0b08;
     --busy: #f59a3c;
     --unread: #5b93ff;
     --added: #3fb950;
@@ -109,11 +111,9 @@ button {
 
 .sidebar {
   display: flex;
-  flex: none;
   flex-direction: column;
-  width: 264px;
+  height: 100%;
   background: var(--sidebar);
-  border-right: 1px solid var(--border);
 }
 
 .sidebar-top {
@@ -131,8 +131,7 @@ button {
 }
 
 /* Lifted while being dragged. */
-.group.dragging,
-.row.dragging {
+.group.dragging {
   position: relative;
   z-index: 2;
   border-radius: 8px;
@@ -147,7 +146,12 @@ button {
   border-radius: 7px;
 }
 
-.row:hover {
+/*
+ * An open menu blocks hover elsewhere, so a row whose right-click menu is open keeps
+ * looking hovered. :where() keeps this weaker than .selected.
+ */
+.row:hover,
+.row:where([data-state="open"]) {
   background: var(--hover);
 }
 
@@ -169,24 +173,22 @@ button {
   text-align: left;
 }
 
-.chevron {
-  display: inline-flex;
-  flex: none;
-  width: 12px;
-  color: var(--faint);
-}
-
-.chevron svg {
-  transition: transform 0.15s;
-}
-
-.chevron svg.open {
-  transform: rotate(90deg);
-}
-
 .row-main > svg {
   flex: none;
   color: var(--muted);
+}
+
+.agent-icon {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.agent-icon svg {
+  width: 100%;
+  height: 100%;
 }
 
 /* Doesn't grow, so the indicators follow the text; shrinks with an ellipsis before they do. */
@@ -216,7 +218,15 @@ button {
   transform: rotate(180deg);
 }
 
-/* A chat's reply in progress (orange) or unread (blue), rolled up into its worktree and project. */
+/* A worktree's dot, in the place an icon would take, so names line up with or without one. */
+.row-dot {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 14px;
+}
+
+/* A chat's reply in progress (orange) or unread (blue), on its tab and rolled up into its worktree and project. */
 .activity {
   flex: none;
   width: 7px;
@@ -233,8 +243,8 @@ button {
 }
 
 /*
- * Hover buttons, ending with "+" or "…". Their box keeps its space while hidden, so the
- * label and indicators never move, and right-aligned the "+"/"…" line up across rows.
+ * Hover buttons: "+" on projects, archive on worktrees. Their box keeps its space while hidden,
+ * so the label and indicators never move, and right-aligned they line up across rows.
  */
 .row-buttons {
   display: flex;
@@ -246,9 +256,7 @@ button {
 }
 
 .row:hover .row-buttons,
-.row:focus-within .row-buttons,
-/* aria-expanded, not data-state: the tooltip on a menu button overwrites its data-state. */
-.row-buttons:has([aria-expanded="true"]) {
+.row[data-state="open"] .row-buttons {
   visibility: visible;
 }
 
@@ -264,46 +272,54 @@ button {
   color: var(--muted);
 }
 
-.row-button:hover,
-.row-button[aria-expanded="true"] {
+.row-button:hover {
   background: var(--selected);
   color: var(--text);
 }
+
 
 /* Lucide's merge icon points up; turned, its two branches join and head right. */
 .merge-icon {
   transform: rotate(90deg);
 }
 
-/* Status: uncommitted line counts and merge state. */
-.indicators {
+/*
+ * At the right end of a worktree's row: its uncommitted line counts (clicking shows the
+ * changes), or when it has none, its merge state, in the same place.
+ */
+.line-counts,
+.merge {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  margin-left: 2px;
+  height: 22px;
+  margin-right: 1px;
+  padding: 0 5px;
+}
+
+.merge {
   color: var(--faint);
+}
+
+.line-counts {
+  gap: 3px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
-.diff {
-  display: inline-flex;
-  gap: 3px;
+.line-counts:hover {
+  background: var(--selected);
 }
 
-.diff .added {
+.added {
   color: var(--added);
 }
 
-.diff .removed {
+.removed {
   color: var(--removed);
-}
-
-.merge {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
 }
 
 .merge.pr-open {
@@ -312,21 +328,6 @@ button {
 
 .merge.merged {
   color: var(--merged);
-}
-
-.row-input {
-  width: 100%;
-  min-width: 0;
-  height: 22px;
-  margin-left: -6px;
-  padding: 0 5px;
-  border: 1px solid var(--accent);
-  border-radius: 5px;
-  outline: 0;
-  background: var(--input);
-  color: var(--text);
-  font: inherit;
-  user-select: text;
 }
 
 .sidebar-bottom {
@@ -371,6 +372,10 @@ button {
   color: var(--danger);
 }
 
+.menu-item[data-disabled] {
+  color: var(--faint);
+}
+
 .menu-check {
   position: absolute;
   right: 8px;
@@ -400,6 +405,12 @@ button {
   line-height: 1.3;
 }
 
+/* A keyboard shortcut after a tooltip's text. */
+.tip-keys {
+  margin-left: 8px;
+  opacity: 0.6;
+}
+
 /* Settings (Radix Dialog) */
 
 .overlay {
@@ -407,6 +418,98 @@ button {
   inset: 0;
   z-index: 40;
   background: rgb(0 0 0 / 0.32);
+}
+
+.button {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.button:disabled {
+  opacity: 0.4;
+}
+
+.button.primary,
+.button.danger {
+  border-color: transparent;
+  font-weight: 500;
+}
+
+.button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button.danger {
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+
+.button.danger:hover:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(1.08);
+}
+
+/* Confirmations and notices (Radix AlertDialog): over everything, Settings included. */
+.alert-overlay {
+  z-index: 50;
+}
+
+.alert {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 51;
+  width: min(400px, calc(100vw - 48px));
+  padding: 20px 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.24);
+  transform: translate(-50%, -50%);
+}
+
+.alert-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.alert-description {
+  margin: 6px 0 0;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.alert-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.alert-buttons .button {
+  height: 30px;
+  padding: 0 14px;
 }
 
 .modal {
@@ -440,18 +543,6 @@ button {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-}
-
-.modal-section {
-  overflow-y: auto;
-  padding: 8px 14px 18px 20px;
-}
-
-.modal-section h3 {
-  margin: 4px 0 8px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
 }
 
 .empty {
@@ -510,12 +601,18 @@ button {
   color: var(--text);
 }
 
+.icon-button[aria-disabled="true"],
+.icon-button[aria-disabled="true"]:hover {
+  background: none;
+  color: var(--faint);
+}
+
 /* Main area */
 
 .main {
   display: flex;
-  flex: 1;
   flex-direction: column;
+  height: 100%;
   min-width: 0;
 }
 
@@ -535,24 +632,35 @@ button {
 
 .composer {
   width: 100%;
-  padding: 12px 10px 10px 16px;
+}
+
+/* One line, growing with the text; ↵ stays at the bottom right. */
+.composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 5px 6px 5px 15px;
   background: var(--input);
   border: 1px solid var(--border);
   border-radius: 16px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.06);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 4px 16px rgb(0 0 0 / 0.05);
+  cursor: text;
 }
 
 .composer textarea {
   display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   max-height: 240px;
-  padding: 2px 0;
+  padding: 5.5px 0;
   overflow-y: auto;
   border: 0;
   outline: 0;
   background: none;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 21px;
   resize: none;
   user-select: text;
 }
@@ -561,11 +669,13 @@ button {
   color: var(--faint);
 }
 
-.composer-bar {
+/* Under the bar; the pills' text lines up with the bar's. */
+.composer-footer {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 0 8px;
 }
 
 .composer-options {
@@ -574,7 +684,14 @@ button {
   align-items: center;
   gap: 2px;
   min-width: 0;
-  margin-left: -8px;
+}
+
+.composer-footer .pill {
+  color: var(--text);
+}
+
+.composer-footer .pill-chevron {
+  display: none;
 }
 
 .pill {
@@ -612,17 +729,22 @@ button {
   display: grid;
   flex: none;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: none;
+  color: var(--text);
+  cursor: default;
+}
+
+.send:hover:not(:disabled) {
+  background: var(--hover);
 }
 
 .send:disabled {
-  opacity: 0.3;
+  color: var(--faint);
 }
 
 .spin {
@@ -684,7 +806,7 @@ button {
 }
 
 .thread-composer {
-  padding: 0 32px 24px;
+  padding: 0 32px 12px;
 }
 
 .thread-composer > * {

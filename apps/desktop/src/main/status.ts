@@ -3,6 +3,7 @@ import { open, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { MergeState, Worktree, WorktreeStatus } from "../shared/types";
+import { listWorktrees } from "./git";
 
 const exec = promisify(execFile);
 
@@ -19,7 +20,7 @@ interface PullRequest {
 
 /** Uncommitted changes and merge state of each worktree, keyed by path. */
 export async function projectStatus(repo: string, worktrees: Worktree[]): Promise<Record<string, WorktreeStatus>> {
-  const [defaultBranch, prs] = await Promise.all([defaultBranchOf(repo, worktrees), pullRequests(repo)]);
+  const [defaultBranch, prs] = await Promise.all([defaultBranchOf(repo), pullRequests(repo)]);
   const statuses = await Promise.all(
     worktrees.map(async (w) => {
       if (!(await isDirectory(w.path))) return null;
@@ -51,6 +52,30 @@ async function uncommittedLines(dir: string): Promise<{ added: number; removed: 
     budget -= bytes;
   }
   return { added, removed };
+}
+
+// Plain unified diffs whatever the user's git config says (colors, external diff tools, prefixes).
+const PATCH = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
+
+/** The same changes as `uncommittedLines` counts, as a unified diff: tracked files vs HEAD, then untracked files. */
+export async function uncommittedDiff(dir: string): Promise<string> {
+  const tracked = await git(dir, "-c", "core.quotePath=false", "diff", "HEAD", ...PATCH).catch(() => "");
+  const untracked = await git(dir, "ls-files", "--others", "--exclude-standard", "-z").catch(() => "");
+  const files = untracked.split("\0").filter(Boolean).slice(0, 500);
+  const added: string[] = [];
+  for (let i = 0; i < files.length; i += 8) {
+    added.push(...(await Promise.all(files.slice(i, i + 8).map((file) => newFileDiff(dir, file)))));
+  }
+  return tracked + added.join("");
+}
+
+/** An untracked file as a diff from nothing. `git diff --no-index` exits with 1 when the two differ. */
+async function newFileDiff(dir: string, file: string): Promise<string> {
+  try {
+    return await git(dir, "-c", "core.quotePath=false", "diff", "--no-index", ...PATCH, "--", "/dev/null", file);
+  } catch (err) {
+    return (err as { code?: number; stdout?: string }).code === 1 ? ((err as { stdout?: string }).stdout ?? "") : "";
+  }
 }
 
 async function countLines(file: string, limit: number): Promise<{ lines: number; bytes: number }> {
@@ -102,10 +127,11 @@ async function mergeState(
   return { merge: created && created === head ? "none" : "merged" };
 }
 
-async function defaultBranchOf(repo: string, worktrees: Worktree[]): Promise<string | null> {
+async function defaultBranchOf(repo: string): Promise<string | null> {
   const remoteHead = await git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").catch(() => "");
   if (remoteHead.trim()) return remoteHead.trim().replace(/^origin\//, "");
-  return worktrees.find((w) => w.isMain)?.branch ?? null;
+  // Else the branch of the repository's own checkout.
+  return (await listWorktrees(repo).catch(() => [])).find((w) => w.isMain)?.branch ?? null;
 }
 
 const prCache = new Map<string, { at: number; prs: Map<string, PullRequest> }>();

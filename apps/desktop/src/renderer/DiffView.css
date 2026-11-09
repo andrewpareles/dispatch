@@ -1,0 +1,87 @@
+/* The Changes pane: react-diff-view's tables, themed with the app's colors. */
+
+.changes {
+  --diff-font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --diff-text-color: var(--text);
+  --diff-selection-background-color: rgb(47 111 237 / 0.25);
+  /* Translucent, so they read on light and dark backgrounds alike. */
+  --diff-gutter-insert-background-color: rgb(46 160 67 / 0.22);
+  --diff-code-insert-background-color: rgb(46 160 67 / 0.12);
+  --diff-gutter-delete-background-color: rgb(248 81 73 / 0.22);
+  --diff-code-delete-background-color: rgb(248 81 73 / 0.12);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-size: 12px;
+}
+
+.changed-file {
+  border-bottom: 1px solid var(--border);
+}
+
+/* Stays in view while its file scrolls under it. */
+.changed-file-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.changed-file-chevron {
+  flex: none;
+  color: var(--faint);
+  transition: transform 0.15s;
+}
+
+.changed-file[data-state="open"] .changed-file-chevron {
+  transform: rotate(90deg);
+}
+
+.changed-file-name {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--diff-font-family);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.changed-file-counts {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.changed-file-note {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--muted);
+}
+
+.changes .diff-gutter {
+  color: var(--faint);
+  cursor: default;
+}
+
+.changes .diff-gutter-col {
+  width: 6ch;
+}
+
+/* Each hunk's @@ line. */
+.changes .diff-decoration-content {
+  padding: 2px 12px;
+  background: var(--bubble);
+  color: var(--muted);
+}

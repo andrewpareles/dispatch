@@ -13,7 +13,7 @@ export function terminalTools(ctx: ToolContext) {
       inputSchema: z.object({ command: z.string() }),
       execute: async ({ command }, { toolCallId }) => {
         await approve(ctx, toolCallId, "run_in_terminal", command);
-        if (ctx.window && !ctx.window.isDestroyed()) ctx.window.webContents.send("panel:show", "terminal");
+        if (ctx.window && !ctx.window.isDestroyed()) ctx.window.webContents.send("panel:show", "terminal", ctx.threadId);
         return { screen: await runInTerminal(ctx.cwd, command) };
       },
     }),
@@ -28,8 +28,10 @@ export function terminalTools(ctx: ToolContext) {
 
 /** The browser panel the user sees; pages load there and the user can use them too. */
 export function browserTools(ctx: ToolContext) {
-  const win = (): BrowserWindow => {
+  /** The window; unless `show` is false, its browser pane is opened beside this chat first. */
+  const win = (show = true): BrowserWindow => {
     if (!ctx.window || ctx.window.isDestroyed()) throw new Error("The app's window is closed.");
+    if (show) ctx.window.webContents.send("panel:show", "browser", ctx.threadId);
     return ctx.window;
   };
   return {
@@ -71,7 +73,7 @@ export function browserTools(ctx: ToolContext) {
     browser_console: tool({
       description: "The open page's recent console messages: logs, warnings and errors.",
       inputSchema: z.object({}),
-      execute: async () => ({ messages: consoleMessages(win()) }),
+      execute: async () => ({ messages: consoleMessages(win(false)) }),
     }),
   };
 }

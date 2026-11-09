@@ -5,40 +5,30 @@
   gap: 8px;
 }
 
-.tool-call {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 12.5px;
-}
-
-.tool-call.failed {
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
-}
-
-.tool-call-head {
+/* A tool call, or a run of them, as one quiet line that opens to more. */
+.tool-call-head,
+.tool-group-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 10px;
+  gap: 7px;
+  max-width: 100%;
+  padding: 1px 0;
   border: 0;
   background: none;
   color: var(--muted);
+  font-size: 13px;
   text-align: left;
 }
 
-button.tool-call-head:hover {
-  background: var(--hover);
+button.tool-call-head:hover,
+.tool-group-head:hover {
+  color: var(--text);
 }
 
-.tool-call-title {
-  flex: 1;
+.tool-call-title,
+.tool-group-title {
   min-width: 0;
   overflow: hidden;
-  color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -49,12 +39,32 @@ button.tool-call-head:hover {
   transition: transform 0.15s;
 }
 
-.tool-call[data-state="open"] .tool-call-chevron {
+.tool-call[data-state="open"] > .tool-call-head > .tool-call-chevron,
+.tool-group[data-state="open"] > .tool-group-head > .tool-call-chevron {
   transform: rotate(90deg);
 }
 
+.tool-call.failed .tool-call-title {
+  color: var(--danger);
+}
+
+/* An opened run of calls: a line each, along a thin rule. */
+.tool-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 2px 6px;
+  padding-left: 13px;
+  border-left: 1px solid var(--border);
+}
+
+/* An opened call: what it was given and what came back. */
 .tool-call-body {
-  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12.5px;
 }
 
 .tool-call-body pre {
@@ -82,6 +92,25 @@ button.tool-call-head:hover {
   border-top: 1px solid var(--border);
 }
 
+/* A call waiting for the user: a card, so it isn't missed. */
+.tool-call.asking {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.tool-call.asking > .tool-call-head {
+  width: 100%;
+  padding: 7px 10px;
+}
+
+.tool-call.asking > .tool-call-body {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
 .approval {
   display: flex;
   align-items: center;
@@ -89,6 +118,7 @@ button.tool-call-head:hover {
   padding: 8px 10px;
   border-top: 1px solid var(--border);
   background: var(--bubble);
+  font-size: 12.5px;
 }
 
 .approval-label {
@@ -99,15 +129,4 @@ button.tool-call-head:hover {
 .approval .button {
   height: 26px;
   padding: 0 12px;
-}
-
-.button.primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.button.primary:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.08);
 }

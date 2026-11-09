@@ -1,29 +1,155 @@
-/* The bar over the chat and its panes: the chat's name, and the pane toggles. */
+/* Over the chat: its worktree's chats as tabs, and the pane toggles. As tall as the panes' bars. */
 .main-header {
   display: flex;
   flex: none;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 12px 0 24px;
+  height: 36px;
+  padding: 0 6px 0 8px;
   border-bottom: 1px solid var(--border);
   -webkit-app-region: drag;
 }
 
-/* As tall as the sidebar's strip with the traffic lights, so the two line up. */
-[data-platform="darwin"] .main-header {
-  height: 48px;
+.chat-tabs {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  align-self: stretch;
+  gap: 2px;
+  min-width: 0;
 }
 
-.main-header-title {
-  flex: 1;
+.chat-tabs > .icon-button {
+  -webkit-app-region: no-drag;
+}
+
+.chat-tabs > .icon-button[aria-expanded="true"] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+/* Scrolls sideways when the tabs don't fit, without a scrollbar. */
+.chat-tab-list {
+  display: flex;
+  align-self: stretch;
   min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-x: auto;
+  /* The shown tab scrolls in clear of the fades. */
+  scroll-padding-inline: 32px;
+  scrollbar-width: none;
+  -webkit-app-region: no-drag;
+}
+
+/* An edge fades while there are more tabs past it. */
+.chat-tab-list[data-fade="start"] {
+  mask-image: linear-gradient(to right, transparent, #000 32px);
+}
+
+.chat-tab-list[data-fade="end"] {
+  mask-image: linear-gradient(to left, transparent, #000 32px);
+}
+
+.chat-tab-list[data-fade="both"] {
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+
+.chat-tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 64px;
+  max-width: 220px;
+  color: var(--muted);
+}
+
+.chat-tab:hover,
+.chat-tab.selected,
+.chat-tab[data-state="open"] {
+  color: var(--text);
+}
+
+/* The shown tab is underlined. */
+.chat-tab.selected::after {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: "";
+}
+
+.chat-tab-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.chat-tab .agent-icon {
+  color: inherit;
+}
+
+/* Over the end of the title, which fades under it. */
+.chat-tab-close {
+  position: absolute;
+  right: 5px;
+  display: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+}
+
+.chat-tab:hover .chat-tab-close {
+  display: grid;
+}
+
+.chat-tab:hover .chat-tab-main:has(+ .chat-tab-close) {
+  mask-image: linear-gradient(to left, transparent 24px, #000 40px);
+}
+
+.chat-tab-close:hover {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.tab-input {
+  width: 180px;
+  height: 24px;
+  margin: 0 6px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  outline: 0;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+/* Every chat of the worktree that isn't a tab. */
+.chat-history {
+  max-width: 360px;
+  max-height: min(420px, var(--radix-dropdown-menu-content-available-height));
+  overflow-y: auto;
+}
+
+.chat-history .menu-item {
+  gap: 8px;
+  padding-right: 10px;
 }
 
 .panel-toggles {
@@ -31,6 +157,7 @@
   flex: none;
   align-items: center;
   gap: 2px;
+  margin-left: auto;
   -webkit-app-region: no-drag;
 }
 
@@ -39,19 +166,25 @@
   color: var(--text);
 }
 
-/* The chat beside the terminal and browser panes. */
+/* The chat with its terminal under it; beside them, the browser over the changes. */
 .main-split {
   flex: 1;
   min-height: 0;
 }
 
 .main-pane {
+  min-width: 0;
+}
+
+.conversation {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.side-split {
+.chat-split,
+.side-split,
+.pane-slot {
   height: 100%;
 }
 

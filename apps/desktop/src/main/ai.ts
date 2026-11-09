@@ -4,7 +4,7 @@ import path from "node:path";
 import type { LanguageModel, UIMessage, UIMessageChunk } from "ai";
 import type { AiSettings, ModelOption, Provider, Thread } from "../shared/types";
 import { createTools, systemPrompt, type ToolContext } from "./agent";
-import { answerApproval, requestApproval } from "./approvals";
+import { allowWaiting, answerApproval, requestApproval } from "./approvals";
 import { serialized } from "./layout";
 import { fakeEncryptor, safeStorageEncryptor, Secrets } from "./secrets";
 import { readJson, writeJson, type Store } from "./store";
@@ -56,17 +56,21 @@ interface SavedSettings {
  * Settings → API keys and Chat, and assistant replies streamed to the page. `onChange` runs
  * when a reply starts or ends, and when a tool call starts or stops waiting for approval.
  */
-export function registerAiIpc(store: Store, onChange: () => void): void {
+export async function registerAiIpc(store: Store, onChange: () => void): Promise<void> {
   const secrets = new Secrets(path.join(store.dir, "api-keys.json"), mockAi ? fakeEncryptor : safeStorageEncryptor);
   const settingsFile = path.join(store.dir, "chat-settings.json");
 
   const saved = async (): Promise<SavedSettings> => (await readJson<SavedSettings>(settingsFile)) ?? {};
   const save = (change: SavedSettings) => serialized(async () => writeJson(settingsFile, { ...(await saved()), ...change }));
 
+  // Checked by each tool call as it's made, not once per reply, so a change applies to replies
+  // in progress. An unreadable file means asking.
+  let autoApprove = (await saved().catch(() => null))?.autoApprove === true;
+
   async function settings(): Promise<AiSettings> {
     const keys = await secrets.hints();
     const models = MODELS.filter((m) => keys[m.provider]);
-    const { model, autoApprove = false } = await saved();
+    const { model } = await saved();
     return { keys, models, model: (models.find((m) => m.id === model) ?? models[0])?.id ?? null, autoApprove };
   }
 
@@ -92,6 +96,8 @@ export function registerAiIpc(store: Store, onChange: () => void): void {
 
   ipcMain.handle("ai:set-auto-approve", async (_event, on: unknown) => {
     await save({ autoApprove: on === true });
+    autoApprove = on === true;
+    if (autoApprove) allowWaiting();
     return settings();
   });
 
@@ -107,7 +113,7 @@ export function registerAiIpc(store: Store, onChange: () => void): void {
       const thread = await store.thread(id);
       if (!thread) throw new Error("Chat not found.");
       if (thread.messages.at(-1)?.role !== "user") throw new Error("There's no message to reply to.");
-      const { model: defaultModel, models, autoApprove } = await settings();
+      const { model: defaultModel, models } = await settings();
       // The chat's own model, unless its provider's key has been cleared since.
       const modelId = models.some((m) => m.id === thread.model) ? thread.model : defaultModel;
       const option = MODELS.find((m) => m.id === modelId);
@@ -235,6 +241,7 @@ async function languageModel(option: ModelOption, apiKey: string): Promise<Langu
 /**
  * Streams sample Markdown quoting the last message, word by word. "fail" fails instead, and
  * "/tool <name> <json>" calls that tool and then reports its result, so checks can drive every tool.
+ * Several "/tool" lines call each in turn.
  */
 async function mockModel(option: ModelOption): Promise<LanguageModel> {
   const [{ simulateReadableStream }, { MockLanguageModelV4 }] = await Promise.all([import("ai"), import("ai/test")]);
@@ -252,21 +259,13 @@ async function mockModel(option: ModelOption): Promise<LanguageModel> {
     provider: option.provider,
     modelId: option.id,
     doStream: async ({ prompt }) => {
-      const last = prompt[prompt.length - 1];
-      if (last?.role === "tool") {
-        const result = last.content.find((part) => part.type === "tool-result");
-        const output = result && "output" in result ? result.output : null;
-        return {
-          stream: simulateReadableStream({
-            initialDelayInMs: 100,
-            chunkDelayInMs: 10,
-            chunks: [...words(`Tool result: ${JSON.stringify(output).slice(0, 4000)}`), finish("stop")],
-          }),
-        };
-      }
-      const asked = last?.role === "user" ? last.content.map((part) => (part.type === "text" ? part.text : "")).join("") : "";
+      // This turn: the user's message, then each tool call so far and its result.
+      const turn = prompt.slice(prompt.map((m) => m.role).lastIndexOf("user"));
+      const [message] = turn;
+      const asked = message?.role === "user" ? message.content.map((part) => (part.type === "text" ? part.text : "")).join("") : "";
       if (asked.trim() === "fail") throw new Error("The mock request failed.");
-      const call = /^\/tool\s+(\w+)\s*([\s\S]*)$/.exec(asked.trim());
+      const calls = asked.trim().split(/\n(?=\/tool\s)/).map((line) => /^\/tool\s+(\w+)\s*([\s\S]*)$/.exec(line));
+      const call = calls[0] && calls[turn.filter((m) => m.role === "tool").length];
       if (call) {
         return {
           stream: simulateReadableStream({
@@ -276,6 +275,18 @@ async function mockModel(option: ModelOption): Promise<LanguageModel> {
               { type: "tool-call" as const, toolCallId: `call-${randomUUID().slice(0, 8)}`, toolName: call[1], input: call[2].trim() || "{}" },
               finish("tool-calls"),
             ],
+          }),
+        };
+      }
+      const last = turn.at(-1);
+      if (last?.role === "tool") {
+        const result = last.content.find((part) => part.type === "tool-result");
+        const output = result && "output" in result ? result.output : null;
+        return {
+          stream: simulateReadableStream({
+            initialDelayInMs: 100,
+            chunkDelayInMs: 10,
+            chunks: [...words(`Tool result: ${JSON.stringify(output).slice(0, 4000)}`), finish("stop")],
           }),
         };
       }

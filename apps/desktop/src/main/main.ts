@@ -1,16 +1,27 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type MessageBoxOptions, type WebContents } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  shell,
+  type MenuItemConstructorOptions,
+} from "electron";
 import { randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { AppState, CreateThreadInput, Project, SortableKind, Thread, Worktree } from "../shared/types";
+import type { AgentKind, AppState, CreateThreadInput, Project, SortableKind, Thread, Worktree } from "../shared/types";
+import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { isModel, registerAiIpc, replyingThreads } from "./ai";
+import { registerAppearance, windowBackground } from "./appearance";
+import { handleShortcuts } from "./shortcuts";
 import { pendingApprovals } from "./approvals";
 import { registerBrowserIpc } from "./browser";
 import { createWorktree, deleteWorktree, listWorktrees, mainWorktreePath } from "./git";
 import { arrange, sameList, serialized } from "./layout";
-import { projectStatus } from "./status";
-import { Store } from "./store";
+import { projectStatus, uncommittedDiff } from "./status";
+import { Store, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
 import { stopAllTasks } from "./tasks";
 import { closeTerminals, registerTerminalIpc } from "./terminal";
@@ -24,6 +35,12 @@ const hidden = smokeTest || process.argv.includes("--hidden");
 let store: Store;
 
 /** The platform's app-data directory, e.g. ~/Library/Application Support/efficient-worktrees on macOS. */
+// A data dir given for tests also gets Chromium's own storage (localStorage, the browser pane's
+// cookies), so a test run never touches the real profile.
+if (process.env.EFFICIENT_WORKTREES_DATA_DIR) {
+  app.setPath("userData", path.join(process.env.EFFICIENT_WORKTREES_DATA_DIR, "chromium"));
+}
+
 async function dataDir(): Promise<string> {
   if (process.env.EFFICIENT_WORKTREES_DATA_DIR) return process.env.EFFICIENT_WORKTREES_DATA_DIR;
   const { default: envPaths } = await import("env-paths");
@@ -41,9 +58,16 @@ async function projectWorktrees(project: { id: string; path: string }, threads: 
   return worktrees;
 }
 
+/** The project's worktrees in the sidebar: not the repository's own checkout, nor archived ones. */
+async function shownWorktrees(project: StoredProject): Promise<Worktree[]> {
+  const [threads, layout] = await Promise.all([store.threads(), store.layout()]);
+  const archived = new Set(layout.archivedWorktrees);
+  return (await projectWorktrees(project, threads)).filter((w) => !w.isMain && !archived.has(w.path));
+}
+
 /**
- * Everything in sidebar order. Lists keep the order the user dragged them into; anything
- * new goes on top and that position is saved, so it stays put afterwards.
+ * Projects and their worktrees in sidebar order: the order the user dragged them into, with
+ * anything new on top, and that position saved so it stays put afterwards. Chats oldest first.
  */
 function loadState(): Promise<AppState> {
   return serialized(async () => {
@@ -62,36 +86,31 @@ function loadState(): Promise<AppState> {
     const ordered = arrange([...stored].reverse(), (p) => p.id, layout.projects);
     layout.projects = keep(layout.projects, ordered.order);
 
+    const archived = new Set(layout.archivedWorktrees);
     const projects = await Promise.all(
       ordered.items.map(async (project): Promise<Project> => {
-        const worktrees = await projectWorktrees(project, threads);
-        worktrees.sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.label.localeCompare(b.label));
+        // Not the repository's own checkout: the app shows only its worktrees.
+        const worktrees = (await projectWorktrees(project, threads)).filter((w) => !w.isMain);
+        worktrees.sort((a, b) => a.label.localeCompare(b.label));
         const arranged = arrange(worktrees, (w) => w.path, layout.worktrees[project.id]);
         layout.worktrees[project.id] = keep(layout.worktrees[project.id], arranged.order);
-        return { ...project, worktrees: arranged.items };
+        // Archived ones keep their place in the order, for when they're back.
+        return {
+          ...project,
+          worktrees: arranged.items.filter((w) => !archived.has(w.path)),
+          archived: arranged.items.filter((w) => archived.has(w.path)),
+        };
       }),
     );
 
-    // Chats per worktree, newest first for ones not placed yet.
-    const byWorktree = new Map<string, Thread[]>();
-    for (const t of [...threads].sort((a, b) => b.createdAt - a.createdAt)) {
-      byWorktree.set(t.worktreePath, [...(byWorktree.get(t.worktreePath) ?? []), t]);
-    }
-    const orderedThreads: Thread[] = [];
-    for (const [worktreePath, list] of byWorktree) {
-      const arranged = arrange(list, (t) => t.id, layout.chats[worktreePath]);
-      layout.chats[worktreePath] = keep(layout.chats[worktreePath], arranged.order);
-      orderedThreads.push(...arranged.items);
-    }
-    for (const worktreePath of Object.keys(layout.chats)) {
-      if (!byWorktree.has(worktreePath)) {
-        delete layout.chats[worktreePath];
-        changed = true;
-      }
-    }
-
     if (changed) await store.saveLayout(layout);
-    return { projects, threads: orderedThreads, replying: replyingThreads(), approvals: pendingApprovals() };
+    return {
+      projects,
+      threads: threads.sort((a, b) => a.createdAt - b.createdAt),
+      agentTabs: layout.agentTabs,
+      replying: replyingThreads(),
+      approvals: pendingApprovals(),
+    };
   });
 }
 
@@ -114,12 +133,6 @@ async function requireThread(id: unknown): Promise<Thread> {
   return thread;
 }
 
-/** A message box on the window that asked, if it's still open. */
-function messageBox(sender: WebContents, options: MessageBoxOptions) {
-  const win = BrowserWindow.fromWebContents(sender);
-  return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
-}
-
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** Changes a saved chat, serialized with every other write to it (replies too), so none is lost. */
@@ -136,8 +149,8 @@ function stateChanged(): void {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send("state:changed");
 }
 
-function registerIpc(): void {
-  registerAiIpc(store, stateChanged);
+async function registerIpc(): Promise<void> {
+  await registerAiIpc(store, stateChanged);
   registerTerminalIpc();
   registerBrowserIpc();
 
@@ -148,16 +161,22 @@ function registerIpc(): void {
   );
 
   ipcMain.handle("project:add", async (event, dir?: unknown) => {
-    let folder = typeof dir === "string" ? dir : null;
+    let folder = typeof dir === "string" ? dir : "";
     if (!folder) {
       const win = BrowserWindow.fromWebContents(event.sender);
       const options = { properties: ["openDirectory" as const] };
-      const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-      if (picked.canceled || picked.filePaths.length === 0) return { state: await loadState(), projectId: null };
-      folder = picked.filePaths[0];
+      const choice = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+      if (choice.canceled || choice.filePaths.length === 0) return { state: await loadState(), projectId: null };
+      folder = choice.filePaths[0];
     }
 
-    const root = await mainWorktreePath(folder);
+    let root: string;
+    try {
+      root = await mainWorktreePath(folder);
+    } catch (err) {
+      // Not a repository: an answer for the app to show, not a failure.
+      return { state: await loadState(), projectId: null, error: (err as Error).message };
+    }
     const projects = await store.projects();
     let project = projects.find((p) => p.path === root);
     if (!project) {
@@ -179,38 +198,34 @@ function registerIpc(): void {
     return loadState();
   });
 
-  ipcMain.handle("worktree:delete", async (event, projectId: unknown, worktreePath: unknown) => {
+  /** A worktree that can be deleted (not the main one), with its chats. */
+  async function deletable(projectId: unknown, worktreePath: unknown) {
     const project = (await store.projects()).find((p) => p.id === projectId);
     if (!project) throw new Error("Project not found.");
     const worktree = (await listWorktrees(project.path)).find((w) => w.path === worktreePath);
     if (worktree?.isMain) throw new Error("The main worktree can't be deleted.");
     const chats = (await store.threads()).filter((t) => t.projectId === project.id && t.worktreePath === worktreePath);
     if (!worktree && chats.length === 0) throw new Error("Worktree not found.");
+    return { project, worktree, chats, label: worktree?.label ?? chats[0].worktreeLabel };
+  }
 
-    const label = worktree?.label ?? chats[0].worktreeLabel;
+  ipcMain.handle("worktree:deletion", async (_event, projectId: unknown, worktreePath: unknown) => {
+    const { worktree, chats, label } = await deletable(projectId, worktreePath);
     const parts: string[] = [];
     if (worktree) parts.push("its folder");
     if (worktree?.branch) parts.push(`the ${worktree.branch} branch`);
     if (chats.length > 0) parts.push(chats.length === 1 ? "its chat" : `its ${chats.length} chats`);
-    const { response } = await messageBox(event.sender, {
-      type: "warning",
-      message: `Delete “${label}”?`,
-      detail: `This deletes ${list.format(parts)}. This is irreversible.`,
-      buttons: ["Delete", "Cancel"],
-      defaultId: 1,
-      cancelId: 1,
-    });
-    if (response !== 0) return { state: await loadState(), deleted: false };
+    return { label, detail: `This deletes ${list.format(parts)}. This is irreversible.` };
+  });
 
-    if (worktree) {
-      await deleteWorktree(project.path, worktree).catch((err: Error) =>
-        messageBox(event.sender, { type: "error", message: `Couldn’t delete “${label}”`, detail: err.message }),
-      );
-    }
+  ipcMain.handle("worktree:delete", async (_event, projectId: unknown, worktreePath: unknown) => {
+    const { project, worktree, chats } = await deletable(projectId, worktreePath);
+    const failure = worktree ? await deleteWorktree(project.path, worktree).then(() => null, (err: Error) => err) : null;
     // The chats go with the folder; if it's still there, they stay.
     const remaining = await listWorktrees(project.path).catch(() => null);
     const deleted = remaining !== null && !remaining.some((w) => w.path === worktreePath);
     if (deleted) await Promise.all(chats.map((t) => store.deleteThread(t.id)));
+    if (failure) throw failure; // for the app to show, once the chats are settled
     return { state: await loadState(), deleted };
   });
 
@@ -286,25 +301,32 @@ function registerIpc(): void {
     return loadState();
   });
 
-  ipcMain.handle("thread:delete", async (event, threadId: string) => {
+  ipcMain.handle("thread:delete", async (_event, threadId: string) => {
     const thread = await requireThread(threadId);
-    const { response } = await messageBox(event.sender, {
-      type: "warning",
-      message: `Delete “${thread.title}”?`,
-      detail: "This can’t be undone.",
-      buttons: ["Delete", "Cancel"],
-      defaultId: 1,
-      cancelId: 1,
-    });
-    if (response !== 0) return { state: await loadState(), deleted: false };
     await store.deleteThread(thread.id);
-    return { state: await loadState(), deleted: true };
+    return loadState();
   });
 
   ipcMain.handle("status:get", async (_event, projectId: string) => {
     const project = (await store.projects()).find((p) => p.id === projectId);
     if (!project) return {};
-    return projectStatus(project.path, await projectWorktrees(project, await store.threads()));
+    return projectStatus(project.path, await shownWorktrees(project));
+  });
+
+  ipcMain.handle("agents:threads", async (_event, projectId: string) => {
+    const project = (await store.projects()).find((p) => p.id === projectId);
+    if (!project) return [];
+    return findAgentThreads((await shownWorktrees(project)).map((w) => w.path));
+  });
+
+  ipcMain.handle("agents:read", (_event, agent: unknown, id: unknown) => {
+    if (typeof agent !== "string" || typeof id !== "string") throw new Error("No such chat.");
+    return readAgentThread(agent as AgentKind, id);
+  });
+
+  ipcMain.handle("diff:get", (_event, worktreePath: unknown) => {
+    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
+    return uncommittedDiff(worktreePath);
   });
 
   ipcMain.handle("layout:reorder", async (_event, kind: SortableKind, parent: string | null, ids: unknown) => {
@@ -313,12 +335,78 @@ function registerIpc(): void {
       const layout = await store.layout();
       if (kind === "project") layout.projects = ids;
       else if (kind === "worktree" && parent) layout.worktrees[parent] = ids;
-      else if (kind === "chat" && parent) layout.chats[parent] = ids;
       else throw new Error("Invalid list.");
       await store.saveLayout(layout);
     });
     return loadState();
   });
+
+  ipcMain.handle("worktree:archive", async (_event, projectId: unknown, worktreePath: unknown, archived: unknown) => {
+    const project = (await store.projects()).find((p) => p.id === projectId);
+    if (!project || typeof worktreePath !== "string" || typeof archived !== "boolean") throw new Error("No such worktree.");
+    // The main worktree is the repository itself.
+    if (path.resolve(worktreePath) === path.resolve(project.path)) throw new Error("The default working tree stays.");
+    await serialized(async () => {
+      const layout = await store.layout();
+      const others = layout.archivedWorktrees.filter((p) => p !== worktreePath);
+      layout.archivedWorktrees = archived ? [...others, worktreePath] : others;
+      await store.saveLayout(layout);
+    });
+    return loadState();
+  });
+
+  ipcMain.handle("layout:agentTab", async (_event, agent: unknown, id: unknown, open: unknown) => {
+    if (!isAgentKind(agent) || typeof id !== "string" || !/^[\w.:-]+$/.test(id) || typeof open !== "boolean") throw new Error("No such chat.");
+    await serialized(async () => {
+      const layout = await store.layout();
+      layout.agentTabs[`${agent}:${id}`] = open;
+      await store.saveLayout(layout);
+    });
+    return loadState();
+  });
+}
+
+/** Electron's default menus, with Settings… (⌘,) where the platform keeps it, and Close Window on ⇧⌘W: ⌘W closes a chat's tab. */
+function setMenu(): void {
+  const settings: MenuItemConstructorOptions = {
+    id: "settings",
+    label: "Settings…",
+    accelerator: "CmdOrCtrl+,",
+    click: () => (BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0])?.webContents.send("settings:open"),
+  };
+  const separator = { type: "separator" } as const;
+  const closeWindow: MenuItemConstructorOptions = { role: "close", accelerator: "CmdOrCtrl+Shift+W" };
+  const template: MenuItemConstructorOptions[] =
+    process.platform === "darwin"
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: "about" },
+              separator,
+              settings,
+              separator,
+              { role: "services" },
+              separator,
+              { role: "hide" },
+              { role: "hideOthers" },
+              { role: "unhide" },
+              separator,
+              { role: "quit" },
+            ],
+          },
+          { label: "File", submenu: [closeWindow] },
+          { role: "editMenu" },
+          { role: "viewMenu" },
+          { role: "windowMenu" },
+        ]
+      : [
+          { label: "File", submenu: [settings, separator, { role: "quit" }] },
+          { role: "editMenu" },
+          { role: "viewMenu" },
+          { label: "Window", submenu: [{ role: "minimize" }, closeWindow] },
+        ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 function createWindow(): BrowserWindow {
@@ -329,7 +417,7 @@ function createWindow(): BrowserWindow {
     minHeight: 480,
     title: "Efficient Worktrees",
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#191817" : "#ffffff",
+    backgroundColor: windowBackground(),
     ...(process.platform === "darwin"
       ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 16 } }
       : {}),
@@ -355,6 +443,7 @@ function createWindow(): BrowserWindow {
     event.preventDefault();
     openOutside(event.url);
   });
+  handleShortcuts(win, win.webContents, false);
 
   win.loadFile(path.join(__dirname, "..", "renderer", "index.html"));
 
@@ -391,7 +480,9 @@ async function runSmokeTest(win: BrowserWindow): Promise<void> {
 
 app.whenReady().then(async () => {
   store = new Store(await dataDir());
-  registerIpc();
+  await registerIpc();
+  await registerAppearance(store.dir);
+  setMenu();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

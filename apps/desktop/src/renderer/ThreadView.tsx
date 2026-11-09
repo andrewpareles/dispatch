@@ -1,7 +1,7 @@
 import { useChat } from "@ai-sdk/react";
-import { isToolUIPart } from "ai";
+import { isToolUIPart, type UIMessage } from "ai";
 import { LoaderCircle } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { Approval, Thread } from "../shared/types";
 import { errorMessage } from "./api";
@@ -9,7 +9,8 @@ import { chatFor, messageText } from "./chat";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
-import { ApprovalCard, ToolCall } from "./ToolCall";
+import { PermissionPicker } from "./PermissionPicker";
+import { ApprovalCard, ToolGroup, type Part } from "./ToolCall";
 
 interface ThreadViewProps {
   thread: Thread;
@@ -46,23 +47,7 @@ export function ThreadView({ thread, approvals, onSend, onAnswer, onRun, onModel
     <div className="thread">
       <div className="messages" ref={scrollRef}>
         <div className="messages-inner" ref={contentRef}>
-          {messages.map((m) =>
-            m.role === "user" ? (
-              <div key={m.id} className="message">
-                {messageText(m)}
-              </div>
-            ) : (
-              <div key={m.id} className="reply">
-                {m.parts.map((part, i) =>
-                  part.type === "text" ? (
-                    part.text && <Markdown key={i} text={part.text} onRun={onRun} />
-                  ) : isToolUIPart(part) ? (
-                    <ToolCall key={part.toolCallId} part={part} approval={waiting.get(part.toolCallId)} onAnswer={onAnswer} />
-                  ) : null,
-                )}
-              </div>
-            ),
-          )}
+          <MessageList messages={messages} waiting={waiting} onAnswer={onAnswer} onRun={onRun} />
           {approvals
             .filter((a) => !shownCalls.has(a.id))
             .map((a) => (
@@ -92,11 +77,69 @@ export function ThreadView({ thread, approvals, onSend, onAnswer, onRun, onModel
             void scrollToBottom(); // a new message brings the view back down
             void sendMessage({ text });
           }}
-        >
-          <ModelPicker value={thread.model} onChange={onModelChange} onOpenSettings={onOpenSettings} />
-        </Composer>
+          trailing={
+            <>
+              <ModelPicker value={thread.model} onChange={onModelChange} onOpenSettings={onOpenSettings} />
+              <PermissionPicker />
+            </>
+          }
+        />
         {error && <p className="error">{error}</p>}
       </div>
     </div>
   );
 }
+
+const noAnswer = () => {};
+
+/** The user's messages, and each reply's text and tool calls. */
+export function MessageList({
+  messages,
+  waiting,
+  onAnswer = noAnswer,
+  onRun,
+}: {
+  messages: UIMessage[];
+  /** Tool calls waiting for the user, by id. */
+  waiting?: ReadonlyMap<string, Approval>;
+  onAnswer?(id: string, allowed: boolean): void;
+  onRun(command: string): void;
+}) {
+  return messages.map((m) => <MessageItem key={m.id} message={m} waiting={waiting} onAnswer={onAnswer} onRun={onRun} />);
+}
+
+/** Drawn again only when it changes, not each time a long chat grows. */
+const MessageItem = memo(function MessageItem({
+  message: m,
+  waiting,
+  onAnswer,
+  onRun,
+}: {
+  message: UIMessage;
+  waiting?: ReadonlyMap<string, Approval>;
+  onAnswer(id: string, allowed: boolean): void;
+  onRun(command: string): void;
+}) {
+  if (m.role === "user") return <div className="message">{messageText(m)}</div>;
+  // Text, and tool calls in a row gathered into one group; other parts (steps, reasoning) don't show.
+  const shown: ({ key: string; text: string } | { key: string; calls: Part[] })[] = [];
+  m.parts.forEach((part, i) => {
+    const last = shown.at(-1);
+    if (part.type === "text" && part.text) shown.push({ key: `text-${i}`, text: part.text });
+    else if (isToolUIPart(part)) {
+      if (last && "calls" in last) last.calls.push(part);
+      else shown.push({ key: part.toolCallId, calls: [part] });
+    }
+  });
+  return (
+    <div className="reply">
+      {shown.map((item) =>
+        "text" in item ? (
+          <Markdown key={item.key} text={item.text} onRun={onRun} />
+        ) : (
+          <ToolGroup key={item.key} calls={item.calls} waiting={waiting} onAnswer={onAnswer} />
+        ),
+      )}
+    </div>
+  );
+});

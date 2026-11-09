@@ -41,6 +41,9 @@ export function BrowserView({ visible, closeButton }: { visible: boolean; closeB
     report();
     const observer = new ResizeObserver(report);
     observer.observe(el);
+    // Resizing the sidebar or the chat can move the page without resizing it; the main area or the chat resizes then.
+    const main = el.closest(".main");
+    for (const moved of [main, main?.querySelector(".main-pane")]) if (moved) observer.observe(moved);
     window.addEventListener("resize", report);
     return () => {
       observer.disconnect();

@@ -13,21 +13,17 @@ export function TerminalView({ cwd }: { cwd: string }) {
 
   useEffect(() => {
     const el = host.current!;
-    const css = getComputedStyle(document.documentElement);
-    const color = (name: string) => css.getPropertyValue(name).trim();
     const term = new Terminal({
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
       fontSize: 12,
       cursorBlink: true,
       scrollback: 5000,
-      theme: {
-        background: color("--bg"),
-        foreground: color("--text"),
-        cursor: color("--text"),
-        cursorAccent: color("--bg"),
-        selectionBackground: color("--selected"),
-      },
+      theme: themeFromPage(),
     });
+    // Follows the app between light and dark.
+    const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const recolor = () => (term.options.theme = themeFromPage());
+    scheme.addEventListener("change", recolor);
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
@@ -66,6 +62,7 @@ export function TerminalView({ cwd }: { cwd: string }) {
     observer.observe(el);
     return () => {
       closed = true;
+      scheme.removeEventListener("change", recolor);
       observer.disconnect();
       input.dispose();
       offData();
@@ -75,4 +72,17 @@ export function TerminalView({ cwd }: { cwd: string }) {
   }, [cwd]);
 
   return <div className="terminal-view" ref={host} />;
+}
+
+/** The terminal's colors, from the page's. */
+function themeFromPage() {
+  const css = getComputedStyle(document.documentElement);
+  const color = (name: string) => css.getPropertyValue(name).trim();
+  return {
+    background: color("--bg"),
+    foreground: color("--text"),
+    cursor: color("--text"),
+    cursorAccent: color("--bg"),
+    selectionBackground: color("--selected"),
+  };
 }
