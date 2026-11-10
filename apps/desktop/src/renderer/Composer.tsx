@@ -1,4 +1,5 @@
-import { CornerDownLeft, LoaderCircle, Square } from "lucide-react";
+import type { FileUIPart } from "ai";
+import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 interface ComposerProps {
@@ -16,7 +17,12 @@ interface ComposerProps {
   children?: ReactNode;
   /** Controls under the bar at the right, e.g. the model picker. */
   trailing?: ReactNode;
+  /** Files going with the message, over its text; with one, the text can be empty. */
+  files?: FileUIPart[];
+  onRemoveFile?(file: FileUIPart): void;
 }
+
+const noFiles: FileUIPart[] = [];
 
 export function Composer({
   placeholder,
@@ -28,10 +34,12 @@ export function Composer({
   onStop,
   children,
   trailing,
+  files = noFiles,
+  onRemoveFile,
 }: ComposerProps) {
   const [text, setText] = useState(initialText);
   const input = useRef<HTMLTextAreaElement>(null);
-  const ready = canSubmit && !busy && text.trim().length > 0;
+  const ready = canSubmit && !busy && (text.trim().length > 0 || files.length > 0);
 
   // Grow with the text, up to the max height set in CSS.
   useLayoutEffect(() => {
@@ -77,6 +85,13 @@ export function Composer({
           input.current?.focus();
         }}
       >
+        {files.length > 0 && (
+          <div className="composer-files">
+            {files.map((file, i) => (
+              <FileChip key={i} file={file} onRemove={onRemoveFile && (() => onRemoveFile(file))} />
+            ))}
+          </div>
+        )}
         <textarea
           ref={input}
           rows={1}
@@ -101,7 +116,7 @@ export function Composer({
           </button>
         ) : (
           <button type="submit" className="send" disabled={!ready} aria-label="Send">
-            {busy ? <LoaderCircle size={16} className="spin" /> : <CornerDownLeft size={19} strokeWidth={1.75} />}
+            {busy ? <LoaderCircle size={16} className="spin" /> : <CircleArrowUp size={22} strokeWidth={1.75} />}
           </button>
         )}
       </div>
@@ -112,5 +127,20 @@ export function Composer({
         </div>
       )}
     </form>
+  );
+}
+
+/** A file sent with a message, by name; in the composer, with an × to take it off. */
+export function FileChip({ file, onRemove }: { file: FileUIPart; onRemove?(): void }) {
+  return (
+    <span className="file-chip">
+      <FileText size={14} />
+      <span className="file-chip-name">{file.filename ?? "File"}</span>
+      {onRemove && (
+        <button type="button" className="file-chip-remove" aria-label="Remove" onClick={onRemove}>
+          <X size={12} />
+        </button>
+      )}
+    </span>
   );
 }

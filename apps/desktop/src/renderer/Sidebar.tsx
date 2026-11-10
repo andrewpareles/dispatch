@@ -18,39 +18,50 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Archive, Merge, Plus, Settings, SquarePen, Triangle } from "lucide-react";
+import { Merge, PackagePlus, Plus, Settings, SquarePen, Triangle } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AppState, PanelKind, Project, SortableKind, Thread, Worktree, WorktreeStatus } from "../shared/types";
 import { rollUp } from "./activity";
 import { ActivityDot, LineCounts, MergeIndicator } from "./Indicators";
+import { NameInput } from "./NameInput";
 import { useProjectStatus } from "./queries";
-import { RightClickMenu, type MenuEntry } from "./RightClickMenu";
+import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
+import type { Target } from "./target";
 import { Tip } from "./Tip";
 
 export interface SidebarActions {
   newChat(): void;
-  newWorktree(projectId: string): void;
+  /** A new chat in the project: in a new worktree when it has a folder. */
+  newChatIn(projectId: string): void;
   /** A chat in a new worktree that asks for `worktrees`' branches to be merged into it. */
   startMerge(projectId: string, worktrees: Worktree[]): void;
   /** Takes the worktree out of the sidebar; its folder, branch and chats stay. */
   archiveWorktree(projectId: string, worktreePath: string): void;
-  /** Shows the worktree's chats, on the tab last shown there, else its newest; with `pane` open beside it. */
-  openWorktree(projectId: string, worktreePath: string, pane?: PanelKind): void;
+  /**
+   * Shows a place's chats (a worktree's; a project's or no project's without a folder), on the
+   * tab last shown there, else its newest; with `pane` open beside it.
+   */
+  openPlace(projectId: string | null, worktreePath: string | null, pane?: PanelKind): void;
   /** Takes the project out of the app; nothing on disk changes. */
   removeProject(projectId: string): void;
   /** Deletes the worktree's folder, its branch and its chats, once confirmed. */
   deleteWorktree(projectId: string, worktreePath: string): void;
   reorder(kind: SortableKind, parent: string | null, ids: string[]): void;
   openSettings(): void;
-  /** Asks for a folder; its repository becomes a project, opened on a new chat. */
-  addProject(): void;
+  /** A project with this name and no folder, with its settings open to add one. */
+  createProject(name: string): void;
+  openProjectSettings(projectId: string): void;
+  renameProject(projectId: string, name: string): void;
+  /** Renames the worktree's branch. */
+  renameWorktree(projectId: string, worktreePath: string, name: string): void;
 }
 
 interface SidebarProps {
   state: AppState;
-  /** The project and worktree whose chats are shown; no worktree for a chat that will make one. */
+  /** The project of what's shown, a chat or the new chat's target. */
   currentProject: string | null;
-  currentWorktree: string | null;
+  /** The place whose chats are shown; null for a new chat that will make a worktree. */
+  current: Target | null;
   /** The app's chat that's shown, if one is. */
   openThreadId: string | null;
   newChatShown: boolean;
@@ -61,8 +72,14 @@ interface SidebarProps {
 interface Tree {
   actions: SidebarActions;
   toggle(key: string): void;
+  /** The row being renamed in place: "project:<id>" or "worktree:<path>". */
+  renaming: string | null;
+  setRenaming(key: string | null): void;
 }
 const TreeContext = createContext<Tree>(null!);
+
+/** The merge button's words, and its menu entry's. */
+const MERGE = "Start new worktree merging everything";
 
 // Sortable ids are unique across all lists: kind, parent and the item's own id.
 const sortId = (kind: SortableKind, parent: string | null, id: string) => `${kind}\n${parent ?? ""}\n${id}`;
@@ -86,8 +103,11 @@ const sameList: CollisionDetection = (args) => {
   return underPointer.length > 0 ? underPointer : closestCenter(scoped);
 };
 
-export const Sidebar = memo(function Sidebar({ state, currentProject, currentWorktree, openThreadId, newChatShown, actions }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ state, currentProject, current, openThreadId, newChatShown, actions }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  /** A new project's name is being typed, where it will show: under the projects. */
+  const [naming, setNaming] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
 
   // Expand the project whose chats are shown.
   useEffect(() => {
@@ -110,8 +130,11 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, currentWor
     [],
   );
 
-  const tree = useMemo(() => ({ actions, toggle }), [actions, toggle]);
+  const tree = useMemo(() => ({ actions, toggle, renaming, setRenaming }), [actions, toggle, renaming]);
   const replying = useMemo(() => new Set(state.replying), [state.replying]);
+  // Chats in no project: a place of their own, under the projects.
+  const loose = useMemo(() => state.threads.filter((t) => t.projectId === null), [state.threads]);
+  const looseActivity = useMemo(() => rollUp(loose.filter((t) => !t.archivedAt), replying, openThreadId), [loose, replying, openThreadId]);
   // A small movement threshold keeps plain clicks working on draggable rows.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
@@ -129,11 +152,18 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, currentWor
       <nav className="sidebar">
         <div className="titlebar" />
         <div className="sidebar-top">
-          <Row icon={<SquarePen size={15} />} label="New chat" selected={newChatShown && !currentWorktree} onClick={actions.newChat} />
+          <Row icon={<PackagePlus size={15} />} label="New project" onClick={() => setNaming(true)} />
+          <Row
+            icon={<SquarePen size={15} />}
+            label="New chat"
+            // Unless its place has a row of its own.
+            selected={newChatShown && (!current || (current.projectId === null && loose.length === 0))}
+            onClick={actions.newChat}
+          />
         </div>
         <DndContext sensors={sensors} collisionDetection={sameList} modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
           {/* Right-clicking a row opens its own menu instead: the innermost menu wins. */}
-          <RightClickMenu entries={[{ label: "New project…", run: actions.addProject }]}>
+          <RightClickMenu entries={[{ label: "New project", key: "n", run: () => setNaming(true) }]}>
             <div className="tree">
               <SortableContext items={state.projects.map((p) => sortId("project", null, p.id))} strategy={verticalListSortingStrategy}>
                 {state.projects.map((project) => (
@@ -141,13 +171,40 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, currentWor
                     key={project.id}
                     project={project}
                     threads={state.threads}
-                    currentWorktree={project.id === currentProject ? currentWorktree : null}
+                    current={current?.projectId === project.id ? current : null}
                     openThreadId={openThreadId}
                     collapsed={collapsed.has(project.id)}
                     replying={replying}
                   />
                 ))}
               </SortableContext>
+              {naming && (
+                <div className="group">
+                  <Row
+                    heading
+                    label=""
+                    rename={{
+                      value: "",
+                      placeholder: "Project name",
+                      onDone: (name) => {
+                        setNaming(false);
+                        if (name) actions.createProject(name);
+                      },
+                    }}
+                  />
+                </div>
+              )}
+              {loose.length > 0 && (
+                <div className="group">
+                  <Row
+                    heading
+                    label="Chats"
+                    selected={current !== null && current.projectId === null}
+                    indicators={looseActivity && <ActivityDot {...looseActivity} />}
+                    onClick={() => actions.openPlace(null, null)}
+                  />
+                </div>
+              )}
             </div>
           </RightClickMenu>
         </DndContext>
@@ -161,8 +218,8 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, currentWor
 
 interface GroupProps {
   threads: Thread[];
-  /** The worktree whose chats are shown, if it's in this project. */
-  currentWorktree: string | null;
+  /** The place whose chats are shown, if it's in this project. */
+  current: Target | null;
   openThreadId: string | null;
   /** Chats with a reply in progress. */
   replying: ReadonlySet<string>;
@@ -179,7 +236,7 @@ function useSortableItem(kind: SortableKind, parent: string | null, id: string) 
 }
 
 const ProjectGroup = memo(function ProjectGroup({ project, collapsed, ...group }: GroupProps & { project: Project; collapsed: boolean }) {
-  const { actions, toggle } = useContext(TreeContext);
+  const { actions, toggle, renaming, setRenaming } = useContext(TreeContext);
   const statuses = useProjectStatus(project.id);
   const sortable = useSortableItem("project", null, project.id);
   // Branches with work no other branch has.
@@ -191,43 +248,80 @@ const ProjectGroup = memo(function ProjectGroup({ project, collapsed, ...group }
       }),
     [project.worktrees, statuses],
   );
+  const chats = useMemo(() => group.threads.filter((t) => t.projectId === project.id), [group.threads, project.id]);
   const activity = useMemo(
-    () =>
-      rollUp(
-        group.threads.filter((t) => t.projectId === project.id && !t.archivedAt),
-        group.replying,
-        group.openThreadId,
-      ),
-    [group.threads, group.replying, group.openThreadId, project.id],
+    () => rollUp(chats.filter((t) => !t.archivedAt), group.replying, group.openThreadId),
+    [chats, group.replying, group.openThreadId],
   );
+  // Chats from before the project had a folder: in a row of their own.
+  const folderless = useMemo(() => chats.filter((t) => t.worktreePath === null), [chats]);
+  const folderlessActivity = useMemo(
+    () => rollUp(folderless.filter((t) => !t.archivedAt), group.replying, group.openThreadId),
+    [folderless, group.replying, group.openThreadId],
+  );
+  const shownHere = group.current !== null && group.current.worktreePath === null;
+  // Without a folder, the project is one place: clicking it shows its chats.
+  const place = !project.path;
+  const newChat = project.path ? "New worktree" : "New chat";
+  // Everything that can be done to it, from right-clicking it or its ⋯.
+  const menu: MenuEntry[] = [
+    { label: newChat, key: "n", run: () => actions.newChatIn(project.id) },
+    ...(unmerged.length > 0 ? [{ label: MERGE, key: "m", run: () => actions.startMerge(project.id, unmerged) }] : []),
+    { label: "Rename", key: "r", run: () => setRenaming(`project:${project.id}`) },
+    { label: "Settings…", key: "s", run: () => actions.openProjectSettings(project.id) },
+    "separator",
+    { label: "Remove", run: () => actions.removeProject(project.id) },
+  ];
 
   return (
     <div ref={sortable.ref} style={sortable.style} className={clsx("group", sortable.dragging && "dragging")}>
       <Row
         heading
-        expanded={!collapsed}
+        expanded={place ? undefined : !collapsed}
+        selected={place && shownHere}
         label={project.name}
         dragProps={sortable.dragProps}
-        onClick={() => toggle(project.id)}
+        onClick={() => (place ? actions.openPlace(project.id, null) : toggle(project.id))}
         indicators={activity && <ActivityDot {...activity} />}
-        menu={[{ label: "Remove", run: () => actions.removeProject(project.id) }]}
+        menu={menu}
+        rename={
+          renaming === `project:${project.id}`
+            ? {
+                value: project.name,
+                onDone: (name) => {
+                  setRenaming(null);
+                  if (name) actions.renameProject(project.id, name);
+                },
+              }
+            : undefined
+        }
         buttons={
           <>
             {unmerged.length > 0 && (
-              <RowButton
-                label="Start new worktree asking to merge everything into a separate branch"
-                onClick={() => actions.startMerge(project.id, unmerged)}
-              >
+              <RowButton label={MERGE} onClick={() => actions.startMerge(project.id, unmerged)}>
                 <Merge size={14} className="merge-icon" />
               </RowButton>
             )}
-            <RowButton label="New worktree" onClick={() => actions.newWorktree(project.id)}>
+            <RowButton label="Project settings" onClick={() => actions.openProjectSettings(project.id)}>
+              <Settings size={14} />
+            </RowButton>
+            <MoreMenu entries={menu} />
+            <RowButton label={newChat} onClick={() => actions.newChatIn(project.id)}>
               <Plus size={14} />
             </RowButton>
           </>
         }
       />
-      {!collapsed && (
+      {!place && !collapsed && folderless.length > 0 && (
+        <Row
+          depth={1}
+          icon={<span className="row-dot">{folderlessActivity && <ActivityDot {...folderlessActivity} />}</span>}
+          label="No folder"
+          selected={shownHere}
+          onClick={() => actions.openPlace(project.id, null)}
+        />
+      )}
+      {!place && !collapsed && (
         <SortableContext items={project.worktrees.map((w) => sortId("worktree", project.id, w.path))} strategy={verticalListSortingStrategy}>
           {project.worktrees.map((worktree) => (
             <WorktreeRow
@@ -235,7 +329,7 @@ const ProjectGroup = memo(function ProjectGroup({ project, collapsed, ...group }
               project={project}
               worktree={worktree}
               status={statuses?.[worktree.path]}
-              selected={worktree.path === group.currentWorktree}
+              selected={worktree.path === group.current?.worktreePath}
               threads={group.threads}
               openThreadId={group.openThreadId}
               replying={group.replying}
@@ -256,9 +350,16 @@ const WorktreeRow = memo(function WorktreeRow({
   threads,
   openThreadId,
   replying,
-}: Omit<GroupProps, "currentWorktree"> & { project: Project; worktree: Worktree; status: WorktreeStatus | undefined; selected: boolean }) {
-  const { actions } = useContext(TreeContext);
+}: Omit<GroupProps, "current"> & { project: Project; worktree: Worktree; status: WorktreeStatus | undefined; selected: boolean }) {
+  const { actions, renaming, setRenaming } = useContext(TreeContext);
   const sortable = useSortableItem("worktree", project.id, worktree.path);
+  const menu: MenuEntry[] = [
+    // A detached HEAD has no branch to rename.
+    ...(worktree.branch ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }] : []),
+    { label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) },
+    "separator",
+    { label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true },
+  ];
   const activity = useMemo(
     () =>
       rollUp(
@@ -278,35 +379,42 @@ const WorktreeRow = memo(function WorktreeRow({
         label={worktree.label}
         selected={selected}
         dragProps={sortable.dragProps}
-        onClick={() => actions.openWorktree(project.id, worktree.path)}
+        onClick={() => actions.openPlace(project.id, worktree.path)}
         // One or the other: uncommitted lines, else whether the branch is merged.
         end={
           <>
             <LineCounts
               status={status}
               // Opens the worktree, as clicking its row does, with its changes beside it.
-              onClick={() => actions.openWorktree(project.id, worktree.path, "changes")}
+              onClick={() => actions.openPlace(project.id, worktree.path, "changes")}
             />
             <MergeIndicator status={status} />
           </>
         }
-        menu={[{ label: "Delete…", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true }]}
-        buttons={
-          <RowButton label="Archive" onClick={() => actions.archiveWorktree(project.id, worktree.path)}>
-            <Archive size={14} />
-          </RowButton>
+        menu={menu}
+        rename={
+          renaming === `worktree:${worktree.path}`
+            ? {
+                value: worktree.label,
+                onDone: (name) => {
+                  setRenaming(null);
+                  if (name) actions.renameWorktree(project.id, worktree.path, name);
+                },
+              }
+            : undefined
         }
+        buttons={<MoreMenu entries={menu} />}
       />
     </div>
   );
 });
 
 interface RowProps {
-  /** 1: a worktree, under its project. */
+  /** 1: a worktree (or a project's chats without a folder), under its project. */
   depth?: 0 | 1;
   icon?: ReactNode;
   label: string;
-  /** A section heading (projects): small, muted, with its expand caret after the name. */
+  /** A section heading (projects, and chats in none): small, muted, with its expand caret after the name if it has one. */
   heading?: boolean;
   /** A heading's: whether what's under it shows. */
   expanded?: boolean;
@@ -322,19 +430,38 @@ interface RowProps {
   buttons?: ReactNode;
   /** The right-click menu. */
   menu?: MenuEntry[];
+  /** Its name being typed in place of the label. */
+  rename?: { value: string; placeholder?: string; onDone(next: string | null): void };
 }
 
 function Row({ menu, ...props }: RowProps) {
   return menu ? <RightClickMenu entries={menu}>{rowContent(props)}</RightClickMenu> : rowContent(props);
 }
 
-function rowContent({ depth = 0, icon, label, heading, expanded, selected, onClick, dragProps, indicators, end, buttons }: RowProps) {
+function rowContent({ depth = 0, icon, label, heading, expanded, selected, onClick, dragProps, indicators, end, buttons, rename }: RowProps) {
+  if (rename) {
+    return (
+      <div className={clsx("row", `depth-${depth}`)}>
+        <span className="row-edit">
+          {icon}
+          <NameInput
+            className={clsx("row-input", heading && "heading")}
+            label="Name"
+            placeholder={rename.placeholder}
+            value={rename.value}
+            onDone={rename.onDone}
+          />
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       className={clsx("row", `depth-${depth}`, selected && "selected")}
       // Anywhere on the row, its merge state included, counts as clicking it; its buttons do their own thing.
+      // So do its ⋯ menu's entries: React passes their clicks up to the row though the menu isn't in it.
       onClick={(e) => {
-        if (!(e.target as Element).closest("button")) onClick?.();
+        if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button")) onClick?.();
       }}
     >
       <button type="button" className="row-main" aria-expanded={expanded} aria-current={selected || undefined} {...dragProps} onClick={onClick}>

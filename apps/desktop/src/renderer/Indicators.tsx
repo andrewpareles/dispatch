@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Clock, Square, SquareCheck } from "lucide-react";
+import { Clock, SquareCheck } from "lucide-react";
 import type { WorktreeStatus } from "../shared/types";
 import type { Activity } from "./activity";
 import { Tip } from "./Tip";
@@ -34,7 +34,8 @@ export function LineCounts({ status, onClick }: { status: WorktreeStatus | undef
   );
 }
 
-const icons = { unmerged: Square, "pr-open": Clock, merged: SquareCheck };
+// A checkbox, yellow until the branch is merged, then green.
+const icons = { unmerged: SquareCheck, "pr-open": Clock, merged: SquareCheck };
 
 /**
  * Whether the worktree's branch is merged, waiting in a pull request, or neither. One status at a

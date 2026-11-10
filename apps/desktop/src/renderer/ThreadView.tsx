@@ -1,12 +1,12 @@
 import { useChat } from "@ai-sdk/react";
-import { isToolUIPart, type UIMessage } from "ai";
+import { isToolUIPart, type FileUIPart, type UIMessage } from "ai";
 import { LoaderCircle } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { Approval, Thread } from "../shared/types";
 import { errorMessage } from "./api";
 import { chatFor, messageText } from "./chat";
-import { Composer } from "./Composer";
+import { Composer, FileChip } from "./Composer";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
@@ -19,8 +19,8 @@ interface ThreadViewProps {
   /** Saves the user's message; the reply is asked for after. */
   onSend(text: string): Promise<void>;
   onAnswer(id: string, allowed: boolean): void;
-  /** Runs a command from a reply in this chat's terminal. */
-  onRun(command: string): void;
+  /** Runs a command from a reply in this chat's terminal; none without a folder. */
+  onRun?(command: string): void;
   /** This chat's replies come from `model` from now on. */
   onModelChange(model: string): void;
   onOpenSettings(): void;
@@ -103,7 +103,7 @@ export function MessageList({
   /** Tool calls waiting for the user, by id. */
   waiting?: ReadonlyMap<string, Approval>;
   onAnswer?(id: string, allowed: boolean): void;
-  onRun(command: string): void;
+  onRun?(command: string): void;
 }) {
   return messages.map((m) => <MessageItem key={m.id} message={m} waiting={waiting} onAnswer={onAnswer} onRun={onRun} />);
 }
@@ -118,9 +118,24 @@ const MessageItem = memo(function MessageItem({
   message: UIMessage;
   waiting?: ReadonlyMap<string, Approval>;
   onAnswer(id: string, allowed: boolean): void;
-  onRun(command: string): void;
+  onRun?(command: string): void;
 }) {
-  if (m.role === "user") return <div className="message">{messageText(m)}</div>;
+  if (m.role === "user") {
+    const files = m.parts.filter((part): part is FileUIPart => part.type === "file");
+    const text = messageText(m);
+    return (
+      <>
+        {files.length > 0 && (
+          <div className="message-files">
+            {files.map((file, i) => (
+              <FileChip key={i} file={file} />
+            ))}
+          </div>
+        )}
+        {text && <div className="message">{text}</div>}
+      </>
+    );
+  }
   // Text, and tool calls in a row gathered into one group; other parts (steps, reasoning) don't show.
   const shown: ({ key: string; text: string } | { key: string; calls: Part[] })[] = [];
   m.parts.forEach((part, i) => {

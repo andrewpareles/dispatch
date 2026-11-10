@@ -134,7 +134,7 @@ const tools: Record<string, [Kind, (input: Input) => [LucideIcon, string]]> = {
 };
 
 /** Its icon and line: from the table, else in the agent's own words (`title`), else the tool's name. */
-const describe = (part: Part): [LucideIcon, string] =>
+export const describeCall = (part: Part): [LucideIcon, string] =>
   tools[getToolName(part)]?.[1]((part.input ?? {}) as Input) ?? [Bot, part.title || getToolName(part)];
 const running = (part: Part) => part.state === "input-streaming" || part.state === "input-available";
 
@@ -164,7 +164,7 @@ interface ToolGroupProps {
 export function ToolGroup({ calls, waiting, onAnswer }: ToolGroupProps) {
   const done = calls.filter((call) => !waiting?.has(call.toolCallId));
   const asking = calls.filter((call) => waiting?.has(call.toolCallId));
-  const [Icon] = done.length > 0 ? describe(done[0]) : [Bot];
+  const [Icon] = done.length > 0 ? describeCall(done[0]) : [Bot];
   return (
     <>
       {done.length === 1 ? (
@@ -201,7 +201,7 @@ interface ToolCallProps {
 
 /** One tool call: a quiet line saying what it does, opening to its input and result. A card while it waits for the user. */
 export function ToolCall({ part, approval, onAnswer }: ToolCallProps) {
-  const [Icon, title] = describe(part);
+  const [Icon, title] = describeCall(part);
   return (
     <Collapsible.Root className={clsx("tool-call", approval && "asking", part.state === "output-error" && "failed")}>
       <Collapsible.Trigger className="tool-call-head">

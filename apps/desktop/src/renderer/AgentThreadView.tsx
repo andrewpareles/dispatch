@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import type { UIMessage } from "ai";
+import type { FileUIPart, UIMessage } from "ai";
 import { useEffect, useMemo } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { AgentThread, Message } from "../shared/types";
 import { api, errorMessage } from "./api";
+import { chatFile } from "./chatFile";
 import { MessageList } from "./ThreadView";
 
 // Messages a read didn't change stay the same objects (TanStack Query keeps equal data), and
@@ -15,8 +16,15 @@ function toUIMessage(m: Message): UIMessage {
   return ui;
 }
 
+interface AgentThreadViewProps {
+  thread: AgentThread;
+  onRun(command: string): void;
+  /** Goes on with a Claude Code chat in a new chat here, with the chat attached as Markdown. */
+  onContinue(file: FileUIPart): void;
+}
+
 /** Another coding agent's chat as its files have it, read again when they change; only read. */
-export function AgentThreadView({ thread, onRun }: { thread: AgentThread; onRun(command: string): void }) {
+export function AgentThreadView({ thread, onRun, onContinue }: AgentThreadViewProps) {
   const { data, error, refetch } = useQuery({
     queryKey: ["agent-thread", thread.agent, thread.id],
     // When it was read from, to tell when the chat has changed since.
@@ -27,7 +35,8 @@ export function AgentThreadView({ thread, onRun }: { thread: AgentThread; onRun(
   useEffect(() => {
     if (data && thread.updatedAt >= data.readAt) void refetch();
   }, [data, thread.updatedAt, refetch]);
-  const messages = useMemo(() => (data?.messages ?? []).map(toUIMessage), [data]);
+  // Not the agent's summaries of earlier records: they're for going on with the chat.
+  const messages = useMemo(() => (data?.messages ?? []).filter((m) => !m.summary).map(toUIMessage), [data]);
   // Opens at the bottom and stays there as the chat grows, unless the user scrolls up.
   const { scrollRef, contentRef } = useStickToBottom({ initial: "instant", resize: "instant" });
 
@@ -39,6 +48,18 @@ export function AgentThreadView({ thread, onRun }: { thread: AgentThread; onRun(
           {error && <p className="error">{errorMessage(error)}</p>}
         </div>
       </div>
+      {thread.agent === "claude" && (
+        <div className="thread-composer agent-continue">
+          <button
+            type="button"
+            className="button"
+            disabled={!data}
+            onClick={() => data && void chatFile(thread, data.messages).then(onContinue)}
+          >
+            Continue in Void
+          </button>
+        </div>
+      )}
     </div>
   );
 }

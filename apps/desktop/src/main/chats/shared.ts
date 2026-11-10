@@ -30,6 +30,12 @@ export class Transcript {
     this.reply = null;
   }
 
+  /** The agent's summary of an earlier record this one goes on from: not shown, but kept for continuing the chat. */
+  summary(id: string, text: string, createdAt: number): void {
+    this.messages.push({ id, role: "user", text, summary: true, createdAt });
+    this.reply = null;
+  }
+
   text(id: string, text: string, createdAt: number): void {
     const reply = this.current(id, createdAt);
     reply.text += text;
@@ -154,6 +160,32 @@ export async function readLog(file: string, add: (transcript: Transcript, entry:
   });
   log.queue = read.catch(() => {});
   return read;
+}
+
+/** The first thing `pick` finds in a file's lines, read from the start: in its first `limit` bytes. */
+export async function firstLine<T>(file: string, pick: (line: string) => T | undefined, limit = 8 << 20): Promise<T | undefined> {
+  const handle = await open(file, "r");
+  try {
+    const chunk = Buffer.alloc(1 << 20);
+    let offset = 0;
+    let rest = Buffer.alloc(0);
+    while (offset < limit) {
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset + rest.length);
+      if (bytesRead === 0) return undefined;
+      const data = Buffer.concat([rest, chunk.subarray(0, bytesRead)]);
+      let from = 0;
+      for (let end = data.indexOf(10); end !== -1; end = data.indexOf(10, from)) {
+        const found = pick(data.toString("utf8", from, end));
+        if (found !== undefined) return found;
+        from = end + 1;
+      }
+      offset += from;
+      rest = data.subarray(from);
+    }
+    return undefined;
+  } finally {
+    await handle.close();
+  }
 }
 
 /**

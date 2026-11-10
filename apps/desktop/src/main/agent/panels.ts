@@ -2,10 +2,10 @@ import type { BrowserWindow } from "electron";
 import { z } from "zod";
 import { click, consoleMessages, navigate, screenshot, snapshot, type } from "../browser";
 import { readTerminal, runInTerminal } from "../terminal";
-import { approve, tool, type ToolContext } from "./context";
+import { approve, tool, type ToolContext, type WorktreeContext } from "./context";
 
 /** The terminal panel the user sees, one shell per worktree. */
-export function terminalTools(ctx: ToolContext) {
+export function terminalTools(ctx: WorktreeContext) {
   return {
     run_in_terminal: tool({
       description:

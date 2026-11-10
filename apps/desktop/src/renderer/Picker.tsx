@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 export interface Option {
   value: string;
   label: string;
+  /** Before the label in the list. */
+  icon?: ReactNode;
 }
 
 interface PickerProps {
@@ -56,9 +58,10 @@ export function Picker({ label, icon, value, placeholder, options = [], groups =
   );
 }
 
-function PickerItem({ value, label }: Option) {
+function PickerItem({ value, label, icon }: Option) {
   return (
     <Select.Item value={value} className="menu-item">
+      {icon}
       <Select.ItemText>{label}</Select.ItemText>
       <Select.ItemIndicator className="menu-check">
         <Check size={12} />

@@ -160,7 +160,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       const history: UIMessage[] = thread.messages.map((m) => ({
         id: m.id,
         role: m.role,
-        parts: m.parts ?? [{ type: "text", text: m.text }],
+        parts: (m.parts ?? [{ type: "text", text: m.text }]).map(fileAsText),
       }));
       const result = streamText({
         model: ctx.model,
@@ -222,6 +222,15 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
 function toProvider(value: unknown): Provider {
   if (value === "anthropic" || value === "openai") return value;
   throw new Error("Unknown provider.");
+}
+
+/** A text file goes to the model as text: providers take few kinds of file (Anthropic plain text and PDFs, OpenAI PDFs). */
+function fileAsText(part: UIMessage["parts"][number]): UIMessage["parts"][number] {
+  if (part.type !== "file" || !part.mediaType.startsWith("text/")) return part;
+  const comma = part.url.indexOf(",");
+  const data = part.url.slice(comma + 1);
+  const text = part.url.slice(0, comma).endsWith(";base64") ? Buffer.from(data, "base64").toString("utf8") : decodeURIComponent(data);
+  return { type: "text", text: `<attachment filename="${part.filename ?? ""}">\n${text}\n</attachment>` };
 }
 
 function errorText(error: unknown): string {

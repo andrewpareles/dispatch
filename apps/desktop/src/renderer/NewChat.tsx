@@ -1,4 +1,5 @@
-import { Folder, FolderPlus, GitBranch } from "lucide-react";
+import type { FileUIPart } from "ai";
+import { Folder, FolderPlus, GitBranch, Package, Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { AppState, Suggestion } from "../shared/types";
 import { errorMessage } from "./api";
@@ -7,9 +8,10 @@ import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
 import { useSetDefaultModel } from "./queries";
-import { projectTarget, type Target } from "./target";
+import { noProject, projectTarget, type Target } from "./target";
 
 const CHOOSE_FOLDER = "__choose_folder__";
+const NO_PROJECT = "__no_project__";
 const SUGGESTED = "suggested:";
 const NEW_WORKTREE = "__new_worktree__";
 
@@ -20,8 +22,11 @@ interface NewChatProps {
   /** A message to start with, sent right away if `autoSubmit`. */
   initialText?: string;
   autoSubmit?: boolean;
+  /** Files to send with the message, e.g. another agent's chat to go on with. */
+  files?: FileUIPart[];
+  onRemoveFile(file: FileUIPart): void;
   onTargetChange(target: Target): void;
-  /** Adds the repo at `path`, or asks for a folder. */
+  /** Makes a project of the repo at `path`, or of a folder it asks for. */
   onAddProject(path?: string): Promise<void>;
   onSubmit(target: Target, text: string): Promise<void>;
   onOpenSettings(): void;
@@ -33,6 +38,8 @@ export function NewChat({
   target,
   initialText,
   autoSubmit,
+  files,
+  onRemoveFile,
   onTargetChange,
   onAddProject,
   onSubmit,
@@ -56,12 +63,12 @@ export function NewChat({
 
   const pickProject = (value: string) => {
     if (value === CHOOSE_FOLDER) addProject();
+    else if (value === NO_PROJECT) onTargetChange(noProject);
     else if (value.startsWith(SUGGESTED)) addProject(value.slice(SUGGESTED.length));
     else onTargetChange(projectTarget(value));
   };
-  const addOptions = [{ value: CHOOSE_FOLDER, label: "Choose folder…" }];
   const suggested = [
-    { label: "Suggested", options: suggestions.map((s) => ({ value: SUGGESTED + s.path, label: s.label })) },
+    { label: "Suggested", options: suggestions.map((s) => ({ value: SUGGESTED + s.path, label: s.label, icon: <Folder size={14} /> })) },
   ];
 
   return (
@@ -73,6 +80,8 @@ export function NewChat({
           canSubmit={target !== null}
           initialText={initialText}
           autoSubmit={autoSubmit}
+          files={files}
+          onRemoveFile={onRemoveFile}
           // Picking one here makes it the default, as in Settings.
           trailing={
             <>
@@ -90,39 +99,27 @@ export function NewChat({
             }
           }}
         >
-          {project ? (
-            <Picker
-              label="Project"
-              icon={<Folder size={14} />}
-              value={project.id}
-              options={[...state.projects.map((p) => ({ value: p.id, label: p.name })), ...addOptions]}
-              groups={suggested}
-              onChange={pickProject}
-            />
-          ) : suggestions.length > 0 ? (
-            <Picker
-              label="Project"
-              icon={<FolderPlus size={14} />}
-              value=""
-              placeholder="Add project"
-              options={addOptions}
-              groups={suggested}
-              onChange={pickProject}
-            />
-          ) : (
-            <button type="button" className="pill" onClick={() => addProject()}>
-              <FolderPlus size={14} />
-              Add project
-            </button>
-          )}
-          {project && (
+          <Picker
+            label="Project"
+            icon={project ? <Package size={14} /> : <X size={14} />}
+            value={project?.id ?? NO_PROJECT}
+            options={[
+              { value: NO_PROJECT, label: "Don’t work in a project", icon: <X size={14} /> },
+              { value: CHOOSE_FOLDER, label: "Choose folder…", icon: <FolderPlus size={14} /> },
+              ...state.projects.map((p) => ({ value: p.id, label: p.name, icon: <Package size={14} /> })),
+            ]}
+            groups={suggested}
+            onChange={pickProject}
+          />
+          {/* Only a project with a folder has worktrees. */}
+          {project?.path && (
             <Picker
               label="Worktree"
               icon={<GitBranch size={14} />}
               value={target?.worktreePath ?? NEW_WORKTREE}
               options={[
-                ...project.worktrees.map((w) => ({ value: w.path, label: w.label })),
-                { value: NEW_WORKTREE, label: "New worktree" },
+                ...project.worktrees.map((w) => ({ value: w.path, label: w.label, icon: <GitBranch size={14} /> })),
+                { value: NEW_WORKTREE, label: "New worktree", icon: <Plus size={14} /> },
               ]}
               onChange={(value) =>
                 onTargetChange({ projectId: project.id, worktreePath: value === NEW_WORKTREE ? null : value })

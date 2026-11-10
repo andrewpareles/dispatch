@@ -56,6 +56,21 @@ export async function deleteWorktree(repo: string, worktree: Worktree): Promise<
   }
 }
 
+/** Renames a worktree's branch; git says why if it can't (a name that isn't allowed, or is taken). */
+export async function renameBranch(worktree: string, from: string, to: string): Promise<void> {
+  try {
+    await exec("git", ["branch", "-m", from, to], { cwd: worktree });
+  } catch (err) {
+    // Its reason, without the hints about git's docs that follow it.
+    const reason = (err as { stderr?: string }).stderr
+      ?.split("\n")
+      .filter((line) => line.trim() && !line.startsWith("hint:"))
+      .join("\n")
+      .replace(/^(fatal|error): /gm, "");
+    throw new Error(reason || (err as Error).message);
+  }
+}
+
 /** Make a new worktree on a new branch with the copy-on-write tool from packages/cow-worktree. */
 export async function createWorktree(repo: string, branch: string): Promise<Worktree> {
   try {

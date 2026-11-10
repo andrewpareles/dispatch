@@ -40,6 +40,40 @@
   background: var(--selected);
 }
 
+.settings-nav-label {
+  padding: 12px 10px 4px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+/* A project's folder: its name, then its path, cut short from the end. */
+.project-folder-setting {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.project-folder-setting > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.folder-name {
+  flex: none;
+}
+
+.folder-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .settings-page {
   flex: 1;
   min-width: 0;

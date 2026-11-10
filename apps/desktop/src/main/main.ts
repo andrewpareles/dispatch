@@ -11,6 +11,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { FileUIPart } from "ai";
 import type { AgentKind, AppState, CreateThreadInput, Project, SortableKind, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { isModel, registerAiIpc, replyingThreads } from "./ai";
@@ -18,7 +19,7 @@ import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
 import { pendingApprovals } from "./approvals";
 import { registerBrowserIpc } from "./browser";
-import { createWorktree, deleteWorktree, listWorktrees, mainWorktreePath } from "./git";
+import { createWorktree, deleteWorktree, listWorktrees, mainWorktreePath, renameBranch } from "./git";
 import { arrange, sameList, serialized } from "./layout";
 import { projectStatus, uncommittedDiff } from "./status";
 import { Store, type StoredProject } from "./store";
@@ -47,11 +48,11 @@ async function dataDir(): Promise<string> {
   return envPaths("efficient-worktrees", { suffix: "" }).data;
 }
 
-/** Worktrees as git lists them, plus any a chat still points at after git forgot them. */
-async function projectWorktrees(project: { id: string; path: string }, threads: Thread[]): Promise<Worktree[]> {
-  const worktrees = await listWorktrees(project.path).catch(() => [] as Worktree[]);
+/** Its folder's worktrees as git lists them, plus any a chat still points at after git forgot them (or the folder went). */
+async function projectWorktrees(project: StoredProject, threads: Thread[]): Promise<Worktree[]> {
+  const worktrees = project.path ? await listWorktrees(project.path).catch(() => [] as Worktree[]) : [];
   for (const t of threads) {
-    if (t.projectId === project.id && !worktrees.some((w) => w.path === t.worktreePath)) {
+    if (t.projectId === project.id && t.worktreePath !== null && !worktrees.some((w) => w.path === t.worktreePath)) {
       worktrees.push({ path: t.worktreePath, label: t.worktreeLabel, branch: null, isMain: false });
     }
   }
@@ -75,15 +76,15 @@ function loadState(): Promise<AppState> {
     // Removed projects stay on file, chats and all, in case they're added again.
     const stored = allProjects.filter((p) => !p.removedAt);
     const shown = new Set(stored.map((p) => p.id));
-    const threads = allThreads.filter((t) => shown.has(t.projectId));
+    const threads = allThreads.filter((t) => t.projectId === null || shown.has(t.projectId));
     let changed = false;
     const keep = (saved: string[] | undefined, order: string[]) => {
       if (!sameList(saved, order)) changed = true;
       return order;
     };
 
-    // Newly added projects are at the end of projects.json, so reverse to put the newest first.
-    const ordered = arrange([...stored].reverse(), (p) => p.id, layout.projects);
+    // New projects go under the others, in the order they were added (as projects.json has them).
+    const ordered = arrange(stored, (p) => p.id, layout.projects, true);
     layout.projects = keep(layout.projects, ordered.order);
 
     const archived = new Set(layout.archivedWorktrees);
@@ -97,6 +98,7 @@ function loadState(): Promise<AppState> {
         // Archived ones keep their place in the order, for when they're back.
         return {
           ...project,
+          path: project.path ?? null,
           worktrees: arranged.items.filter((w) => !archived.has(w.path)),
           archived: arranged.items.filter((w) => archived.has(w.path)),
         };
@@ -125,6 +127,36 @@ function cleanText(value: unknown): string {
   const text = typeof value === "string" ? value.trim() : "";
   if (!text) throw new Error("Message is empty.");
   return text;
+}
+
+/** Files sent with a message, as the app attaches them: data URLs. */
+function attachedFiles(value: unknown): FileUIPart[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("Couldn’t attach that.");
+  return value.map((file: Partial<FileUIPart> | null): FileUIPart => {
+    if (typeof file?.mediaType !== "string" || typeof file.url !== "string" || !file.url.startsWith("data:")) {
+      throw new Error("Couldn’t attach that file.");
+    }
+    return { type: "file", mediaType: file.mediaType, filename: typeof file.filename === "string" ? file.filename : undefined, url: file.url };
+  });
+}
+
+/** A project's name: one line, not empty. */
+function projectName(value: unknown): string {
+  const name = typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+  if (!name) throw new Error("Name is empty.");
+  return name;
+}
+
+/** Changes a saved project, serialized with the other writes to the list. */
+function updateProject(id: unknown, change: (project: StoredProject) => void): Promise<void> {
+  return serialized(async () => {
+    const projects = await store.projects();
+    const project = projects.find((p) => p.id === id && !p.removedAt);
+    if (!project) throw new Error("Project not found.");
+    change(project);
+    await store.saveProjects(projects);
+  });
 }
 
 async function requireThread(id: unknown): Promise<Thread> {
@@ -157,18 +189,21 @@ async function registerIpc(): Promise<void> {
   ipcMain.handle("state:get", () => loadState());
 
   ipcMain.handle("project:suggest", async () =>
-    suggestProjects((await store.projects()).filter((p) => !p.removedAt).map((p) => p.path)),
+    suggestProjects((await store.projects()).flatMap((p) => (p.path && !p.removedAt ? [p.path] : []))),
   );
 
+  /** `dir`, or a folder the user picks; null if they cancel. */
+  async function folderFor(sender: Electron.WebContents, dir: unknown): Promise<string | null> {
+    if (typeof dir === "string" && dir) return dir;
+    const win = BrowserWindow.fromWebContents(sender);
+    const options = { properties: ["openDirectory" as const] };
+    const choice = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    return choice.canceled || choice.filePaths.length === 0 ? null : choice.filePaths[0];
+  }
+
   ipcMain.handle("project:add", async (event, dir?: unknown) => {
-    let folder = typeof dir === "string" ? dir : "";
-    if (!folder) {
-      const win = BrowserWindow.fromWebContents(event.sender);
-      const options = { properties: ["openDirectory" as const] };
-      const choice = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-      if (choice.canceled || choice.filePaths.length === 0) return { state: await loadState(), projectId: null };
-      folder = choice.filePaths[0];
-    }
+    const folder = await folderFor(event.sender, dir);
+    if (!folder) return { state: await loadState(), projectId: null };
 
     let root: string;
     try {
@@ -189,6 +224,45 @@ async function registerIpc(): Promise<void> {
     return { state: await loadState(), projectId: project.id };
   });
 
+  ipcMain.handle("project:create", async (_event, value: unknown) => {
+    const name = projectName(value);
+    const project: StoredProject = { id: randomUUID(), name };
+    await serialized(async () => store.saveProjects([...(await store.projects()), project]));
+    return { state: await loadState(), projectId: project.id };
+  });
+
+  ipcMain.handle("project:rename", async (_event, projectId: unknown, value: unknown) => {
+    const name = projectName(value);
+    await updateProject(projectId, (project) => {
+      project.name = name;
+    });
+    return loadState();
+  });
+
+  ipcMain.handle("project:folder", async (event, projectId: unknown, dir?: unknown) => {
+    if (dir === null) {
+      await updateProject(projectId, (project) => {
+        delete project.path;
+      });
+      return { state: await loadState() };
+    }
+    const folder = await folderFor(event.sender, dir);
+    if (!folder) return { state: await loadState() };
+    let root: string;
+    try {
+      root = await mainWorktreePath(folder);
+    } catch (err) {
+      // Not a repository: an answer for the app to show, not a failure.
+      return { state: await loadState(), error: (err as Error).message };
+    }
+    const other = (await store.projects()).find((p) => p.path === root && p.id !== projectId && !p.removedAt);
+    if (other) return { state: await loadState(), error: `That folder is already ${other.name}’s.` };
+    await updateProject(projectId, (project) => {
+      project.path = root;
+    });
+    return { state: await loadState() };
+  });
+
   ipcMain.handle("project:remove", async (_event, projectId: unknown) => {
     const projects = await store.projects();
     const project = projects.find((p) => p.id === projectId);
@@ -202,7 +276,7 @@ async function registerIpc(): Promise<void> {
   async function deletable(projectId: unknown, worktreePath: unknown) {
     const project = (await store.projects()).find((p) => p.id === projectId);
     if (!project) throw new Error("Project not found.");
-    const worktree = (await listWorktrees(project.path)).find((w) => w.path === worktreePath);
+    const worktree = project.path ? (await listWorktrees(project.path)).find((w) => w.path === worktreePath) : undefined;
     if (worktree?.isMain) throw new Error("The main worktree can't be deleted.");
     const chats = (await store.threads()).filter((t) => t.projectId === project.id && t.worktreePath === worktreePath);
     if (!worktree && chats.length === 0) throw new Error("Worktree not found.");
@@ -220,9 +294,9 @@ async function registerIpc(): Promise<void> {
 
   ipcMain.handle("worktree:delete", async (_event, projectId: unknown, worktreePath: unknown) => {
     const { project, worktree, chats } = await deletable(projectId, worktreePath);
-    const failure = worktree ? await deleteWorktree(project.path, worktree).then(() => null, (err: Error) => err) : null;
+    const failure = worktree && project.path ? await deleteWorktree(project.path, worktree).then(() => null, (err: Error) => err) : null;
     // The chats go with the folder; if it's still there, they stay.
-    const remaining = await listWorktrees(project.path).catch(() => null);
+    const remaining = project.path ? await listWorktrees(project.path).catch(() => null) : [];
     const deleted = remaining !== null && !remaining.some((w) => w.path === worktreePath);
     if (deleted) await Promise.all(chats.map((t) => store.deleteThread(t.id)));
     if (failure) throw failure; // for the app to show, once the chats are settled
@@ -230,30 +304,43 @@ async function registerIpc(): Promise<void> {
   });
 
   ipcMain.handle("thread:create", async (_event, input: CreateThreadInput) => {
-    const text = cleanText(input?.text);
-    const project = (await store.projects()).find((p) => p.id === input?.projectId);
-    if (!project) throw new Error("Project not found.");
+    const files = attachedFiles(input?.files);
+    // With a file, the message can be just that, and the chat is named after it.
+    const text = files.length > 0 ? (typeof input?.text === "string" ? input.text.trim() : "") : cleanText(input?.text);
+    const name = text || path.parse(files[0]?.filename ?? "").name;
+    // Outside a project, or in one without a folder, the chat has none.
+    const project = input?.projectId === null ? null : (await store.projects()).find((p) => p.id === input?.projectId && !p.removedAt);
+    if (project === undefined) throw new Error("Project not found.");
 
-    let worktree: Worktree | undefined;
-    if (input.worktreePath === null) {
-      const name = typeof input.worktreeName === "string" && input.worktreeName.trim() ? input.worktreeName : text;
-      worktree = await createWorktree(project.path, branchName(name));
-    } else {
-      worktree = (await listWorktrees(project.path)).find((w) => w.path === input.worktreePath);
+    let worktree: Worktree | null = null;
+    if (project?.path && input.worktreePath === null) {
+      const branch = typeof input.worktreeName === "string" && input.worktreeName.trim() ? input.worktreeName : name;
+      worktree = await createWorktree(project.path, branchName(branch));
+    } else if (input.worktreePath !== null) {
+      worktree = (project?.path ? await listWorktrees(project.path) : []).find((w) => w.path === input.worktreePath) ?? null;
       if (!worktree) throw new Error("Worktree not found.");
     }
 
     const now = Date.now();
     const thread: Thread = {
       id: randomUUID(),
-      projectId: project.id,
-      worktreePath: worktree.path,
-      worktreeLabel: worktree.label,
-      title: text.split("\n")[0].trim().slice(0, 80),
+      projectId: project?.id ?? null,
+      worktreePath: worktree?.path ?? null,
+      worktreeLabel: worktree?.label ?? "",
+      title: name.split("\n")[0].trim().slice(0, 80),
       createdAt: now,
       updatedAt: now,
       model: isModel(input.model) ? input.model : undefined,
-      messages: [{ id: randomUUID(), role: "user", text, createdAt: now }],
+      messages: [
+        {
+          id: randomUUID(),
+          role: "user",
+          text,
+          // As the AI SDK sends a message with files: the files, then the text.
+          parts: files.length > 0 ? [...files, ...(text ? [{ type: "text" as const, text }] : [])] : undefined,
+          createdAt: now,
+        },
+      ],
     };
     await store.saveThread(thread);
     return { state: await loadState(), threadId: thread.id };
@@ -309,13 +396,13 @@ async function registerIpc(): Promise<void> {
 
   ipcMain.handle("status:get", async (_event, projectId: string) => {
     const project = (await store.projects()).find((p) => p.id === projectId);
-    if (!project) return {};
+    if (!project?.path) return {};
     return projectStatus(project.path, await shownWorktrees(project));
   });
 
   ipcMain.handle("agents:threads", async (_event, projectId: string) => {
     const project = (await store.projects()).find((p) => p.id === projectId);
-    if (!project) return [];
+    if (!project?.path) return [];
     return findAgentThreads((await shownWorktrees(project)).map((w) => w.path));
   });
 
@@ -341,11 +428,31 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
+  ipcMain.handle("worktree:rename", async (_event, projectId: unknown, worktreePath: unknown, value: unknown) => {
+    const project = (await store.projects()).find((p) => p.id === projectId && !p.removedAt);
+    const worktree = project?.path ? (await listWorktrees(project.path)).find((w) => w.path === worktreePath) : undefined;
+    if (!worktree?.branch || worktree.isMain) throw new Error("That worktree has no branch to rename.");
+    // A branch's name has no spaces: words are joined with "-", as a new worktree's are.
+    const name = typeof value === "string" ? value.trim().replace(/\s+/g, "-") : "";
+    if (!name || name.startsWith("-")) throw new Error("That isn’t a branch name.");
+    if (name === worktree.branch) return loadState();
+    await renameBranch(worktree.path, worktree.branch, name);
+    // Its chats keep its name, for when it's gone.
+    await serialized(async () => {
+      for (const thread of await store.threads()) {
+        if (thread.worktreePath !== worktree.path) continue;
+        thread.worktreeLabel = name;
+        await store.saveThread(thread);
+      }
+    });
+    return loadState();
+  });
+
   ipcMain.handle("worktree:archive", async (_event, projectId: unknown, worktreePath: unknown, archived: unknown) => {
     const project = (await store.projects()).find((p) => p.id === projectId);
     if (!project || typeof worktreePath !== "string" || typeof archived !== "boolean") throw new Error("No such worktree.");
     // The main worktree is the repository itself.
-    if (path.resolve(worktreePath) === path.resolve(project.path)) throw new Error("The default working tree stays.");
+    if (project.path && path.resolve(worktreePath) === path.resolve(project.path)) throw new Error("The default working tree stays.");
     await serialized(async () => {
       const layout = await store.layout();
       const others = layout.archivedWorktrees.filter((p) => p !== worktreePath);

@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { run, startTask, stopTask, taskOutput } from "../tasks";
-import { approve, tool, type ToolContext } from "./context";
+import { approve, tool, type WorktreeContext } from "./context";
 
 /** Shell commands, run to completion or in the background. */
-export function shellTools(ctx: ToolContext) {
+export function shellTools(ctx: WorktreeContext) {
   return {
     bash: tool({
       description:

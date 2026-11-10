@@ -7,10 +7,11 @@ import { chatActivity, type Activity } from "./activity";
 import { AgentIcon } from "./AgentIcon";
 import { api } from "./api";
 import { ActivityDot } from "./Indicators";
+import { NameInput } from "./NameInput";
 import { RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { Tip } from "./Tip";
 
-/** One of a worktree's chats: one of the app's, or another agent's, found in its files. */
+/** One of a place's chats: one of the app's, or another agent's, found in its worktree's files. */
 export type Tab = { kind: "chat"; key: string; thread: Thread } | { kind: "agent"; key: string; thread: AgentThread };
 
 /** The new-chat page's tab, until its first message makes it a chat. */
@@ -22,23 +23,24 @@ export const agentKey = (thread: AgentThread) => `${thread.agent}:${thread.id}`;
 const RECENT_AGENT_TABS = 5;
 
 /**
- * A worktree's chats: its tabs, in the order the chats started, and the rest, newest first.
- * The app's chats are tabs until closed. Another agent's is a tab while it's among the newest
- * few, or once opened from the history, until closed. The shown one (`shown`) stays a tab.
+ * A place's chats (a worktree's, or a project's or no project's without a folder): its tabs, in
+ * the order the chats started, and the rest, newest first. The app's chats are tabs until
+ * closed. Another agent's is a tab while it's among the newest few, or once opened from the
+ * history, until closed. The shown one (`shown`) stays a tab.
  */
-export function worktreeTabs(
+export function placeTabs(
   threads: Thread[],
   agentThreads: AgentThread[],
   agentTabs: Record<string, boolean>,
-  worktree: { projectId: string; worktreePath: string },
+  place: { projectId: string | null; worktreePath: string | null },
   shown: string | null,
 ): { tabs: Tab[]; closed: Tab[] } {
-  // Newest first, as found.
-  const found = agentThreads.filter((t) => t.worktreePath === worktree.worktreePath);
+  // Newest first, as found; other agents' chats are only in worktrees.
+  const found = place.worktreePath === null ? [] : agentThreads.filter((t) => t.worktreePath === place.worktreePath);
   const recent = new Set(found.slice(0, RECENT_AGENT_TABS).map(agentKey));
   const all: Tab[] = [
     ...threads
-      .filter((t) => t.projectId === worktree.projectId && t.worktreePath === worktree.worktreePath)
+      .filter((t) => t.projectId === place.projectId && t.worktreePath === place.worktreePath)
       .map((thread): Tab => ({ kind: "chat", key: thread.id, thread })),
     ...found.map((thread): Tab => ({ kind: "agent", key: agentKey(thread), thread })),
   ];
@@ -53,7 +55,7 @@ export function worktreeTabs(
 export interface TabActions {
   open(tab: Tab): void;
   close(tab: Tab): void;
-  /** Closes the new chat's tab, back to another of the worktree's chats; with none, the new chat goes to a new worktree. */
+  /** Closes the new chat's tab, back to another of the place's chats; with none in a worktree, the new chat goes to a new worktree. */
   closeNew(): void;
   /** Makes a chat from the history a tab again, and shows it. */
   reopen(tab: Tab): void;
@@ -62,15 +64,17 @@ export interface TabActions {
   /** `null`: cancelled, or the name didn't change. */
   finishRename(threadId: string, title: string | null): void;
   remove(threadId: string): void;
+  /** A new chat in the Claude Code chat's worktree, with the chat attached as Markdown. */
+  continueInVoid(thread: AgentThread): void;
 }
 
 interface ChatTabsProps {
   tabs: Tab[];
-  /** The worktree's other chats, for its history. */
+  /** The place's other chats, for its history. */
   closed: Tab[];
   /** The shown tab's key, or NEW_TAB. */
   selected: string;
-  /** The new chat's tab can be closed: it's in a worktree, not about to make one. */
+  /** The new chat's tab has an ×: it's in a place, not about to make a worktree, beside other tabs. */
   newClosable: boolean;
   renamingId: string | null;
   /** Chats with a reply in progress. */
@@ -80,7 +84,7 @@ interface ChatTabsProps {
 
 const newChatKeys = api.platform === "darwin" ? "⌘N" : "Ctrl+N";
 
-/** The worktree's chats as tabs, a button for a new one, and the history of the rest. */
+/** The place's chats as tabs, a button for a new one, and the history of the rest. */
 export const ChatTabs = memo(function ChatTabs({ tabs, closed, selected, newClosable, renamingId, replying, actions }: ChatTabsProps) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -151,17 +155,20 @@ export const ChatTabs = memo(function ChatTabs({ tabs, closed, selected, newClos
           </div>
         )}
       </Tabs.List>
-      <Tip
-        label={
-          <>
-            New chat<span className="tip-keys">{newChatKeys}</span>
-          </>
-        }
-      >
-        <button type="button" className="icon-button" aria-label="New chat" onClick={actions.newChat}>
-          <Plus size={15} />
-        </button>
-      </Tip>
+      {/* Not while a new chat is the one shown. */}
+      {selected !== NEW_TAB && (
+        <Tip
+          label={
+            <>
+              New chat<span className="tip-keys">{newChatKeys}</span>
+            </>
+          }
+        >
+          <button type="button" className="icon-button" aria-label="New chat" onClick={actions.newChat}>
+            <Plus size={15} />
+          </button>
+        </Tip>
+      )}
       {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}
     </Tabs.Root>
   );
@@ -181,33 +188,19 @@ const ChatTab = memo(function ChatTab({
   actions: TabActions;
 }) {
   const chat = tab.kind === "chat" ? tab.thread : null;
-  // Radix menus give focus back to their trigger when they close; after Rename the
-  // inline input needs to keep it.
-  const renameChosen = useRef(false);
-  const keepRenameFocus = (event: Event) => {
-    if (renameChosen.current) {
-      event.preventDefault();
-      renameChosen.current = false;
-    }
-  };
-  const close: MenuEntry = { label: "Close", run: () => actions.close(tab) };
-  const menu: MenuEntry[] = chat
-    ? [
-        {
-          label: "Rename",
-          run: () => {
-            renameChosen.current = true;
-            actions.startRename(chat.id);
-          },
-        },
-        close,
-        "separator",
-        { label: "Delete…", run: () => actions.remove(chat.id), danger: true },
-      ]
-    : [close];
+  const close: MenuEntry = { label: "Close", key: "c", run: () => actions.close(tab) };
+  const menu: MenuEntry[] =
+    tab.kind === "chat"
+      ? [
+          { label: "Rename", key: "r", run: () => actions.startRename(tab.thread.id) },
+          close,
+          "separator",
+          { label: "Delete…", key: "d", run: () => actions.remove(tab.thread.id), danger: true },
+        ]
+      : [...(tab.thread.agent === "claude" ? [{ label: "Continue in Void", run: () => actions.continueInVoid(tab.thread) }] : []), close];
 
   return (
-    <RightClickMenu entries={menu} disabled={renaming} onCloseAutoFocus={keepRenameFocus}>
+    <RightClickMenu entries={menu} disabled={renaming}>
       <div
         className={clsx("chat-tab", selected && "selected")}
         data-tab={tab.key}
@@ -217,7 +210,7 @@ const ChatTab = memo(function ChatTab({
         }}
       >
         {renaming && chat ? (
-          <RenameInput value={chat.title} onDone={(title) => actions.finishRename(chat.id, title)} />
+          <NameInput className="tab-input" label="Chat name" value={chat.title} onDone={(title) => actions.finishRename(chat.id, title)} />
         ) : (
           <>
             <Tabs.Trigger value={tab.key} className="chat-tab-main" onDoubleClick={chat ? () => actions.startRename(chat.id) : undefined}>
@@ -235,7 +228,7 @@ const ChatTab = memo(function ChatTab({
   );
 });
 
-/** The worktree's chats that aren't tabs, newest first; choosing one makes it a tab again. */
+/** The place's chats that aren't tabs, newest first; choosing one makes it a tab again. */
 function PastChats({ closed, onReopen }: { closed: Tab[]; onReopen(tab: Tab): void }) {
   // The app's own chats leave a logo's space, to line up with other agents' when there are some.
   const logos = closed.some((tab) => tab.kind === "agent");
@@ -259,37 +252,5 @@ function PastChats({ closed, onReopen }: { closed: Tab[]; onReopen(tab: Tab): vo
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
-  );
-}
-
-/** Enter or clicking away saves; Escape cancels. Reports null when nothing changed. */
-function RenameInput({ value, onDone }: { value: string; onDone(next: string | null): void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const finished = useRef(false);
-  const finish = (raw: string | null) => {
-    if (finished.current) return;
-    finished.current = true;
-    const next = raw?.replace(/\s+/g, " ").trim();
-    onDone(next && next !== value ? next : null);
-  };
-  // Focus a frame later rather than on mount: when Rename comes from a menu, the closing
-  // menu still traps focus, would pull it back, and that blur would end the rename at once.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => input.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  return (
-    <input
-      ref={input}
-      className="tab-input"
-      aria-label="Chat name"
-      defaultValue={value}
-      onFocus={(e) => e.currentTarget.select()}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") finish(e.currentTarget.value);
-        else if (e.key === "Escape") finish(null);
-      }}
-      onBlur={(e) => finish(e.currentTarget.value)}
-    />
   );
 }

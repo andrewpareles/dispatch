@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { AppState, Provider } from "../shared/types";
 import { ApiKeySettings, ChatSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
+import { ProjectSettings } from "./settings/ProjectSettings";
 import { Tip, TipIf } from "./Tip";
 
 /** Settings' sections, in its sidebar's order. */
@@ -15,7 +16,8 @@ const SECTIONS = [
   { id: "worktrees", label: "Archived worktrees" },
 ] as const;
 
-export type SettingsSection = (typeof SECTIONS)[number]["id"];
+/** A section, or a project's ("project:<id>"), listed after them. */
+export type SettingsSection = (typeof SECTIONS)[number]["id"] | `project:${string}`;
 
 interface SettingsModalProps {
   open: boolean;
@@ -28,9 +30,23 @@ interface SettingsModalProps {
   onDelete(threadId: string): void;
   /** Puts an archived worktree back in the sidebar. */
   onRestoreWorktree(projectId: string, worktreePath: string): void;
+  onRenameProject(projectId: string, name: string): void;
+  /** Resolves to why the folder can't be the project's, if it can't. */
+  onSetProjectFolder(projectId: string, path?: string | null): Promise<string | undefined>;
 }
 
-export function SettingsModal({ open, onOpenChange, section, onSectionChange, state, onUnarchive, onDelete, onRestoreWorktree }: SettingsModalProps) {
+export function SettingsModal({
+  open,
+  onOpenChange,
+  section,
+  onSectionChange,
+  state,
+  onUnarchive,
+  onDelete,
+  onRestoreWorktree,
+  onRenameProject,
+  onSetProjectFolder,
+}: SettingsModalProps) {
   // API keys typed but not saved: until each is saved or cancelled, Settings can't close.
   const [drafts, setDrafts] = useState<Partial<Record<Provider, string>>>({});
   const unsaved = Object.values(drafts).some((draft) => draft?.trim());
@@ -38,8 +54,10 @@ export function SettingsModal({ open, onOpenChange, section, onSectionChange, st
     .filter((t) => t.archivedAt)
     .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
   const archivedWorktrees = state.projects.flatMap((project) => project.archived.map((worktree) => ({ project, worktree })));
-  const where = (projectId: string, worktreeLabel: string) =>
+  const where = (projectId: string | null, worktreeLabel: string) =>
     [state.projects.find((p) => p.id === projectId)?.name, worktreeLabel].filter(Boolean).join(" › ");
+  // A project that's gone shows the first section instead.
+  const shown = section.startsWith("project:") && !state.projects.some((p) => `project:${p.id}` === section) ? "keys" : section;
 
   return (
     <Dialog.Root
@@ -68,7 +86,7 @@ export function SettingsModal({ open, onOpenChange, section, onSectionChange, st
           <Tabs.Root
             className="settings-body"
             orientation="vertical"
-            value={section}
+            value={shown}
             onValueChange={(value) => onSectionChange(value as SettingsSection)}
           >
             <Tabs.List className="settings-nav" aria-label="Sections">
@@ -77,7 +95,22 @@ export function SettingsModal({ open, onOpenChange, section, onSectionChange, st
                   {s.label}
                 </Tabs.Trigger>
               ))}
+              {state.projects.length > 0 && <span className="settings-nav-label">Projects</span>}
+              {state.projects.map((p) => (
+                <Tabs.Trigger key={p.id} value={`project:${p.id}`} className="settings-nav-item">
+                  {p.name}
+                </Tabs.Trigger>
+              ))}
             </Tabs.List>
+            {state.projects.map((p) => (
+              <Tabs.Content key={p.id} value={`project:${p.id}`} className="settings-page">
+                <ProjectSettings
+                  project={p}
+                  onRename={(name) => onRenameProject(p.id, name)}
+                  onSetFolder={(path) => onSetProjectFolder(p.id, path)}
+                />
+              </Tabs.Content>
+            ))}
             <Tabs.Content value="keys" className="settings-page">
               <ApiKeySettings drafts={drafts} onDraftChange={(provider, draft) => setDrafts((current) => ({ ...current, [provider]: draft }))} />
             </Tabs.Content>

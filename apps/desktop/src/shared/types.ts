@@ -1,4 +1,4 @@
-import type { UIMessage, UIMessageChunk } from "ai";
+import type { FileUIPart, UIMessage, UIMessageChunk } from "ai";
 
 export interface Worktree {
   path: string;
@@ -26,12 +26,13 @@ export interface WorktreeStatus {
   pr?: { number: number; url: string };
 }
 
+/** A name for a group of chats, with a folder or none: a project's chats work in its folder's worktrees, or in no folder. */
 export interface Project {
   id: string;
   name: string;
-  /** The repository's main worktree, its own checkout. */
-  path: string;
-  /** Its other worktrees: the repository's own checkout isn't one of them. */
+  /** Its folder: a repository's own checkout. null: none, and its chats have no folder. */
+  path: string | null;
+  /** Its folder's other worktrees: the repository's own checkout isn't one of them. */
   worktrees: Worktree[];
   /** Worktrees archived out of the sidebar; they're still on disk. */
   archived: Worktree[];
@@ -40,10 +41,12 @@ export interface Project {
 export interface Message {
   id: string;
   role: "user" | "assistant";
-  /** The reply's text, without its tool calls. */
+  /** Its text, without a reply's tool calls or the files sent with it. */
   text: string;
-  /** A reply's text and tool calls, in order, as the AI SDK has them; just `text` when missing. */
+  /** In order, as the AI SDK has them: a reply's text and tool calls, or the files sent and the text. Just `text` when missing. */
   parts?: UIMessage["parts"];
+  /** In another agent's chat: its summary of the chat before, which this record goes on from. Not shown. */
+  summary?: boolean;
   createdAt: number;
 }
 
@@ -85,9 +88,11 @@ export type AppCommand =
 
 export interface Thread {
   id: string;
-  projectId: string;
-  worktreePath: string;
-  /** Kept so the thread still shows under a sensible name if its worktree is deleted. */
+  /** null: not in a project. */
+  projectId: string | null;
+  /** null: no folder, outside a project or in one without a folder. Such a chat can't read files or run commands. */
+  worktreePath: string | null;
+  /** Kept so the thread still shows under a sensible name if its worktree is deleted; empty without a folder. */
   worktreeLabel: string;
   title: string;
   createdAt: number;
@@ -143,14 +148,17 @@ export interface Suggestion {
 }
 
 export interface CreateThreadInput {
-  projectId: string;
-  /** `null` creates a new worktree for the thread. */
+  /** null: not in a project, and no folder. */
+  projectId: string | null;
+  /** In a project with a folder, `null` creates a new worktree for the thread; otherwise always `null`. */
   worktreePath: string | null;
   text: string;
   /** What a new worktree's branch is named after; the message if not given. */
   worktreeName?: string;
   /** The model for its replies; the default if not given. */
   model?: string;
+  /** Files sent with the message, as data URLs; with one, the text can be empty. */
+  files?: FileUIPart[];
 }
 
 export type Provider = "anthropic" | "openai";
@@ -186,6 +194,14 @@ export interface Api {
   addProject(path?: string): Promise<{ state: AppState; projectId: string | null; error?: string }>;
   /** Takes the project out of the app; nothing on disk changes, and adding it again brings its chats back. */
   removeProject(projectId: string): Promise<AppState>;
+  /** A new project with no folder, on top of the sidebar. */
+  createProject(name: string): Promise<{ state: AppState; projectId: string }>;
+  renameProject(projectId: string, name: string): Promise<AppState>;
+  /**
+   * Sets the project's folder to the repository `path` is in, asking for a folder when there's
+   * no path; null takes the folder away. `error` says why a folder can't be its folder.
+   */
+  setProjectFolder(projectId: string, path?: string | null): Promise<{ state: AppState; error?: string }>;
   /**
    * Deletes the worktree's folder and branch, then its chats once the folder is gone (`deleted`);
    * the app asks first. Rejects with why, if git couldn't.
@@ -213,6 +229,8 @@ export interface Api {
   getAgentThreads(projectId: string): Promise<AgentThread[]>;
   /** An agent chat's messages, with its tool calls as the chat view shows them. */
   readAgentThread(agent: AgentKind, id: string): Promise<Message[]>;
+  /** Renames the worktree's branch (spaces become "-"); rejects with git's reason if it can't. */
+  renameWorktree(projectId: string, worktreePath: string, name: string): Promise<AppState>;
   /** Takes a worktree out of the sidebar, or puts it back; its folder, branch and chats stay. */
   archiveWorktree(projectId: string, worktreePath: string, archived: boolean): Promise<AppState>;
   /** Opens an agent chat as a tab in its worktree, or closes its tab (see `AppState.agentTabs`). */

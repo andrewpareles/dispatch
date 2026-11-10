@@ -5,12 +5,12 @@ import { promisify } from "node:util";
 import { glob } from "tinyglobby";
 import { z } from "zod";
 import { clip } from "../tasks";
-import { approve, inside, tool, type ToolContext } from "./context";
+import { approve, inside, tool, type WorktreeContext } from "./context";
 
 const exec = promisify(execFile);
 
 /** Reading, searching and changing files in the worktree. */
-export function fileTools(ctx: ToolContext) {
+export function fileTools(ctx: WorktreeContext) {
   return {
     read_file: tool({
       description: "Read a text file in the worktree. Returns numbered lines; use offset and limit for long files.",

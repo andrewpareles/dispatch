@@ -6,7 +6,8 @@ import type { Thread } from "../shared/types";
 export interface StoredProject {
   id: string;
   name: string;
-  path: string;
+  /** Its folder, a repository's own checkout; none for a project without one. */
+  path?: string;
   /** Set while removed from the app. Its chats are kept, and come back if it's added again. */
   removedAt?: number;
 }

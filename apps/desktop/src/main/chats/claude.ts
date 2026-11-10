@@ -2,10 +2,11 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { AgentThread } from "../../shared/types";
-import { ends, entries, gone, list, oneLine, owner, readLog, type AgentSource, type Transcript } from "./shared";
+import { ends, entries, firstLine, gone, list, oneLine, owner, parseJson, readLog, type AgentSource, type Transcript } from "./shared";
 
 interface Entry {
   type?: string;
+  subtype?: string;
   uuid?: string;
   timestamp?: string;
   cwd?: string;
@@ -36,6 +37,15 @@ const projects = () => path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(home
 const sessions = new Map<string, { size: number; mtimeMs: number; session: { cwd: string; title: string; started: number } | null }>();
 /** Session id -> its log, as last found. */
 const logs = new Map<string, string>();
+/** How each log starts, once it has a message: its first message's id, and whether that's a summary of an earlier log. */
+const starts = new Map<string, { first: string; continued: boolean }>();
+
+/** A session's log, and how it starts. */
+interface Log {
+  thread: AgentThread;
+  first: string | null;
+  continued: boolean;
+}
 
 /** Claude Code: a log per session, in projects/<the folder's path, non-alphanumerics as "-">/<session id>.jsonl. */
 export const claude: AgentSource = {
@@ -52,7 +62,7 @@ export const claude: AgentSource = {
           (await list(path.join(root, dir)))
             // agent-*: subagents' logs, in older versions.
             .filter((name) => name.endsWith(".jsonl") && !name.startsWith("agent-"))
-            .map(async (name): Promise<AgentThread | null> => {
+            .map(async (name): Promise<Log | null> => {
               const file = path.join(root, dir, name);
               const info = await stat(file).catch(() => null);
               const session = info && (await describe(file, info.size, info.mtimeMs));
@@ -60,12 +70,14 @@ export const claude: AgentSource = {
               if (!info || !session || !worktreePath) return null;
               const id = name.slice(0, -".jsonl".length);
               logs.set(id, file);
-              return { id, agent: "claude", worktreePath, title: session.title, createdAt: session.started || info.mtimeMs, updatedAt: info.mtimeMs };
+              const start = await startOf(file);
+              const thread: AgentThread = { id, agent: "claude", worktreePath, title: session.title, createdAt: session.started || info.mtimeMs, updatedAt: info.mtimeMs };
+              return { thread, first: start?.first ?? null, continued: start?.continued ?? false };
             }),
         ),
       ),
     );
-    return found.flat().filter((thread) => thread !== null);
+    return conversations(found.flat().filter((log) => log !== null));
   },
 
   async read(id) {
@@ -78,7 +90,7 @@ export const claude: AgentSource = {
 /**
  * The folder a session ran in, when it started and its title, from the start and end of its
  * log: the name it was given, else the title Claude wrote, else the first message. Sessions
- * with no message from the user are left out.
+ * with neither a name nor a message from the user were never used, and are left out.
  */
 async function describe(file: string, size: number, mtimeMs: number) {
   const cached = sessions.get(file);
@@ -98,7 +110,8 @@ async function describe(file: string, size: number, mtimeMs: number) {
     }
   }
   const title = oneLine(titles["custom-title"] ?? titles["ai-title"] ?? titles.summary ?? prompt);
-  const session = cwd && prompt && title ? { cwd, title, started } : null;
+  // A name, or else a message typed: a long session's can both be past the parts read.
+  const session = cwd && title ? { cwd, title, started } : null;
   sessions.set(file, { size, mtimeMs, session });
   return session;
 }
@@ -111,6 +124,42 @@ function typed(entry: Entry): string | null {
   // Commands, their output and reminders come wrapped in tags; interruptions in brackets.
   const kept = texts.filter((text) => text.trim() && !/^\s*(<|\[Request interrupted)/.test(text));
   return kept.length > 0 ? kept.join("\n\n").trim() : null;
+}
+
+/**
+ * Claude Code copies a conversation into a new log when it's resumed (starting with the same
+ * message) or continued once it ran out of context (starting with a summary, under the same
+ * name). Each conversation shows once: as its newest log, from when the conversation started.
+ */
+function conversations(found: Log[]): AgentThread[] {
+  const groups: AgentThread[][] = [];
+  const byFirst = new Map<string, AgentThread[]>();
+  const byName = new Map<string, AgentThread[]>();
+  for (const log of [...found].sort((a, b) => a.thread.createdAt - b.thread.createdAt)) {
+    const name = `${log.thread.worktreePath}\n${log.thread.title}`;
+    let group = (log.first && byFirst.get(log.first)) || (log.continued ? byName.get(name) : undefined);
+    if (group) group.push(log.thread);
+    else groups.push((group = [log.thread]));
+    if (log.first) byFirst.set(log.first, group);
+    byName.set(name, group);
+  }
+  return groups.map((group) => {
+    const newest = group.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a));
+    return { ...newest, createdAt: Math.min(...group.map((t) => t.createdAt)) };
+  });
+}
+
+/** How a log starts; its first message can come after large file snapshots. */
+async function startOf(file: string): Promise<{ first: string; continued: boolean } | undefined> {
+  const known = starts.get(file);
+  if (known) return known;
+  const start = await firstLine(file, (line) => {
+    if (!line.includes('"uuid"')) return undefined;
+    const entry = parseJson(line) as Entry | undefined;
+    return entry?.uuid ? { first: entry.uuid, continued: entry.type === "system" && entry.subtype === "compact_boundary" } : undefined;
+  }).catch(() => undefined);
+  if (start) starts.set(file, start);
+  return start;
 }
 
 async function findLog(id: string): Promise<string | null> {
@@ -127,6 +176,8 @@ function add(transcript: Transcript, entry: Entry, line: string): void {
   const at = Date.parse(entry.timestamp ?? "") || 0;
   const blocks = Array.isArray(entry.message?.content) ? entry.message.content : [];
   if (entry.type === "user") {
+    // A log continued from an earlier one starts with Claude Code's summary of it.
+    if (entry.isCompactSummary && transcript.messages.length === 0) transcript.summary(id, blockText(entry.message?.content), at);
     const prompt = typed(entry);
     if (prompt) transcript.user(id, prompt, at);
     // Tool results come back as the user's turn.

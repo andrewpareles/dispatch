@@ -1,12 +1,14 @@
 /**
- * Puts `items` in the saved order. Items the saved order doesn't know yet (just created)
- * go on top, in the order given; the returned `order` should be saved so they stay there.
+ * Puts `items` in the saved order. Items the saved order doesn't know yet (just created) go on
+ * top, or at the end with `newAtEnd`, in the order given; the returned `order` should be saved
+ * so they stay there.
  */
-export function arrange<T>(items: T[], key: (item: T) => string, saved: string[] = []) {
+export function arrange<T>(items: T[], key: (item: T) => string, saved: string[] = [], newAtEnd = false) {
   const byKey = new Map(items.map((item) => [key(item), item]));
   const known = saved.filter((k) => byKey.has(k));
   const knownSet = new Set(known);
-  const order = [...items.map(key).filter((k) => !knownSet.has(k)), ...known];
+  const fresh = items.map(key).filter((k) => !knownSet.has(k));
+  const order = newAtEnd ? [...known, ...fresh] : [...fresh, ...known];
   return { items: order.map((k) => byKey.get(k)!), order };
 }
 

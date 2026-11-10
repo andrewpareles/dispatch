@@ -20,7 +20,7 @@ export function historyTools(ctx: ToolContext, store: Store) {
           .map((t) => ({
             id: t.id,
             title: t.title,
-            project: names.get(t.projectId) ?? "",
+            project: (t.projectId && names.get(t.projectId)) ?? "",
             worktree: t.worktreeLabel,
             worktreePath: t.worktreePath,
             messages: t.messages.length,
