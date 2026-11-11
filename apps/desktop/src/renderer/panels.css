@@ -98,27 +98,28 @@
   color: inherit;
 }
 
-/* Over the end of the title, which fades under it. */
+/* Shown on hover, in room of its own that's kept while it's hidden: the title stops before it. */
 .chat-tab-close {
-  position: absolute;
-  right: 5px;
-  display: none;
+  display: grid;
+  flex: none;
   place-items: center;
   width: 18px;
   height: 18px;
+  margin-right: 5px;
   padding: 0;
   border: 0;
   border-radius: 4px;
   background: none;
   color: var(--muted);
+  visibility: hidden;
 }
 
 .chat-tab:hover .chat-tab-close {
-  display: grid;
+  visibility: visible;
 }
 
-.chat-tab:hover .chat-tab-main:has(+ .chat-tab-close) {
-  mask-image: linear-gradient(to left, transparent 24px, #000 40px);
+.chat-tab-main:has(+ .chat-tab-close) {
+  padding-right: 2px;
 }
 
 .chat-tab-close:hover {

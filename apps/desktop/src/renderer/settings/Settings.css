@@ -22,6 +22,9 @@
 }
 
 .settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   height: 30px;
   padding: 0 10px;
   border: 0;
@@ -30,6 +33,11 @@
   color: var(--text);
   font: inherit;
   text-align: left;
+}
+
+.settings-nav-item > svg {
+  flex: none;
+  color: var(--muted);
 }
 
 .settings-nav-item:hover {

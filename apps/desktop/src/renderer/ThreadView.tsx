@@ -1,7 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import { isToolUIPart, type FileUIPart, type UIMessage } from "ai";
 import { LoaderCircle } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { Approval, Thread } from "../shared/types";
 import { errorMessage } from "./api";
@@ -31,7 +31,7 @@ export function ThreadView({ thread, approvals, onSend, onAnswer, onRun, onModel
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Opens at the bottom and stays there as a reply grows, unless the user scrolls up.
-  const { scrollRef, contentRef, scrollToBottom } = useStickToBottom({ initial: "instant", resize: "instant" });
+  const { scrollRef, contentRef, scrollToBottom } = useChatScroll(true);
   const replying = status === "submitted" || status === "streaming";
 
   const waiting = useMemo(() => new Map(approvals.map((a) => [a.id, a])), [approvals]);
@@ -88,6 +88,23 @@ export function ThreadView({ thread, approvals, onSend, onAnswer, onRun, onModel
       </div>
     </div>
   );
+}
+
+/**
+ * A chat's scrolling: it stays at the bottom as the chat grows, unless the user scrolls up, and
+ * opens there before it's first drawn, once `ready` (its messages are in). The library's own
+ * first scroll comes a frame late, and waits while a mouse button is down, as it is while a tab
+ * is pressed: the chat would show its top until the button was let go.
+ */
+export function useChatScroll(ready: boolean) {
+  const stick = useStickToBottom({ initial: "instant", resize: "instant" });
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    if (!ready || opened.current) return;
+    opened.current = true;
+    stick.state.scrollTop = stick.state.calculatedTargetScrollTop;
+  }, [ready, stick.state]);
+  return stick;
 }
 
 const noAnswer = () => {};

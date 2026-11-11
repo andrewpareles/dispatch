@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import type { FileUIPart, UIMessage } from "ai";
 import { useEffect, useMemo } from "react";
-import { useStickToBottom } from "use-stick-to-bottom";
 import type { AgentThread, Message } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { chatFile } from "./chatFile";
-import { MessageList } from "./ThreadView";
+import { MessageList, useChatScroll } from "./ThreadView";
 
 // Messages a read didn't change stay the same objects (TanStack Query keeps equal data), and
 // so do their UI messages: only new ones are drawn.
@@ -38,7 +37,7 @@ export function AgentThreadView({ thread, onRun, onContinue }: AgentThreadViewPr
   // Not the agent's summaries of earlier records: they're for going on with the chat.
   const messages = useMemo(() => (data?.messages ?? []).filter((m) => !m.summary).map(toUIMessage), [data]);
   // Opens at the bottom and stays there as the chat grows, unless the user scrolls up.
-  const { scrollRef, contentRef } = useStickToBottom({ initial: "instant", resize: "instant" });
+  const { scrollRef, contentRef } = useChatScroll(data !== undefined);
 
   return (
     <div className="thread">

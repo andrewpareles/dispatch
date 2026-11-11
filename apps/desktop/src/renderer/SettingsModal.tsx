@@ -1,4 +1,4 @@
-import { ArchiveRestore, Trash2, Undo2, X } from "lucide-react";
+import { ArchiveRestore, Package, Trash2, Undo2, X } from "lucide-react";
 import { Dialog, Tabs } from "radix-ui";
 import { useState } from "react";
 import type { AppState, Provider } from "../shared/types";
@@ -98,6 +98,7 @@ export function SettingsModal({
               {state.projects.length > 0 && <span className="settings-nav-label">Projects</span>}
               {state.projects.map((p) => (
                 <Tabs.Trigger key={p.id} value={`project:${p.id}`} className="settings-nav-item">
+                  <Package size={14} />
                   {p.name}
                 </Tabs.Trigger>
               ))}

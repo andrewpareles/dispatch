@@ -3,6 +3,7 @@ import type { FileUIPart } from "ai";
 import clsx from "clsx";
 import { FileDiff, Globe, SquareTerminal } from "lucide-react";
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { createHtmlPortalNode, InPortal, OutPortal } from "react-reverse-portal";
 import type { AgentThread, AppCommand, AppState, PanelKind, SortableKind, Suggestion, Worktree, WorktreeStatus } from "../shared/types";
@@ -28,9 +29,15 @@ import { isPlace, noProject, projectTarget, type Target } from "./target";
 import { Tip } from "./Tip";
 import "./panels.css";
 
-// The chat view brings the AI SDK and the Markdown renderer, so it loads when a chat first opens.
-const ThreadView = lazy(() => import("./ThreadView").then((m) => ({ default: m.ThreadView })));
-const AgentThreadView = lazy(() => import("./AgentThreadView").then((m) => ({ default: m.AgentThreadView })));
+// The chat view brings the AI SDK and the Markdown renderer, so its code loads once the window is
+// first idle; from then on a chat draws at once. (`lazy` alone waits on the import even once it's
+// loaded, and React then keeps the fallback, nothing, up for 300ms.)
+const ThreadView = lazyWithPreload(() => import("./ThreadView").then((m) => ({ default: m.ThreadView })));
+const AgentThreadView = lazyWithPreload(() => import("./AgentThreadView").then((m) => ({ default: m.AgentThreadView })));
+requestIdleCallback(() => {
+  void ThreadView.preload();
+  void AgentThreadView.preload();
+});
 // The panes (xterm.js, the diff viewer) load when one is first opened.
 const TerminalPane = lazy(() => import("./Panes").then((m) => ({ default: m.TerminalPane })));
 const BrowserPane = lazy(() => import("./Panes").then((m) => ({ default: m.BrowserPane })));
