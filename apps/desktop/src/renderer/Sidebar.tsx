@@ -164,7 +164,14 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
         <DndContext sensors={sensors} collisionDetection={sameList} modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
           {/* Right-clicking a row opens its own menu instead: the innermost menu wins. */}
           <RightClickMenu entries={[{ label: "New project", key: "n", run: () => setNaming(true) }]}>
-            <div className="tree">
+            <div
+              className="tree"
+              // Double-clicking the space under everything does what New project does.
+              onDoubleClick={(e) => {
+                const last = e.currentTarget.lastElementChild;
+                if (e.target === e.currentTarget && (!last || e.clientY > last.getBoundingClientRect().bottom)) setNaming(true);
+              }}
+            >
               <SortableContext items={state.projects.map((p) => sortId("project", null, p.id))} strategy={verticalListSortingStrategy}>
                 {state.projects.map((project) => (
                   <ProjectGroup
@@ -270,7 +277,7 @@ const ProjectGroup = memo(function ProjectGroup({ project, collapsed, ...group }
     { label: "Rename", key: "r", run: () => setRenaming(`project:${project.id}`) },
     { label: "Settings…", key: "s", run: () => actions.openProjectSettings(project.id) },
     "separator",
-    { label: "Remove", run: () => actions.removeProject(project.id) },
+    { label: "Remove…", run: () => actions.removeProject(project.id) },
   ];
 
   return (

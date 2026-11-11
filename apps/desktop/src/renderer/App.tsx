@@ -276,7 +276,7 @@ export function App() {
         if (status && status.added + status.removed > 0) {
           const sure = await confirm({
             title: `Archive “${worktree.label}”?`,
-            description: `It has uncommitted changes (+${status.added} −${status.removed}). They stay in its folder, and Settings can bring it back.`,
+            description: `This worktree has uncommitted changes (+${status.added} −${status.removed}). Are you sure you want to archive it?`,
             action: "Archive",
           });
           if (!sure) return;
@@ -311,18 +311,27 @@ export function App() {
           if (pane) showPane(pane, true, tab?.key ?? NEW_TAB);
         });
     },
-    removeProject: (projectId: string) => {
-      update(
-        () => api.removeProject(projectId),
-        (s) => ({
-          ...s,
-          projects: s.projects.filter((p) => p.id !== projectId),
-          threads: s.threads.filter((t) => t.projectId !== projectId),
-        }),
-      )
-        .then(() => setView((current) => (showing(current, projectId) ? null : current)))
-        .catch(report);
-    },
+    removeProject: (projectId: string) =>
+      void (async () => {
+        const project = state?.projects.find((p) => p.id === projectId);
+        if (!project) return;
+        // Nothing on disk goes; a project with a folder comes back, chats and all, when that folder's added again.
+        const sure = await confirm({
+          title: `Remove “${project.name}”?`,
+          description: "Are you sure you want to remove this project from the sidebar?",
+          action: "Remove",
+        });
+        if (!sure) return;
+        await update(
+          () => api.removeProject(projectId),
+          (s) => ({
+            ...s,
+            projects: s.projects.filter((p) => p.id !== projectId),
+            threads: s.threads.filter((t) => t.projectId !== projectId),
+          }),
+        );
+        setView((current) => (showing(current, projectId) ? null : current));
+      })().catch(report),
     deleteWorktree: (projectId: string, worktreePath: string) =>
       void (async () => {
         const { label, detail } = await api.worktreeDeletion(projectId, worktreePath);

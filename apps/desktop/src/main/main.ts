@@ -165,8 +165,6 @@ async function requireThread(id: unknown): Promise<Thread> {
   return thread;
 }
 
-const list = new Intl.ListFormat("en", { type: "conjunction" });
-
 /** Changes a saved chat, serialized with every other write to it (replies too), so none is lost. */
 function updateThread(id: unknown, change: (thread: Thread) => void): Promise<void> {
   return serialized(async () => {
@@ -285,11 +283,14 @@ async function registerIpc(): Promise<void> {
 
   ipcMain.handle("worktree:deletion", async (_event, projectId: unknown, worktreePath: unknown) => {
     const { worktree, chats, label } = await deletable(projectId, worktreePath);
-    const parts: string[] = [];
-    if (worktree) parts.push("its folder");
-    if (worktree?.branch) parts.push(`the ${worktree.branch} branch`);
-    if (chats.length > 0) parts.push(chats.length === 1 ? "its chat" : `its ${chats.length} chats`);
-    return { label, detail: `This deletes ${list.format(parts)}. This is irreversible.` };
+    const has: string[] = [];
+    if (worktree?.branch) has.push(`the ${worktree.branch} branch`);
+    if (chats.length > 0) has.push(`its ${chats.length} ${chats.length === 1 ? "chat" : "chats"}`);
+    const detail =
+      has.length > 0
+        ? `This worktree has ${has.join(", and ")}. Are you sure you want to delete them? This is irreversible.`
+        : "Are you sure you want to delete this worktree? This is irreversible.";
+    return { label, detail };
   });
 
   ipcMain.handle("worktree:delete", async (_event, projectId: unknown, worktreePath: unknown) => {
