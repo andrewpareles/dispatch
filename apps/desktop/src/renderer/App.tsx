@@ -546,7 +546,7 @@ export function App() {
                           onAnswer={actions.answerApproval}
                           // A command in a reply runs in the chat's terminal, if it has a folder.
                           onRun={cwd !== null ? actions.runCommand : undefined}
-                          onSend={(text) => update(() => api.sendMessage(thread.id, text))}
+                          onSend={(text, files) => update(() => api.sendMessage(thread.id, text, files))}
                           onModelChange={(model) =>
                             update(
                               () => api.setThreadModel(thread.id, model),
@@ -574,6 +574,13 @@ export function App() {
                         initialText={send?.text}
                         autoSubmit={send !== undefined}
                         files={files}
+                        // Until the user picks something, the page shown is the default one.
+                        onAddFiles={(added) =>
+                          setView((current) => {
+                            const shown = current ?? view;
+                            return shown.kind === "new" ? { ...shown, files: [...(shown.files ?? []), ...added] } : shown;
+                          })
+                        }
                         onRemoveFile={(file) =>
                           setView((current) => (current?.kind === "new" ? { ...current, files: current.files?.filter((f) => f !== file) } : current))
                         }

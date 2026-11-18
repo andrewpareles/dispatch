@@ -3,6 +3,7 @@ import { Folder, FolderPlus, GitBranch, Package, Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { AppState, Suggestion } from "../shared/types";
 import { errorMessage } from "./api";
+import { useFileDrop } from "./attachments";
 import { Composer } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
@@ -24,6 +25,8 @@ interface NewChatProps {
   autoSubmit?: boolean;
   /** Files to send with the message, e.g. another agent's chat to go on with. */
   files?: FileUIPart[];
+  /** Files dropped anywhere on the page. */
+  onAddFiles(files: FileUIPart[]): void;
   onRemoveFile(file: FileUIPart): void;
   onTargetChange(target: Target): void;
   /** Makes a project of the repo at `path`, or of a folder it asks for. */
@@ -39,6 +42,7 @@ export function NewChat({
   initialText,
   autoSubmit,
   files,
+  onAddFiles,
   onRemoveFile,
   onTargetChange,
   onAddProject,
@@ -48,6 +52,7 @@ export function NewChat({
   const setDefaultModel = useSetDefaultModel();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { dropProps, dragging } = useFileDrop(onAddFiles, setError);
   const project = state.projects.find((p) => p.id === target?.projectId);
 
   async function attempt(action: () => Promise<void>) {
@@ -72,7 +77,7 @@ export function NewChat({
   ];
 
   return (
-    <div className="new-chat">
+    <div className="new-chat" {...dropProps}>
       <div className="new-chat-inner">
         <Composer
           placeholder="Describe a task"
@@ -82,6 +87,7 @@ export function NewChat({
           autoSubmit={autoSubmit}
           files={files}
           onRemoveFile={onRemoveFile}
+          dropping={dragging}
           // Picking one here makes it the default, as in Settings.
           trailing={
             <>

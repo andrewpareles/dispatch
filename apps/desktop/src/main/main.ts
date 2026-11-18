@@ -12,7 +12,7 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
-import type { AgentKind, AppState, CreateThreadInput, Project, SortableKind, Thread, Worktree } from "../shared/types";
+import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { isModel, registerAiIpc, replyingThreads } from "./ai";
 import { registerAppearance, windowBackground } from "./appearance";
@@ -123,9 +123,10 @@ function branchName(text: string): string {
   return `${slug || "worktree"}-${randomBytes(2).toString("hex")}`;
 }
 
-function cleanText(value: unknown): string {
+/** A message's text; with a file, it can be just that. */
+function messageText(value: unknown, files: FileUIPart[]): string {
   const text = typeof value === "string" ? value.trim() : "";
-  if (!text) throw new Error("Message is empty.");
+  if (!text && files.length === 0) throw new Error("Message is empty.");
   return text;
 }
 
@@ -139,6 +140,12 @@ function attachedFiles(value: unknown): FileUIPart[] {
     }
     return { type: "file", mediaType: file.mediaType, filename: typeof file.filename === "string" ? file.filename : undefined, url: file.url };
   });
+}
+
+/** The user's message as saved. With files, its parts are as the AI SDK sends them: the files, then the text. */
+function userMessage(text: string, files: FileUIPart[], createdAt: number): Message {
+  const parts = files.length > 0 ? [...files, ...(text ? [{ type: "text" as const, text }] : [])] : undefined;
+  return { id: randomUUID(), role: "user", text, parts, createdAt };
 }
 
 /** A project's name: one line, not empty. */
@@ -307,7 +314,7 @@ async function registerIpc(): Promise<void> {
   ipcMain.handle("thread:create", async (_event, input: CreateThreadInput) => {
     const files = attachedFiles(input?.files);
     // With a file, the message can be just that, and the chat is named after it.
-    const text = files.length > 0 ? (typeof input?.text === "string" ? input.text.trim() : "") : cleanText(input?.text);
+    const text = messageText(input?.text, files);
     const name = text || path.parse(files[0]?.filename ?? "").name;
     // Outside a project, or in one without a folder, the chat has none.
     const project = input?.projectId === null ? null : (await store.projects()).find((p) => p.id === input?.projectId && !p.removedAt);
@@ -332,26 +339,18 @@ async function registerIpc(): Promise<void> {
       createdAt: now,
       updatedAt: now,
       model: isModel(input.model) ? input.model : undefined,
-      messages: [
-        {
-          id: randomUUID(),
-          role: "user",
-          text,
-          // As the AI SDK sends a message with files: the files, then the text.
-          parts: files.length > 0 ? [...files, ...(text ? [{ type: "text" as const, text }] : [])] : undefined,
-          createdAt: now,
-        },
-      ],
+      messages: [userMessage(text, files, now)],
     };
     await store.saveThread(thread);
     return { state: await loadState(), threadId: thread.id };
   });
 
-  ipcMain.handle("thread:send", async (_event, threadId: string, value: unknown) => {
-    const text = cleanText(value);
+  ipcMain.handle("thread:send", async (_event, threadId: string, value: unknown, attached: unknown) => {
+    const files = attachedFiles(attached);
+    const text = messageText(value, files);
     await updateThread(threadId, (thread) => {
       const now = Date.now();
-      thread.messages.push({ id: randomUUID(), role: "user", text, createdAt: now });
+      thread.messages.push(userMessage(text, files, now));
       thread.updatedAt = now;
     });
     return loadState();

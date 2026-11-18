@@ -5,6 +5,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { Approval, Thread } from "../shared/types";
 import { errorMessage } from "./api";
+import { useFileDrop } from "./attachments";
 import { chatFor, messageText } from "./chat";
 import { Composer, FileChip } from "./Composer";
 import { Markdown } from "./Markdown";
@@ -16,8 +17,8 @@ interface ThreadViewProps {
   thread: Thread;
   /** Tool calls in this chat waiting for the user. */
   approvals: Approval[];
-  /** Saves the user's message; the reply is asked for after. */
-  onSend(text: string): Promise<void>;
+  /** Saves the user's message and its files; the reply is asked for after. */
+  onSend(text: string, files: FileUIPart[]): Promise<void>;
   onAnswer(id: string, allowed: boolean): void;
   /** Runs a command from a reply in this chat's terminal; none without a folder. */
   onRun?(command: string): void;
@@ -30,6 +31,9 @@ export function ThreadView({ thread, approvals, onSend, onAnswer, onRun, onModel
   const { messages, status, error: replyError, sendMessage, stop } = useChat({ chat: chatFor(thread), throttle: 50 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Files going with the next message, dropped anywhere on the chat.
+  const [files, setFiles] = useState<FileUIPart[]>([]);
+  const { dropProps, dragging } = useFileDrop((added) => setFiles((current) => [...current, ...added]), setError);
   // Opens at the bottom and stays there as a reply grows, unless the user scrolls up.
   const { scrollRef, contentRef, scrollToBottom } = useChatScroll(true);
   const replying = status === "submitted" || status === "streaming";
@@ -44,7 +48,7 @@ export function ThreadView({ thread, approvals, onSend, onAnswer, onRun, onModel
     !(lastPart && isToolUIPart(lastPart) && (lastPart.state === "input-streaming" || lastPart.state === "input-available"));
 
   return (
-    <div className="thread">
+    <div className="thread" {...dropProps}>
       <div className="messages" ref={scrollRef}>
         <div className="messages-inner" ref={contentRef}>
           <MessageList messages={messages} waiting={waiting} onAnswer={onAnswer} onRun={onRun} />
@@ -63,19 +67,24 @@ export function ThreadView({ thread, approvals, onSend, onAnswer, onRun, onModel
           busy={busy}
           canSubmit={!replying}
           onStop={replying ? () => void stop() : undefined}
+          files={files}
+          onRemoveFile={(file) => setFiles((current) => current.filter((f) => f !== file))}
+          dropping={dragging}
           onSubmit={async (text) => {
             setBusy(true);
             setError(null);
             try {
-              await onSend(text);
+              await onSend(text, files);
             } catch (err) {
               setError(errorMessage(err));
               throw err;
             } finally {
               setBusy(false);
             }
+            // Not files dropped while it was sending.
+            setFiles((current) => current.filter((f) => !files.includes(f)));
             void scrollToBottom(); // a new message brings the view back down
-            void sendMessage({ text });
+            void sendMessage(text ? { text, files } : { files });
           }}
           trailing={
             <>

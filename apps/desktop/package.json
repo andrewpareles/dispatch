@@ -23,6 +23,7 @@
     "env-paths": "^4.0.0",
     "node-pty": "^1.1.0",
     "react-diff-view": "3.3.3",
+    "react-dropzone": "20.1.4",
     "react-lazy-with-preload": "2.2.1",
     "react-reverse-portal": "^2.3.0",
     "tinyglobby": "^0.2.17",

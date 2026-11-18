@@ -1,4 +1,5 @@
 import type { FileUIPart } from "ai";
+import clsx from "clsx";
 import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -20,6 +21,8 @@ interface ComposerProps {
   /** Files going with the message, over its text; with one, the text can be empty. */
   files?: FileUIPart[];
   onRemoveFile?(file: FileUIPart): void;
+  /** Files are being dragged over the chat, to go here. */
+  dropping?: boolean;
 }
 
 const noFiles: FileUIPart[] = [];
@@ -36,6 +39,7 @@ export function Composer({
   trailing,
   files = noFiles,
   onRemoveFile,
+  dropping = false,
 }: ComposerProps) {
   const [text, setText] = useState(initialText);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -78,7 +82,7 @@ export function Composer({
     >
       {/* Clicking around the text still puts the cursor in it. */}
       <div
-        className="composer-box"
+        className={clsx("composer-box", dropping && "dropping")}
         onMouseDown={(e) => {
           if (e.target !== e.currentTarget) return;
           e.preventDefault();

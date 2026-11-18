@@ -1,18 +1,15 @@
 import { isToolUIPart, type FileUIPart } from "ai";
 import type { AgentKind, AgentThread, Message } from "../shared/types";
+import { dataUrl } from "./attachments";
 import { describeCall } from "./ToolCall";
 
 const AGENTS: Record<AgentKind, string> = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode", cursor: "Cursor", copilot: "Copilot" };
 
 /** Another agent's chat as a Markdown file, to go on with it in a chat here. */
-export function chatFile(thread: AgentThread, messages: Message[]): Promise<FileUIPart> {
+export async function chatFile(thread: AgentThread, messages: Message[]): Promise<FileUIPart> {
   const filename = `${thread.title.replace(/[\\/:*?"<>|]+/g, "-").trim().slice(0, 80) || "Chat"}.md`;
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ type: "file", mediaType: "text/markdown", filename, url: String(reader.result) });
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(new Blob([chatMarkdown(thread, messages)], { type: "text/markdown" }));
-  });
+  const url = await dataUrl(new Blob([chatMarkdown(thread, messages)], { type: "text/markdown" }));
+  return { type: "file", mediaType: "text/markdown", filename, url };
 }
 
 /** Its messages under who sent them, with a line for each tool call (not their results); paths in the worktree, relative to it. */

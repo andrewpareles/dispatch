@@ -724,6 +724,11 @@ button {
   cursor: text;
 }
 
+/* Files dragged over the chat go here. */
+.composer-box.dropping {
+  border-color: var(--accent);
+}
+
 .composer textarea {
   display: block;
   flex: 1;

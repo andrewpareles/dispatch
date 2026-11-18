@@ -210,7 +210,8 @@ export interface Api {
   /** What deleting the worktree would delete, to ask about first. */
   worktreeDeletion(projectId: string, worktreePath: string): Promise<{ label: string; detail: string }>;
   createThread(input: CreateThreadInput): Promise<{ state: AppState; threadId: string }>;
-  sendMessage(threadId: string, text: string): Promise<AppState>;
+  /** With files (as data URLs), the text can be empty. */
+  sendMessage(threadId: string, text: string, files?: FileUIPart[]): Promise<AppState>;
   renameThread(threadId: string, title: string): Promise<AppState>;
   archiveThread(threadId: string, archived: boolean): Promise<AppState>;
   /** Marks the chat as seen now, so its replies so far aren't unread. */
