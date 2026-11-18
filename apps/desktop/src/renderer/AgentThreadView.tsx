@@ -4,6 +4,7 @@ import { useEffect, useMemo } from "react";
 import type { AgentThread, Message } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { chatFile } from "./chatFile";
+import { FileLinks } from "./fileLinks";
 import { MessageList, useChatScroll } from "./ThreadView";
 
 // Messages a read didn't change stay the same objects (TanStack Query keeps equal data), and
@@ -18,12 +19,14 @@ function toUIMessage(m: Message): UIMessage {
 interface AgentThreadViewProps {
   thread: AgentThread;
   onRun(command: string): void;
+  /** Opens a file a reply linked, beside the chat. */
+  onOpenFile(file: string, line: number | null): void;
   /** Goes on with a Claude Code chat in a new chat here, with the chat attached as Markdown. */
   onContinue(file: FileUIPart): void;
 }
 
 /** Another coding agent's chat as its files have it, read again when they change; only read. */
-export function AgentThreadView({ thread, onRun, onContinue }: AgentThreadViewProps) {
+export function AgentThreadView({ thread, onRun, onOpenFile, onContinue }: AgentThreadViewProps) {
   const { data, error, refetch } = useQuery({
     queryKey: ["agent-thread", thread.agent, thread.id],
     // When it was read from, to tell when the chat has changed since.
@@ -43,7 +46,9 @@ export function AgentThreadView({ thread, onRun, onContinue }: AgentThreadViewPr
     <div className="thread">
       <div className="messages" ref={scrollRef}>
         <div className="messages-inner" ref={contentRef}>
-          <MessageList messages={messages} onRun={onRun} />
+          <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
+            <MessageList messages={messages} onRun={onRun} />
+          </FileLinks>
           {error && <p className="error">{errorMessage(error)}</p>}
         </div>
       </div>

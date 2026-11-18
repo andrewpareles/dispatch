@@ -18,19 +18,23 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Merge, PackagePlus, Plus, Settings, SquarePen, Triangle } from "lucide-react";
+import { GitMerge, Merge, PackagePlus, Plus, Settings, SquarePen, Triangle } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { AppState, PanelKind, Project, SortableKind, Thread, Worktree, WorktreeStatus } from "../shared/types";
-import { rollUp } from "./activity";
-import { ActivityDot, LineCounts, MergeIndicator } from "./Indicators";
+import type { AppState, Project, PullRequestSummary, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
+import { rollUp, waitingIn, type Waiting } from "./activity";
+import { ActivityDot, LineCounts } from "./Indicators";
+import { PrActionButton } from "./prAction";
 import { NameInput } from "./NameInput";
+import { PullRequestIcon } from "./PullRequestIcon";
 import { useProjectStatus } from "./queries";
 import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import type { Target } from "./target";
 import { Tip } from "./Tip";
 
 export interface SidebarActions {
-  newChat(): void;
+  /** New chat: to a new chat there is, if there's one, rather than another. */
+  openNewChat(): void;
   /** A new chat in the project: in a new worktree when it has a folder. */
   newChatIn(projectId: string): void;
   /** A chat in a new worktree that asks for `worktrees`' branches to be merged into it. */
@@ -41,7 +45,11 @@ export interface SidebarActions {
    * Shows a place's chats (a worktree's; a project's or no project's without a folder), on the
    * tab last shown there, else its newest; with `pane` open beside it.
    */
-  openPlace(projectId: string | null, worktreePath: string | null, pane?: PanelKind): void;
+  openPlace(projectId: string | null, worktreePath: string | null, pane?: "changes"): void;
+  /** The worktree, on the tab shown there last, with the pull request at `url` beside it. */
+  openPr(projectId: string, worktreePath: string, url: string): void;
+  /** Shows the chat, as a tab again if it was closed. */
+  openChat(threadId: string): void;
   /** Takes the project out of the app; nothing on disk changes. */
   removeProject(projectId: string): void;
   /** Deletes the worktree's folder, its branch and its chats, once confirmed. */
@@ -135,6 +143,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
   // Chats in no project: a place of their own, under the projects.
   const loose = useMemo(() => state.threads.filter((t) => t.projectId === null), [state.threads]);
   const looseActivity = useMemo(() => rollUp(loose.filter((t) => !t.archivedAt), replying, openThreadId), [loose, replying, openThreadId]);
+  const looseWaiting = useMemo(() => waitingIn(loose, state.requests), [loose, state.requests]);
   // A small movement threshold keeps plain clicks working on draggable rows.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
@@ -156,9 +165,9 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
           <Row
             icon={<SquarePen size={15} />}
             label="New chat"
-            // Unless its place has a row of its own.
-            selected={newChatShown && (!current || (current.projectId === null && loose.length === 0))}
-            onClick={actions.newChat}
+            // Only when where it goes has no row: its worktree's, its project's, or Chats.
+            selected={newChatShown && (current ? current.projectId === null && loose.length === 0 : currentProject === null)}
+            onClick={actions.openNewChat}
           />
         </div>
         <DndContext sensors={sensors} collisionDetection={sameList} modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
@@ -179,9 +188,12 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                     project={project}
                     threads={state.threads}
                     current={current?.projectId === project.id ? current : null}
+                    // A new chat that will make a worktree in it: the project shows as selected.
+                    newWorktree={newChatShown && !current && currentProject === project.id}
                     openThreadId={openThreadId}
                     collapsed={collapsed.has(project.id)}
                     replying={replying}
+                    requests={state.requests}
                   />
                 ))}
               </SortableContext>
@@ -210,6 +222,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                     indicators={looseActivity && <ActivityDot {...looseActivity} />}
                     onClick={() => actions.openPlace(null, null)}
                   />
+                  <PlaceExtras waiting={looseWaiting} />
                 </div>
               )}
             </div>
@@ -230,6 +243,8 @@ interface GroupProps {
   openThreadId: string | null;
   /** Chats with a reply in progress. */
   replying: ReadonlySet<string>;
+  /** Tool calls waiting for the user. */
+  requests: UserRequest[];
 }
 
 function useSortableItem(kind: SortableKind, parent: string | null, id: string) {
@@ -242,7 +257,12 @@ function useSortableItem(kind: SortableKind, parent: string | null, id: string) 
   };
 }
 
-const ProjectGroup = memo(function ProjectGroup({ project, collapsed, ...group }: GroupProps & { project: Project; collapsed: boolean }) {
+const ProjectGroup = memo(function ProjectGroup({
+  project,
+  collapsed,
+  newWorktree,
+  ...group
+}: GroupProps & { project: Project; collapsed: boolean; newWorktree: boolean }) {
   const { actions, toggle, renaming, setRenaming } = useContext(TreeContext);
   const statuses = useProjectStatus(project.id);
   const sortable = useSortableItem("project", null, project.id);
@@ -266,6 +286,7 @@ const ProjectGroup = memo(function ProjectGroup({ project, collapsed, ...group }
     () => rollUp(folderless.filter((t) => !t.archivedAt), group.replying, group.openThreadId),
     [folderless, group.replying, group.openThreadId],
   );
+  const folderlessWaiting = useMemo(() => waitingIn(folderless, group.requests), [folderless, group.requests]);
   const shownHere = group.current !== null && group.current.worktreePath === null;
   // Without a folder, the project is one place: clicking it shows its chats.
   const place = !project.path;
@@ -285,7 +306,7 @@ const ProjectGroup = memo(function ProjectGroup({ project, collapsed, ...group }
       <Row
         heading
         expanded={place ? undefined : !collapsed}
-        selected={place && shownHere}
+        selected={(place && shownHere) || newWorktree}
         label={project.name}
         dragProps={sortable.dragProps}
         onClick={() => (place ? actions.openPlace(project.id, null) : toggle(project.id))}
@@ -319,14 +340,19 @@ const ProjectGroup = memo(function ProjectGroup({ project, collapsed, ...group }
           </>
         }
       />
+      {/* Without a folder, the project is the place its chats wait in. */}
+      {place && <PlaceExtras waiting={folderlessWaiting} />}
       {!place && !collapsed && folderless.length > 0 && (
-        <Row
-          depth={1}
-          icon={<span className="row-dot">{folderlessActivity && <ActivityDot {...folderlessActivity} />}</span>}
-          label="No folder"
-          selected={shownHere}
-          onClick={() => actions.openPlace(project.id, null)}
-        />
+        <>
+          <Row
+            depth={1}
+            icon={<span className="row-dot">{folderlessActivity && <ActivityDot {...folderlessActivity} />}</span>}
+            label="No folder"
+            selected={shownHere}
+            onClick={() => actions.openPlace(project.id, null)}
+          />
+          <PlaceExtras depth={1} waiting={folderlessWaiting} />
+        </>
       )}
       {!place && !collapsed && (
         <SortableContext items={project.worktrees.map((w) => sortId("worktree", project.id, w.path))} strategy={verticalListSortingStrategy}>
@@ -340,6 +366,7 @@ const ProjectGroup = memo(function ProjectGroup({ project, collapsed, ...group }
               threads={group.threads}
               openThreadId={group.openThreadId}
               replying={group.replying}
+              requests={group.requests}
             />
           ))}
         </SortableContext>
@@ -357,25 +384,23 @@ const WorktreeRow = memo(function WorktreeRow({
   threads,
   openThreadId,
   replying,
+  requests,
 }: Omit<GroupProps, "current"> & { project: Project; worktree: Worktree; status: WorktreeStatus | undefined; selected: boolean }) {
   const { actions, renaming, setRenaming } = useContext(TreeContext);
   const sortable = useSortableItem("worktree", project.id, worktree.path);
   const menu: MenuEntry[] = [
     // A detached HEAD has no branch to rename.
-    ...(worktree.branch ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }] : []),
+    ...(worktree.branch ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }, "separator" as const] : []),
+    // Putting it away, then for good.
     { label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) },
-    "separator",
     { label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true },
   ];
-  const activity = useMemo(
-    () =>
-      rollUp(
-        threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path && !t.archivedAt),
-        replying,
-        openThreadId,
-      ),
-    [threads, replying, openThreadId, project.id, worktree.path],
+  const chats = useMemo(
+    () => threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path),
+    [threads, project.id, worktree.path],
   );
+  const activity = useMemo(() => rollUp(chats.filter((t) => !t.archivedAt), replying, openThreadId), [chats, replying, openThreadId]);
+  const waiting = useMemo(() => waitingIn(chats, requests), [chats, requests]);
 
   return (
     <div ref={sortable.ref} style={sortable.style} className={clsx("group", sortable.dragging && "dragging")}>
@@ -387,7 +412,7 @@ const WorktreeRow = memo(function WorktreeRow({
         selected={selected}
         dragProps={sortable.dragProps}
         onClick={() => actions.openPlace(project.id, worktree.path)}
-        // One or the other: uncommitted lines, else whether the branch is merged.
+        // One or the other: uncommitted lines, else what its pull request needs next.
         end={
           <>
             <LineCounts
@@ -395,7 +420,13 @@ const WorktreeRow = memo(function WorktreeRow({
               // Opens the worktree, as clicking its row does, with its changes beside it.
               onClick={() => actions.openPlace(project.id, worktree.path, "changes")}
             />
-            <MergeIndicator status={status} />
+            <PrActionButton
+              status={status}
+              // To where it's done: the worktree with its changes beside it, or its pull request.
+              onOpen={(action) =>
+                action.kind === "create" ? actions.openPlace(project.id, worktree.path, "changes") : actions.openPr(project.id, worktree.path, action.url)
+              }
+            />
           </>
         }
         menu={menu}
@@ -412,9 +443,84 @@ const WorktreeRow = memo(function WorktreeRow({
         }
         buttons={<MoreMenu entries={menu} />}
       />
+      <PlaceExtras
+        depth={1}
+        waiting={waiting}
+        prs={status?.prs}
+        onOpenPr={(url) => actions.openPr(project.id, worktree.path, url)}
+      />
     </div>
   );
 });
+
+interface PlaceExtrasProps {
+  /** Lined up with its row's label: 1 under a worktree's (or No folder), 0 under a heading's. */
+  depth?: 0 | 1;
+  waiting: Waiting[];
+  /** Its branch's pull requests since the worktree was made, newest first. */
+  prs?: PullRequestSummary[];
+  onOpenPr?(url: string): void;
+}
+
+/**
+ * A line under a place's row, when there's something to show: what its chats wait on the user
+ * for (orange; clicking goes to the first), and its pull requests (clicking lists them).
+ */
+function PlaceExtras({ depth = 0, waiting, prs = [], onOpenPr }: PlaceExtrasProps) {
+  const { actions } = useContext(TreeContext);
+  if (waiting.length === 0 && prs.length === 0) return null;
+  return (
+    <div className={clsx("row-extras", `depth-${depth}`)}>
+      {waiting.length > 0 && (
+        <Tip
+          side="right"
+          label={
+            <div className="tip-list">
+              {waiting.map((w, i) => (
+                <div key={i}>
+                  {w.what}
+                  <span className="tip-detail"> · {w.title}</span>
+                </div>
+              ))}
+            </div>
+          }
+        >
+          <button type="button" className="row-extra waiting" onClick={() => actions.openChat(waiting[0].threadId)}>
+            <span className="label">{waiting[0].what}</span>
+            {waiting.length > 1 && <span className="row-extra-count">· {waiting.length}</span>}
+          </button>
+        </Tip>
+      )}
+      {prs.length > 0 && onOpenPr && <PullRequestMenu prs={prs} onOpen={onOpenPr} />}
+    </div>
+  );
+}
+
+/** A green merge icon; clicking it lists the pull requests, and choosing one opens it beside the worktree's chat. */
+function PullRequestMenu({ prs, onOpen }: { prs: PullRequestSummary[]; onOpen(url: string): void }) {
+  return (
+    <DropdownMenu.Root>
+      <Tip label={prs.length === 1 ? "1 pull request" : `${prs.length} pull requests`}>
+        <DropdownMenu.Trigger asChild>
+          <button type="button" className="row-extra prs" aria-label="Pull requests">
+            <GitMerge size={13} />
+          </button>
+        </DropdownMenu.Trigger>
+      </Tip>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="menu pr-menu" align="start" sideOffset={4} collisionPadding={8}>
+          {prs.map((pr) => (
+            <DropdownMenu.Item key={pr.url} className="menu-item" onSelect={() => onOpen(pr.url)}>
+              <PullRequestIcon pr={pr} />
+              <span className="label">{pr.title}</span>
+              <span className="pr-menu-number">#{pr.number}</span>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
 
 interface RowProps {
   /** 1: a worktree (or a project's chats without a folder), under its project. */

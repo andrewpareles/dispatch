@@ -62,7 +62,10 @@ function PickerItem({ value, label, icon }: Option) {
   return (
     <Select.Item value={value} className="menu-item">
       {icon}
-      <Select.ItemText>{label}</Select.ItemText>
+      {/* Radix drops a class given to ItemText itself, so it's on the span it renders. */}
+      <Select.ItemText asChild>
+        <span className="label">{label}</span>
+      </Select.ItemText>
       <Select.ItemIndicator className="menu-check">
         <Check size={12} />
       </Select.ItemIndicator>

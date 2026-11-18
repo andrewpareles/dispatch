@@ -131,3 +131,26 @@
   background: var(--hover);
   color: var(--text);
 }
+
+/* A file a reply mentions, underlined: clicking opens it beside the chat. In `code` it keeps code's look; otherwise a link's. */
+.file-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.file-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.file-link:not(:has(> code)) {
+  color: var(--accent);
+}

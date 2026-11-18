@@ -130,3 +130,345 @@ button.tool-call-head:hover,
   height: 26px;
   padding: 0 12px;
 }
+
+/* ask_user's questions: each with its options, and a box for an answer of one's own. */
+.questions {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+
+.question {
+  min-width: 0;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Its label, one line, then the question, which can wrap. */
+.question-text {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.question-header {
+  flex: none;
+  max-width: 140px;
+  margin-top: 1px;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--bubble);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.question-options {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.question-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+}
+
+.question-option:hover {
+  background: var(--hover);
+}
+
+.question-option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.question-option-label {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.question-option-description {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.radio,
+.checkbox {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  padding: 0;
+  border: 1px solid var(--faint);
+  background: var(--input);
+}
+
+.radio {
+  border-radius: 50%;
+}
+
+.checkbox {
+  border-radius: 4px;
+  color: var(--on-accent);
+}
+
+.radio[data-state="checked"] {
+  border-color: var(--accent);
+}
+
+.checkbox[data-state="checked"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.radio-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.question-other,
+.secret-input {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  outline: 0;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  user-select: text;
+}
+
+.question-other {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.question-other:focus,
+.secret-input:focus {
+  border-color: var(--accent);
+}
+
+.question-other::placeholder,
+.secret-input::placeholder {
+  color: var(--faint);
+}
+
+.request-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bubble);
+}
+
+.request-buttons .button,
+.secret-row .button {
+  height: 26px;
+  padding: 0 12px;
+}
+
+/* request_env_var's hidden field. */
+.secret {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bubble);
+}
+
+.secret-reason {
+  margin: 0;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.secret-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.secret-input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.secret-note {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+/* ask_user's answers, once given. */
+.tool-call-answers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.tool-call-answers dt {
+  color: var(--muted);
+}
+
+.tool-call-answers dd {
+  margin: 0;
+  color: var(--text);
+  user-select: text;
+}
+
+/* A checklist an agent keeps: each step with its state; the one being done in the accent color, done ones checked and quieter. */
+.todo[data-state="open"] > .tool-call-head > .tool-call-chevron,
+.instructions[data-state="open"] > .instructions-head > .tool-call-chevron {
+  transform: rotate(90deg);
+}
+
+.todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  list-style: none;
+  font-size: 13px;
+}
+
+.todo-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text);
+}
+
+.todo-step > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--faint);
+}
+
+.todo-step.in_progress {
+  font-weight: 500;
+}
+
+.todo-step.in_progress > svg {
+  color: var(--accent);
+}
+
+.todo-step.completed,
+.todo-step.cancelled {
+  color: var(--muted);
+}
+
+.todo-step.completed > svg {
+  color: var(--added);
+}
+
+.todo-step.cancelled > span {
+  text-decoration: line-through;
+}
+
+/* Web search results, as links. */
+.tool-call-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  font-size: 12.5px;
+}
+
+.tool-call-links a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+/* At the top of a chat: the instruction files its agent follows, which open to show them. */
+.instructions {
+  align-self: stretch;
+}
+
+.instructions-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.instructions-head:hover {
+  color: var(--text);
+}
+
+.instructions-head > svg {
+  flex: none;
+}
+
+.instructions-file {
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--bubble);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.instructions-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 360px;
+  margin-top: 6px;
+  padding: 10px 14px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* Radix keeps a closed collapsible's body in the page, hidden: the display rules above mustn't show it. */
+.tool-group-body[hidden],
+.instructions-body[hidden] {
+  display: none;
+}
+
+.instructions-path {
+  margin: 0 0 4px;
+  color: var(--faint);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.instructions-body .markdown {
+  font-size: 13px;
+}

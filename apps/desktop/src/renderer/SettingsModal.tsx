@@ -5,12 +5,14 @@ import type { AppState, Provider } from "../shared/types";
 import { ApiKeySettings, ChatSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
+import { SkillsSettings } from "./settings/SkillsSettings";
 import { Tip, TipIf } from "./Tip";
 
 /** Settings' sections, in its sidebar's order. */
 const SECTIONS = [
   { id: "keys", label: "API keys" },
   { id: "chat", label: "Chat" },
+  { id: "skills", label: "Skills" },
   { id: "appearance", label: "Appearance" },
   { id: "archived", label: "Closed chats" },
   { id: "worktrees", label: "Archived worktrees" },
@@ -92,14 +94,14 @@ export function SettingsModal({
             <Tabs.List className="settings-nav" aria-label="Sections">
               {SECTIONS.map((s) => (
                 <Tabs.Trigger key={s.id} value={s.id} className="settings-nav-item">
-                  {s.label}
+                  <span className="label">{s.label}</span>
                 </Tabs.Trigger>
               ))}
               {state.projects.length > 0 && <span className="settings-nav-label">Projects</span>}
               {state.projects.map((p) => (
                 <Tabs.Trigger key={p.id} value={`project:${p.id}`} className="settings-nav-item">
                   <Package size={14} />
-                  {p.name}
+                  <span className="label">{p.name}</span>
                 </Tabs.Trigger>
               ))}
             </Tabs.List>
@@ -117,6 +119,9 @@ export function SettingsModal({
             </Tabs.Content>
             <Tabs.Content value="chat" className="settings-page">
               <ChatSettings />
+            </Tabs.Content>
+            <Tabs.Content value="skills" className="settings-page">
+              <SkillsSettings />
             </Tabs.Content>
             <Tabs.Content value="appearance" className="settings-page">
               <AppearanceSettings />

@@ -1,10 +1,14 @@
+import type { anthropic } from "@ai-sdk/anthropic";
 import type { LanguageModel, Tool } from "ai";
 import type { BrowserWindow } from "electron";
 import path from "node:path";
+import type { Question, RequestAnswer } from "../../shared/types";
 
 /** What every tool needs to know about the chat it's working for. */
 export interface ToolContext {
   threadId: string;
+  /** The chat's project; null outside one. */
+  projectId: string | null;
   /** The chat's worktree: commands run in it, and file paths are relative to it. null: the chat has no folder. */
   cwd: string | null;
   /** Its branch, or its folder's name for a detached HEAD. */
@@ -15,6 +19,31 @@ export interface ToolContext {
   signal: AbortSignal;
   /** Asks the user before something that changes their machine; false if they decline. */
   approve(toolCallId: string, tool: string, summary: string): Promise<boolean>;
+  /** Shows the user questions, or asks for a secret, and waits; null if they skip it or the reply stops. */
+  ask(toolCallId: string, request: { kind: "questions"; questions: Question[] } | { kind: "env"; name: string; reason: string }): Promise<RequestAnswer>;
+  /** The project's environment variables, which the user gave its agents; none outside a project. */
+  env: EnvAccess | null;
+  /** Tools the model's provider defines, which the chat's tools are made with. */
+  native: NativeTools;
+  /** Tells the user (with a notification, if they're in another app) that this chat waits on them for `what`. */
+  notify(what: string): void;
+  /** The project's instructions (its AGENTS.md and CLAUDE.md), for the system prompt. */
+  instructions: string | null;
+}
+
+/** Tools a provider defines and its models are trained on. */
+export interface NativeTools {
+  /** Anthropic's text editor, for reading and changing files: a Claude model's, given how to run it. */
+  textEditor?: typeof anthropic.tools.textEditor_20250728;
+  /** The provider's web search, run on its servers. */
+  webSearch?: Tool;
+}
+
+/** A project's environment variables, as tools may use them. */
+export interface EnvAccess {
+  names(): Promise<string[]>;
+  values(): Promise<Record<string, string>>;
+  set(name: string, value: string): Promise<void>;
 }
 
 /**

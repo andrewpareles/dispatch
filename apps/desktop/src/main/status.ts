@@ -2,8 +2,9 @@ import { execFile } from "node:child_process";
 import { open, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { MergeState, Worktree, WorktreeStatus } from "../shared/types";
+import type { MergeState, PullRequestSummary, Worktree, WorktreeStatus } from "../shared/types";
 import { listWorktrees } from "./git";
+import { repoPullRequests } from "./github";
 
 const exec = promisify(execFile);
 
@@ -12,23 +13,31 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout;
 }
 
-interface PullRequest {
-  number: number;
-  url: string;
-  state: "OPEN" | "CLOSED" | "MERGED";
-}
-
-/** Uncommitted changes and merge state of each worktree, keyed by path. */
+/**
+ * Uncommitted changes and merge state of each worktree, keyed by path, and the pull requests
+ * its branch has had since the worktree was made.
+ */
 export async function projectStatus(repo: string, worktrees: Worktree[]): Promise<Record<string, WorktreeStatus>> {
-  const [defaultBranch, prs] = await Promise.all([defaultBranchOf(repo), pullRequests(repo)]);
+  const [defaultBranch, prs] = await Promise.all([defaultBranchOf(repo), pullRequestsByBranch(repo)]);
   const statuses = await Promise.all(
     worktrees.map(async (w) => {
-      if (!(await isDirectory(w.path))) return null;
+      const folder = await stat(w.path).catch(() => null);
+      if (!folder?.isDirectory()) return null;
       const [changes, merge] = await Promise.all([uncommittedLines(w.path), mergeState(repo, w, defaultBranch, prs)]);
-      return [w.path, { ...changes, ...merge }] as const;
+      // Its branch's name may have had pull requests before this worktree was made.
+      const since = folder.birthtimeMs || 0;
+      const own = (w.branch && w.branch !== defaultBranch ? (prs.get(w.branch) ?? []) : []).filter((pr) => pr.createdAt >= since);
+      return [w.path, { ...changes, ...merge, prs: own }] as const;
     }),
   );
   return Object.fromEntries(statuses.filter((s) => s !== null));
+}
+
+/** The repository's pull requests by branch, newest first. */
+async function pullRequestsByBranch(repo: string): Promise<Map<string, PullRequestSummary[]>> {
+  const byBranch = new Map<string, PullRequestSummary[]>();
+  for (const pr of await repoPullRequests(repo)) byBranch.set(pr.headRefName, [...(byBranch.get(pr.headRefName) ?? []), pr]);
+  return byBranch;
 }
 
 /** Lines added/removed vs HEAD, counting untracked files as added. */
@@ -102,11 +111,11 @@ async function mergeState(
   repo: string,
   worktree: Worktree,
   defaultBranch: string | null,
-  prs: Map<string, PullRequest>,
+  prs: Map<string, PullRequestSummary[]>,
 ): Promise<{ merge: MergeState; pr?: { number: number; url: string } }> {
   const branch = worktree.branch;
   if (!branch || branch === defaultBranch) return { merge: "none" };
-  const pr = prs.get(branch);
+  const pr = prs.get(branch)?.[0];
   if (pr?.state === "MERGED") return { merge: "merged", pr: { number: pr.number, url: pr.url } };
   if (pr?.state === "OPEN") return { merge: "pr-open", pr: { number: pr.number, url: pr.url } };
 
@@ -134,27 +143,3 @@ async function defaultBranchOf(repo: string): Promise<string | null> {
   return (await listWorktrees(repo).catch(() => [])).find((w) => w.isMain)?.branch ?? null;
 }
 
-const prCache = new Map<string, { at: number; prs: Map<string, PullRequest> }>();
-
-/** Pull requests by head branch, newest first, from the GitHub CLI; cached for a minute. */
-async function pullRequests(repo: string): Promise<Map<string, PullRequest>> {
-  const cached = prCache.get(repo);
-  if (cached && Date.now() - cached.at < 60_000) return cached.prs;
-  const prs = new Map<string, PullRequest>();
-  try {
-    const { stdout } = await exec(
-      "gh",
-      ["pr", "list", "--state", "all", "--limit", "200", "--json", "headRefName,number,url,state"],
-      { cwd: repo, timeout: 15_000, env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } },
-    );
-    for (const pr of JSON.parse(stdout) as (PullRequest & { headRefName: string })[]) {
-      if (!prs.has(pr.headRefName)) prs.set(pr.headRefName, pr);
-    }
-  } catch {
-    // gh missing, signed out, or not a GitHub repo: no PR info.
-  }
-  prCache.set(repo, { at: Date.now(), prs });
-  return prs;
-}
-
-const isDirectory = (dir: string) => stat(dir).then((s) => s.isDirectory(), () => false);

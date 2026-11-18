@@ -29,7 +29,7 @@ function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof Drop
             entry.run();
           }}
         >
-          {entry.label}
+          <span className="label">{entry.label}</span>
           {entry.key && (
             <kbd className="menu-key" aria-hidden>
               {entry.key.toUpperCase()}

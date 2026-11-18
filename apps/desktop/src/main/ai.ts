@@ -3,9 +3,14 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { LanguageModel, UIMessage, UIMessageChunk } from "ai";
 import type { AiSettings, ModelOption, Provider, Thread } from "../shared/types";
-import { createTools, systemPrompt, type ToolContext } from "./agent";
-import { allowWaiting, answerApproval, requestApproval } from "./approvals";
+import { requestLabel } from "../shared/waiting";
+import { createTools, systemPrompt, type NativeTools, type ToolContext } from "./agent";
+import { WAIT_TOOL } from "./agent/user";
+import { EnvVars } from "./envVars";
+import { instructionsIn, instructionsPrompt } from "./instructions";
+import { notifyWaiting } from "./notify";
 import { serialized } from "./layout";
+import { allowWaiting, answerRequest, ask, requestApproval } from "./requests";
 import { fakeEncryptor, safeStorageEncryptor, Secrets } from "./secrets";
 import { readJson, writeJson, type Store } from "./store";
 
@@ -54,10 +59,12 @@ interface SavedSettings {
 
 /**
  * Settings → API keys and Chat, and assistant replies streamed to the page. `onChange` runs
- * when a reply starts or ends, and when a tool call starts or stops waiting for approval.
+ * when a reply starts or ends, and when a tool call starts or stops waiting for the user.
  */
 export async function registerAiIpc(store: Store, onChange: () => void): Promise<void> {
-  const secrets = new Secrets(path.join(store.dir, "api-keys.json"), mockAi ? fakeEncryptor : safeStorageEncryptor);
+  const encryptor = mockAi ? fakeEncryptor : safeStorageEncryptor;
+  const secrets = new Secrets(path.join(store.dir, "api-keys.json"), encryptor);
+  const envVars = new EnvVars(path.join(store.dir, "env-vars.json"), encryptor);
   const settingsFile = path.join(store.dir, "chat-settings.json");
 
   const saved = async (): Promise<SavedSettings> => (await readJson<SavedSettings>(settingsFile)) ?? {};
@@ -101,7 +108,14 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     return settings();
   });
 
-  ipcMain.handle("ai:approve", (_event, id: unknown, allowed: unknown) => answerApproval(String(id), allowed === true));
+  ipcMain.handle("ai:answer", (_event, id: unknown, answer: unknown) => answerRequest(String(id), answer));
+
+  // Only their names ever leave the main process.
+  ipcMain.handle("env:names", (_event, projectId: unknown) => envVars.names(String(projectId)));
+  ipcMain.handle("env:remove", async (_event, projectId: unknown, name: unknown) => {
+    await envVars.remove(String(projectId), String(name));
+    return envVars.names(String(projectId));
+  });
 
   // Resolves once the reply has started streaming; rejects if it can't start (no key, say).
   ipcMain.handle("ai:reply", async (event, threadId: unknown) => {
@@ -120,17 +134,37 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       if (!option) throw new Error("Add an API key in Settings to get replies.");
       const apiKey = await secrets.get(option.provider).catch(() => null);
       if (!apiKey) throw new Error(`Couldn't read the ${PROVIDER_NAMES[option.provider]} key. Save it again in Settings.`);
+      const projectId = thread.projectId;
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const notify = (what: string) => notifyWaiting(window, id, thread.title, what);
       const ctx: ToolContext = {
         threadId: id,
+        projectId,
         cwd: thread.worktreePath,
         worktreeLabel: thread.worktreeLabel,
-        window: BrowserWindow.fromWebContents(event.sender),
+        window,
         model: await languageModel(option, apiKey),
         signal: controller.signal,
-        approve: (toolCallId, tool, summary) =>
-          autoApprove
-            ? Promise.resolve(true)
-            : requestApproval({ id: toolCallId, threadId: id, tool, summary }, controller.signal, onChange),
+        approve: (toolCallId, tool, summary) => {
+          if (autoApprove) return Promise.resolve(true);
+          notify(`${requestLabel({ kind: "approval", tool })}: ${summary}`);
+          return requestApproval({ id: toolCallId, threadId: id, tool, summary }, controller.signal, onChange);
+        },
+        ask: (toolCallId, request) => {
+          notify(requestLabel(request));
+          return ask({ id: toolCallId, threadId: id, ...request }, controller.signal, onChange);
+        },
+        native: await nativeTools(option),
+        notify,
+        // Read for each reply, so a change to them applies from the next one.
+        instructions: thread.worktreePath ? instructionsPrompt(await instructionsIn(thread.worktreePath)) : null,
+        env: projectId
+          ? {
+              names: () => envVars.names(projectId),
+              values: () => envVars.values(projectId),
+              set: (name, value) => envVars.set(projectId, name, value),
+            }
+          : null,
       };
       streaming.add(id);
       onChange();
@@ -167,7 +201,8 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         system: systemPrompt(ctx),
         messages: await convertToModelMessages(history, { tools, ignoreIncompleteToolCalls: true }),
         tools,
-        stopWhen: stepCountIs(MAX_STEPS),
+        // A reply ends once it has said it waits on the user.
+        stopWhen: [stepCountIs(MAX_STEPS), ({ steps }) => !!steps.at(-1)?.toolResults.some((result) => result.toolName === WAIT_TOOL)],
         abortSignal: ctx.signal,
         // Claude models other than Haiku hand turns their safety classifiers decline to a fallback model.
         providerOptions:
@@ -237,6 +272,19 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Tools the model's provider defines: Claude's text editor (which Claude models are trained on),
+ * and the provider's web search, run on its servers (so not for the mock model, which can't).
+ */
+async function nativeTools(option: ModelOption): Promise<NativeTools> {
+  if (option.provider === "anthropic") {
+    const { anthropic } = await import("@ai-sdk/anthropic");
+    return { textEditor: anthropic.tools.textEditor_20250728, webSearch: mockAi ? undefined : anthropic.tools.webSearch_20250305({ maxUses: 5 }) };
+  }
+  const { openai } = await import("@ai-sdk/openai");
+  return { webSearch: mockAi ? undefined : openai.tools.webSearch({}) };
+}
+
 async function languageModel(option: ModelOption, apiKey: string): Promise<LanguageModel> {
   if (mockAi) return mockModel(option);
   if (option.provider === "anthropic") {
@@ -273,6 +321,11 @@ async function mockModel(option: ModelOption): Promise<LanguageModel> {
       const [message] = turn;
       const asked = message?.role === "user" ? message.content.map((part) => (part.type === "text" ? part.text : "")).join("") : "";
       if (asked.trim() === "fail") throw new Error("The mock request failed.");
+      // "/system": the system prompt back, for checks of what the model is told.
+      if (asked.trim() === "/system") {
+        const system = prompt.flatMap((m) => (m.role === "system" ? [m.content] : [])).join("\n");
+        return { stream: simulateReadableStream({ initialDelayInMs: 100, chunkDelayInMs: 1, chunks: [...words(system), finish("stop")] }) };
+      }
       const calls = asked.trim().split(/\n(?=\/tool\s)/).map((line) => /^\/tool\s+(\w+)\s*([\s\S]*)$/.exec(line));
       const call = calls[0] && calls[turn.filter((m) => m.role === "tool").length];
       if (call) {

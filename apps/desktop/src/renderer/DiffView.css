@@ -79,6 +79,20 @@
   width: 6ch;
 }
 
+/* A pull request's lines: clicking a line's number writes a comment on it. */
+.changes .commentable .diff-gutter:hover {
+  background: var(--selected);
+  color: var(--text);
+}
+
+/* Comments, under their lines. */
+.changes .diff-widget-content {
+  padding: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
 /* Each hunk's @@ line. */
 .changes .diff-decoration-content {
   padding: 2px 12px;

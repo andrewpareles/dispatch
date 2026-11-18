@@ -8,6 +8,13 @@ const SENT_AS_IS = new Set(["application/pdf", "image/png", "image/jpeg", "image
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 /** A file's contents as a data URL, as files go with a message. */
+/** Text as a data URL (UTF-8, in base64), at once. */
+export function textDataUrl(text: string, mediaType: string): string {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return `data:${mediaType};base64,${btoa(binary)}`;
+}
+
 export function dataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

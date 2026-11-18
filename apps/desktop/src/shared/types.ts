@@ -24,6 +24,117 @@ export interface WorktreeStatus {
   removed: number;
   merge: MergeState;
   pr?: { number: number; url: string };
+  /** Pull requests from its branch since the worktree was made, newest first. */
+  prs: PullRequestSummary[];
+}
+
+export type PullRequestState = "OPEN" | "CLOSED" | "MERGED";
+
+/** A pull request on GitHub, as listed. */
+export interface PullRequestSummary {
+  number: number;
+  title: string;
+  url: string;
+  state: PullRequestState;
+  isDraft: boolean;
+  /** Its author's login. */
+  author: string;
+  headRefName: string;
+  createdAt: number;
+}
+
+/** A pull request as its page on GitHub shows it. */
+export interface PullRequestDetails extends PullRequestSummary {
+  body: string;
+  baseRefName: string;
+  additions: number;
+  deletions: number;
+  /** Its comments and reviews, oldest first. */
+  conversation: PullRequestComment[];
+  /** Comments on lines of its changes, oldest first. */
+  reviewComments: ReviewComment[];
+  /** Its changes, as a unified diff; empty when `diffError` says why there's none. */
+  diff: string;
+  diffError?: string;
+}
+
+export interface PullRequestComment {
+  id: string;
+  author: string;
+  body: string;
+  createdAt: number;
+  /** For a review: what it said of the changes. */
+  review?: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | "DISMISSED";
+}
+
+/** Which version of a line a comment is on: the old one (a removed line) or the new one. */
+export type DiffSide = "LEFT" | "RIGHT";
+
+export interface ReviewComment {
+  id: number;
+  path: string;
+  /** The line it's on; null once the code under it has changed (outdated). */
+  line: number | null;
+  side: DiffSide;
+  author: string;
+  body: string;
+  createdAt: number;
+  /** The comment its thread starts with, for a reply. */
+  inReplyTo?: number;
+}
+
+/** A comment on a line of a pull request, kept on this computer until the review is submitted. */
+export interface PendingComment {
+  id: string;
+  path: string;
+  line: number;
+  side: DiffSide;
+  body: string;
+}
+
+/** One of the app's skills: what it has an agent do for one of its buttons. */
+export type SkillId = "create-pr" | "merge-pr" | "merge-worktrees";
+
+/** A skill as the app uses it: as built in, or as the user changed it in Settings. */
+export interface Skill {
+  id: SkillId;
+  name: string;
+  /** When the app uses it. */
+  description: string;
+  /** Markdown, sent with the message that asks for it. */
+  content: string;
+  /** The user's, not the built-in one. */
+  custom: boolean;
+}
+
+/** A file a reply mentions. */
+export interface FoundFile {
+  /** Absolute. */
+  path: string;
+  /** In the worktree; absolute for a file outside it. */
+  relative: string;
+}
+
+/** A file as its tab shows it: its text, unless it's binary or too big. */
+export type FileContents = { kind: "text"; text: string } | { kind: "binary" } | { kind: "too-big"; size: number };
+
+/** One of a worktree's instruction files for agents (AGENTS.md, CLAUDE.md), which its chats' agents follow. */
+export interface Instructions {
+  /** Relative to the worktree. */
+  path: string;
+  content: string;
+}
+
+/** A file in a worktree that sets up a CI pipeline. */
+export interface CiConfig {
+  /** Which CI it's for, e.g. "GitHub Actions". */
+  provider: string;
+  /** The pipeline's name as its file gives it, else the file's name. */
+  name: string;
+  /** Relative to the worktree. */
+  path: string;
+  /** Where its runs are, when the repository's remote tells. */
+  url?: string;
 }
 
 /** A name for a group of chats, with a folder or none: a project's chats work in its folder's worktrees, or in no folder. */
@@ -50,15 +161,31 @@ export interface Message {
   createdAt: number;
 }
 
-/** A tool call waiting for the user to allow it. */
-export interface Approval {
-  /** The tool call's ID. */
-  id: string;
-  threadId: string;
-  tool: string;
-  /** What it will do, e.g. the command. */
-  summary: string;
+/** A question a reply asks the user, with options to pick from; they can also type their own answer. */
+export interface Question {
+  question: string;
+  /** A short label for it, e.g. "Auth method". */
+  header: string;
+  options: { label: string; description?: string }[];
+  /** More than one option can be picked. */
+  multiSelect?: boolean;
 }
+
+/**
+ * A tool call waiting for the user: to allow it, to answer questions, or to type in a secret
+ * (an environment variable) the agent's commands will have but the agent never sees.
+ */
+export type UserRequest = { id: string; threadId: string } & (
+  | { kind: "approval"; tool: string; summary: string }
+  | { kind: "questions"; questions: Question[] }
+  | { kind: "env"; name: string; reason: string }
+);
+
+/** A tool call waiting for the user to allow it. `id` is the tool call's. */
+export type Approval = Extract<UserRequest, { kind: "approval" }>;
+
+/** What the user said to a request: whether they allow it, their answer to each question (by question), or the secret. null: skipped. */
+export type RequestAnswer = boolean | Record<string, string> | { value: string } | null;
 
 /** The browser panel's page, for its toolbar. */
 export interface BrowserState {
@@ -72,19 +199,8 @@ export interface BrowserState {
 /** Light, dark, or following the system. */
 export type Theme = "system" | "light" | "dark";
 
-/** The panes beside the chat. */
-export type PanelKind = "terminal" | "browser" | "changes";
-
 /** What a keyboard shortcut asks the app to do. */
-export type AppCommand =
-  | "new-chat"
-  | "next-chat"
-  | "previous-chat"
-  | "toggle-changes"
-  | "toggle-terminal"
-  | "toggle-browser"
-  | "close-pane"
-  | "close-tab";
+export type AppCommand = "new-chat" | "next-chat" | "previous-chat" | "toggle-terminal" | "toggle-side" | "close-pane" | "close-tab";
 
 export interface Thread {
   id: string;
@@ -118,8 +234,8 @@ export interface AppState {
   agentTabs: Record<string, boolean>;
   /** Chats with a reply in progress. */
   replying: string[];
-  /** Tool calls waiting for the user to allow them. */
-  approvals: Approval[];
+  /** Tool calls waiting for the user, oldest first. */
+  requests: UserRequest[];
 }
 
 /** A coding agent whose chats the app finds on disk: Claude Code, Codex, OpenCode, Cursor, or Copilot in VS Code. */
@@ -250,8 +366,47 @@ export interface Api {
   onReplyChunk(listener: (threadId: string, chunk: UIMessageChunk | null) => void): () => void;
   /** Replies in progress follow it too: turning it on allows the tool calls that are waiting. */
   setAutoApprove(on: boolean): Promise<AiSettings>;
-  /** Allows or denies a tool call that's waiting (see `AppState.approvals`). */
-  answerApproval(id: string, allowed: boolean): Promise<void>;
+  /**
+   * Answers a tool call that's waiting (see `AppState.requests`): true or false allows or denies
+   * it; or its questions' answers, or the secret it asked for; null skips it.
+   */
+  answerRequest(id: string, answer: RequestAnswer): Promise<void>;
+  /** The names of the environment variables the user gave a project's agents; never their values. */
+  envVarNames(projectId: string): Promise<string[]>;
+  removeEnvVar(projectId: string, name: string): Promise<string[]>;
+
+  /** The newest pull requests of a project's repository, from the GitHub CLI. */
+  listPullRequests(projectId: string): Promise<PullRequestSummary[]>;
+  /** A pull request by its URL, or by its number in the project's repository. Rejects with why it can't be had. */
+  getPullRequest(ref: string, projectId: string | null): Promise<PullRequestDetails>;
+  /** Comments on a pull request's lines (by its URL) that aren't submitted yet. */
+  pendingComments(url: string): Promise<PendingComment[]>;
+  addPendingComment(url: string, comment: Omit<PendingComment, "id">): Promise<PendingComment[]>;
+  removePendingComment(url: string, id: string): Promise<PendingComment[]>;
+  /** Posts the pending comments as one review on GitHub; resolves to what's left pending (none). */
+  submitReview(url: string): Promise<PendingComment[]>;
+  /** The worktree's CI files. */
+  ciConfigs(worktreePath: string): Promise<CiConfig[]>;
+  /** The worktree's instruction files for agents, which its chats' replies follow. */
+  instructions(worktreePath: string): Promise<Instructions[]>;
+  /** The app's skills, as the user has them. */
+  skills(): Promise<Skill[]>;
+  /** Changes a skill; resolves to all of them. */
+  saveSkill(id: SkillId, content: string): Promise<Skill[]>;
+  /** A skill as built in again; resolves to all of them. */
+  resetSkill(id: SkillId): Promise<Skill[]>;
+  /** Which of the paths a reply mentions (relative to `worktreePath`, or absolute) are files, by each path as written. */
+  findFiles(worktreePath: string, paths: string[]): Promise<Record<string, FoundFile>>;
+  /** A file's text, for its tab. */
+  fileContents(file: string): Promise<FileContents>;
+  /** Shows a file in Finder. */
+  revealFile(file: string): Promise<void>;
+  /** A worktree's files, relative to it, for the Files tab: not ones git ignores. */
+  listFiles(worktreePath: string): Promise<string[]>;
+  /** Saves a file edited in the Files tab. */
+  saveFile(file: string, text: string): Promise<void>;
+  /** A notification about a chat was clicked: show it. Returns an unsubscribe function. */
+  onOpenChat(listener: (threadId: string) => void): () => void;
 
   /** Starts the worktree's shell if needed; resolves to what it shows so far, up to output chunk `seq`. */
   terminalOpen(cwd: string): Promise<{ screen: string; seq: number }>;
@@ -263,16 +418,21 @@ export interface Api {
   onTerminalData(listener: (cwd: string, data: string, seq: number) => void): () => void;
   onTerminalExit(listener: (cwd: string) => void): () => void;
 
-  /** Where the browser panel shows the page, in window coordinates; null hides it. */
-  browserBounds(rect: { x: number; y: number; width: number; height: number } | null): void;
-  browserState(): Promise<BrowserState>;
-  browserNavigate(url: string): Promise<void>;
-  browserBack(): void;
-  browserForward(): void;
-  browserReload(): void;
-  onBrowserState(listener: (state: BrowserState) => void): () => void;
-  /** A chat's agent is using a panel, so it should be open beside that chat. Returns an unsubscribe function. */
-  onShowPanel(listener: (panel: PanelKind, threadId: string) => void): () => void;
+  /** A new, empty browser tab beside the chat whose tab's key is `owner`; resolves to its id. */
+  browserOpen(owner: string | null): Promise<string>;
+  browserClose(id: string): void;
+  /** Where a browser tab shows its page, in window coordinates; null hides it. One shows at a time. */
+  browserBounds(id: string, rect: { x: number; y: number; width: number; height: number } | null): void;
+  browserState(id: string): Promise<BrowserState>;
+  browserNavigate(id: string, url: string): Promise<void>;
+  browserBack(id: string): void;
+  browserForward(id: string): void;
+  browserReload(id: string): void;
+  onBrowserState(listener: (id: string, state: BrowserState) => void): () => void;
+  /** A chat's agent opened a page in a new browser tab, to go beside that chat. Returns an unsubscribe function. */
+  onBrowserOpened(listener: (threadId: string, id: string) => void): () => void;
+  /** A chat's agent is using the terminal, so it should be open under that chat. Returns an unsubscribe function. */
+  onShowPanel(listener: (panel: "terminal", threadId: string) => void): () => void;
   getTheme(): Promise<Theme>;
   /** Switches the whole app right away, and remembers it. */
   setTheme(theme: Theme): Promise<Theme>;

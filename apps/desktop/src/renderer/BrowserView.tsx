@@ -1,25 +1,20 @@
 import { ArrowLeft, ArrowRight, LoaderCircle, RotateCw } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { BrowserState } from "../shared/types";
 import { api } from "./api";
+import { useBrowserState } from "./queries";
 import { Tip } from "./Tip";
 
 const blank = (url: string | undefined) => !url || url === "about:blank";
 
 /**
- * The browser panel's toolbar, and the box the page goes in: the page itself is a separate
- * web view the main process lays over that box, so it's told where the box is.
+ * A browser tab's toolbar, and the box its page goes in: the page itself is a separate web view
+ * the main process lays over that box, so it's told where the box is.
  */
-export function BrowserView({ visible, closeButton }: { visible: boolean; closeButton?: ReactNode }) {
+export function BrowserView({ id, visible }: { id: string; visible: boolean }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const [page, setPage] = useState<BrowserState | null>(null);
+  const page = useBrowserState(id);
   const [address, setAddress] = useState("");
   const [editing, setEditing] = useState(false);
-
-  useEffect(() => {
-    void api.browserState().then(setPage);
-    return api.onBrowserState(setPage);
-  }, []);
 
   // The address follows the page, except while it's being typed in.
   useEffect(() => {
@@ -31,12 +26,12 @@ export function BrowserView({ visible, closeButton }: { visible: boolean; closeB
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el || !showPage) {
-      api.browserBounds(null);
+      api.browserBounds(id, null);
       return;
     }
     const report = () => {
       const r = el.getBoundingClientRect();
-      api.browserBounds(r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, width: r.width, height: r.height } : null);
+      api.browserBounds(id, r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, width: r.width, height: r.height } : null);
     };
     report();
     const observer = new ResizeObserver(report);
@@ -48,9 +43,9 @@ export function BrowserView({ visible, closeButton }: { visible: boolean; closeB
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", report);
-      api.browserBounds(null);
+      api.browserBounds(id, null);
     };
-  }, [showPage]);
+  }, [showPage, id]);
 
   return (
     <div className="browser-view">
@@ -61,16 +56,16 @@ export function BrowserView({ visible, closeButton }: { visible: boolean; closeB
           if (!address.trim()) return;
           setEditing(false);
           (document.activeElement as HTMLElement | null)?.blur();
-          void api.browserNavigate(address).catch(() => {});
+          void api.browserNavigate(id, address).catch(() => {});
         }}
       >
-        <BarButton label="Back" disabled={!page?.canGoBack} onClick={api.browserBack}>
+        <BarButton label="Back" disabled={!page?.canGoBack} onClick={() => api.browserBack(id)}>
           <ArrowLeft size={14} />
         </BarButton>
-        <BarButton label="Forward" disabled={!page?.canGoForward} onClick={api.browserForward}>
+        <BarButton label="Forward" disabled={!page?.canGoForward} onClick={() => api.browserForward(id)}>
           <ArrowRight size={14} />
         </BarButton>
-        <BarButton label="Reload" disabled={blank(page?.url)} onClick={api.browserReload}>
+        <BarButton label="Reload" disabled={blank(page?.url)} onClick={() => api.browserReload(id)}>
           {page?.loading ? <LoaderCircle size={14} className="spin" /> : <RotateCw size={14} />}
         </BarButton>
         <input
@@ -86,7 +81,6 @@ export function BrowserView({ visible, closeButton }: { visible: boolean; closeB
           onBlur={() => setEditing(false)}
           onChange={(e) => setAddress(e.target.value)}
         />
-        {closeButton}
       </form>
       <div className="browser-viewport" ref={viewport}>
         {blank(page?.url) && <p className="empty">Pages you or the agent open show here.</p>}

@@ -2,17 +2,28 @@ import { BrowserWindow, ipcMain, WebContentsView, type Rectangle, type WebConten
 import type { BrowserState } from "../shared/types";
 import { handleShortcuts } from "./shortcuts";
 
-interface Pane {
+/** A browser tab: its own page, drawn over the app where its tab's box is while it's the one shown. */
+interface Tab {
+  id: string;
   view: WebContentsView;
-  /** Where the panel shows the page, in window coordinates; null while it's closed. */
-  bounds: Rectangle | null;
-  /** Whether the page has been laid out in the panel yet; it keeps that size while closed. */
-  placed: boolean;
   console: string[];
+  /** The chat it was opened beside, whose agent can find it with browser_tabs; null if none. */
+  owner: string | null;
 }
 
-/** One browser per window, made the first time it's needed. */
-const panes = new Map<number, Pane>();
+interface Browsers {
+  tabs: Map<string, Tab>;
+  /** The tab on screen, and where in the window; null while none is. */
+  shown: { id: string; bounds: Rectangle } | null;
+  /** The size tabs were last shown at: a new one is laid out at it, so the agent can use it before it's ever shown. */
+  size: { width: number; height: number };
+}
+
+/** Each window's browser tabs, made as they're opened. */
+const windows = new Map<number, Browsers>();
+let opened = 0;
+/** The tab each chat's agent last used, by chat. */
+const lastUsed = new Map<string, string>();
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -26,56 +37,85 @@ function state(wc: WebContents): BrowserState {
   };
 }
 
-function pane(win: BrowserWindow): Pane {
-  const existing = panes.get(win.id);
-  if (existing) return existing;
-  // A separate, sandboxed page with its own cookies; nothing of the app is exposed to it. It
-  // keeps drawing while the window is in the background, so the agent can still use it.
+function browsers(win: BrowserWindow): Browsers {
+  let b = windows.get(win.id);
+  if (!b) {
+    const made: Browsers = { tabs: new Map(), shown: null, size: { width: 1280, height: 800 } };
+    windows.set(win.id, made);
+    win.on("closed", () => {
+      windows.delete(win.id);
+      for (const tab of made.tabs.values()) tab.view.webContents.close();
+    });
+    b = made;
+  }
+  return b;
+}
+
+/** A new, empty tab, hidden until its tab in the app shows it. */
+export function openTab(win: BrowserWindow, owner: string | null): Tab {
+  const b = browsers(win);
+  // A separate, sandboxed page with its own cookies, shared by every tab; nothing of the app is
+  // exposed to it. It keeps drawing while hidden, so the agent can still use it.
   const view = new WebContentsView({
     webPreferences: { sandbox: true, contextIsolation: true, partition: "persist:browser", backgroundThrottling: false },
   });
+  view.setBounds({ x: 0, y: 0, ...b.size });
   view.setVisible(false);
   win.contentView.addChildView(view);
   handleShortcuts(win, view.webContents, true);
-  const created: Pane = { view, bounds: null, placed: false, console: [] };
+  const tab: Tab = { id: `b${++opened}`, view, console: [], owner };
   const wc = view.webContents;
   wc.on("console-message", (details) => {
-    created.console.push(`[${details.level}] ${details.message}`);
-    if (created.console.length > 200) created.console.shift();
+    tab.console.push(`[${details.level}] ${details.message}`);
+    if (tab.console.length > 200) tab.console.shift();
   });
   const update = () => {
-    if (!win.isDestroyed()) win.webContents.send("browser:state", state(wc));
+    if (!win.isDestroyed()) win.webContents.send("browser:state", tab.id, state(wc));
   };
   wc.on("did-start-loading", update);
   wc.on("did-stop-loading", update);
   wc.on("did-navigate", update);
   wc.on("did-navigate-in-page", update);
   wc.on("page-title-updated", update);
-  // Pop-ups and new tabs open in the same view.
+  // Pop-ups and links to new tabs open in the same tab.
   wc.setWindowOpenHandler(({ url }) => {
     void load(wc, url).catch(() => {});
     return { action: "deny" };
   });
-  win.on("closed", () => {
-    panes.delete(win.id);
-    wc.close();
-  });
-  panes.set(win.id, created);
-  return created;
+  b.tabs.set(tab.id, tab);
+  return tab;
 }
 
-function place(p: Pane): void {
-  if (p.bounds) {
-    p.view.setBounds(p.bounds);
-    p.placed = true;
+export function closeTab(win: BrowserWindow, id: string): void {
+  const b = browsers(win);
+  const tab = b.tabs.get(id);
+  if (!tab) return;
+  b.tabs.delete(id);
+  if (b.shown?.id === id) b.shown = null;
+  win.contentView.removeChildView(tab.view);
+  tab.view.webContents.close();
+}
+
+function tabOf(win: BrowserWindow, id: string): Tab {
+  const tab = browsers(win).tabs.get(id);
+  if (!tab) throw new Error(`Browser tab ${id} is closed.`);
+  return tab;
+}
+
+/** Shows the tab on screen where its box is, and hides the rest; they keep their size. */
+function place(b: Browsers): void {
+  for (const tab of b.tabs.values()) {
+    const shown = b.shown?.id === tab.id;
+    if (shown) tab.view.setBounds(b.shown!.bounds);
+    tab.view.setVisible(shown);
   }
-  p.view.setVisible(p.bounds !== null);
 }
 
 /** Adds http(s) when there's no scheme; only web pages and local files load. */
 export function normalizeUrl(input: string): string {
   const text = input.trim();
-  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text)
+  // A scheme, not a host and its port, as in "localhost:3000".
+  const withScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text)
     ? text
     : /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(text)
       ? `http://${text}`
@@ -93,15 +133,46 @@ async function load(wc: WebContents, url: string): Promise<void> {
   }
 }
 
+/** The chat's agent's tab when it names none: the one it last used, else the newest still open beside the chat. */
+function defaultTab(win: BrowserWindow, threadId: string): Tab | undefined {
+  const { tabs } = browsers(win);
+  return tabs.get(lastUsed.get(threadId) ?? "") ?? [...tabs.values()].filter((tab) => tab.owner === threadId).at(-1);
+}
+
 /**
- * The browser, once its panel (which the tools open beside their chat) has laid the page out:
- * clicks, typing and screenshots wait for that the first time, so they land on a page that's laid
- * out and drawn. After that the page keeps its size, also while its chat isn't the one shown.
+ * The tab an agent's tool works on: the one it names, else its default one. Tabs keep their size
+ * while hidden, so the page is laid out either way.
  */
-async function ready(win: BrowserWindow, laidOut = true): Promise<Pane> {
-  const p = pane(win);
-  for (let i = 0; laidOut && i < 30 && !p.placed; i++) await sleep(100);
-  return p;
+function agentTab(win: BrowserWindow, threadId: string, id?: string): Tab {
+  const tab = id ? tabOf(win, id) : defaultTab(win, threadId);
+  if (!tab) throw new Error("No browser tab is open: open a page with browser_open.");
+  lastUsed.set(threadId, tab.id);
+  return tab;
+}
+
+const page = (tab: Tab) => ({ tab: tab.id, url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle() });
+
+/** Opens `url` in a new tab beside the chat, which the app then shows. */
+export async function openPage(win: BrowserWindow, threadId: string, url: string) {
+  normalizeUrl(url); // a bad one is refused before a tab opens for it
+  const tab = openTab(win, threadId);
+  lastUsed.set(threadId, tab.id);
+  win.webContents.send("browser:opened", threadId, tab.id);
+  await load(tab.view.webContents, url);
+  return page(tab);
+}
+
+/** Goes to `url` in the tab, or the chat's default one; with none open, in a new one. */
+export async function navigate(win: BrowserWindow, threadId: string, url: string, id?: string) {
+  if (!id && !defaultTab(win, threadId)) return openPage(win, threadId, url);
+  const tab = agentTab(win, threadId, id);
+  await load(tab.view.webContents, url);
+  return page(tab);
+}
+
+/** The tabs opened beside the chat that are still open. */
+export function listTabs(win: BrowserWindow, threadId: string) {
+  return [...browsers(win).tabs.values()].filter((tab) => tab.owner === threadId).map(page);
 }
 
 /** After a click or a submit: wait for any navigation it started. */
@@ -176,20 +247,14 @@ const SNAPSHOT = String.raw`(() => {
 
 const find = (ref: string) => `document.querySelector('[data-agent-ref="${checkRef(ref)}"]')`;
 
-export async function navigate(win: BrowserWindow, url: string) {
-  const { view } = await ready(win, false);
-  await load(view.webContents, url);
-  return { url: view.webContents.getURL(), title: view.webContents.getTitle() };
+export async function snapshot(win: BrowserWindow, threadId: string, id?: string) {
+  const tab = agentTab(win, threadId, id);
+  return { tab: tab.id, ...(await tab.view.webContents.executeJavaScript(SNAPSHOT)) };
 }
 
-export async function snapshot(win: BrowserWindow) {
-  const { view } = await ready(win);
-  return view.webContents.executeJavaScript(SNAPSHOT);
-}
-
-export async function click(win: BrowserWindow, ref: string) {
-  const { view } = await ready(win);
-  const wc = view.webContents;
+export async function click(win: BrowserWindow, threadId: string, ref: string, id?: string) {
+  const tab = agentTab(win, threadId, id);
+  const wc = tab.view.webContents;
   const point: { x: number; y: number } | null = await wc.executeJavaScript(`(() => {
     const el = ${find(ref)};
     if (!el) return null;
@@ -201,12 +266,12 @@ export async function click(win: BrowserWindow, ref: string) {
   wc.sendInputEvent({ type: "mouseDown", x: point.x, y: point.y, button: "left", clickCount: 1 });
   wc.sendInputEvent({ type: "mouseUp", x: point.x, y: point.y, button: "left", clickCount: 1 });
   await settle(wc);
-  return { url: wc.getURL(), title: wc.getTitle() };
+  return page(tab);
 }
 
-export async function type(win: BrowserWindow, ref: string, text: string, submit: boolean) {
-  const { view } = await ready(win);
-  const wc = view.webContents;
+export async function type(win: BrowserWindow, threadId: string, ref: string, text: string, submit: boolean, id?: string) {
+  const tab = agentTab(win, threadId, id);
+  const wc = tab.view.webContents;
   const focused: boolean = await wc.executeJavaScript(`(() => {
     const el = ${find(ref)};
     if (!el) return false;
@@ -222,20 +287,19 @@ export async function type(win: BrowserWindow, ref: string, text: string, submit
     for (const type of ["keyDown", "char", "keyUp"] as const) wc.sendInputEvent({ type, keyCode: "Return" });
     await settle(wc);
   }
-  return { url: wc.getURL(), title: wc.getTitle() };
+  return page(tab);
 }
 
 /** A JPEG of the page, at most 1280 px wide. */
-export async function screenshot(win: BrowserWindow): Promise<string> {
-  const { view } = await ready(win);
-  const image = await view.webContents.capturePage();
+export async function screenshot(win: BrowserWindow, threadId: string, id?: string): Promise<string> {
+  const image = await agentTab(win, threadId, id).view.webContents.capturePage();
   if (image.isEmpty()) throw new Error("The page hasn't drawn anything yet.");
   const scaled = image.getSize().width > 1280 ? image.resize({ width: 1280 }) : image;
   return scaled.toJPEG(70).toString("base64");
 }
 
-export function consoleMessages(win: BrowserWindow): string[] {
-  return pane(win).console.slice(-50);
+export function consoleMessages(win: BrowserWindow, threadId: string, id?: string): string[] {
+  return agentTab(win, threadId, id).console.slice(-50);
 }
 
 function windowOf(sender: WebContents): BrowserWindow {
@@ -245,18 +309,25 @@ function windowOf(sender: WebContents): BrowserWindow {
 }
 
 export function registerBrowserIpc(): void {
-  ipcMain.on("browser:bounds", (event, rect: unknown) => {
-    const p = pane(windowOf(event.sender));
+  // A tab the user opened beside a chat (`owner`, its tab's key).
+  ipcMain.handle("browser:open", (event, owner: unknown) => openTab(windowOf(event.sender), typeof owner === "string" ? owner : null).id);
+  ipcMain.on("browser:close", (event, id: unknown) => closeTab(windowOf(event.sender), String(id)));
+  ipcMain.on("browser:bounds", (event, id: unknown, rect: unknown) => {
+    const b = browsers(windowOf(event.sender));
     const r = rect as Rectangle | null;
-    p.bounds =
-      r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0
-        ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
-        : null;
-    place(p);
+    if (r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0 && b.tabs.has(String(id))) {
+      const bounds = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
+      b.shown = { id: String(id), bounds };
+      b.size = { width: bounds.width, height: bounds.height };
+    } else if (b.shown?.id === id) {
+      b.shown = null;
+    }
+    place(b);
   });
-  ipcMain.handle("browser:state", (event) => state(pane(windowOf(event.sender)).view.webContents));
-  ipcMain.handle("browser:navigate", (event, url: unknown) => load(pane(windowOf(event.sender)).view.webContents, String(url)));
-  ipcMain.on("browser:back", (event) => pane(windowOf(event.sender)).view.webContents.navigationHistory.goBack());
-  ipcMain.on("browser:forward", (event) => pane(windowOf(event.sender)).view.webContents.navigationHistory.goForward());
-  ipcMain.on("browser:reload", (event) => pane(windowOf(event.sender)).view.webContents.reload());
+  const tab = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, id: unknown) => tabOf(windowOf(event.sender), String(id)).view.webContents;
+  ipcMain.handle("browser:state", (event, id: unknown) => state(tab(event, id)));
+  ipcMain.handle("browser:navigate", (event, id: unknown, url: unknown) => load(tab(event, id), String(url)));
+  ipcMain.on("browser:back", (event, id: unknown) => tab(event, id).navigationHistory.goBack());
+  ipcMain.on("browser:forward", (event, id: unknown) => tab(event, id).navigationHistory.goForward());
+  ipcMain.on("browser:reload", (event, id: unknown) => tab(event, id).reload());
 }

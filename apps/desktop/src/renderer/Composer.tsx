@@ -2,6 +2,7 @@ import type { FileUIPart } from "ai";
 import clsx from "clsx";
 import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useOpenAttachment } from "./attachmentFiles";
 
 interface ComposerProps {
   placeholder: string;
@@ -134,17 +135,37 @@ export function Composer({
   );
 }
 
-/** A file sent with a message, by name; in the composer, with an × to take it off. */
+/** A file sent with a message, by name (an image with a small preview over it); in the composer, with an × to take it off. */
 export function FileChip({ file, onRemove }: { file: FileUIPart; onRemove?(): void }) {
-  return (
-    <span className="file-chip">
+  // Clicked, it opens in the Files tab beside the chat.
+  const open = useOpenAttachment();
+  const name = (
+    <>
       <FileText size={14} />
       <span className="file-chip-name">{file.filename ?? "File"}</span>
+    </>
+  );
+  const chip = (
+    <span className="file-chip">
+      {open ? (
+        <button type="button" className="file-chip-open" onClick={() => open(file)}>
+          {name}
+        </button>
+      ) : (
+        name
+      )}
       {onRemove && (
         <button type="button" className="file-chip-remove" aria-label="Remove" onClick={onRemove}>
           <X size={12} />
         </button>
       )}
+    </span>
+  );
+  if (!file.mediaType.startsWith("image/")) return chip;
+  return (
+    <span className="file-attachment">
+      <img className="file-preview" src={file.url} alt="" draggable={false} onClick={open ? () => open(file) : undefined} />
+      {chip}
     </span>
   );
 }

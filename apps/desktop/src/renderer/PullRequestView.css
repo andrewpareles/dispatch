@@ -1,0 +1,461 @@
+/* A pull request's tab: much as GitHub shows one, narrowed to the column. */
+
+.pr {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pr-loading {
+  margin: 16px;
+  color: var(--faint);
+}
+
+.pr-error {
+  margin: 16px;
+}
+
+.pr-header {
+  flex: none;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pr-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.pr-number {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.pr-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pr-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--banner-create);
+  color: var(--on-banner);
+  font-weight: 500;
+}
+
+.pr-state .pr-icon {
+  color: inherit;
+}
+
+.pr-state.draft {
+  background: var(--faint);
+}
+
+.pr-state.merged {
+  background: var(--banner-merge);
+}
+
+.pr-state.closed {
+  background: var(--pr-closed);
+}
+
+.pr-branches {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pr-branches b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.pr-branches code,
+.pr-comment code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bubble);
+  font-size: 11.5px;
+}
+
+.pr-counts {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pr-github {
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+}
+
+/* Conversation | Files changed, underlined like the tabs above. */
+.pr-tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pr-tab-list {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pr-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+}
+
+.pr-tab:hover,
+.pr-tab[data-state="active"] {
+  color: var(--text);
+}
+
+.pr-tab[data-state="active"]::after {
+  position: absolute;
+  right: 6px;
+  bottom: 0;
+  left: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: "";
+}
+
+.pr-tab-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--bubble);
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.pr-tab-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Comments: who, when, and what, in Markdown. */
+.pr-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.pr-comment {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  white-space: normal;
+}
+
+.pr-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bubble);
+  font-size: 12px;
+}
+
+.pr-comment-head b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pr-verdict,
+.pr-comment-time {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pr-comment-time {
+  margin-left: auto;
+  padding-right: 4px;
+  color: var(--faint);
+}
+
+.pr-comment > .markdown,
+.pr-comment > .empty {
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.pr-verdict {
+  color: var(--muted);
+}
+
+.pr-verdict.approved {
+  color: var(--pr-open);
+}
+
+.pr-verdict.changes_requested {
+  color: var(--pr-closed);
+}
+
+/* Files changed: the diff, with comments under their lines. The tab scrolls, so file names stick under its top. */
+.pr-files {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.pr-files > .changes {
+  flex: none;
+  overflow: visible;
+}
+
+.pr-files > .error {
+  margin: 10px 12px;
+}
+
+.pr-review-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bubble);
+}
+
+.pr-review-bar .button {
+  height: 26px;
+}
+
+.pr-pending-count {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.pr-line-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.pr-thread {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.pr-thread > .pr-comment {
+  border: 0;
+  border-radius: 0;
+}
+
+.pr-thread > .pr-comment + .pr-comment {
+  border-top: 1px solid var(--border);
+}
+
+/* Not on GitHub yet: until the review is submitted. */
+.pr-comment.pending {
+  border-color: var(--banner-review);
+}
+
+.pr-pending-badge {
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--banner-review);
+  color: var(--on-banner);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.pr-comment-delete {
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+}
+
+.pr-comment-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--ui-font);
+  font-size: 13px;
+}
+
+.pr-comment-editor textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: 0;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+  user-select: text;
+}
+
+.pr-comment-editor textarea:focus {
+  border-color: var(--accent);
+}
+
+.pr-comment-editor textarea::placeholder {
+  color: var(--faint);
+}
+
+.pr-comment-editor-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pr-comment-editor-buttons .button {
+  height: 26px;
+}
+
+/* Comments whose lines have changed since. */
+.pr-outdated {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pr-outdated-label {
+  margin: 0;
+  color: var(--faint);
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+}
+
+/* Choosing one: by number or URL, or from the project's newest, in the middle of the tab. */
+.pr-choose {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 10px;
+  min-height: 0;
+  padding: 24px 16px;
+  overflow: auto;
+}
+
+.pr-choose-form,
+.pr-choose > .error,
+.pr-list {
+  width: min(420px, 100%);
+}
+
+.pr-choose-form {
+  display: flex;
+  gap: 6px;
+}
+
+.pr-choose-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: 0;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+.pr-choose-input:focus {
+  border-color: var(--accent);
+}
+
+.pr-choose-input::placeholder {
+  color: var(--faint);
+}
+
+.pr-choose-form .button {
+  height: 30px;
+}
+
+.pr-choose > .error {
+  margin: 0;
+}
+
+.pr-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-list-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.pr-list-item:hover {
+  background: var(--hover);
+}
+
+.pr-list-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pr-list-number {
+  flex: none;
+  color: var(--faint);
+  font-size: 12px;
+}

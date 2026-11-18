@@ -2,6 +2,7 @@ import { Play } from "lucide-react";
 import { isValidElement, memo, useMemo, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { decoded, FileLink, parseFileRef, useFileLinks } from "./fileLinks";
 import { Tip } from "./Tip";
 import "./Markdown.css";
 
@@ -14,8 +15,12 @@ interface MarkdownProps {
   onRun?: (command: string) => void;
 }
 
-/** An assistant reply. Memoized, so earlier replies don't re-render while a new one streams. */
+/**
+ * An assistant reply, with links to the files it mentions (in `code` or as a link's target) where
+ * a chat's worktree has them. Memoized, so earlier replies don't re-render while a new one streams.
+ */
 export const Markdown = memo(function Markdown({ text, onRun }: MarkdownProps) {
+  const links = useFileLinks(text);
   const components = useMemo<Components>(
     () => ({
       pre({ children, node: _node, ...props }) {
@@ -33,8 +38,34 @@ export const Markdown = memo(function Markdown({ text, onRun }: MarkdownProps) {
           </div>
         );
       },
+      code({ children, node: _node, ...props }) {
+        const code = <code {...props}>{children}</code>;
+        // Code spans only: a block's text ends in a newline.
+        const ref = links && typeof children === "string" && !children.includes("\n") ? parseFileRef(children) : null;
+        const file = ref && links?.found[ref.path];
+        return file && links ? (
+          <FileLink file={file} line={ref.line} target={links.target}>
+            {code}
+          </FileLink>
+        ) : (
+          code
+        );
+      },
+      a({ children, href, node: _node, ...props }) {
+        const ref = links && href ? parseFileRef(decoded(href)) : null;
+        const file = ref && links?.found[ref.path];
+        return file && links ? (
+          <FileLink file={file} line={ref.line} target={links.target}>
+            {children}
+          </FileLink>
+        ) : (
+          <a href={href} {...props}>
+            {children}
+          </a>
+        );
+      },
     }),
-    [onRun],
+    [onRun, links],
   );
   return (
     <div className="markdown">

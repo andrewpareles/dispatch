@@ -1,7 +1,8 @@
-import { Folder, X } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Folder, KeyRound, X } from "lucide-react";
 import { useState } from "react";
 import type { Project } from "../../shared/types";
-import { errorMessage } from "../api";
+import { api, errorMessage } from "../api";
 import { Tip } from "../Tip";
 import { folderName } from "../target";
 import "./Settings.css";
@@ -13,8 +14,13 @@ interface ProjectSettingsProps {
   onSetFolder(path?: string | null): Promise<string | undefined>;
 }
 
-/** Settings › a project: its name, and its folder, which its chats' worktrees are made from. */
+/**
+ * Settings › a project: its name, its folder (which its chats' worktrees are made from), and the
+ * environment variables its agents asked for, by name, to remove.
+ */
 export function ProjectSettings({ project, onRename, onSetFolder }: ProjectSettingsProps) {
+  const client = useQueryClient();
+  const envVars = useQuery({ queryKey: ["env-vars", project.id], queryFn: () => api.envVarNames(project.id) }).data ?? [];
   const [error, setError] = useState<string | null>(null);
   const setFolder = (path?: string | null) =>
     void onSetFolder(path).then(
@@ -60,6 +66,34 @@ export function ProjectSettings({ project, onRename, onSetFolder }: ProjectSetti
           </button>
         )}
       </div>
+      {envVars.length > 0 && (
+        <div className="setting">
+          <span className="setting-label">Env variables</span>
+          <ul className="env-vars">
+            {envVars.map((name) => (
+              <li key={name}>
+                <KeyRound size={14} />
+                <code className="env-var-name">{name}</code>
+                <Tip label="Remove">
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Remove ${name}`}
+                    onClick={() =>
+                      void api.removeEnvVar(project.id, name).then(
+                        (left) => client.setQueryData(["env-vars", project.id], left),
+                        (err: unknown) => setError(errorMessage(err)),
+                      )
+                    }
+                  >
+                    <X size={14} />
+                  </button>
+                </Tip>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
     </>
   );

@@ -6,14 +6,14 @@ import type { AppCommand } from "../shared/types";
  * Matched by physical key, so they work on any keyboard layout; "mod" is ⌘ on macOS and Ctrl
  * elsewhere.
  */
-const SHORTCUTS: { command: AppCommand; code: string; mod?: true; ctrl?: true; shift?: true }[] = [
+const SHORTCUTS: { command: AppCommand; code: string; mod?: true; ctrl?: true; shift?: true; alt?: true }[] = [
   { command: "new-chat", mod: true, code: "KeyN" },
   { command: "next-chat", mod: true, shift: true, code: "BracketRight" },
   { command: "previous-chat", mod: true, shift: true, code: "BracketLeft" },
   { command: "next-chat", ctrl: true, code: "Tab" },
   { command: "previous-chat", ctrl: true, shift: true, code: "Tab" },
-  { command: "toggle-changes", mod: true, shift: true, code: "KeyD" },
-  { command: "toggle-browser", mod: true, shift: true, code: "KeyB" },
+  // The column of tabs beside the chat, as VS Code's secondary side bar.
+  { command: "toggle-side", mod: true, alt: true, code: "KeyB" },
   { command: "toggle-terminal", mod: true, code: "KeyJ" },
   { command: "toggle-terminal", ctrl: true, code: "Backquote" },
   { command: "close-pane", mod: true, code: "Backslash" },
@@ -22,12 +22,12 @@ const SHORTCUTS: { command: AppCommand; code: string; mod?: true; ctrl?: true; s
 ];
 
 function shortcutFor(input: Input): AppCommand | null {
-  if (input.type !== "keyDown" || input.isAutoRepeat || input.alt) return null;
+  if (input.type !== "keyDown" || input.isAutoRepeat) return null;
   const mac = process.platform === "darwin";
   for (const s of SHORTCUTS) {
     const ctrl = !!s.ctrl || (!mac && !!s.mod);
     const meta = mac && !!s.mod;
-    if (input.code === s.code && input.control === ctrl && input.meta === meta && input.shift === !!s.shift) return s.command;
+    if (input.code === s.code && input.control === ctrl && input.meta === meta && input.shift === !!s.shift && input.alt === !!s.alt) return s.command;
   }
   return null;
 }

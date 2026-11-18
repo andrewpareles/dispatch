@@ -23,7 +23,16 @@
   --merged: #1a7f37;
   --tooltip: #262422;
   --on-tooltip: #f4f2ee;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Pull requests, in GitHub's colors: open, merged, closed; and the banner over the side column's tabs. */
+  --pr-open: #1a7f37;
+  --pr-merged: #8250df;
+  --pr-closed: #cf222e;
+  --banner-create: #1f883d;
+  --banner-review: #9a6700;
+  --banner-merge: #8250df;
+  --on-banner: #ffffff;
+  --ui-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--ui-font);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -53,6 +62,12 @@
     --merged: #3fb950;
     --tooltip: #3a3835;
     --on-tooltip: #f4f2ee;
+    --pr-open: #3fb950;
+    --pr-merged: #a371f7;
+    --pr-closed: #f85149;
+    --banner-create: #238636;
+    --banner-review: #9e6a03;
+    --banner-merge: #8957e5;
   }
 }
 
@@ -335,19 +350,15 @@ button {
 
 /*
  * At the right end of a worktree's row: its uncommitted line counts (clicking shows the
- * changes), or when it has none, its merge state, in the same place.
+ * changes), or when it has none, what its pull request needs next, in the same place.
  */
-.line-counts,
-.merge {
+.line-counts {
   display: inline-flex;
   flex: none;
   align-items: center;
   height: 22px;
   margin-right: 1px;
   padding: 0 5px;
-}
-
-.line-counts {
   gap: 3px;
   border: 0;
   border-radius: 5px;
@@ -368,16 +379,126 @@ button {
   color: var(--removed);
 }
 
-.merge.unmerged {
-  color: var(--unmerged);
+/* Its icon on the action's color, as the banner beside the chat has it: Create PR green, Submit review amber, Merge PR purple. */
+.pr-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: var(--banner-create);
+  color: var(--on-banner);
 }
 
-.merge.pr-open {
-  color: var(--pr);
+.pr-action[data-kind="review"] {
+  background: var(--banner-review);
 }
 
-.merge.merged {
-  color: var(--merged);
+.pr-action[data-kind="merge"] {
+  background: var(--banner-merge);
+}
+
+.pr-action:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.pr-action:disabled {
+  opacity: 0.7;
+}
+
+/*
+ * Under a place's row, when its chats wait on the user (orange) or its branch has pull requests
+ * (the merge icon): lined up with the row's label, each gray when hovered.
+ */
+.row-extras {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 22px;
+  margin-bottom: 2px;
+  padding-left: 4px;
+}
+
+.row-extras.depth-1 {
+  padding-left: 24px;
+}
+
+.row-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font-size: 11.5px;
+}
+
+.row-extra:hover,
+.row-extra[aria-expanded="true"] {
+  background: var(--selected);
+}
+
+.row-extra.waiting {
+  flex: 0 1 auto;
+  color: var(--busy);
+}
+
+.row-extra.prs {
+  flex: none;
+  color: var(--pr-open);
+}
+
+.row-extra-count {
+  flex: none;
+}
+
+/* A pull request's state, as GitHub colors it. */
+.pr-icon {
+  flex: none;
+}
+
+.pr-icon.open {
+  color: var(--pr-open);
+}
+
+.pr-icon.draft {
+  color: var(--faint);
+}
+
+.pr-icon.merged {
+  color: var(--pr-merged);
+}
+
+.pr-icon.closed {
+  color: var(--pr-closed);
+}
+
+/* A worktree's pull requests, from its merge icon. */
+.pr-menu {
+  max-width: 360px;
+  max-height: min(420px, var(--radix-dropdown-menu-content-available-height));
+  overflow-y: auto;
+}
+
+.pr-menu .menu-item {
+  padding-right: 10px;
+}
+
+.pr-menu-number {
+  flex: none;
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--faint);
+  font-size: 12px;
 }
 
 .sidebar-bottom {
@@ -389,6 +510,7 @@ button {
 .menu {
   z-index: 50;
   min-width: 160px;
+  max-width: 360px;
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -400,6 +522,7 @@ button {
 
 .select-menu {
   min-width: var(--radix-select-trigger-width);
+  max-width: min(360px, var(--radix-select-content-available-width));
   max-height: var(--radix-select-content-available-height);
 }
 
@@ -409,6 +532,7 @@ button {
   align-items: center;
   gap: 8px;
   height: 28px;
+  white-space: nowrap;
   padding: 0 28px 0 10px;
   border-radius: 6px;
   outline: none;
@@ -482,6 +606,24 @@ button {
 /* A keyboard shortcut after a tooltip's text. */
 .tip-keys {
   margin-left: 8px;
+  opacity: 0.6;
+}
+
+/* A tooltip listing things, a line each, with a quieter detail after each. */
+.tip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 320px;
+}
+
+.tip-list > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tip-detail {
   opacity: 0.6;
 }
 
@@ -885,6 +1027,7 @@ button {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  align-items: flex-end;
   align-self: flex-end;
   gap: 6px;
   max-width: 85%;
@@ -894,6 +1037,7 @@ button {
   display: flex;
   flex-basis: 100%;
   flex-wrap: wrap;
+  align-items: flex-end;
   gap: 6px;
   padding-top: 5px;
 }
@@ -912,9 +1056,50 @@ button {
   cursor: default;
 }
 
-.file-chip > svg {
+.file-chip > svg,
+.file-chip-open > svg {
   flex: none;
   color: var(--muted);
+}
+
+/* Clicked, it opens in the Files tab. */
+.file-chip-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.file-chip:has(.file-chip-open:hover) {
+  background: var(--selected);
+}
+
+.file-attachment:has(.file-chip-open) > .file-preview {
+  cursor: pointer;
+}
+
+/* An image: a small preview over its chip. */
+.file-attachment {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.file-preview {
+  display: block;
+  max-width: 120px;
+  height: 56px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  object-fit: cover;
 }
 
 .file-chip-name {

@@ -68,12 +68,17 @@
   color: var(--muted);
 }
 
+/* The name gets the room first; the path takes what's left. */
 .folder-name {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .folder-path {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   color: var(--faint);
@@ -99,6 +104,54 @@
 .setting-label {
   flex: none;
   width: 104px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A project's environment variables, by name: its agents' commands have them. */
+.setting:has(.env-vars) {
+  align-items: flex-start;
+  height: auto;
+  padding-top: 8px;
+}
+
+.env-vars {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: -6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.env-vars li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 2px 0 8px;
+  border-radius: 7px;
+}
+
+.env-vars li:hover {
+  background: var(--hover);
+}
+
+.env-vars li > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.env-var-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .setting input {
@@ -163,4 +216,55 @@
 
 .button.invisible {
   visibility: hidden;
+}
+
+/* Settings › Skills: each skill's instructions, in a box that grows with them. */
+.skill {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0 16px;
+}
+
+.skill + .skill {
+  border-top: 1px solid var(--border);
+}
+
+.skill-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.skill-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.skill-about {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.skill-editor {
+  min-height: 72px;
+  max-height: 360px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  outline: 0;
+  background: var(--input);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  field-sizing: content;
+  resize: vertical;
+  user-select: text;
 }

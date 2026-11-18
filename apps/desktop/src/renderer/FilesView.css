@@ -1,0 +1,301 @@
+/* The Files tab: the worktree's files beside those open, each a tab over its editor. */
+
+.files {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.files-split {
+  flex: 1;
+  min-height: 0;
+}
+
+.file-tree {
+  height: 100%;
+  overflow: hidden;
+}
+
+.file-node {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding-right: 8px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.file-node:hover {
+  background: var(--hover);
+}
+
+.file-node.selected {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.file-node > svg {
+  flex: none;
+  color: var(--faint);
+}
+
+.file-node-chevron {
+  transition: transform 0.15s;
+}
+
+.file-node-chevron.open {
+  transform: rotate(90deg);
+}
+
+.file-node-chevron.leaf {
+  visibility: hidden;
+}
+
+.file-node-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Unsaved edits: in the file, or in a folder's. */
+.file-node-unsaved {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.file-editor-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.file-editor-pane > .empty,
+.file-editor-pane > .error,
+.file-editor-pane > div > .empty {
+  margin: 16px;
+}
+
+/* The open files, one tab each; the one in front underlined, as the column's tabs are. */
+.file-tabs {
+  display: flex;
+  flex: none;
+  height: 32px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+
+.file-tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 180px;
+  padding-right: 4px;
+  color: var(--muted);
+}
+
+.file-tab.selected {
+  color: var(--text);
+}
+
+.file-tab.selected::after {
+  position: absolute;
+  right: 6px;
+  bottom: 0;
+  left: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--text);
+  content: "";
+}
+
+.file-tab-main {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 10px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.file-tab-main > .label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.file-tab-unsaved {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.file-tab-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--faint);
+  visibility: hidden;
+}
+
+.file-tab:hover > .file-tab-close,
+.file-tab.selected > .file-tab-close {
+  visibility: visible;
+}
+
+.file-tab-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.file-editor {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.code-editor {
+  height: 100%;
+}
+
+.file-save-error {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  margin: 0;
+}
+
+/* Syntax colors, by CodeMirror's token classes: GitHub's, light and dark. */
+.code-editor {
+  --tok-keyword: #cf222e;
+  --tok-string: #0a3069;
+  --tok-string2: #116329;
+  --tok-number: #0550ae;
+  --tok-comment: #6e7781;
+  --tok-type: #953800;
+  --tok-definition: #8250df;
+  --tok-property: #0550ae;
+  --tok-meta: #6e7781;
+}
+
+@media (prefers-color-scheme: dark) {
+  .code-editor {
+    --tok-keyword: #ff7b72;
+    --tok-string: #a5d6ff;
+    --tok-string2: #7ee787;
+    --tok-number: #79c0ff;
+    --tok-comment: #8b949e;
+    --tok-type: #ffa657;
+    --tok-definition: #d2a8ff;
+    --tok-property: #79c0ff;
+    --tok-meta: #8b949e;
+  }
+}
+
+.code-editor .tok-keyword,
+.code-editor .tok-operator.tok-keyword {
+  color: var(--tok-keyword);
+}
+
+.code-editor .tok-string,
+.code-editor .tok-url,
+.code-editor .tok-link {
+  color: var(--tok-string);
+}
+
+.code-editor .tok-string2 {
+  color: var(--tok-string2);
+}
+
+.code-editor .tok-number,
+.code-editor .tok-bool,
+.code-editor .tok-atom,
+.code-editor .tok-literal {
+  color: var(--tok-number);
+}
+
+.code-editor .tok-comment {
+  color: var(--tok-comment);
+  font-style: italic;
+}
+
+.code-editor .tok-typeName,
+.code-editor .tok-className,
+.code-editor .tok-namespace {
+  color: var(--tok-type);
+}
+
+.code-editor .tok-definition,
+.code-editor .tok-macroName {
+  color: var(--tok-definition);
+}
+
+.code-editor .tok-propertyName {
+  color: var(--tok-property);
+}
+
+.code-editor .tok-meta {
+  color: var(--tok-meta);
+}
+
+.code-editor .tok-heading,
+.code-editor .tok-strong {
+  font-weight: 600;
+}
+
+.code-editor .tok-emphasis {
+  font-style: italic;
+}
+
+.code-editor .tok-inserted {
+  color: var(--added);
+}
+
+.code-editor .tok-deleted,
+.code-editor .tok-invalid {
+  color: var(--removed);
+}
+
+/* An image attachment, as itself, fitted to the tab. */
+.file-image {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+}
+
+.file-image > img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}

@@ -15,9 +15,12 @@ interface Process {
   done: Promise<void>;
 }
 
-/** Runs `command` in the user's shell in its own process group, so stopping it stops its children too. */
-async function startProcess(command: string, cwd: string): Promise<Process> {
-  const child = spawn(userShell, ["-c", command], { cwd, env: await shellEnv(), detached: true, stdio: ["ignore", "pipe", "pipe"] });
+/**
+ * Runs `command` in the user's shell in its own process group, so stopping it stops its children
+ * too. `env` is added to the shell's environment.
+ */
+async function startProcess(command: string, cwd: string, env: Record<string, string>): Promise<Process> {
+  const child = spawn(userShell, ["-c", command], { cwd, env: { ...(await shellEnv()), ...env }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   const proc: Process = { child, output: "", exitCode: null, done: Promise.resolve() };
   const append = (data: Buffer) => {
     proc.output = (proc.output + data.toString()).slice(-500_000);
@@ -53,8 +56,9 @@ export async function run(
   cwd: string,
   timeoutMs: number,
   signal: AbortSignal,
+  env: Record<string, string> = {},
 ): Promise<{ exitCode: number | null; output: string; timedOut: boolean }> {
-  const proc = await startProcess(command, cwd);
+  const proc = await startProcess(command, cwd, env);
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -78,10 +82,10 @@ const tasks = new Map<string, Task>();
 let taskCount = 0;
 
 /** Starts a command that keeps running after the tool returns, e.g. a dev server or a long test run. */
-export async function startTask(command: string, cwd: string, threadId: string): Promise<string> {
+export async function startTask(command: string, cwd: string, threadId: string, env: Record<string, string> = {}): Promise<string> {
   const id = `task-${++taskCount}`;
   // The same object, not a copy: its output and exit code keep updating.
-  tasks.set(id, Object.assign(await startProcess(command, cwd), { id, threadId, command }));
+  tasks.set(id, Object.assign(await startProcess(command, cwd, env), { id, threadId, command }));
   return id;
 }
 

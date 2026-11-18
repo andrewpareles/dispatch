@@ -14,7 +14,10 @@ import { Tip } from "./Tip";
 /** One of a place's chats: one of the app's, or another agent's, found in its worktree's files. */
 export type Tab = { kind: "chat"; key: string; thread: Thread } | { kind: "agent"; key: string; thread: AgentThread };
 
-/** The new-chat page's tab, until its first message makes it a chat. */
+/**
+ * A new chat's tab, until its first message makes it a chat. A place can have several (another
+ * for each +), all showing the one new-chat page: the first's key is this, the rest numbered.
+ */
 export const NEW_TAB = "new";
 
 export const agentKey = (thread: AgentThread) => `${thread.agent}:${thread.id}`;
@@ -55,8 +58,10 @@ export function placeTabs(
 export interface TabActions {
   open(tab: Tab): void;
   close(tab: Tab): void;
-  /** Closes the new chat's tab, back to another of the place's chats; with none in a worktree, the new chat goes to a new worktree. */
-  closeNew(): void;
+  /** Shows a new chat's tab. */
+  openNew(key: string): void;
+  /** Closes a new chat's tab; if it's shown, back to another of the place's tabs; with none in a worktree, the new chat goes to a new worktree. */
+  closeNew(key: string): void;
   /** Makes a chat from the history a tab again, and shows it. */
   reopen(tab: Tab): void;
   newChat(): void;
@@ -70,11 +75,13 @@ export interface TabActions {
 
 interface ChatTabsProps {
   tabs: Tab[];
+  /** New chats' tabs' keys, after the chats. */
+  newTabs: string[];
   /** The place's other chats, for its history. */
   closed: Tab[];
-  /** The shown tab's key, or NEW_TAB. */
+  /** The shown tab's key: a chat's, or a new chat's. */
   selected: string;
-  /** The new chat's tab has an ×: it's in a place, not about to make a worktree, beside other tabs. */
+  /** New chats' tabs have an ×: there are other tabs beside them. */
   newClosable: boolean;
   renamingId: string | null;
   /** Chats with a reply in progress. */
@@ -85,7 +92,7 @@ interface ChatTabsProps {
 const newChatKeys = api.platform === "darwin" ? "⌘N" : "Ctrl+N";
 
 /** The place's chats as tabs, a button for a new one, and the history of the rest. */
-export const ChatTabs = memo(function ChatTabs({ tabs, closed, selected, newClosable, renamingId, replying, actions }: ChatTabsProps) {
+export const ChatTabs = memo(function ChatTabs({ tabs, newTabs, closed, selected, newClosable, renamingId, replying, actions }: ChatTabsProps) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     list.current?.querySelector(".chat-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -114,6 +121,7 @@ export const ChatTabs = memo(function ChatTabs({ tabs, closed, selected, newClos
       onValueChange={(key) => {
         const tab = tabs.find((t) => t.key === key);
         if (tab) actions.open(tab);
+        else if (newTabs.includes(key)) actions.openNew(key);
       }}
     >
       <Tabs.List
@@ -136,39 +144,37 @@ export const ChatTabs = memo(function ChatTabs({ tabs, closed, selected, newClos
             actions={actions}
           />
         ))}
-        {selected === NEW_TAB && (
+        {newTabs.map((key) => (
           <div
-            className="chat-tab selected"
-            data-tab={NEW_TAB}
+            key={key}
+            className={clsx("chat-tab", key === selected && "selected")}
+            data-tab={key}
             onAuxClick={(e) => {
-              if (e.button === 1 && newClosable) actions.closeNew();
+              if (e.button === 1 && newClosable) actions.closeNew(key);
             }}
           >
-            <Tabs.Trigger value={NEW_TAB} className="chat-tab-main">
+            <Tabs.Trigger value={key} className="chat-tab-main">
               <span className="label">New chat</span>
             </Tabs.Trigger>
             {newClosable && (
-              <button type="button" className="chat-tab-close" aria-label="Close tab" onClick={actions.closeNew}>
+              <button type="button" className="chat-tab-close" aria-label="Close tab" onClick={() => actions.closeNew(key)}>
                 <X size={12} />
               </button>
             )}
           </div>
-        )}
+        ))}
       </Tabs.List>
-      {/* Not while a new chat is the one shown. */}
-      {selected !== NEW_TAB && (
-        <Tip
-          label={
-            <>
-              New chat<span className="tip-keys">{newChatKeys}</span>
-            </>
-          }
-        >
-          <button type="button" className="icon-button" aria-label="New chat" onClick={actions.newChat}>
-            <Plus size={15} />
-          </button>
-        </Tip>
-      )}
+      <Tip
+        label={
+          <>
+            New chat<span className="tip-keys">{newChatKeys}</span>
+          </>
+        }
+      >
+        <button type="button" className="icon-button" aria-label="New chat" onClick={actions.newChat}>
+          <Plus size={15} />
+        </button>
+      </Tip>
       {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}
     </Tabs.Root>
   );

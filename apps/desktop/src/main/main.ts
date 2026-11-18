@@ -17,10 +17,16 @@ import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { isModel, registerAiIpc, replyingThreads } from "./ai";
 import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
-import { pendingApprovals } from "./approvals";
 import { registerBrowserIpc } from "./browser";
+import { ciConfigs } from "./ci";
 import { createWorktree, deleteWorktree, listWorktrees, mainWorktreePath, renameBranch } from "./git";
+import { forgetPullRequests, pullRequest, repoPullRequests } from "./github";
+import { fileContents, findFiles, listFiles, saveFile } from "./files";
+import { instructionsIn } from "./instructions";
 import { arrange, sameList, serialized } from "./layout";
+import { pendingRequests } from "./requests";
+import { isSkillId, Skills } from "./skills";
+import { PendingReviews } from "./reviews";
 import { projectStatus, uncommittedDiff } from "./status";
 import { Store, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
@@ -111,7 +117,7 @@ function loadState(): Promise<AppState> {
       threads: threads.sort((a, b) => a.createdAt - b.createdAt),
       agentTabs: layout.agentTabs,
       replying: replyingThreads(),
-      approvals: pendingApprovals(),
+      requests: pendingRequests(),
     };
   });
 }
@@ -183,6 +189,8 @@ function updateThread(id: unknown, change: (thread: Thread) => void): Promise<vo
 
 /** Tells every window the state changed without it asking, so it fetches it again. */
 function stateChanged(): void {
+  // A reply that just ended may have opened or merged a pull request.
+  forgetPullRequests();
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send("state:changed");
 }
 
@@ -415,6 +423,70 @@ async function registerIpc(): Promise<void> {
     if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
     return uncommittedDiff(worktreePath);
   });
+
+  ipcMain.handle("ci:list", (_event, worktreePath: unknown) => {
+    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
+    return ciConfigs(worktreePath);
+  });
+
+  ipcMain.handle("instructions:get", (_event, worktreePath: unknown) => {
+    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
+    return instructionsIn(worktreePath);
+  });
+
+  // Files that replies mention: which are files, a file's text for its tab, and showing one in Finder.
+  ipcMain.handle("files:find", (_event, worktreePath: unknown, paths: unknown) => {
+    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath) || !Array.isArray(paths)) return {};
+    return findFiles(worktreePath, paths.filter((p): p is string => typeof p === "string" && p.length > 0 && p.length < 1024));
+  });
+  ipcMain.handle("files:read", (_event, file: unknown) => {
+    if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("No such file.");
+    return fileContents(file);
+  });
+  ipcMain.handle("files:reveal", (_event, file: unknown) => {
+    if (typeof file === "string" && path.isAbsolute(file)) shell.showItemInFolder(file);
+  });
+  // The Files tab: a worktree's files, and saving one edited there.
+  ipcMain.handle("files:list", (_event, worktreePath: unknown) => {
+    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
+    return listFiles(worktreePath);
+  });
+  ipcMain.handle("files:save", (_event, file: unknown, text: unknown) => {
+    if (typeof file !== "string" || !path.isAbsolute(file) || typeof text !== "string") throw new Error("No such file.");
+    return saveFile(file, text);
+  });
+
+  /** A project's folder, where its repository's pull requests are looked up by number. */
+  const projectFolder = async (projectId: unknown) =>
+    typeof projectId === "string" ? ((await store.projects()).find((p) => p.id === projectId && !p.removedAt)?.path ?? null) : null;
+
+  ipcMain.handle("pr:list", async (_event, projectId: unknown) => {
+    const folder = await projectFolder(projectId);
+    return folder ? (await repoPullRequests(folder)).slice(0, 30) : [];
+  });
+
+  ipcMain.handle("pr:get", async (_event, ref: unknown, projectId: unknown) => {
+    if (typeof ref !== "string") throw new Error("That isn’t a pull request.");
+    return pullRequest(ref, await projectFolder(projectId));
+  });
+
+  const reviews = new PendingReviews(path.join(store.dir, "pending-reviews.json"));
+
+  // The app's skills: built in, unless the user changed one in Settings.
+  const skills = new Skills(path.join(store.dir, "skills"));
+  ipcMain.handle("skills:list", () => skills.list());
+  ipcMain.handle("skills:save", (_event, id: unknown, content: unknown) => {
+    if (!isSkillId(id) || typeof content !== "string") throw new Error("No such skill.");
+    return skills.save(id, content);
+  });
+  ipcMain.handle("skills:reset", (_event, id: unknown) => {
+    if (!isSkillId(id)) throw new Error("No such skill.");
+    return skills.reset(id);
+  });
+  ipcMain.handle("review:pending", (_event, url: unknown) => reviews.list(String(url)));
+  ipcMain.handle("review:add", (_event, url: unknown, comment: unknown) => reviews.add(String(url), comment));
+  ipcMain.handle("review:remove", (_event, url: unknown, id: unknown) => reviews.remove(String(url), String(id)));
+  ipcMain.handle("review:submit", (_event, url: unknown) => reviews.submit(String(url)));
 
   ipcMain.handle("layout:reorder", async (_event, kind: SortableKind, parent: string | null, ids: unknown) => {
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Invalid order.");

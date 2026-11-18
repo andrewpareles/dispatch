@@ -6,19 +6,25 @@ import { fileTools } from "./files";
 import { historyTools } from "./history";
 import { browserTools, terminalTools } from "./panels";
 import { shellTools } from "./shell";
+import { userTools } from "./user";
+import { webTools } from "./web";
 
-export type { ToolContext } from "./context";
+export type { NativeTools, ToolContext } from "./context";
 
-/** Everything a reply can use; subagents get the same minus starting more subagents. A chat without a folder has no files, commands or terminal. */
+/**
+ * Everything a reply can use; subagents get the same minus starting more subagents and asking
+ * the user things. A chat without a folder has no files, commands or terminal.
+ */
 export function createTools(ctx: ToolContext, store: Store, { subagent = false } = {}): ToolSet {
   const { cwd } = ctx;
   const worktree = cwd === null ? null : { ...ctx, cwd };
   const tools = {
-    ...(worktree && { ...fileTools(worktree), ...shellTools(worktree), ...terminalTools(worktree) }),
+    ...(worktree && { ...fileTools(worktree, ctx.native), ...shellTools(worktree), ...terminalTools(worktree) }),
+    ...webTools(ctx),
     ...browserTools(ctx),
     ...historyTools(ctx, store),
   };
-  return subagent ? tools : { ...tools, agent: agentTool(ctx, store) };
+  return subagent ? tools : { ...tools, ...userTools(ctx), agent: agentTool(ctx, store) };
 }
 
 export function systemPrompt(ctx: ToolContext, subagent = false): string {
@@ -29,18 +35,25 @@ export function systemPrompt(ctx: ToolContext, subagent = false): string {
     if (!subagent) lines.push("You are an assistant in Efficient Worktrees, a desktop app for chats with coding agents.");
     lines.push(
       "This chat has no folder, so you can't read or change files or run commands.",
-      "Your tools use the browser panel the user sees, start subagents, and read the user's other chats in this app.",
+      "Your tools search and read the web, open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
     );
   } else {
     if (!subagent) lines.push("You are a coding agent in Efficient Worktrees, a desktop app where each chat works in its own git worktree.");
     lines.push(
       `You work in the git worktree at ${ctx.cwd} (${ctx.worktreeLabel}). Relative paths are inside it, and commands run there.`,
-      "Your tools read and change files, run shell commands (with background tasks for long-running ones), use the terminal and browser panels the user sees, start subagents, and read the user's other chats in this app.",
+      "Your tools read and change files (images and PDFs too), run shell commands (with background tasks for long-running ones), search and read the web, use the terminal and open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
       "Commands and file changes ask the user first. If they decline, don't try the same thing another way; ask what they want instead.",
       "When you suggest a shell command for the user to run themselves, put it alone in a ```bash block: the app gives single-line ones a button that runs them in their terminal.",
     );
   }
+  if (!subagent) {
+    if (ctx.cwd !== null) lines.push("When you mention a file, give its path from the worktree in backticks, with :line for a line (e.g. `src/app.ts:42`): the app links it to the file.");
+    lines.push(
+      "When a choice is the user's to make, ask with ask_user; when you can't go on without them, end with wait_for_user. For work with several steps, keep a checklist with todo_write.",
+    );
+  }
   lines.push("Be concise.");
+  if (ctx.instructions) lines.push("", ctx.instructions);
   return lines.join("\n");
 }
 

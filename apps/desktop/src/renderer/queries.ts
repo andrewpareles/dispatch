@@ -1,6 +1,6 @@
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
-import type { AgentThread, AiSettings, AppState, Suggestion, WorktreeStatus } from "../shared/types";
+import type { AgentThread, AiSettings, AppState, BrowserState, PendingComment, Suggestion, WorktreeStatus } from "../shared/types";
 import { api } from "./api";
 
 export const stateKey = ["state"] as const;
@@ -46,11 +46,12 @@ export function useSetAutoApprove(): (on: boolean) => void {
   );
 }
 
-/** Git status of a project's worktrees, refreshed every few seconds while the window is visible. */
-export function useProjectStatus(projectId: string): Record<string, WorktreeStatus> | undefined {
+/** Git status of a project's worktrees (none for null), refreshed every few seconds while the window is visible. */
+export function useProjectStatus(projectId: string | null): Record<string, WorktreeStatus> | undefined {
   return useQuery({
     queryKey: ["status", projectId],
-    queryFn: () => api.getStatus(projectId),
+    queryFn: () => api.getStatus(projectId!),
+    enabled: projectId !== null,
     staleTime: 0,
     refetchInterval: 5000,
     refetchOnWindowFocus: true,
@@ -73,6 +74,30 @@ export function useAgentThreads(projectId: string | null): AgentThread[] {
       refetchOnWindowFocus: true,
     }).data ?? noAgentThreads
   );
+}
+
+/** A browser tab's page (none for null): its address and title, kept current by the app's subscription to its changes. */
+export function useBrowserState(id: string | null): BrowserState | undefined {
+  return useQuery({ queryKey: ["browser", id], queryFn: () => api.browserState(id!), enabled: id !== null, staleTime: Infinity, retry: false }).data;
+}
+
+const noComments: PendingComment[] = [];
+
+/** A pull request's comments not submitted yet (by its URL); none for null. */
+export function usePendingComments(url: string | null): PendingComment[] {
+  return useQuery({ queryKey: ["pending", url], queryFn: () => api.pendingComments(url!), enabled: url !== null }).data ?? noComments;
+}
+
+/** Submits the pull request's pending comments as one review, then fetches it again to show them. */
+export function useSubmitReview(url: string | null) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.submitReview(url!),
+    onSuccess: (left) => {
+      client.setQueryData(["pending", url], left);
+      void client.invalidateQueries({ queryKey: ["pr", url] });
+    },
+  });
 }
 
 const noSuggestions: Suggestion[] = [];
