@@ -260,6 +260,27 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await ask.getByRole("button", { name: "Discard edits" }).click();
   await until(async () => same(await fileTabs(), ["app.ts *"]));
   check(same(await fileTabs(), ["app.ts *"]) && onDisk("README.md") === "# Demo\n\nHow to run it.\n", "discarding closes it, the file as it was", await fileTabs());
+  // ⌘W where the files are closes the file in front, not the Files tab; asking first, as its × does, when it has unsaved edits.
+  await node("README.md").click();
+  await until(async () => same(await fileTabs(), ["app.ts", "README.md *"]));
+  await page.locator(".code-editor .cm-line", { hasText: "How to run it." }).click();
+  await press("W", "meta");
+  await until(async () => same(await fileTabs(), ["app.ts *"]), 3000);
+  check(same(await fileTabs(), ["app.ts *"]) && (await sideTabs()).includes("Files") && (await shownSideTab()) === "Files", "⌘W in the Files tab closes the file in front, and the Files tab stays", { files: await fileTabs(), side: await sideTabs() });
+  await page.locator(".code-editor .cm-line", { hasText: "the port" }).click();
+  await press("End");
+  await typeKeys("X");
+  await until(async () => same(await fileTabs(), ["app.ts • *"]), 3000);
+  await press("W", "meta");
+  await ask.waitFor({ timeout: 5000 });
+  check((await ask.innerText()).includes("Close app.ts?"), "with unsaved edits, ⌘W asks first", await ask.innerText());
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.waitFor({ state: "detached", timeout: 5000 });
+  check(same(await fileTabs(), ["app.ts • *"]), "and Cancel keeps it, edits and all", await fileTabs());
+  await page.locator(".code-editor .cm-line", { hasText: "the port" }).click();
+  await press("End");
+  await press("Backspace");
+  await until(async () => same(await fileTabs(), ["app.ts *"]), 3000);
 
   // A change made elsewhere shows.
   fs.writeFileSync(path.join(FEATURE, "src/app.ts"), onDisk("src/app.ts").replace("// the port", "// the port, changed by the agent"));

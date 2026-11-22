@@ -279,11 +279,14 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "Files", "CI Overview"]), "which becomes what's chosen where it is", await sideTabs());
 
   // ---- the agent is told to write files so
+  const before = saved(A).messages.length;
   await page.fill(".thread-composer textarea", "/system");
   await page.press(".thread-composer textarea", "Enter");
+  // The reply to this message, not the one before it.
   const system = await until(() => {
-    const last = saved(A).messages.at(-1);
-    return last.role === "assistant" && last.text;
+    const { messages } = saved(A);
+    const last = messages.at(-1);
+    return messages.length >= before + 2 && last.role === "assistant" && last.text;
   }, 15000);
   check(String(system).includes("give its path from the worktree in backticks, with :line for a line"), "the agent is asked to write files' paths so they link", String(system).slice(-400));
 

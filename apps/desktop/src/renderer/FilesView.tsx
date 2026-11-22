@@ -11,7 +11,7 @@ import { api, errorMessage } from "./api";
 import { refreshWorktree } from "./queries";
 import { attachmentOf, attachmentText, isAttachment } from "./attachmentFiles";
 import { useConfirm } from "./ConfirmDialog";
-import { draftOf, setDraft, useDrafts } from "./fileDrafts";
+import { closeFileTab, draftOf, setDraft, useDrafts } from "./fileDrafts";
 import { useFileMenu } from "./fileMenu";
 import { RightClickMenu } from "./RightClickMenu";
 import type { FilesTab } from "./sideTabs";
@@ -223,15 +223,7 @@ function FileTabs({ tab, name, onShow, onClose }: { tab: FilesTab; name(file: st
   const drafts = useDrafts();
   const confirm = useConfirm();
   const fileMenu = useFileMenu();
-  const close = async (file: string) => {
-    const label = fileName(file);
-    if (drafts.has(file)) {
-      const discard = await confirm({ title: `Close ${label}?`, description: "Its edits aren’t saved.", action: "Discard edits", danger: true });
-      if (!discard) return;
-      setDraft(file, null);
-    }
-    onClose(file);
-  };
+  const close = (file: string) => closeFileTab(file, confirm, onClose);
   if (tab.open.length === 0) return null;
   return (
     <Tabs.Root value={tab.active ?? ""} activationMode="manual" onValueChange={onShow}>

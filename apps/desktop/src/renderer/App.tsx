@@ -27,7 +27,8 @@ import {
   useUpdateState,
 } from "./queries";
 import { SettingsModal, type SettingsSection } from "./SettingsModal";
-import { chooseBrowser, closeSide, noPanes, openBrowser, openFile, openSide, withFirstTab, withoutFolder, type Panes } from "./sideTabs";
+import { closeFileTab } from "./fileDrafts";
+import { chooseBrowser, closeFile, closeSide, noPanes, openBrowser, openFile, openSide, withFirstTab, withoutFolder, type Panes } from "./sideTabs";
 import { Sidebar } from "./Sidebar";
 import { isPlace, noProject, projectTarget, type Target } from "./target";
 import { Tip } from "./Tip";
@@ -696,8 +697,13 @@ export function App() {
           return;
         }
         case "close-tab": {
-          // The tab in front where the user is: beside the chat, or the chat's own (as its × does; a new chat's even when it's the only tab).
-          if ((inBrowser || lastArea.current === "side") && sideShown && panes.shown) return closeSideTab(panes.shown);
+          // The tab in front where the user is: beside the chat (in Files, the file in front; with none, Files itself),
+          // or the chat's own (as its × does; a new chat's even when it's the only tab).
+          if ((inBrowser || lastArea.current === "side") && sideShown && panes.shown) {
+            const front = panes.side.find((t) => t.key === panes.shown);
+            if (front?.kind === "files" && front.active) return void closeFileTab(front.active, confirm, (file) => updatePanes((p) => closeFile(p, file)));
+            return closeSideTab(panes.shown);
+          }
           const shown = tabs.find((t) => t.key === shownKey);
           if (shown) return actions.close(shown);
           if (newKey && (newInPlace || newTabs.length > 1)) actions.closeNew(newKey);
