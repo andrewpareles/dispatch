@@ -135,8 +135,8 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
         ))}
       </Tabs.List>
       <Tip label="New tab">
-        <button type="button" className="icon-button" aria-label="New tab" onClick={() => actions.update((p) => openSide(p, "new"))}>
-          <Plus size={15} />
+        <button type="button" className="tab-add" aria-label="New tab" onClick={() => actions.update((p) => openSide(p, "new"))}>
+          <Plus size={12} />
         </button>
       </Tip>
       {toggles}

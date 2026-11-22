@@ -175,8 +175,8 @@ export const ChatTabs = memo(function ChatTabs({ tabs, newTabs, closed, selected
           </>
         }
       >
-        <button type="button" className="icon-button" aria-label="New chat" onClick={actions.newChat}>
-          <Plus size={15} />
+        <button type="button" className="tab-add" aria-label="New chat" onClick={actions.newChat}>
+          <Plus size={12} />
         </button>
       </Tip>
       {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}

@@ -22,7 +22,8 @@
 }
 
 .chat-tabs > .icon-button,
-.side-tabs > .icon-button {
+.side-tabs > .icon-button,
+.tab-add {
   -webkit-app-region: no-drag;
 }
 
@@ -141,6 +142,26 @@
 
 .chat-tab-close:hover,
 .side-tab-close:hover {
+  background: var(--selected);
+  color: var(--text);
+}
+
+/* + after the tabs: as big as a tab's ×, on the same gray when hovered. */
+.tab-add {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 0 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+}
+
+.tab-add:hover {
   background: var(--selected);
   color: var(--text);
 }
