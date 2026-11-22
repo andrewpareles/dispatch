@@ -227,18 +227,23 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   const sideTabs = () => page.locator(".side-tabs .side-tab .label").allInnerTexts();
   const shownSideTab = () => page.locator(".side-tabs .side-tab.selected .label").innerText();
 
-  // ---- the sidebar: a merge icon under the worktree whose branch has pull requests since it was made
+  // ---- the sidebar: a merge icon in the row of the worktree whose branch has pull requests since it was made
   const feature = worktreeRow("feature");
   const fresh = worktreeRow("fresh");
   await until(async () => (await feature.locator(".row-extra.prs").count()) === 1);
-  check((await feature.locator(".row-extra.prs").count()) === 1, "a worktree whose branch has a pull request shows a merge icon under its row");
+  check((await feature.locator(".row-extra.prs").count()) === 1, "a worktree whose branch has a pull request shows a merge icon on its row's second line");
   check((await feature.locator(".row-extra.waiting").count()) === 0, "with no waiting text, as nothing waits on the user");
-  check((await fresh.locator(".row-extras").count()) === 0, "a branch without pull requests has no line under its row");
+  check((await fresh.locator(".row-extra.prs").count()) === 0, "a branch without pull requests has none");
   const icon = feature.locator(".row-extra.prs");
   check((await icon.evaluate((el) => getComputedStyle(el).color)) === "rgb(26, 127, 55)", "the icon is green", await icon.evaluate((el) => getComputedStyle(el).color));
   const iconBox = await icon.boundingBox();
   const labelBox = await feature.locator(".row-main .label").boundingBox();
-  check(iconBox && labelBox && iconBox.y >= labelBox.y + labelBox.height && Math.abs(iconBox.x + 4 - labelBox.x) <= 2, "under the row, lined up with the branch's name", { iconBox, labelBox });
+  const rowBox = await feature.locator(".row").boundingBox();
+  check(
+    iconBox && labelBox && rowBox && iconBox.y >= labelBox.y + labelBox.height - 2 && iconBox.y + iconBox.height <= rowBox.y + rowBox.height && rowBox.x + rowBox.width - (iconBox.x + iconBox.width) <= 8,
+    "on its row's second line, under its name, at the right",
+    { iconBox, labelBox, rowBox },
+  );
   check((await bg(icon)) === "rgba(0, 0, 0, 0)", "no background until hovered");
   const tip = await tooltip(icon);
   check((await bg(icon)) !== "rgba(0, 0, 0, 0)", "gray when hovered", await bg(icon));

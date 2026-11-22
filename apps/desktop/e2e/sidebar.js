@@ -188,6 +188,22 @@ const savedThreads = () =>
   check((await worktreeRow(/^login-feature$/).locator(".line-counts").count()) === 0, "one without shows only what's next");
   check((await page.locator(".row.depth-0 :is(.line-counts, .pr-action)").count()) === 0, "project rows show neither");
 
+  // ---- a place's second line, in its row: how long ago it saw work (or what waits on the user), so every place's row is the same height
+  const places = await page.locator(".tree .row.depth-1").evaluateAll((els) =>
+    els.map((el) => {
+      const detail = el.querySelector(".row-detail");
+      return {
+        label: el.querySelector(".label").textContent,
+        detail: detail?.textContent ?? null,
+        height: Math.round(el.getBoundingClientRect().height),
+        aligned: !!detail && Math.round(detail.getBoundingClientRect().left + parseFloat(getComputedStyle(detail).paddingLeft)) === Math.round(el.querySelector(".label").getBoundingClientRect().left),
+      };
+    }),
+  );
+  check(places.length > 0 && places.every((p) => /^(just now|\d+(m|h|d|w|mo|y) ago)$/.test(p.detail ?? "")), "each worktree's row has a second line in it: how long ago it saw work", places);
+  check(new Set(places.map((p) => p.height)).size === 1 && places[0].height > 28, "so every worktree's row is the same height", places.map((p) => p.height));
+  check(places.every((p) => p.aligned), "its second line lined up with its name", places);
+
   // ---- flat tree of worktrees: no indent per level; projects are small headings with the caret after the name
   const left = async (loc) => Math.round((await box(loc)).left);
   const edges = [await left(shopRow.locator(".label")), await left(worktreeRow(/^db-refactor$/).locator(".row-dot"))];
@@ -587,12 +603,12 @@ const savedThreads = () =>
     .then(() => true, () => false);
   check(openedEmpty && JSON.stringify(await tabs()) === JSON.stringify(["New chat *"]), "one with no chats opens a new chat in it", await tabs());
 
-  // ---- every icon centered in its box, and on its row's center line
+  // ---- every icon centered in its box, and on its row's center line (a place's first line: its name's)
   for (const [name, row] of Object.entries(rows)) {
     await row.hover();
     const off = await row.evaluate((el) => {
       const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-      const rowY = mid(el.getBoundingClientRect()).y;
+      const rowY = mid(el.querySelector(".row-main").getBoundingClientRect()).y;
       const out = [];
       for (const b of el.querySelectorAll(".row-buttons > button")) {
         const bm = mid(b.getBoundingClientRect());

@@ -31,11 +31,15 @@ export async function projectStatus(repo: string, worktrees: Worktree[]): Promis
       if (!folder?.isDirectory()) return null;
       // A task's branches started off it, so they have its commits: they don't count as having taken them in.
       const branches = worktrees.flatMap((b) => (b.task === w.path && b.branch ? [b.branch] : []));
-      const [changes, merge] = await Promise.all([uncommittedLines(w.path), mergeState(repo, w, defaultBranch, prs, branches)]);
+      const [changes, merge, committedAt] = await Promise.all([
+        uncommittedLines(w.path),
+        mergeState(repo, w, defaultBranch, prs, branches),
+        git(w.path, "log", "-1", "--format=%ct").then((out) => Number(out.trim()) * 1000 || 0, () => 0),
+      ]);
       // Its branch's name may have had pull requests before this worktree was made.
       const since = folder.birthtimeMs || 0;
       const own = (w.branch && w.branch !== defaultBranch ? (prs.get(w.branch) ?? []) : []).filter((pr) => pr.createdAt >= since);
-      return [w.path, { ...changes, ...merge, prs: own }] as const;
+      return [w.path, { ...changes, ...merge, prs: own, activeAt: Math.max(committedAt, since) }] as const;
     }),
   );
   return Object.fromEntries(statuses.filter((s) => s !== null));

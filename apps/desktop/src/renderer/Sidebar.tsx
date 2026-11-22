@@ -27,9 +27,11 @@ import { ActivityDot, LineCounts } from "./Indicators";
 import { PrActionIcon } from "./prAction";
 import { NameInput } from "./NameInput";
 import { PullRequestIcon } from "./PullRequestIcon";
+import { useMinute } from "./now";
 import { useProjectStatus } from "./queries";
 import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import type { Target } from "./target";
+import { ago } from "./time";
 import { Tip } from "./Tip";
 
 export interface SidebarActions {
@@ -220,9 +222,9 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                     label="Chats"
                     selected={current !== null && current.projectId === null}
                     indicators={looseActivity && <ActivityDot {...looseActivity} />}
-                    onClick={() => actions.openPlace(null, null)}
+                    onClick={() => (looseWaiting[0] ? actions.openChat(looseWaiting[0].threadId) : actions.openPlace(null, null))}
+                    detail={<PlaceDetail waiting={looseWaiting} at={lastActive(loose)} />}
                   />
-                  <PlaceExtras waiting={looseWaiting} />
                 </div>
               )}
             </div>
@@ -301,8 +303,10 @@ const ProjectGroup = memo(function ProjectGroup({
         selected={(place && shownHere) || newWorktree}
         label={project.name}
         dragProps={sortable.dragProps}
-        onClick={() => (place ? actions.openPlace(project.id, null) : toggle(project.id))}
+        onClick={() => (!place ? toggle(project.id) : folderlessWaiting[0] ? actions.openChat(folderlessWaiting[0].threadId) : actions.openPlace(project.id, null))}
         indicators={activity && <ActivityDot {...activity} />}
+        // Without a folder, the project is the place its chats wait in.
+        detail={place ? <PlaceDetail waiting={folderlessWaiting} at={lastActive(folderless)} /> : undefined}
         menu={menu}
         rename={
           renaming === `project:${project.id}`
@@ -327,8 +331,6 @@ const ProjectGroup = memo(function ProjectGroup({
           </>
         }
       />
-      {/* Without a folder, the project is the place its chats wait in. */}
-      {place && <PlaceExtras waiting={folderlessWaiting} />}
       {!place && !collapsed && folderless.length > 0 && (
         <>
           <Row
@@ -336,9 +338,9 @@ const ProjectGroup = memo(function ProjectGroup({
             icon={<span className="row-dot">{folderlessActivity && <ActivityDot {...folderlessActivity} />}</span>}
             label="No folder"
             selected={shownHere}
-            onClick={() => actions.openPlace(project.id, null)}
+            onClick={() => (folderlessWaiting[0] ? actions.openChat(folderlessWaiting[0].threadId) : actions.openPlace(project.id, null))}
+            detail={<PlaceDetail waiting={folderlessWaiting} at={lastActive(folderless)} />}
           />
-          <PlaceExtras depth={1} waiting={folderlessWaiting} />
         </>
       )}
       {!place && !collapsed && (
@@ -404,7 +406,16 @@ const WorktreeRow = memo(function WorktreeRow({
         label={worktree.label}
         selected={selected}
         dragProps={sortable.dragProps}
-        onClick={() => actions.openPlace(project.id, worktree.path)}
+        // Straight to a chat that waits on the user, if one does.
+        onClick={() => (waiting[0] ? actions.openChat(waiting[0].threadId) : actions.openPlace(project.id, worktree.path))}
+        detail={
+          <PlaceDetail
+            waiting={waiting}
+            at={Math.max(status?.activeAt ?? 0, lastActive(chats))}
+            prs={status?.prs}
+            onOpenPr={(url) => actions.openPr(project.id, worktree.path, url)}
+          />
+        }
         // One or the other: uncommitted lines, else what its pull request needs next. Icons only: clicking one is clicking the row.
         end={
           <>
@@ -426,35 +437,32 @@ const WorktreeRow = memo(function WorktreeRow({
         }
         buttons={<MoreMenu entries={menu} />}
       />
-      <PlaceExtras
-        depth={1}
-        waiting={waiting}
-        prs={status?.prs}
-        onOpenPr={(url) => actions.openPr(project.id, worktree.path, url)}
-      />
     </div>
   );
 });
 
-interface PlaceExtrasProps {
-  /** Lined up with its row's label: 1 under a worktree's (or No folder), 0 under a heading's. */
-  depth?: 0 | 1;
+/** When a place's chats last changed, in ms; 0 with none. Closed ones don't count. */
+const lastActive = (chats: Thread[]) => chats.reduce((latest, t) => (t.archivedAt ? latest : Math.max(latest, t.updatedAt)), 0);
+
+interface PlaceDetailProps {
   waiting: Waiting[];
+  /** When it last saw work, in ms; 0 for never. */
+  at: number;
   /** Its branch's pull requests since the worktree was made, newest first. */
   prs?: PullRequestSummary[];
   onOpenPr?(url: string): void;
 }
 
 /**
- * A line under a place's row, when there's something to show: what its chats wait on the user
- * for (orange; clicking goes to the first), and its pull requests (clicking lists them).
+ * A place's second line, in its row so it's selected and clicked with it: what its chats wait on
+ * the user for (orange), else how long ago it last saw work, so every place's row is the same
+ * height; and at the right, its branch's pull requests (clicking lists them).
  */
-function PlaceExtras({ depth = 0, waiting, prs = [], onOpenPr }: PlaceExtrasProps) {
-  const { actions } = useContext(TreeContext);
-  if (waiting.length === 0 && prs.length === 0) return null;
+function PlaceDetail({ waiting, at, prs = [], onOpenPr }: PlaceDetailProps) {
+  useMinute();
   return (
-    <div className={clsx("row-extras", `depth-${depth}`)}>
-      {waiting.length > 0 && (
+    <>
+      {waiting.length > 0 ? (
         <Tip
           side="right"
           label={
@@ -468,14 +476,16 @@ function PlaceExtras({ depth = 0, waiting, prs = [], onOpenPr }: PlaceExtrasProp
             </div>
           }
         >
-          <button type="button" className="row-extra waiting" onClick={() => actions.openChat(waiting[0].threadId)}>
-            <span className="label">{waiting[0].what}</span>
+          <span className="row-extra waiting">
+            <span className="row-extra-what">{waiting[0].what}</span>
             {waiting.length > 1 && <span className="row-extra-count">· {waiting.length}</span>}
-          </button>
+          </span>
         </Tip>
+      ) : (
+        <span className="row-ago">{at > 0 ? ago(at, true) : ""}</span>
       )}
       {prs.length > 0 && onOpenPr && <PullRequestMenu prs={prs} onOpen={onOpenPr} />}
-    </div>
+    </>
   );
 }
 
@@ -522,6 +532,8 @@ interface RowProps {
   indicators?: ReactNode;
   /** Always shown at the right end, just left of the hover buttons. */
   end?: ReactNode;
+  /** A second line, under its name: a place's (what waits on the user, or how long ago it saw work). */
+  detail?: ReactNode;
   /** Shown on hover, in a box at the right edge that keeps its space while hidden, so nothing moves. */
   buttons?: ReactNode;
   /** The right-click menu. */
@@ -534,7 +546,7 @@ function Row({ menu, ...props }: RowProps) {
   return menu ? <RightClickMenu entries={menu}>{rowContent(props)}</RightClickMenu> : rowContent(props);
 }
 
-function rowContent({ depth = 0, icon, label, heading, expanded, selected, onClick, dragProps, indicators, end, buttons, rename }: RowProps) {
+function rowContent({ depth = 0, icon, label, heading, expanded, selected, onClick, dragProps, indicators, end, buttons, rename, detail }: RowProps) {
   if (rename) {
     return (
       <div className={clsx("row", `depth-${depth}`)}>
@@ -553,7 +565,7 @@ function rowContent({ depth = 0, icon, label, heading, expanded, selected, onCli
   }
   return (
     <div
-      className={clsx("row", `depth-${depth}`, selected && "selected")}
+      className={clsx("row", `depth-${depth}`, selected && "selected", detail !== undefined && "has-detail")}
       // Anywhere on the row, its line counts and what's next included, counts as clicking it; its buttons do their own thing.
       // So do its ⋯ menu's entries: React passes their clicks up to the row though the menu isn't in it.
       onClick={(e) => {
@@ -568,6 +580,7 @@ function rowContent({ depth = 0, icon, label, heading, expanded, selected, onCli
       </button>
       {end}
       {buttons && <span className="row-buttons">{buttons}</span>}
+      {detail !== undefined && <div className="row-detail">{detail}</div>}
     </div>
   );
 }

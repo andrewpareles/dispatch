@@ -178,6 +178,38 @@ button {
   background: var(--selected);
 }
 
+/* A place's row: its name, and under it, in the row, what waits on the user or how long ago it saw work. */
+.row.has-detail {
+  flex-wrap: wrap;
+  height: auto;
+  padding-bottom: 4px;
+}
+
+.row.has-detail > .row-main {
+  height: 28px;
+}
+
+.row-detail {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 16px;
+  margin-top: -4px;
+  /* Lined up with the name: past a worktree's dot, or a heading's padding. */
+  padding: 0 6px 0 28px;
+  font-size: 11.5px;
+}
+
+.row.depth-0 > .row-detail {
+  padding-left: 8px;
+}
+
+.row-ago {
+  color: var(--faint);
+}
+
 .row-main {
   display: flex;
   flex: 1;
@@ -395,40 +427,12 @@ button {
   color: var(--pr-merged);
 }
 
-/*
- * Under a place's row, when its chats wait on the user (orange) or its branch has pull requests
- * (the merge icon): lined up with the row's label, each gray when hovered.
- */
-.row-extras {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  height: 22px;
-  margin-bottom: 2px;
-  padding-left: 4px;
-}
-
-.row-extras.depth-1 {
-  padding-left: 24px;
-}
-
+/* In a place's second line: what its chats wait on the user for (orange); its branch's pull requests, at the right. */
 .row-extra {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  height: 20px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  font-size: 11.5px;
-}
-
-.row-extra:hover,
-.row-extra[aria-expanded="true"] {
-  background: var(--selected);
 }
 
 .row-extra.waiting {
@@ -436,9 +440,30 @@ button {
   color: var(--busy);
 }
 
+.row-extra-what {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The one that's a button: clicking it lists the pull requests. */
 .row-extra.prs {
   flex: none;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
   color: var(--pr-open);
+}
+
+.row-extra.prs:hover,
+.row-extra.prs[aria-expanded="true"] {
+  background: var(--selected);
 }
 
 .row-extra-count {

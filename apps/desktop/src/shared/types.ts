@@ -28,6 +28,8 @@ export interface WorktreeStatus {
   pr?: { number: number; url: string };
   /** Pull requests from its branch since the worktree was made, newest first. */
   prs: PullRequestSummary[];
+  /** When it last saw work, in ms: its latest commit, or when it was made if that's later. */
+  activeAt: number;
 }
 
 export type PullRequestState = "OPEN" | "CLOSED" | "MERGED";
