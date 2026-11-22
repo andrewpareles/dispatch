@@ -38,18 +38,25 @@ const transport: ChatTransport<UIMessage> = {
 
 const chats = new Map<string, Chat<UIMessage>>();
 
+const uiMessages = (thread: Thread): UIMessage[] =>
+  thread.messages.map((m) => ({ id: m.id, role: m.role, parts: m.parts ?? [{ type: "text", text: m.text }] }));
+
 /** One Chat per thread for the session, so a reply keeps streaming while another chat is open. */
 export function chatFor(thread: Thread): Chat<UIMessage> {
   let chat = chats.get(thread.id);
   if (!chat) {
-    chat = new Chat<UIMessage>({
-      id: thread.id,
-      transport,
-      messages: thread.messages.map((m) => ({ id: m.id, role: m.role, parts: m.parts ?? [{ type: "text", text: m.text }] })),
-    });
+    chat = new Chat<UIMessage>({ id: thread.id, transport, messages: uiMessages(thread) });
     chats.set(thread.id, chat);
   }
   return chat;
+}
+
+/** Replies in the chat as saved, whose last message the main process added, unless a reply's already going. */
+export function replyAsSaved(thread: Thread): void {
+  const chat = chatFor(thread);
+  if (chat.status === "submitted" || chat.status === "streaming") return;
+  chat.messages = uiMessages(thread);
+  void chat.regenerate();
 }
 
 export function messageText(message: UIMessage): string {

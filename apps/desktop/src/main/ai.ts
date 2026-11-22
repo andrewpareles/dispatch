@@ -1,16 +1,18 @@
 import { BrowserWindow, ipcMain, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { LanguageModel, UIMessage, UIMessageChunk } from "ai";
-import type { AiSettings, ModelOption, Provider, Thread } from "../shared/types";
+import type { LanguageModel, UIMessage, UIMessageChunk, wrapLanguageModel } from "ai";
+import type { AiSettings, Effort, ModelOption, Provider, Thread } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
 import { createTools, systemPrompt, type NativeTools, type ToolContext } from "./agent";
 import { WAIT_TOOL } from "./agent/user";
 import { EnvVars } from "./envVars";
 import { instructionsIn, instructionsPrompt } from "./instructions";
+import { isTaskBranch, taskBranches } from "./branches";
 import { notifyWaiting } from "./notify";
 import { serialized } from "./layout";
 import { allowWaiting, answerRequest, ask, requestApproval } from "./requests";
+import { worktreeChanged } from "./status";
 import { fakeEncryptor, safeStorageEncryptor, Secrets } from "./secrets";
 import { readJson, writeJson, type Store } from "./store";
 
@@ -18,19 +20,25 @@ import { readJson, writeJson, type Store } from "./store";
 // prompt), and replies come from the AI SDK's mock model instead of a provider.
 const mockAi = process.argv.includes("--mock-ai");
 
+const LOW_TO_MAX: Effort[] = ["low", "medium", "high", "xhigh", "max"];
+
 /**
  * The first one whose provider has a key is the default: Opus 5.5, Anthropic's recommended
  * model (Fable 5.1 is stronger but costs 2.5x as much), or the first OpenAI model.
+ *
+ * Their efforts, from their providers' docs: these Claude models think from low to max, Opus 5.5
+ * and Haiku 5.5 at medium unless told otherwise, Sonnet 5.5 and Fable 5.1 at high. The GPT-6
+ * models think at medium unless told otherwise; Terra and Luna can also not reason at all.
  */
 const MODELS: ModelOption[] = [
-  { id: "claude-opus-5-5", provider: "anthropic", label: "Claude Opus 5.5" },
-  { id: "claude-fable-5-1", provider: "anthropic", label: "Claude Fable 5.1" },
-  { id: "claude-sonnet-5-5", provider: "anthropic", label: "Claude Sonnet 5.5" },
-  { id: "claude-haiku-5-5", provider: "anthropic", label: "Claude Haiku 5.5" },
-  { id: "gpt-6-astra", provider: "openai", label: "GPT-6 Astra" },
-  { id: "gpt-6.1-sol", provider: "openai", label: "GPT-6.1 Sol" },
-  { id: "gpt-6.1-terra", provider: "openai", label: "GPT-6.1 Terra" },
-  { id: "gpt-6-luna", provider: "openai", label: "GPT-6 Luna" },
+  { id: "claude-opus-5-5", provider: "anthropic", label: "Claude Opus 5.5", efforts: LOW_TO_MAX, defaultEffort: "medium" },
+  { id: "claude-fable-5-1", provider: "anthropic", label: "Claude Fable 5.1", efforts: LOW_TO_MAX, defaultEffort: "high" },
+  { id: "claude-sonnet-5-5", provider: "anthropic", label: "Claude Sonnet 5.5", efforts: LOW_TO_MAX, defaultEffort: "high" },
+  { id: "claude-haiku-5-5", provider: "anthropic", label: "Claude Haiku 5.5", efforts: LOW_TO_MAX, defaultEffort: "medium" },
+  { id: "gpt-6-astra", provider: "openai", label: "GPT-6 Astra", efforts: LOW_TO_MAX, defaultEffort: "medium" },
+  { id: "gpt-6.1-sol", provider: "openai", label: "GPT-6.1 Sol", efforts: LOW_TO_MAX, defaultEffort: "medium" },
+  { id: "gpt-6.1-terra", provider: "openai", label: "GPT-6.1 Terra", efforts: ["none", ...LOW_TO_MAX], defaultEffort: "medium" },
+  { id: "gpt-6-luna", provider: "openai", label: "GPT-6 Luna", efforts: ["none", ...LOW_TO_MAX], defaultEffort: "medium" },
 ];
 
 const PROVIDER_NAMES: Record<Provider, string> = { anthropic: "Anthropic", openai: "OpenAI" };
@@ -42,10 +50,17 @@ const MAX_STEPS = 50;
 const replies = new Map<string, AbortController>();
 /** Those that are streaming. */
 const streaming = new Set<string>();
+/** Chats whose last reply couldn't start, or ended in an error with nothing saved. */
+const failed = new Set<string>();
 
 /** Chats with a reply in progress. */
 export function replyingThreads(): string[] {
   return [...streaming];
+}
+
+/** Whether the chat's last reply failed: it still ends with the user's message, and nothing's replying to it. */
+export function replyFailed(threadId: string): boolean {
+  return failed.has(threadId);
 }
 
 export function isModel(id: unknown): id is string {
@@ -55,6 +70,8 @@ export function isModel(id: unknown): id is string {
 interface SavedSettings {
   model?: string;
   autoApprove?: boolean;
+  /** The effort picked for each model, by its ID. */
+  efforts?: Record<string, Effort>;
 }
 
 /**
@@ -68,7 +85,12 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   const settingsFile = path.join(store.dir, "chat-settings.json");
 
   const saved = async (): Promise<SavedSettings> => (await readJson<SavedSettings>(settingsFile)) ?? {};
-  const save = (change: SavedSettings) => serialized(async () => writeJson(settingsFile, { ...(await saved()), ...change }));
+  /** Saves a change, or one made from the settings as they are when it's saved. */
+  const save = (change: SavedSettings | ((current: SavedSettings) => SavedSettings)) =>
+    serialized(async () => {
+      const current = await saved();
+      await writeJson(settingsFile, { ...current, ...(typeof change === "function" ? change(current) : change) });
+    });
 
   // Checked by each tool call as it's made, not once per reply, so a change applies to replies
   // in progress. An unreadable file means asking.
@@ -77,8 +99,10 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   async function settings(): Promise<AiSettings> {
     const keys = await secrets.hints();
     const models = MODELS.filter((m) => keys[m.provider]);
-    const { model } = await saved();
-    return { keys, models, model: (models.find((m) => m.id === model) ?? models[0])?.id ?? null, autoApprove };
+    const { model, efforts = {} } = await saved();
+    // Only efforts their models still take.
+    const picked = Object.fromEntries(Object.entries(efforts).filter(([id, effort]) => MODELS.find((m) => m.id === id)?.efforts.includes(effort)));
+    return { keys, models, model: (models.find((m) => m.id === model) ?? models[0])?.id ?? null, autoApprove, efforts: picked };
   }
 
   ipcMain.handle("ai:settings", () => settings());
@@ -98,6 +122,13 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   ipcMain.handle("ai:set-model", async (_event, model: unknown) => {
     if (!isModel(model)) throw new Error("Unknown model.");
     await save({ model });
+    return settings();
+  });
+
+  ipcMain.handle("ai:set-effort", async (_event, model: unknown, effort: unknown) => {
+    const option = MODELS.find((m) => m.id === model);
+    if (!option || !option.efforts.includes(effort as Effort)) throw new Error("Unknown effort.");
+    await save((current) => ({ efforts: { ...current.efforts, [option.id]: effort as Effort } }));
     return settings();
   });
 
@@ -123,11 +154,12 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     if (replies.has(id)) throw new Error("Already replying.");
     const controller = new AbortController();
     replies.set(id, controller);
+    failed.delete(id);
     try {
       const thread = await store.thread(id);
       if (!thread) throw new Error("Chat not found.");
       if (thread.messages.at(-1)?.role !== "user") throw new Error("There's no message to reply to.");
-      const { model: defaultModel, models } = await settings();
+      const { model: defaultModel, models, efforts } = await settings();
       // The chat's own model, unless its provider's key has been cleared since.
       const modelId = models.some((m) => m.id === thread.model) ? thread.model : defaultModel;
       const option = MODELS.find((m) => m.id === modelId);
@@ -143,7 +175,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         cwd: thread.worktreePath,
         worktreeLabel: thread.worktreeLabel,
         window,
-        model: await languageModel(option, apiKey),
+        model: await languageModel(option, apiKey, efforts[option.id] ?? null),
         signal: controller.signal,
         approve: (toolCallId, tool, summary) => {
           if (autoApprove) return Promise.resolve(true);
@@ -158,6 +190,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         notify,
         // Read for each reply, so a change to them applies from the next one.
         instructions: thread.worktreePath ? instructionsPrompt(await instructionsIn(thread.worktreePath)) : null,
+        branches: await taskOf(thread, option.id, window),
         env: projectId
           ? {
               names: () => envVars.names(projectId),
@@ -175,9 +208,18 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       });
     } catch (err) {
       replies.delete(id);
+      failed.add(id);
       throw err;
     }
   });
+
+  /** A task's chat's branches: a chat in a project's worktree that isn't itself a task's branch. */
+  async function taskOf(thread: Thread, model: string, window: BrowserWindow | null) {
+    if (!thread.projectId || !thread.worktreePath || (await isTaskBranch(store, thread.worktreePath))) return null;
+    const repo = (await store.projects()).find((p) => p.id === thread.projectId)?.path;
+    if (!repo) return null;
+    return taskBranches({ store, repo, task: thread.worktreePath, projectId: thread.projectId, model, window, replying: replyingThreads, failed: replyFailed, onChange });
+  }
 
   ipcMain.handle("ai:stop", (_event, threadId: unknown) => {
     replies.get(String(threadId))?.abort();
@@ -203,6 +245,10 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         tools,
         // A reply ends once it has said it waits on the user.
         stopWhen: [stepCountIs(MAX_STEPS), ({ steps }) => !!steps.at(-1)?.toolResults.some((result) => result.toolName === WAIT_TOOL)],
+        // Its tools may have changed files: the sidebar's counts and the Changes tab catch up now.
+        onStepFinish: ({ toolCalls }) => {
+          if (ctx.cwd && toolCalls.length > 0) worktreeChanged(ctx.cwd);
+        },
         abortSignal: ctx.signal,
         // Claude models other than Haiku hand turns their safety classifiers decline to a fallback model.
         providerOptions:
@@ -217,12 +263,15 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         sendReasoning: false,
         onError: errorText,
         onEnd: async ({ responseMessage, finishReason }) => {
-          if (!(await saveReply(thread.id, responseMessage))) declined = finishReason === "content-filter";
+          if (await saveReply(thread.id, responseMessage)) return;
+          failed.add(thread.id);
+          declined = finishReason === "content-filter";
         },
       });
       for await (const chunk of chunks) send(chunk);
       if (declined) send({ type: "error", errorText: "The model declined to answer." });
     } catch (err) {
+      failed.add(thread.id);
       send({ type: "error", errorText: errorText(err) });
     } finally {
       send(null);
@@ -285,14 +334,22 @@ async function nativeTools(option: ModelOption): Promise<NativeTools> {
   return { webSearch: mockAi ? undefined : openai.tools.webSearch({}) };
 }
 
-async function languageModel(option: ModelOption, apiKey: string): Promise<LanguageModel> {
-  if (mockAi) return mockModel(option);
-  if (option.provider === "anthropic") {
-    const { createAnthropic } = await import("@ai-sdk/anthropic");
-    return createAnthropic({ apiKey })(option.id);
-  }
-  const { createOpenAI } = await import("@ai-sdk/openai");
-  return createOpenAI({ apiKey })(option.id);
+type ProviderModel = Parameters<typeof wrapLanguageModel>[0]["model"];
+
+/**
+ * The model, sending the effort picked for it with each call, its subagents' included; with none
+ * picked, its provider's default for it applies.
+ */
+async function languageModel(option: ModelOption, apiKey: string, effort: Effort | null): Promise<LanguageModel> {
+  const model: ProviderModel = mockAi
+    ? await mockModel(option)
+    : option.provider === "anthropic"
+      ? (await import("@ai-sdk/anthropic")).createAnthropic({ apiKey })(option.id)
+      : (await import("@ai-sdk/openai")).createOpenAI({ apiKey })(option.id);
+  if (!effort) return model;
+  const { defaultSettingsMiddleware, wrapLanguageModel } = await import("ai");
+  const sent: Record<string, string> = option.provider === "anthropic" ? { effort } : { reasoningEffort: effort };
+  return wrapLanguageModel({ model, middleware: defaultSettingsMiddleware({ settings: { providerOptions: { [option.provider]: sent } } }) });
 }
 
 /**
@@ -300,7 +357,7 @@ async function languageModel(option: ModelOption, apiKey: string): Promise<Langu
  * "/tool <name> <json>" calls that tool and then reports its result, so checks can drive every tool.
  * Several "/tool" lines call each in turn.
  */
-async function mockModel(option: ModelOption): Promise<LanguageModel> {
+async function mockModel(option: ModelOption): Promise<ProviderModel> {
   const [{ simulateReadableStream }, { MockLanguageModelV4 }] = await Promise.all([import("ai"), import("ai/test")]);
   const usage = {
     inputTokens: { total: 0, noCache: 0, cacheRead: undefined, cacheWrite: undefined },
@@ -315,7 +372,7 @@ async function mockModel(option: ModelOption): Promise<LanguageModel> {
   return new MockLanguageModelV4({
     provider: option.provider,
     modelId: option.id,
-    doStream: async ({ prompt }) => {
+    doStream: async ({ prompt, providerOptions }) => {
       // This turn: the user's message, then each tool call so far and its result.
       const turn = prompt.slice(prompt.map((m) => m.role).lastIndexOf("user"));
       const [message] = turn;
@@ -325,6 +382,10 @@ async function mockModel(option: ModelOption): Promise<LanguageModel> {
       if (asked.trim() === "/system") {
         const system = prompt.flatMap((m) => (m.role === "system" ? [m.content] : [])).join("\n");
         return { stream: simulateReadableStream({ initialDelayInMs: 100, chunkDelayInMs: 1, chunks: [...words(system), finish("stop")] }) };
+      }
+      // "/options": the provider options the call was made with (the effort picked, say), for checks of what's sent.
+      if (asked.trim() === "/options") {
+        return { stream: simulateReadableStream({ initialDelayInMs: 100, chunkDelayInMs: 1, chunks: [...words(JSON.stringify(providerOptions ?? {})), finish("stop")] }) };
       }
       const calls = asked.trim().split(/\n(?=\/tool\s)/).map((line) => /^\/tool\s+(\w+)\s*([\s\S]*)$/.exec(line));
       const call = calls[0] && calls[turn.filter((m) => m.role === "tool").length];

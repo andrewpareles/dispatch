@@ -1,0 +1,896 @@
+// Drives the built desktop app (hidden) against scratch repos and a scratch data dir: the
+// sidebar's layout and its right-click menus, and each worktree's chats as
+// tabs. Usage: node e2e/sidebar.js [shots-prefix]
+const { _electron: electron } = require("playwright-core");
+const { execFileSync } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const APP = path.join(__dirname, "..");
+const PREFIX = process.argv[2];
+const ELECTRON = require("electron");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const WORK = path.join(TMP, "sidebar");
+const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin");
+const OUT = path.join(TMP, "shots");
+
+let failures = 0;
+function check(ok, what, got) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got)}`}`);
+  if (!ok) failures++;
+}
+
+const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: gitEnv }).trim();
+function commit(cwd, file) {
+  fs.writeFileSync(path.join(cwd, file), `${file}\n`);
+  git(cwd, "add", file);
+  git(cwd, "commit", "-qm", `add ${file}`);
+}
+function repo(name) {
+  const dir = path.join(WORK, name);
+  fs.mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-qb", "main");
+  commit(dir, "README.md");
+  return dir;
+}
+function worktree(repoDir, name, branch) {
+  const dir = path.join(WORK, name);
+  git(repoDir, "worktree", "add", "-q", "-b", branch, dir);
+  return dir;
+}
+const worktreeBranches = (dir) =>
+  git(dir, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("branch ")).map((l) => l.slice("branch refs/heads/".length));
+
+// ---- scratch repos
+fs.rmSync(WORK, { recursive: true, force: true });
+fs.mkdirSync(BIN, { recursive: true });
+fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 }); // no PRs, nothing reaches GitHub
+
+const shop = repo("shop"); // two unmerged branches, one merged into main
+const login = worktree(shop, "shop-login", "login-feature");
+commit(login, "login.txt");
+const db = worktree(shop, "shop-db", "db-refactor");
+commit(db, "db.txt");
+const DOCS = "docs-update-for-the-new-checkout-and-login-flow"; // long enough to be cut off
+const docs = worktree(shop, "shop-docs", DOCS);
+commit(docs, "docs.txt");
+git(shop, "merge", "-q", "--ff-only", DOCS);
+fs.writeFileSync(path.join(docs, "notes.txt"), "a\nb\nc\n"); // 3 untracked lines
+fs.writeFileSync(path.join(docs, "docs.txt"), "rewritten\n"); // and a changed one
+
+// The store's chats, in a worktree with nothing of its own yet.
+const front = worktree(shop, "shop-front", "storefront");
+
+const blog = repo("blog"); // one other branch is merged, another has nothing of its own
+const blogDone = worktree(blog, "blog-done", "done-work");
+commit(blogDone, "done.txt");
+git(blog, "merge", "-q", "--ff-only", "done-work");
+const blogPosts = worktree(blog, "blog-posts", "posts");
+
+// For a new project's folder: a repository, and a folder that isn't one.
+const newProj = repo("newproj");
+const plain = path.join(WORK, "plain");
+fs.mkdirSync(plain, { recursive: true });
+
+// ---- scratch data dir
+fs.mkdirSync(path.join(DATA, "threads"), { recursive: true });
+fs.writeFileSync(
+  path.join(DATA, "projects.json"),
+  JSON.stringify([
+    { id: "p-shop", name: "shop", path: shop }, // added first, so first in the sidebar: new projects go under
+    { id: "p-blog", name: "blog", path: blog },
+  ]),
+);
+// A key for the mock model (--mock-ai stores keys unencrypted), so chats get replies.
+fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
+const ids = {};
+function thread(worktreePath, worktreeLabel, title, createdAt, extra = {}) {
+  const id = randomUUID();
+  ids[title] = id;
+  const messages = [{ id: randomUUID(), role: "user", text: title, createdAt }];
+  const t = { id, projectId: "p-shop", worktreePath, worktreeLabel, title, createdAt, updatedAt: createdAt, messages, ...extra };
+  fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify(t));
+}
+thread(login, "login-feature", "Add login", 1000);
+thread(login, "login-feature", "Fix login bug", 2000);
+thread(login, "login-feature", "Old idea", 1500, { archivedAt: 3000 });
+thread(db, "db-refactor", "Refactor the DB", 1200);
+thread(front, "storefront", "Plan the shop", 900);
+thread(front, "storefront", "Pick a theme", 910);
+thread(front, "storefront", "Set up payments", 920);
+thread(docs, DOCS, "Write docs", 800);
+thread(blogPosts, "posts", "Blog chat", 950, { projectId: "p-blog" });
+const threadFile = (title) => path.join(DATA, "threads", `${ids[title]}.json`);
+const savedThreads = () =>
+  fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
+
+// Worktrees in sidebar order (main, then by name); chats in the order they started; closed ones left out.
+
+(async () => {
+  const app = await electron.launch({
+    executablePath: ELECTRON,
+    args: [APP, "--hidden", "--mock-ai"],
+    env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA },
+    timeout: 30000,
+  });
+  const errors = [];
+  app.process().stderr.on("data", (d) => errors.push(`[main] ${d}`));
+  const page = await app.firstWindow();
+  page.on("console", (m) => ["error", "warning"].includes(m.type()) && errors.push(`[${m.type()}] ${m.text()}`));
+  page.on("pageerror", (e) => errors.push(`[exception] ${e.message}`));
+  await page.waitForSelector(".sidebar");
+
+  const exact = (text) => new RegExp(`^${text}$`);
+  /** The open menu's entries, each with its key after it ("Rename R"). */
+  const menuEntries = () =>
+    page.getByRole("menuitem").evaluateAll((items) =>
+      items.map((item) => {
+        const key = item.querySelector("kbd")?.textContent;
+        const label = [...item.childNodes].filter((n) => n.nodeName !== "KBD").map((n) => n.textContent).join("");
+        return key ? `${label} ${key}` : label;
+      }),
+    );
+  /** Archive, from the row's ⋯ menu. */
+  const archive = async (row) => {
+    await row.hover();
+    await row.getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+  };
+  const projectRow = (name) => page.locator(".row.depth-0", { has: page.locator(".label", { hasText: exact(name) }) });
+  const worktreeRow = (label) => page.locator(".row.depth-1", { has: page.locator(".label", { hasText: label }) });
+  const tab = (title) => page.locator(".chat-tab", { has: page.locator(".label", { hasText: exact(title) }) });
+  /** Waits up to 3s for something the main process saves. */
+  const savedSoon = async (test) => {
+    for (let i = 0; i < 30; i++) {
+      if (test()) return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  /** The tabs over the chat, the shown one starred. */
+  const tabs = () =>
+    page.evaluate(() => [...document.querySelectorAll(".chat-tab")].map((t) => `${t.querySelector(".label")?.textContent ?? t.querySelector("input")?.value}${t.classList.contains("selected") ? " *" : ""}`));
+  const box = (loc) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; });
+  const visibility = (loc) => loc.evaluate((el) => getComputedStyle(el).visibility);
+  const shot = async (name, rect) => {
+    if (!PREFIX) return;
+    const png = await app.evaluate(async ({ BrowserWindow }, rect) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(rect)).toPNG().toString("base64"), rect);
+    fs.mkdirSync(OUT, { recursive: true });
+    fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}`), Buffer.from(png, "base64"));
+  };
+  const shopRow = projectRow("shop");
+  const blogRow = projectRow("blog");
+  const longRow = worktreeRow(/^docs-update-for/);
+
+  // ---- status: what a worktree's pull request needs next, on worktree rows only; nothing once merged
+  await worktreeRow(/^login-feature$/).locator(".pr-action").waitFor({ timeout: 15000 });
+  const next = await worktreeRow(/^login-feature$/)
+    .locator(".pr-action")
+    .evaluate((el) => ({ kind: el.dataset.kind, icon: el.querySelector("svg").getAttribute("class"), color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, label: el.getAttribute("aria-label") }));
+  check(
+    next.kind === "create" && next.icon.includes("lucide-git-pull-request-arrow") && next.color === "rgb(26, 127, 55)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Create PR",
+    "a branch not yet merged shows what's next, Create PR: its icon, in green, on no background",
+    next,
+  );
+  check((await worktreeRow(/^done-work$/).locator(".pr-action, .line-counts").count()) === 0, "a merged one shows nothing");
+  await page.mouse.move(700, 400);
+  await shot("preview-sidebar.png", { x: 0, y: 40, width: 290, height: 470 });
+  await longRow.locator(".line-counts").waitFor();
+  check(
+    (await longRow.locator(".line-counts").textContent()) === "+4−1" && (await longRow.locator(".pr-action").count()) === 0,
+    "a worktree with uncommitted lines shows only those, not what its pull request needs",
+    await longRow.locator(".line-counts").textContent(),
+  );
+  check((await worktreeRow(/^login-feature$/).locator(".line-counts").count()) === 0, "one without shows only what's next");
+  check((await page.locator(".row.depth-0 :is(.line-counts, .pr-action)").count()) === 0, "project rows show neither");
+
+  // ---- flat tree of worktrees: no indent per level; projects are small headings with the caret after the name
+  const left = async (loc) => Math.round((await box(loc)).left);
+  const edges = [await left(shopRow.locator(".label")), await left(worktreeRow(/^db-refactor$/).locator(".row-dot"))];
+  check(edges[0] === edges[1], "project names and the space for worktrees' dots start at the same edge", edges);
+  check((await page.locator(".tree .row.depth-1 .row-main > svg").count()) === 0, "worktrees have no icon: that space is for their dot");
+  check(
+    JSON.stringify(await page.locator(".tree .row.depth-1 .label").allTextContents()) ===
+      JSON.stringify(["db-refactor", DOCS, "login-feature", "storefront", "done-work", "posts"]),
+    "only worktrees are listed, not each repository's own checkout (main)",
+    await page.locator(".tree .row.depth-1 .label").allTextContents(),
+  );
+  check(
+    (await page.locator(".tree .row .label", { hasText: /Refactor the DB|Plan the shop|Add login/ }).count()) === 0 && (await page.locator(".tree .row:not(.depth-0, .depth-1)").count()) === 0,
+    "the sidebar lists projects and worktrees, not chats",
+    await page.locator(".tree .row .label").allTextContents(),
+  );
+  const heading = await shopRow.locator(".label").evaluate((el) => ({
+    size: getComputedStyle(el).fontSize,
+    weight: getComputedStyle(el).fontWeight,
+    caretAfter: el.nextElementSibling?.classList.contains("caret") ?? false,
+  }));
+  check(heading.size === "12px" && heading.weight === "500" && heading.caretAfter, "project names are small, with the caret after them", heading);
+  await worktreeRow(/^login-feature$/).hover();
+  await page.waitForTimeout(200);
+  await shot("sidebar.png", { x: 0, y: 40, width: 290, height: 470 });
+
+  // ---- line counts sit at the right, just left of the hover buttons; the merge state in the same place
+  const rows = { project: shopRow, worktree: worktreeRow(/^db-refactor$/), long: longRow };
+  check(await longRow.locator(".label").evaluate((el) => el.scrollWidth > el.clientWidth), "a long worktree name is cut off with an ellipsis");
+  const counts = await box(longRow.locator(".line-counts"));
+  const buttonsLeft = (await box(longRow.locator(".row-buttons"))).left;
+  check(buttonsLeft - counts.right >= 0 && buttonsLeft - counts.right <= 4, "line counts sit at the right end, just left of the hover buttons", { counts, buttonsLeft });
+  const merge = await box(rows.worktree.locator(".pr-action"));
+  const afterName = await rows.worktree.locator(".row-main .pr-action").count();
+  check(afterName === 0 && Math.abs(merge.right - counts.right) <= 1, "what's next sits where line counts do, at the right end", { merge, counts, afterName });
+  const lastRight = {};
+  for (const [name, row] of Object.entries(rows)) {
+    lastRight[name] = Math.round((await box(row.locator(".row-buttons > button").last())).right);
+  }
+  const rowRight = Math.round((await box(shopRow)).right);
+  check(new Set(Object.values(lastRight)).size === 1 && rowRight - lastRight.project <= 4, "the hover buttons line up at the right edge on every row", { lastRight, rowRight });
+  check((await page.locator('[aria-label$="purple dot"], .dot').count()) === 0, "no purple dots or their buttons anywhere");
+  await page.mouse.move(700, 400); // off the sidebar
+  check((await visibility(longRow.locator(".row-buttons"))) === "hidden", "hover buttons are hidden until hover");
+  const before = await box(longRow.locator(".line-counts"));
+  await longRow.locator(".label").hover();
+  check((await visibility(longRow.locator(".row-buttons"))) === "visible", "and show on hover");
+  const after = await box(longRow.locator(".line-counts"));
+  check(before.left === after.left && before.top === after.top, "nothing moves when they show", { before, after });
+  // A row with the focus still hides its + once the pointer leaves.
+  const clicked = worktreeRow(/^db-refactor$/);
+  await clicked.locator(".row-main").click();
+  await clicked.locator(".row-main").focus();
+  await page.mouse.move(700, 400);
+  check(
+    (await clicked.locator(".row-main").evaluate((el) => el === document.activeElement)) &&
+      (await visibility(clicked.locator(".row-buttons"))) === "hidden",
+    "a clicked row's buttons hide once the pointer leaves",
+  );
+  check(
+    (await page.locator(".row.depth-1.selected .label").textContent()) === "db-refactor" && JSON.stringify(await tabs()) === JSON.stringify(["Refactor the DB *"]),
+    "clicking a worktree selects it and shows its chats as tabs",
+    await tabs(),
+  );
+
+  // ---- a row's line counts and what's next are icons, not buttons: clicking one is clicking the row
+  const indicatorTags = await page.evaluate(() => [...document.querySelectorAll(".tree :is(.line-counts, .pr-action)")].map((el) => el.tagName));
+  check(indicatorTags.length >= 2 && indicatorTags.every((tag) => tag === "SPAN"), "a row's line counts and what's next are icons, not buttons", indicatorTags);
+  for (const indicator of [longRow.locator(".line-counts"), worktreeRow(/^login-feature$/).locator(".pr-action")]) {
+    await indicator.hover();
+    // Longer than tooltips take to show.
+    await page.waitForTimeout(700);
+    const hovered = { background: await indicator.evaluate((el) => getComputedStyle(el).backgroundColor), tooltips: await page.locator(".tooltip").count() };
+    check(hovered.background === "rgba(0, 0, 0, 0)" && hovered.tooltips === 0, "hovered, it gets no button's gray, and no tooltip: it says what it is", hovered);
+  }
+  await page.mouse.move(700, 400);
+  await longRow.locator(".line-counts").click();
+  await page.waitForFunction((label) => document.querySelector(".row.depth-1.selected .label")?.textContent === label, DOCS, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator(".row.depth-1.selected .label").textContent()) === DOCS &&
+      JSON.stringify(await tabs()) === JSON.stringify(["Write docs *"]) &&
+      (await page.locator('.side-tabs [data-side-tab="changes"]').count()) === 0,
+    "clicking a worktree's line counts opens it as clicking its row does: its chat, not its changes",
+    { selected: await page.locator(".row.depth-1.selected .label").textContent(), tabs: await tabs(), changes: await page.locator('.side-tabs [data-side-tab="changes"]').count() },
+  );
+
+  // ---- its Changes tab beside its chat: each changed file, and its lines
+  if ((await page.locator(".side").count()) === 0) await page.click('.panel-toggles button[aria-label="Side panel"]');
+  if ((await page.locator(".side-new-option").count()) === 0) await page.click('.side-tabs button[aria-label="New tab"]');
+  await page.locator(".side-new-option", { hasText: "Changes" }).click();
+  await page.locator(".side .changed-file").nth(1).waitFor({ timeout: 10000 });
+  const changesPane = () =>
+    page.evaluate(() => ({
+      tab: document.querySelector(".side-tab.selected .label")?.textContent,
+      pressed: document.querySelector('.panel-toggles button[aria-label="Side panel"]')?.getAttribute("aria-pressed"),
+      files: [...document.querySelectorAll(".changed-file-header")].map((el) => el.textContent),
+      added: [...document.querySelectorAll(".changes .diff-code-insert")].map((el) => el.textContent),
+      removed: [...document.querySelectorAll(".changes .diff-code-delete")].map((el) => el.textContent),
+    }));
+  const shown = await changesPane();
+  check(shown.tab === "Changes" && shown.pressed === "true", "a worktree's Changes tab shows beside its chat", shown);
+  check(JSON.stringify(shown.files) === JSON.stringify(["docs.txt+1−1", "notes.txt+3"]), "it lists each changed file, untracked ones included, with only the counts it has", shown.files);
+  check(shown.added.join("|") === "rewritten|a|b|c" && shown.removed.join("|") === "docs.txt", "with each file's added and removed lines", shown);
+  await shot("changes.png", { x: 0, y: 0, width: 1200, height: 520 });
+  fs.writeFileSync(path.join(docs, "notes.txt"), "a\nb\nc\nd\n");
+  const updated = await page
+    .waitForFunction(() => document.querySelectorAll(".changes .diff-code-insert").length === 5, null, { timeout: 15000 })
+    .then(() => true, () => false);
+  check(updated, "and it updates as files change");
+  // A tab's × shows while it's hovered.
+  await page.locator('.side-tabs [data-side-tab="changes"]').hover();
+  await page.click('button[aria-label="Close Changes"]');
+  await page.locator('.side-tabs [data-side-tab="new"]').hover();
+  check((await page.locator('button[aria-label="Close New tab"]').count()) === 0, "the column's last tab, a new one, has no ×");
+
+  // ---- a worktree's chats are tabs, in the order they started; it opens on its newest
+  await worktreeRow(/^storefront$/).locator(".row-main").click();
+  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Set up payments");
+  check(JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop", "Pick a theme", "Set up payments *"]), "a worktree's chats are tabs, oldest first, on its newest", await tabs());
+  await shot("tabs.png", { x: 0, y: 0, width: 1200, height: 120 });
+
+  // ---- Claude's shortcuts for chats: ⇧⌘] / ⇧⌘[ and ⌃Tab go through the tabs; ⌘N starts one
+  // Real key presses reach the app's shortcuts (before-input-event); Playwright's don't, so press
+  // them the way Electron does.
+  const shortcut = (keyCode, ...modifiers) =>
+    app.evaluate(
+      ({ BrowserWindow }, [keyCode, modifiers]) => {
+        const wc = BrowserWindow.getAllWindows()[0].webContents;
+        wc.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+        wc.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+      },
+      [keyCode, modifiers],
+    );
+  const chatOrder = ["Plan the shop", "Pick a theme", "Set up payments"];
+  /** Closes the new chats' tabs the shown place has, as their × does. */
+  const closeNewTabs = async () => {
+    const newTabs = page.locator('.chat-tab[data-tab^="new"]');
+    while ((await newTabs.count()) > 0) {
+      await newTabs.first().hover();
+      await newTabs.first().locator(".chat-tab-close").click();
+    }
+  };
+  const titleIs = (title) =>
+    page
+      .waitForFunction((t) => document.querySelector(".chat-tab.selected .label")?.textContent === t, title, { timeout: 5000 })
+      .then(() => true, () => false);
+  await tab(chatOrder[0]).locator(".chat-tab-main").click();
+  await titleIs(chatOrder[0]);
+  await shortcut("]", "meta", "shift");
+  const second = await titleIs(chatOrder[1]);
+  await shortcut("Tab", "control");
+  const third = await titleIs(chatOrder[2]);
+  await shortcut("[", "meta", "shift");
+  const backOne = await titleIs(chatOrder[1]);
+  await shortcut("Tab", "control", "shift");
+  const backTwo = await titleIs(chatOrder[0]);
+  await shortcut("[", "meta", "shift");
+  const wrapped = await titleIs(chatOrder.at(-1));
+  check(second && third && backOne && backTwo, "⇧⌘] / ⇧⌘[ and ⌃Tab / ⌃⇧Tab go through the tabs in order", chatOrder);
+  check(wrapped, "and wrap around at the ends");
+  await shortcut("N", "meta");
+  check(
+    (await titleIs("New chat")) && (await page.locator(".new-chat").count()) === 1 && JSON.stringify(await tabs()) === JSON.stringify([...chatOrder, "New chat *"]),
+    "⌘N starts a new chat, as a tab after the worktree's chats",
+    await tabs(),
+  );
+  check((await page.locator('.chat-tabs button[aria-label="New chat"]').count()) === 1, "with the new chat shown, + is still there");
+  await page.click('.chat-tabs button[aria-label="New chat"]');
+  check(JSON.stringify(await tabs()) === JSON.stringify([...chatOrder, "New chat", "New chat *"]), "+ again adds another new chat's tab, shown", await tabs());
+  check((await page.locator(".new-chat").count()) === 1, "both showing the one new-chat page");
+  await page.locator(".chat-tab.selected").hover();
+  await page.locator(".chat-tab.selected .chat-tab-close").click();
+  check(JSON.stringify(await tabs()) === JSON.stringify([...chatOrder, "New chat *"]), "closing it goes back to the other", await tabs());
+  const sendIcon = await page.evaluate(() => ({
+    send: document.querySelector('.composer button[aria-label="Send"] svg')?.getAttribute("class"),
+    enter: document.querySelectorAll(".lucide-corner-down-left").length,
+  }));
+  check(sendIcon.send?.includes("lucide-circle-arrow-up") && sendIcon.enter === 0, "Send is a circled up arrow, with no enter icons anywhere", sendIcon);
+  await shot("preview-new-chat-header.png", { x: 0, y: 0, width: 1200, height: 160 });
+  await shortcut("Tab", "control");
+  check(await titleIs(chatOrder[0]), "and ⌃Tab goes from it to the first tab");
+  check(JSON.stringify(await tabs()) === JSON.stringify([`${chatOrder[0]} *`, ...chatOrder.slice(1), "New chat"]), "the new chat's tab stays, until it's closed or sent", await tabs());
+  await closeNewTabs();
+
+  // ---- each chat has its own panes open
+  // The terminal, and the kinds of tab open beside the chat.
+  const openPanes = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("[data-pane]")]
+        .flatMap((el) => (el.dataset.pane === "side" ? [...el.querySelectorAll("[data-side-tab]")].map((t) => t.dataset.sideTab) : [el.dataset.pane]))
+        .sort(),
+    );
+  const showTab = async (title) => {
+    await tab(title).locator(".chat-tab-main").click();
+    await titleIs(title);
+  };
+  // ⌘J: the terminal's tab, beside this chat.
+  await shortcut("J", "meta");
+  await page.locator('.side [data-side-tab="terminal"]').waitFor({ timeout: 5000 });
+  await showTab("Pick a theme");
+  await page.waitForTimeout(200);
+  const otherChat = await openPanes();
+  await page.click('.side-new-option:has-text("CI")');
+  await page.locator('.side [data-side-tab="ci"]').waitFor({ timeout: 5000 });
+  await showTab("Plan the shop");
+  await page.locator('.side [data-side-tab="terminal"]').waitFor({ timeout: 5000 });
+  const backToFirst = await openPanes();
+  await showTab("Pick a theme");
+  await page.locator('.side [data-side-tab="ci"]').waitFor({ timeout: 5000 });
+  const backToSecond = await openPanes();
+  const toggles = await page.evaluate(() =>
+    Object.fromEntries([...document.querySelectorAll(".panel-toggles button")].map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-pressed")])),
+  );
+  check(
+    JSON.stringify(otherChat) === '["new"]' &&
+      JSON.stringify(backToFirst) === '["new","terminal"]' &&
+      JSON.stringify(backToSecond) === '["ci"]' &&
+      JSON.stringify(toggles) === '{"Side panel":"true"}',
+    "each chat keeps its own tabs beside it: switching chats shows each one's, every chat's column starting on a new tab",
+    { otherChat, backToFirst, backToSecond, toggles },
+  );
+  await shortcut("N", "meta");
+  await titleIs("New chat");
+  await page.waitForTimeout(200);
+  check(JSON.stringify(await openPanes()) === '["new"]', "and a new chat starts with just a new tab beside it", await openPanes());
+  await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.getAllWindows()[0].webContents.send("panel:show", "terminal", id), ids["Set up payments"]);
+  await page.waitForTimeout(300);
+  const whileElsewhere = await openPanes();
+  await showTab("Set up payments");
+  await page.locator('.side [data-side-tab="terminal"]').waitFor({ timeout: 5000 });
+  check(
+    JSON.stringify(whileElsewhere) === '["new"]' && JSON.stringify(await openPanes()) === '["new","terminal"]',
+    "a chat's agent opening the terminal opens its tab beside that chat, not the one shown",
+    { whileElsewhere, then: await openPanes() },
+  );
+  // Closed again, for what follows: the new chat's tab, and the column (⌥⌘B), for every chat.
+  await closeNewTabs();
+  await shortcut("B", "meta", "alt");
+  await page.waitForFunction(() => document.querySelectorAll("[data-pane]").length === 0, null, { timeout: 5000 });
+
+  // ---- renaming a tab: double-click it, or Rename in its right-click menu
+  await tab("Plan the shop").locator(".chat-tab-main").dblclick();
+  const renameInput = page.locator(".chat-tab input");
+  await page.waitForFunction(() => document.activeElement?.matches(".chat-tab input"), null, { timeout: 5000 });
+  check(await renameInput.evaluate((el) => el === document.activeElement && el.selectionStart === 0 && el.selectionEnd === el.value.length), "double-clicking a tab renames it, its name selected");
+  await renameInput.fill("Plan the store");
+  await renameInput.press("Enter");
+  await tab("Plan the store").waitFor();
+  check(JSON.parse(fs.readFileSync(threadFile("Plan the shop"), "utf8")).title === "Plan the store", "Enter saves the new name");
+  await tab("Pick a theme").click({ button: "right" });
+  await page.getByRole("menu").waitFor();
+  check(JSON.stringify(await menuEntries()) === JSON.stringify(["Rename R", "Close C", "Delete… D"]), "a tab's menu: Rename, Close, Delete…, each with its key", await menuEntries());
+  const tabLook = await tab("Pick a theme").evaluate((el) => getComputedStyle(el).color === getComputedStyle(document.body).color);
+  check(tabLook, "the tab keeps its hover look while its menu is open");
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await renameInput.waitFor();
+  await page.waitForTimeout(100);
+  check(await renameInput.evaluate((el) => el === document.activeElement), "Rename from the menu keeps the focus in the name");
+  await renameInput.press("Escape");
+  await tab("Pick a theme").waitFor();
+  check(JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).title === "Pick a theme", "Escape leaves the name as it was");
+
+  // ---- closing a tab puts the chat in the worktree's history; choosing it there brings it back
+  await tab("Set up payments").locator(".chat-tab-main").click();
+  await titleIs("Set up payments");
+  await tab("Pick a theme").locator(".chat-tab-main").click();
+  await titleIs("Pick a theme");
+  await tab("Pick a theme").hover();
+  await tab("Pick a theme").locator(".chat-tab-close").click();
+  const back = await titleIs("Set up payments");
+  check(back && JSON.stringify(await tabs()) === JSON.stringify(["Plan the store", "Set up payments *"]), "× closes the tab, going back to the one shown before it", await tabs());
+  check(typeof JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === "number", "the chat is kept, closed");
+  await page.click('button[aria-label="Past chats"]');
+  await page.locator(".chat-history").waitFor();
+  check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Pick a theme"]), "the worktree's history lists it", await page.locator(".chat-history .menu-item").allTextContents());
+  await shot("history.png", { x: 0, y: 0, width: 1200, height: 160 });
+  await page.locator(".chat-history .menu-item", { hasText: "Pick a theme" }).click();
+  check(
+    (await titleIs("Pick a theme")) && JSON.stringify(await tabs()) === JSON.stringify(["Plan the store", "Pick a theme *", "Set up payments"]),
+    "choosing it there makes it a tab again, in its place, and shows it",
+    await tabs(),
+  );
+  check(JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === undefined, "and it's no longer closed");
+  check((await page.locator('button[aria-label="Past chats"]').count()) === 0, "with none left, the Past chats button goes");
+
+  // ---- ⌘W closes the shown tab, not the window
+  await shortcut("W", "meta");
+  const closedByKey = await titleIs("Set up payments");
+  check(
+    closedByKey &&
+      JSON.stringify(await tabs()) === JSON.stringify(["Plan the store", "Set up payments *"]) &&
+      (await savedSoon(() => typeof JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === "number")) &&
+      (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1,
+    "⌘W closes the shown tab, going back to the one before; the window stays",
+    await tabs(),
+  );
+
+  // ---- a new chat's tab: its ×, or ⌘W, goes back to another of the worktree's chats;
+  // with none, the new chat becomes one for a new worktree
+  const newWorktreeMode = () =>
+    page
+      .waitForFunction(
+        () => {
+          const shown = [...document.querySelectorAll(".chat-tab")];
+          return (
+            shown.length === 1 &&
+            shown[0].dataset.tab === "new" &&
+            !shown[0].querySelector(".chat-tab-close") &&
+            document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent.includes("New worktree")
+          );
+        },
+        null,
+        { timeout: 5000 },
+      )
+      .then(() => true, () => false);
+  const backToChats = JSON.stringify(["Plan the store", "Set up payments *"]);
+  await shortcut("N", "meta");
+  await titleIs("New chat");
+  const newTab = page.locator('.chat-tab[data-tab="new"]');
+  await newTab.hover();
+  await newTab.locator(".chat-tab-close").click();
+  check((await titleIs("Set up payments")) && JSON.stringify(await tabs()) === backToChats, "a new chat's tab has an ×: it goes back to the chat shown before", await tabs());
+  await shortcut("N", "meta");
+  await titleIs("New chat");
+  await shortcut("W", "meta");
+  check((await titleIs("Set up payments")) && JSON.stringify(await tabs()) === backToChats, "and so does ⌘W on it", await tabs());
+  await worktreeRow(/^done-work$/).locator(".row-main").click();
+  await titleIs("New chat");
+  check(
+    JSON.stringify(await tabs()) === JSON.stringify(["New chat *"]) && (await page.locator('.chat-tab[data-tab="new"] .chat-tab-close').count()) === 0,
+    "a new chat that's the only tab has no ×",
+    await tabs(),
+  );
+  await shortcut("W", "meta");
+  check(await newWorktreeMode(), "in a worktree with no chats, it makes the new chat one for a new worktree, whose tab has no ×");
+  await worktreeRow(/^storefront$/).locator(".row-main").click();
+  await titleIs("Set up payments");
+  const closeWindow = await app.evaluate(({ Menu }) => {
+    const items = Menu.getApplicationMenu().items.flatMap((menu) => menu.submenu?.items ?? []);
+    return items.find((item) => item.role === "close")?.accelerator;
+  });
+  check(closeWindow === "CmdOrCtrl+Shift+W", "the window closes with ⇧⌘W instead", closeWindow);
+  await page.click('button[aria-label="Past chats"]');
+  await page.locator(".chat-history .menu-item", { hasText: "Pick a theme" }).click();
+  await titleIs("Pick a theme");
+  await page.hover('.panel-toggles button[aria-label="Side panel"]');
+  const keysTip = page.getByRole("tooltip").filter({ hasText: "Side panel" });
+  await keysTip.waitFor({ timeout: 5000 });
+  check((await keysTip.textContent()) === "Side panel⌥⌘B", "the side panel button's tooltip shows its shortcut", await keysTip.textContent());
+  await page.mouse.move(700, 400);
+
+  // ---- once nothing is uncommitted, the line counts go; its branch being merged, nothing shows
+  git(docs, "checkout", "--", "docs.txt");
+  fs.rmSync(path.join(docs, "notes.txt"));
+  const cleared = await longRow
+    .locator(".line-counts")
+    .waitFor({ state: "detached", timeout: 15000 })
+    .then(() => true, () => false);
+  check(cleared && (await longRow.locator(".pr-action").count()) === 0, "once nothing is uncommitted, the line counts go; merged, nothing takes their place");
+
+  // ---- a clean worktree's Changes pane says so
+  await longRow.locator(".row-main").click();
+  await page.waitForFunction((label) => document.querySelector(".row.depth-1.selected .label")?.textContent === label, DOCS, { timeout: 5000 });
+  await shortcut("B", "meta", "alt");
+  // The column comes back on a new tab: Changes, from it.
+  await page.locator(".side-new-option", { hasText: "Changes" }).click();
+  await page.locator(".side .empty").waitFor({ timeout: 10000 }).catch(() => {});
+  check(
+    (await page.locator(".side .empty").textContent().catch(() => null)) === "No changes" && (await page.locator(".side .changed-file").count()) === 0,
+    "with nothing changed since it left main, the Changes tab says so, with no empty file in it",
+  );
+  await shortcut("B", "meta", "alt");
+  await page.locator(".side").waitFor({ state: "detached" });
+
+  // ---- clicking what's next is clicking the row: the worktree, where the suggestion over the input box does it
+  // (not its changes: it has none, or it wouldn't be Create PR)
+  const loginBefore = JSON.stringify(savedThreads().filter((t) => t.worktreeLabel === "login-feature").map((t) => t.messages.length));
+  await worktreeRow(/^login-feature$/).locator(".pr-action").click();
+  const openedByAction = await page
+    .waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "login-feature", null, { timeout: 5000 })
+    .then(() => true, () => false);
+  const suggested = await page.locator(".composer-suggestion .pr-suggestion").waitFor({ timeout: 10000 }).then(() => true, () => false);
+  await page.waitForTimeout(500);
+  check(
+    openedByAction &&
+      suggested &&
+      (await page.locator(".side").count()) === 0 &&
+      (await page.locator(".composer-suggestion .pr-suggestion").innerText()) === "Create PR" &&
+      JSON.stringify(savedThreads().filter((t) => t.worktreeLabel === "login-feature").map((t) => t.messages.length)) === loginBefore,
+    "clicking a row's Create PR icon opens that worktree, as clicking the row does, with Create PR suggested over the input box and no Changes beside it; it sends nothing",
+    { openedByAction, suggested, side: await page.locator(".side-tab.selected .label").textContent().catch(() => null) },
+  );
+  await worktreeRow(/^done-work$/).locator(".row-main").click();
+  const openedEmpty = await page
+    .waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "done-work", null, { timeout: 5000 })
+    .then(() => true, () => false);
+  check(openedEmpty && JSON.stringify(await tabs()) === JSON.stringify(["New chat *"]), "one with no chats opens a new chat in it", await tabs());
+
+  // ---- every icon centered in its box, and on its row's center line
+  for (const [name, row] of Object.entries(rows)) {
+    await row.hover();
+    const off = await row.evaluate((el) => {
+      const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      const rowY = mid(el.getBoundingClientRect()).y;
+      const out = [];
+      for (const b of el.querySelectorAll(".row-buttons > button")) {
+        const bm = mid(b.getBoundingClientRect());
+        const im = mid(b.querySelector("svg").getBoundingClientRect());
+        out.push({ what: b.getAttribute("aria-label"), dx: im.x - bm.x, dy: im.y - bm.y, boxDy: bm.y - rowY });
+      }
+      for (const svg of el.querySelectorAll(".row-main svg")) {
+        out.push({ what: svg.getAttribute("class"), dx: 0, dy: mid(svg.getBoundingClientRect()).y - rowY, boxDy: 0 });
+      }
+      return out;
+    });
+    const bad = off.filter((o) => Math.abs(o.dx) > 0.5 || Math.abs(o.dy) > 0.5 || Math.abs(o.boxDy) > 0.5);
+    check(off.length > 0 && bad.length === 0, `${name} row: ${off.length} icons centered`, bad);
+  }
+
+  // ---- merging is a task's, from its own row: a project's row has no merge button
+  await shopRow.hover();
+  const order = await shopRow.locator(".row-buttons > button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  check(JSON.stringify(order) === JSON.stringify(["Project settings", "More", "New worktree"]), "a project's row: the gear, ⋯ and +, no merge button", order);
+
+  // ---- no row looks hovered unless it is (or its menu is open)
+  const highlighted = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".tree .row")]
+        .filter((row) => !row.classList.contains("selected") && getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)")
+        .map((row) => row.querySelector(".label")?.textContent),
+    );
+  await page.mouse.move(700, 400);
+  await page.waitForTimeout(200);
+  check((await highlighted()).length === 0, "with the pointer away, no row looks hovered (expanded groups included)", await highlighted());
+
+  // ---- right-click menus
+  const menuItems = menuEntries;
+  const closeMenu = async () => {
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
+  };
+  // Warnings are the app's own dialogs; count any native message box, which should never show.
+  await app.evaluate(({ dialog }) => {
+    globalThis.nativeBoxes = 0;
+    dialog.showMessageBox = async () => {
+      globalThis.nativeBoxes++;
+      return { response: 1, checkboxChecked: false };
+    };
+  });
+  const alert = page.getByRole("alertdialog");
+  const alertText = async () => ({
+    title: await alert.locator(".alert-title").textContent(),
+    detail: await alert.locator(".alert-description").textContent(),
+    buttons: await alert.getByRole("button").allTextContents(),
+  });
+
+  const dbRow = worktreeRow(/^db-refactor$/);
+  await dbRow.click({ button: "right" });
+  await page.getByRole("menu").waitFor();
+  check(JSON.stringify(await menuItems()) === JSON.stringify(["Rename R", "Archive A", "Delete… D"]), "a worktree's menu: Rename, Archive, Delete…", await menuItems());
+  const worktreeLook = await dbRow.evaluate((el) => ({ background: getComputedStyle(el).backgroundColor, buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility }));
+  check(worktreeLook.background !== "rgba(0, 0, 0, 0)" && worktreeLook.buttons === "visible", "the worktree keeps its hover look while its menu is open", worktreeLook);
+  check(JSON.stringify(await highlighted()) === JSON.stringify(["db-refactor"]), "and it's the only row that does", await highlighted());
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await alert.waitFor({ timeout: 5000 });
+  const asked = await alertText();
+  check(
+    asked.title === "Delete “db-refactor”?" &&
+      asked.detail === "This worktree has the db-refactor branch, and its 1 chat. Are you sure you want to delete them? This is irreversible." &&
+      JSON.stringify(asked.buttons) === JSON.stringify(["Cancel", "Delete"]),
+    "it asks first, in the app's own dialog, and says it's irreversible",
+    asked,
+  );
+  const deleteLook = await alert.getByRole("button", { name: "Delete" }).evaluate((el) => ({
+    red: getComputedStyle(el).backgroundColor === getComputedStyle(document.documentElement).getPropertyValue("--danger").trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgb(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)})`),
+    focused: document.activeElement?.textContent,
+  }));
+  check(deleteLook.red && deleteLook.focused === "Cancel", "Delete is red, and Cancel has the focus", deleteLook);
+  await shot("delete-worktree.png", { x: 0, y: 0, width: 1200, height: 780 });
+  await alert.getByRole("button", { name: "Cancel" }).click();
+  await alert.waitFor({ state: "detached" });
+  check((await dbRow.count()) === 1 && fs.existsSync(db) && fs.existsSync(threadFile("Refactor the DB")), "Cancel keeps everything");
+  await dbRow.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await alert.getByRole("button", { name: "Delete" }).click();
+  await dbRow.waitFor({ state: "detached", timeout: 15000 });
+  check(!fs.existsSync(db), "Delete removes its folder");
+  check(git(shop, "branch", "--list", "db-refactor") === "" && !worktreeBranches(shop).includes("db-refactor"), "and its branch");
+  check(!fs.existsSync(threadFile("Refactor the DB")), "and its chat");
+
+  // A chat's Delete… asks in the app too.
+  await worktreeRow(/^login-feature$/).locator(".row-main").click();
+  await tab("Add login").locator(".chat-tab-main").click();
+  await titleIs("Add login");
+  await page.click('button[aria-label="Past chats"]');
+  check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Old idea"]), "a chat closed before is in its worktree's history", await page.locator(".chat-history .menu-item").allTextContents());
+  await page.keyboard.press("Escape");
+  await page.locator(".chat-history").waitFor({ state: "detached" });
+  await tab("Add login").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await alert.waitFor({ timeout: 5000 });
+  const chatAsk = await alertText();
+  check(chatAsk.title === "Delete “Add login”?" && chatAsk.detail === "This can’t be undone.", "deleting a chat asks first, in the app", chatAsk);
+  await page.keyboard.press("Escape");
+  await alert.waitFor({ state: "detached" });
+  check(fs.existsSync(threadFile("Add login")) && (await tab("Add login").count()) === 1, "Escape keeps it");
+  await tab("Add login").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await alert.getByRole("button", { name: "Delete" }).click();
+  await tab("Add login").waitFor({ state: "detached", timeout: 5000 });
+  check(!fs.existsSync(threadFile("Add login")), "Delete deletes it");
+  check(JSON.stringify(await tabs()) === JSON.stringify(["Fix login bug *"]), "and shows the worktree's other chat", await tabs());
+
+  await blogRow.click({ button: "right" });
+  await page.getByRole("menu").waitFor();
+  check(
+    JSON.stringify(await menuItems()) === JSON.stringify(["New worktree N", "Rename R", "Settings… S", "Remove…"]),
+    "a project's menu: New worktree, Rename, Settings…, Remove",
+    await menuItems(),
+  );
+  await page.getByRole("menuitem", { name: "Remove…" }).click();
+  await alert.waitFor({ timeout: 5000 });
+  const removeAsk = await alertText();
+  check(
+    removeAsk.title === "Remove “blog”?" &&
+      removeAsk.detail === "Are you sure you want to remove this project from the sidebar?" &&
+      JSON.stringify(removeAsk.buttons) === JSON.stringify(["Cancel", "Remove"]),
+    "Remove… asks first",
+    removeAsk,
+  );
+  await alert.getByRole("button", { name: "Cancel" }).click();
+  await alert.waitFor({ state: "detached" });
+  check((await blogRow.count()) === 1 && !JSON.parse(fs.readFileSync(path.join(DATA, "projects.json"), "utf8")).find((p) => p.id === "p-blog").removedAt, "Cancel keeps it");
+  await blogRow.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Remove…" }).click();
+  await alert.getByRole("button", { name: "Remove" }).click();
+  await blogRow.waitFor({ state: "detached" });
+  const savedBlog = JSON.parse(fs.readFileSync(path.join(DATA, "projects.json"), "utf8")).find((p) => p.id === "p-blog");
+  check(
+    typeof savedBlog?.removedAt === "number" && fs.existsSync(path.join(blog, "README.md")) && fs.existsSync(blogDone) && fs.existsSync(threadFile("Blog chat")),
+    "Remove takes it out of the app only: its folders and chats stay",
+    savedBlog,
+  );
+  await page.evaluate((dir) => window.api.addProject(dir), blog);
+  await page.reload();
+  await blogRow.waitFor({ timeout: 15000 });
+  check((await page.locator(".tree > .group").last().locator(".row.depth-0 .label").textContent()) === "blog", "adding it again puts it back, under the others");
+  await worktreeRow(/^posts$/).locator(".row-main").click();
+  check((await titleIs("Blog chat")) && (await tab("Blog chat").count()) === 1, "with its chats", await tabs());
+
+  // ---- + opens the new-chat page, with no placeholder rows in the sidebar
+  const placeholders = () => page.locator(".tree .row .label", { hasText: /^New (worktree|chat)$/ }).count();
+  await shopRow.hover();
+  await shopRow.getByRole("button", { name: "New worktree", exact: true }).click();
+  await page.waitForSelector(".new-chat");
+  check((await placeholders()) === 0, "+ on a project opens the new-chat page, with no placeholder row");
+  check(((await page.textContent('.new-chat button[aria-label="Worktree"]')) ?? "").includes("New worktree"), "set to a new worktree");
+  // The project it will be in is what's selected, not the New chat item.
+  check(
+    (await shopRow.evaluate((el) => el.classList.contains("selected"))) && (await page.locator(".sidebar-top .row-main[aria-current]").count()) === 0,
+    "and its project is highlighted instead, not New chat",
+  );
+
+  // ---- archiving a worktree takes it out of the sidebar; Settings puts it back
+  const loginRow = worktreeRow(/^login-feature$/);
+  const orderBefore = await page.locator(".tree .row.depth-1 .label").allTextContents();
+  await archive(loginRow);
+  await loginRow.waitFor({ state: "detached", timeout: 5000 });
+  check(
+    fs.existsSync(login) && worktreeBranches(shop).includes("login-feature") && fs.existsSync(threadFile("Fix login bug")) && (await alert.count()) === 0,
+    "Archive takes a worktree with nothing uncommitted out of the sidebar at once; its folder, branch and chats stay",
+  );
+  await page.locator(".sidebar-bottom .row-main").click();
+  await page.getByRole("tab", { name: "Archived worktrees" }).click();
+  const archivedRow = page.locator(".settings-page .archived li", { hasText: "login-feature" });
+  await archivedRow.waitFor({ timeout: 5000 });
+  check((await archivedRow.textContent()) === "login-featureshop", "Settings lists it under Archived worktrees, with its project", await archivedRow.textContent());
+  await page.getByRole("button", { name: "Restore login-feature" }).click();
+  await page.getByText("No archived worktrees").waitFor({ timeout: 5000 });
+  await page.keyboard.press("Escape");
+  await loginRow.waitFor({ timeout: 5000 });
+  check(
+    JSON.stringify(await page.locator(".tree .row.depth-1 .label").allTextContents()) === JSON.stringify(orderBefore),
+    "Restore puts it back in the sidebar, in its place",
+    await page.locator(".tree .row.depth-1 .label").allTextContents(),
+  );
+  // With uncommitted changes, it asks first.
+  fs.writeFileSync(path.join(login, "wip.txt"), "work in progress\n");
+  await loginRow.locator(".line-counts").waitFor({ timeout: 15000 });
+  await archive(loginRow);
+  await alert.waitFor({ timeout: 5000 });
+  const archiveAsk = await alertText();
+  check(
+    archiveAsk.title === "Archive “login-feature”?" &&
+      archiveAsk.detail === "This worktree has uncommitted changes (+1 −0). Are you sure you want to archive it?" &&
+      JSON.stringify(archiveAsk.buttons) === JSON.stringify(["Cancel", "Archive"]),
+    "archiving a worktree with uncommitted changes asks first",
+    archiveAsk,
+  );
+  await shot("preview-archive-confirm.png", { x: 0, y: 0, width: 1200, height: 780 });
+  await alert.getByRole("button", { name: "Cancel" }).click();
+  await alert.waitFor({ state: "detached" });
+  check((await loginRow.count()) === 1, "Cancel keeps it");
+  await archive(loginRow);
+  await alert.getByRole("button", { name: "Archive" }).click();
+  await loginRow.waitFor({ state: "detached", timeout: 5000 });
+  check(fs.existsSync(path.join(login, "wip.txt")), "Archive archives it, its changes still in its folder");
+
+  // ---- right-clicking empty space: New project, named in place, then given a folder in its settings
+  await projectRow("shop").click(); // collapse both, so there's empty space to click
+  await projectRow("blog").click();
+  const rightClickEmpty = async () => {
+    const tree = await page.locator(".tree").boundingBox();
+    await page.mouse.click(tree.x + 60, tree.y + tree.height - 12, { button: "right" });
+    await page.getByRole("menu").waitFor();
+  };
+  const pickFolder = (dir) =>
+    app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+    }, dir);
+  await rightClickEmpty();
+  check(JSON.stringify(await menuItems()) === JSON.stringify(["New project N"]), "right-clicking empty space offers New project", await menuItems());
+  await page.getByRole("menuitem", { name: "New project" }).click();
+  const nameInput = page.locator(".tree .row-input");
+  await nameInput.waitFor();
+  await page.waitForFunction(() => document.activeElement?.matches(".row-input"));
+  await page.keyboard.type("newproj");
+  await page.keyboard.press("Enter");
+  await projectRow("newproj").waitFor({ timeout: 15000 });
+  check((await page.locator(".tree > .group").last().locator(".row.depth-0 .label").textContent()) === "newproj", "it's named in place, and shows under the other projects");
+  const addFolder = page.getByRole("button", { name: "Add folder…" });
+  await addFolder.waitFor({ timeout: 5000 });
+  check((await page.locator('.settings-nav-item[data-state="active"]').textContent()) === "newproj", "then its settings open, to give it a folder");
+  await pickFolder(newProj);
+  await addFolder.click();
+  await page.locator(".project-folder-setting").waitFor();
+  check(
+    (await page.locator(".project-folder-setting .folder-name").textContent()) === "newproj" &&
+      (await page.locator(".project-folder-setting .folder-path").textContent()) === fs.realpathSync(newProj),
+    "Add folder… makes the repository its folder",
+    await page.locator(".project-folder-setting").textContent(),
+  );
+  await page.keyboard.press("Escape");
+  await page.locator(".modal.settings").waitFor({ state: "detached" });
+  check(((await page.textContent('.new-chat button[aria-label="Project"]')) ?? "").includes("newproj"), "and the new-chat page opens on it");
+  // Choose folder… in the project picker makes a project of a repository, but not of any folder.
+  await pickFolder(plain);
+  await page.click('.new-chat button[aria-label="Project"]');
+  await page.getByRole("option", { name: "Choose folder…" }).click();
+  await alert.waitFor({ timeout: 5000 });
+  const refused = await alertText();
+  check(
+    refused.title === "Couldn’t add that folder" && refused.detail === "plain isn’t a git repository." && JSON.stringify(refused.buttons) === JSON.stringify(["OK"]),
+    "a folder that isn't a git repository gets the app's own notice, with OK",
+    refused,
+  );
+  await shot("cant-add.png", { x: 0, y: 0, width: 1200, height: 780 });
+  await alert.getByRole("button", { name: "OK" }).click();
+  await alert.waitFor({ state: "detached" });
+  check((await projectRow("plain").count()) === 0, "and isn't added");
+  check((await app.evaluate(() => globalThis.nativeBoxes)) === 0, "no native message boxes along the way");
+
+  // ---- no focus rings, even from the keyboard
+  await page.locator(".row-main").first().focus();
+  await page.keyboard.press("Tab");
+  const ring = await page.evaluate(() => {
+    const el = document.activeElement;
+    return { tag: el?.tagName, focusVisible: el?.matches(":focus-visible"), outline: el && getComputedStyle(el).outlineStyle };
+  });
+  check(ring.focusVisible === true && ring.outline === "none", "no focus ring, even from the keyboard", ring);
+
+  // ---- the sidebar resizes by dragging its edge, within limits, and keeps its width
+  const sidebarWidth = async () => Math.round((await page.locator(".sidebar").boundingBox()).width);
+  check((await sidebarWidth()) === 264, "the sidebar starts 264px wide", await sidebarWidth());
+  const dragEdge = async (dx) => {
+    const edge = await page.locator('.app > [role="separator"]').boundingBox();
+    const x = edge.x + edge.width / 2;
+    const y = edge.y + edge.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 10 });
+    await page.mouse.up();
+  };
+  await dragEdge(80);
+  check((await sidebarWidth()) === 344, "dragging its edge resizes it", await sidebarWidth());
+  await dragEdge(600);
+  check((await sidebarWidth()) === 480, "up to 480px", await sidebarWidth());
+  await dragEdge(-800);
+  check((await sidebarWidth()) === 200, "and down to 200px", await sidebarWidth());
+  await dragEdge(100);
+  await page.waitForTimeout(300);
+  await page.reload();
+  await page.waitForSelector(".sidebar .row");
+  check((await sidebarWidth()) === 300, "it keeps its width after a reload", await sidebarWidth());
+  const isolated = fs.readdirSync(path.join(DATA, "chromium")).includes("Local Storage");
+  check(isolated, "and saves it under the test's data dir, not the real profile");
+
+  check(errors.length === 0, "no errors or warnings", errors);
+  await app.close();
+  console.log(failures === 0 ? "\nall checks passed" : `\n${failures} check(s) failed`);
+  process.exit(failures === 0 ? 0 : 1);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

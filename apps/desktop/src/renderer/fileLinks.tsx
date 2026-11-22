@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { FoundFile } from "../shared/types";
 import { api } from "./api";
+import { useFileMenu } from "./fileMenu";
 import { RightClickMenu } from "./RightClickMenu";
 import { Tip } from "./Tip";
 
@@ -73,18 +74,12 @@ export function useFileLinks(text: string): { target: FileLinkTarget; found: Rec
 
 /**
  * A file a reply mentions: clicking it opens it beside the chat (at its line); right-clicking it
- * shows it in Finder or copies its path.
+ * opens it in an editor, shows it in Finder or copies its path.
  */
 export function FileLink({ file, line, target, children }: { file: FoundFile; line: number | null; target: FileLinkTarget; children: ReactNode }) {
-  const copy = (text: string) => void navigator.clipboard.writeText(text);
+  const fileMenu = useFileMenu();
   return (
-    <RightClickMenu
-      entries={[
-        { label: "Open in Finder", run: () => void api.revealFile(file.path) },
-        { label: "Copy file path", run: () => copy(file.path) },
-        { label: "Copy relative path", run: () => copy(file.relative) },
-      ]}
-    >
+    <RightClickMenu entries={fileMenu(file.path, file.relative)}>
       <span className="file-link-wrap">
         <Tip label={`Open ${file.path}`}>
           <button type="button" className="file-link" onClick={() => target.open(file.path, line)}>

@@ -1,6 +1,8 @@
 import { BrowserWindow, ipcMain, WebContentsView, type Rectangle, type WebContents } from "electron";
-import type { BrowserState } from "../shared/types";
+import path from "node:path";
+import type { BrowserState, SearchEngine } from "../shared/types";
 import { handleShortcuts } from "./shortcuts";
+import { readJson, writeJson } from "./store";
 
 /** A browser tab: its own page, drawn over the app where its tab's box is while it's the one shown. */
 interface Tab {
@@ -109,6 +111,24 @@ function place(b: Browsers): void {
     if (shown) tab.view.setBounds(b.shown!.bounds);
     tab.view.setVisible(shown);
   }
+}
+
+/** Where each engine's searches go, before what's searched for. */
+const ENGINES: Record<SearchEngine, string> = {
+  google: "https://www.google.com/search?q=",
+  duckduckgo: "https://duckduckgo.com/?q=",
+  bing: "https://www.bing.com/search?q=",
+};
+let engine: SearchEngine = "google";
+
+/** localhost, an IP address or a name with a dot in it, then maybe a port; or any name with a port. */
+const HOST = /^(localhost|\[[0-9a-f:]+\]|\d{1,3}(\.\d{1,3}){3}|[^/?#:\s]+\.[a-z][a-z0-9-]*\.?)(:\d+)?([/?#]|$)|^[^/?#:\s]+:\d+([/?#]|$)/i;
+
+/** Where what's typed in the address bar goes: there if it's a web address, else a search for it. */
+function addressUrl(input: string): string {
+  const text = input.trim();
+  const address = !/\s/.test(text) && (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text) || HOST.test(text));
+  return address ? text : ENGINES[engine] + encodeURIComponent(text);
 }
 
 /** Adds http(s) when there's no scheme; only web pages and local files load. */
@@ -308,7 +328,19 @@ function windowOf(sender: WebContents): BrowserWindow {
   return win;
 }
 
-export function registerBrowserIpc(): void {
+/** The browser's tabs, and the engine its address bar searches with (saved in `dir`). */
+export async function registerBrowserIpc(dir: string): Promise<void> {
+  const file = path.join(dir, "browser.json");
+  const saved = await readJson<{ searchEngine?: string }>(file).catch(() => null);
+  if (saved?.searchEngine && Object.hasOwn(ENGINES, saved.searchEngine)) engine = saved.searchEngine as SearchEngine;
+  ipcMain.handle("search-engine:get", () => engine);
+  ipcMain.handle("search-engine:set", async (_event, next: unknown) => {
+    if (typeof next !== "string" || !Object.hasOwn(ENGINES, next)) throw new Error("Unknown search engine.");
+    engine = next as SearchEngine;
+    await writeJson(file, { searchEngine: engine });
+    return engine;
+  });
+
   // A tab the user opened beside a chat (`owner`, its tab's key).
   ipcMain.handle("browser:open", (event, owner: unknown) => openTab(windowOf(event.sender), typeof owner === "string" ? owner : null).id);
   ipcMain.on("browser:close", (event, id: unknown) => closeTab(windowOf(event.sender), String(id)));
@@ -326,7 +358,7 @@ export function registerBrowserIpc(): void {
   });
   const tab = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, id: unknown) => tabOf(windowOf(event.sender), String(id)).view.webContents;
   ipcMain.handle("browser:state", (event, id: unknown) => state(tab(event, id)));
-  ipcMain.handle("browser:navigate", (event, id: unknown, url: unknown) => load(tab(event, id), String(url)));
+  ipcMain.handle("browser:navigate", (event, id: unknown, url: unknown) => load(tab(event, id), addressUrl(String(url))));
   ipcMain.on("browser:back", (event, id: unknown) => tab(event, id).navigationHistory.goBack());
   ipcMain.on("browser:forward", (event, id: unknown) => tab(event, id).navigationHistory.goForward());
   ipcMain.on("browser:reload", (event, id: unknown) => tab(event, id).reload());

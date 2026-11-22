@@ -1,8 +1,8 @@
 import clsx from "clsx";
-import { History, Plus, X } from "lucide-react";
+import { GitBranch, History, Plus, X } from "lucide-react";
 import { DropdownMenu, Tabs } from "radix-ui";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import type { AgentThread, Thread } from "../shared/types";
+import type { AgentThread, Thread, Worktree } from "../shared/types";
 import { chatActivity, type Activity } from "./activity";
 import { AgentIcon } from "./AgentIcon";
 import { api } from "./api";
@@ -11,8 +11,8 @@ import { NameInput } from "./NameInput";
 import { RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { Tip } from "./Tip";
 
-/** One of a place's chats: one of the app's, or another agent's, found in its worktree's files. */
-export type Tab = { kind: "chat"; key: string; thread: Thread } | { kind: "agent"; key: string; thread: AgentThread };
+/** One of a place's chats: one of the app's, or another agent's, found in its worktree's files; `branch`, the task's branch it's in, if it's in one. */
+export type Tab = ({ kind: "chat"; key: string; thread: Thread } | { kind: "agent"; key: string; thread: AgentThread }) & { branch?: string };
 
 /**
  * A new chat's tab, until its first message makes it a chat. A place can have several (another
@@ -26,9 +26,9 @@ export const agentKey = (thread: AgentThread) => `${thread.agent}:${thread.id}`;
 const RECENT_AGENT_TABS = 5;
 
 /**
- * A place's chats (a worktree's, or a project's or no project's without a folder): its tabs, in
- * the order the chats started, and the rest, newest first. The app's chats are tabs until
- * closed. Another agent's is a tab while it's among the newest few, or once opened from the
+ * A place's chats (a task's and its branches', or a project's or no project's without a folder):
+ * its tabs, in the order the chats started, and the rest, newest first. The app's chats are tabs
+ * until closed. Another agent's is a tab while it's among the newest few, or once opened from the
  * history, until closed. The shown one (`shown`) stays a tab.
  */
 export function placeTabs(
@@ -37,15 +37,19 @@ export function placeTabs(
   agentTabs: Record<string, boolean>,
   place: { projectId: string | null; worktreePath: string | null },
   shown: string | null,
+  branches: Worktree[] = [],
 ): { tabs: Tab[]; closed: Tab[] } {
+  const branchOf = new Map(branches.map((w) => [w.path, w.label]));
+  const here = (worktreePath: string | null) => worktreePath === place.worktreePath || (worktreePath !== null && branchOf.has(worktreePath));
   // Newest first, as found; other agents' chats are only in worktrees.
-  const found = place.worktreePath === null ? [] : agentThreads.filter((t) => t.worktreePath === place.worktreePath);
+  const found = place.worktreePath === null ? [] : agentThreads.filter((t) => here(t.worktreePath));
   const recent = new Set(found.slice(0, RECENT_AGENT_TABS).map(agentKey));
+  const branch = (worktreePath: string | null) => (worktreePath === null ? undefined : branchOf.get(worktreePath));
   const all: Tab[] = [
     ...threads
-      .filter((t) => t.projectId === place.projectId && t.worktreePath === place.worktreePath)
-      .map((thread): Tab => ({ kind: "chat", key: thread.id, thread })),
-    ...found.map((thread): Tab => ({ kind: "agent", key: agentKey(thread), thread })),
+      .filter((t) => t.projectId === place.projectId && here(t.worktreePath))
+      .map((thread): Tab => ({ kind: "chat", key: thread.id, thread, branch: branch(thread.worktreePath) })),
+    ...found.map((thread): Tab => ({ kind: "agent", key: agentKey(thread), thread, branch: branch(thread.worktreePath) })),
   ];
   const isTab = (tab: Tab) =>
     tab.key === shown || (tab.kind === "chat" ? !tab.thread.archivedAt : (agentTabs[tab.key] ?? recent.has(tab.key)));
@@ -220,6 +224,7 @@ const ChatTab = memo(function ChatTab({
         ) : (
           <>
             <Tabs.Trigger value={tab.key} className="chat-tab-main" onDoubleClick={chat ? () => actions.startRename(chat.id) : undefined}>
+              {tab.branch !== undefined && <GitBranch size={12} className="tab-branch" aria-label={`On ${tab.branch}`} />}
               {tab.kind === "agent" && <AgentIcon agent={tab.thread.agent} />}
               <span className="label">{tab.thread.title}</span>
               {activity && <ActivityDot activity={activity} label={activity === "replying" ? "In progress" : "Unread"} />}

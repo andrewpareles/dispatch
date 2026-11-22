@@ -1,38 +1,165 @@
-/* The Changes pane: react-diff-view's tables, themed with the app's colors. */
+/* The Changes pane: its files and which changes at the left; at the right, react-diff-view's tables, themed with the app's colors. */
+
+.review {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.review-split {
+  flex: 1;
+  min-height: 0;
+}
+
+.review-list,
+.review-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.review-lines > .empty,
+.review-lines > .error {
+  margin: 16px;
+}
+
+/* The files changed; picking one goes to its lines. */
+.review-files {
+  flex: 1 1 auto;
+  min-height: 40px;
+  overflow: auto;
+  padding: 6px;
+}
+
+.review-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.review-file:hover {
+  background: var(--hover);
+}
+
+/* Under them: all the branch's changes, those not committed yet, or one of its commits'. */
+.review-commits {
+  flex: 0 1 auto;
+  max-height: 55%;
+  overflow: auto;
+  padding: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.review-commits-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.review-commits[data-state="open"] > .review-commits-head .changed-file-chevron {
+  transform: rotate(90deg);
+}
+
+.review-commits-count {
+  margin-left: auto;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-scope {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.review-scope > * {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.review-scope-detail {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.review-scope:hover {
+  background: var(--hover);
+}
+
+.review-scope.selected {
+  background: var(--selected);
+}
 
 .changes {
   --diff-font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --diff-text-color: var(--text);
   --diff-selection-background-color: rgb(47 111 237 / 0.25);
-  /* Translucent, so they read on light and dark backgrounds alike. */
-  --diff-gutter-insert-background-color: rgb(46 160 67 / 0.22);
-  --diff-code-insert-background-color: rgb(46 160 67 / 0.12);
-  --diff-gutter-delete-background-color: rgb(248 81 73 / 0.22);
-  --diff-code-delete-background-color: rgb(248 81 73 / 0.12);
+  /* A line added or removed has one color across its numbers and its code; translucent, so it reads on light and dark alike. */
+  --diff-gutter-insert-background-color: rgb(46 160 67 / 0.14);
+  --diff-code-insert-background-color: rgb(46 160 67 / 0.14);
+  --diff-gutter-delete-background-color: rgb(248 81 73 / 0.14);
+  --diff-code-delete-background-color: rgb(248 81 73 / 0.14);
   flex: 1;
   min-height: 0;
   overflow: auto;
   font-size: 12px;
 }
 
-.changed-file {
-  border-bottom: 1px solid var(--border);
-}
-
-/* Stays in view while its file scrolls under it. */
+/* A file's row, which stays in view while its lines scroll under it. */
 .changed-file-header {
   position: sticky;
   top: 0;
   z-index: 1;
   display: flex;
   align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding-right: 8px;
+  background: var(--sidebar);
+  font-size: 13px;
+}
+
+.changed-file-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
   gap: 6px;
-  width: 100%;
-  height: 30px;
-  padding: 0 12px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px 0 10px;
   border: 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  background: none;
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -40,7 +167,7 @@
 
 .changed-file-chevron {
   flex: none;
-  color: var(--faint);
+  color: var(--muted);
   transition: transform 0.15s;
 }
 
@@ -48,20 +175,79 @@
   transform: rotate(90deg);
 }
 
+/* An empty file added or deleted: nothing to open. */
+.changed-file-toggle[data-disabled] .changed-file-chevron {
+  opacity: 0.4;
+}
+
+.changed-file-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+/*
+ * Its name, then its folder, on one line: with too little room for both the folder wraps onto a
+ * second line, which doesn't show, so it goes whole rather than cut down to a sliver.
+ */
+.changed-file-path {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  min-width: 0;
+  height: 1.45em;
+  overflow: hidden;
+}
+
 .changed-file-name {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+/* Too long, its start gives way with an ellipsis; its end stays. */
+.changed-file-name-start {
   min-width: 0;
   overflow: hidden;
-  font-family: var(--diff-font-family);
-  white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.changed-file-name-end {
+  flex: none;
+}
+
+:is(.changed-file, .review-file)[data-type="add"] .changed-file-name {
+  color: var(--added);
+}
+
+:is(.changed-file, .review-file)[data-type="delete"] .changed-file-name {
+  color: var(--removed);
+}
+
+/* Its folder, after its name. */
+.changed-file-folder {
+  flex: none;
+  color: var(--faint);
+  white-space: pre;
 }
 
 .changed-file-counts {
   display: inline-flex;
   flex: none;
-  gap: 3px;
-  font-size: 11px;
+  gap: 6px;
+  margin-left: auto;
+  padding-left: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.changed-file-header .row-button {
+  flex: none;
+}
+
+.changed-file-header .row-button:disabled {
+  background: none;
+  opacity: 0.4;
 }
 
 .changed-file-note {
@@ -71,12 +257,21 @@
 }
 
 .changes .diff-gutter {
-  color: var(--faint);
+  color: var(--muted);
   cursor: default;
 }
 
 .changes .diff-gutter-col {
   width: 6ch;
+}
+
+/* A bar of its color at the left of each line added or removed. */
+.changes .diff-gutter-insert:first-child {
+  box-shadow: inset 3px 0 var(--added);
+}
+
+.changes .diff-gutter-delete:first-child {
+  box-shadow: inset 3px 0 var(--removed);
 }
 
 /* A pull request's lines: clicking a line's number writes a comment on it. */
@@ -93,7 +288,7 @@
   background: var(--bg);
 }
 
-/* Each hunk's @@ line. */
+/* A hunk's @@ line, where lines are skipped. */
 .changes .diff-decoration-content {
   padding: 2px 12px;
   background: var(--bubble);

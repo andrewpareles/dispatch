@@ -8,6 +8,8 @@ export interface Worktree {
   branch: string | null;
   /** The repository's own checkout, which the app doesn't show: it shows only the worktrees. */
   isMain: boolean;
+  /** A branch a task started: the task's worktree path. A task (any other worktree) has none. */
+  task?: string;
 }
 
 /**
@@ -143,6 +145,8 @@ export interface Project {
   name: string;
   /** Its folder: a repository's own checkout. null: none, and its chats have no folder. */
   path: string | null;
+  /** The branch its pull requests go into; null without a folder, or when there's none to tell. */
+  defaultBranch: string | null;
   /** Its folder's other worktrees: the repository's own checkout isn't one of them. */
   worktrees: Worktree[];
   /** Worktrees archived out of the sidebar; they're still on disk. */
@@ -196,8 +200,33 @@ export interface BrowserState {
   canGoForward: boolean;
 }
 
+/** A commit on a worktree's branch, as its Changes tab lists it. */
+export interface CommitSummary {
+  hash: string;
+  /** e.g. "ef6704b". */
+  short: string;
+  /** Its message's first line. */
+  subject: string;
+  author: string;
+  /** When it was made, in ms. */
+  at: number;
+}
+
+/** What a worktree's Changes tab shows: all its branch's changes since it left its base, those not committed yet, or a commit's (by its hash). */
+export type ChangesScope = "all" | "uncommitted" | (string & {});
+
 /** Light, dark, or following the system. */
 export type Theme = "system" | "light" | "dark";
+
+/** What the browser's address bar searches with. */
+export type SearchEngine = "google" | "duckduckgo" | "bing";
+
+/** An editor installed, which files can open in, with its app's icon (a data URL). */
+export interface Editor {
+  id: string;
+  name: string;
+  icon: string | null;
+}
 
 /** What a keyboard shortcut asks the app to do. */
 export type AppCommand = "new-chat" | "next-chat" | "previous-chat" | "toggle-terminal" | "toggle-side" | "close-pane" | "close-tab";
@@ -279,11 +308,18 @@ export interface CreateThreadInput {
 
 export type Provider = "anthropic" | "openai";
 
+/** How hard a model thinks before it answers: not at all ("none", for models that can skip it) up to its most ("max"). */
+export type Effort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface ModelOption {
   /** The provider's model ID, e.g. "claude-fable-5-1". */
   id: string;
   provider: Provider;
   label: string;
+  /** The efforts it takes, least first. */
+  efforts: Effort[];
+  /** The effort it uses unless another's picked: its provider's default for it. */
+  defaultEffort: Effort;
 }
 
 /** What the page may know about the AI settings: never the keys themselves. */
@@ -296,6 +332,8 @@ export interface AiSettings {
   model: string | null;
   /** Commands and file changes run without asking first. */
   autoApprove: boolean;
+  /** The effort picked for each model, by its ID; one not picked uses its default. */
+  efforts: Record<string, Effort>;
 }
 
 /** What the preload script exposes to the page as `window.api`. */
@@ -341,7 +379,10 @@ export interface Api {
   /** Git state of each of a project's worktrees, keyed by worktree path. */
   getStatus(projectId: string): Promise<Record<string, WorktreeStatus>>;
   /** The worktree's uncommitted changes, untracked files included, as a unified diff. */
-  getDiff(worktreePath: string): Promise<string>;
+  /** A worktree's changes as a unified diff: those not committed yet, unless `scope` says otherwise. */
+  getDiff(worktreePath: string, scope?: ChangesScope): Promise<string>;
+  /** The commits on a worktree's branch since it left its base branch, newest first. */
+  branchCommits(worktreePath: string): Promise<CommitSummary[]>;
   /** Other coding agents' chats in a project's worktrees, newest first. */
   getAgentThreads(projectId: string): Promise<AgentThread[]>;
   /** An agent chat's messages, with its tool calls as the chat view shows them. */
@@ -366,6 +407,8 @@ export interface Api {
   onReplyChunk(listener: (threadId: string, chunk: UIMessageChunk | null) => void): () => void;
   /** Replies in progress follow it too: turning it on allows the tool calls that are waiting. */
   setAutoApprove(on: boolean): Promise<AiSettings>;
+  /** How hard the model thinks, in every chat's replies with it, from the next one on. */
+  setEffort(model: string, effort: Effort): Promise<AiSettings>;
   /**
    * Answers a tool call that's waiting (see `AppState.requests`): true or false allows or denies
    * it; or its questions' answers, or the secret it asked for; null skips it.
@@ -401,12 +444,20 @@ export interface Api {
   fileContents(file: string): Promise<FileContents>;
   /** Shows a file in Finder. */
   revealFile(file: string): Promise<void>;
+  /** The editors installed that files can open in. */
+  editors(): Promise<Editor[]>;
+  /** Opens a file in an editor, or ("system") in the app the system opens it with. */
+  openInEditor(editor: string, file: string): Promise<void>;
   /** A worktree's files, relative to it, for the Files tab: not ones git ignores. */
   listFiles(worktreePath: string): Promise<string[]>;
   /** Saves a file edited in the Files tab. */
   saveFile(file: string, text: string): Promise<void>;
+  /** A chat's agent changed files in a worktree: its status is looked at again now. Returns an unsubscribe function. */
+  onWorktreeChanged(listener: (worktreePath: string) => void): () => void;
   /** A notification about a chat was clicked: show it. Returns an unsubscribe function. */
   onOpenChat(listener: (threadId: string) => void): () => void;
+  /** A chat was saved with a message to reply to (a task's branch's first, or one its task sent it): reply in it. */
+  onChatReply(listener: (threadId: string) => void): () => void;
 
   /** Starts the worktree's shell if needed; resolves to what it shows so far, up to output chunk `seq`. */
   terminalOpen(cwd: string): Promise<{ screen: string; seq: number }>;
@@ -436,6 +487,8 @@ export interface Api {
   getTheme(): Promise<Theme>;
   /** Switches the whole app right away, and remembers it. */
   setTheme(theme: Theme): Promise<Theme>;
+  getSearchEngine(): Promise<SearchEngine>;
+  setSearchEngine(engine: SearchEngine): Promise<SearchEngine>;
   /** A keyboard shortcut was pressed; `inBrowser` if the browser pane's page had focus. Returns an unsubscribe function. */
   onCommand(listener: (command: AppCommand, inBrowser: boolean) => void): () => void;
   /** Settings… was chosen from the menu (⌘,). Returns an unsubscribe function. */

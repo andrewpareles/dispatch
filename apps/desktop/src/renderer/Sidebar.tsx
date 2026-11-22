@@ -18,13 +18,13 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { GitMerge, Merge, PackagePlus, Plus, Settings, SquarePen, Triangle } from "lucide-react";
+import { GitMerge, PackagePlus, Plus, Settings, SquarePen, Triangle } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AppState, Project, PullRequestSummary, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { rollUp, waitingIn, type Waiting } from "./activity";
 import { ActivityDot, LineCounts } from "./Indicators";
-import { PrActionButton } from "./prAction";
+import { PrActionIcon } from "./prAction";
 import { NameInput } from "./NameInput";
 import { PullRequestIcon } from "./PullRequestIcon";
 import { useProjectStatus } from "./queries";
@@ -37,15 +37,15 @@ export interface SidebarActions {
   openNewChat(): void;
   /** A new chat in the project: in a new worktree when it has a folder. */
   newChatIn(projectId: string): void;
-  /** A chat in a new worktree that asks for `worktrees`' branches to be merged into it. */
-  startMerge(projectId: string, worktrees: Worktree[]): void;
+  /** Has a task's agent merge its branches into its own (the Merge branches skill). */
+  mergeBranches(projectId: string, task: string): void;
   /** Takes the worktree out of the sidebar; its folder, branch and chats stay. */
   archiveWorktree(projectId: string, worktreePath: string): void;
   /**
    * Shows a place's chats (a worktree's; a project's or no project's without a folder), on the
    * tab last shown there, else its newest; with `pane` open beside it.
    */
-  openPlace(projectId: string | null, worktreePath: string | null, pane?: "changes"): void;
+  openPlace(projectId: string | null, worktreePath: string | null): void;
   /** The worktree, on the tab shown there last, with the pull request at `url` beside it. */
   openPr(projectId: string, worktreePath: string, url: string): void;
   /** Shows the chat, as a tab again if it was closed. */
@@ -86,8 +86,8 @@ interface Tree {
 }
 const TreeContext = createContext<Tree>(null!);
 
-/** The merge button's words, and its menu entry's. */
-const MERGE = "Start new worktree merging everything";
+/** A task's menu entry for having its agent merge its branches into it. */
+const MERGE = "Merge branches";
 
 // Sortable ids are unique across all lists: kind, parent and the item's own id.
 const sortId = (kind: SortableKind, parent: string | null, id: string) => `${kind}\n${parent ?? ""}\n${id}`;
@@ -266,15 +266,8 @@ const ProjectGroup = memo(function ProjectGroup({
   const { actions, toggle, renaming, setRenaming } = useContext(TreeContext);
   const statuses = useProjectStatus(project.id);
   const sortable = useSortableItem("project", null, project.id);
-  // Branches with work no other branch has.
-  const unmerged = useMemo(
-    () =>
-      project.worktrees.filter((w) => {
-        const merge = statuses?.[w.path]?.merge;
-        return w.branch !== null && (merge === "unmerged" || merge === "pr-open");
-      }),
-    [project.worktrees, statuses],
-  );
+  // Its tasks: its worktrees but the branches tasks started, which are tabs in their tasks.
+  const tasks = useMemo(() => project.worktrees.filter((w) => !w.task), [project.worktrees]);
   const chats = useMemo(() => group.threads.filter((t) => t.projectId === project.id), [group.threads, project.id]);
   const activity = useMemo(
     () => rollUp(chats.filter((t) => !t.archivedAt), group.replying, group.openThreadId),
@@ -294,7 +287,6 @@ const ProjectGroup = memo(function ProjectGroup({
   // Everything that can be done to it, from right-clicking it or its ⋯.
   const menu: MenuEntry[] = [
     { label: newChat, key: "n", run: () => actions.newChatIn(project.id) },
-    ...(unmerged.length > 0 ? [{ label: MERGE, key: "m", run: () => actions.startMerge(project.id, unmerged) }] : []),
     { label: "Rename", key: "r", run: () => setRenaming(`project:${project.id}`) },
     { label: "Settings…", key: "s", run: () => actions.openProjectSettings(project.id) },
     "separator",
@@ -325,11 +317,6 @@ const ProjectGroup = memo(function ProjectGroup({
         }
         buttons={
           <>
-            {unmerged.length > 0 && (
-              <RowButton label={MERGE} onClick={() => actions.startMerge(project.id, unmerged)}>
-                <Merge size={14} className="merge-icon" />
-              </RowButton>
-            )}
             <RowButton label="Project settings" onClick={() => actions.openProjectSettings(project.id)}>
               <Settings size={14} />
             </RowButton>
@@ -355,13 +342,15 @@ const ProjectGroup = memo(function ProjectGroup({
         </>
       )}
       {!place && !collapsed && (
-        <SortableContext items={project.worktrees.map((w) => sortId("worktree", project.id, w.path))} strategy={verticalListSortingStrategy}>
-          {project.worktrees.map((worktree) => (
+        <SortableContext items={tasks.map((w) => sortId("worktree", project.id, w.path))} strategy={verticalListSortingStrategy}>
+          {tasks.map((worktree) => (
             <WorktreeRow
               key={worktree.path}
               project={project}
               worktree={worktree}
               status={statuses?.[worktree.path]}
+              // Its branches with work it hasn't taken in yet.
+              unmerged={project.worktrees.filter((w) => w.task === worktree.path && statuses?.[w.path]?.merge === "unmerged").length}
               selected={worktree.path === group.current?.worktreePath}
               threads={group.threads}
               openThreadId={group.openThreadId}
@@ -375,30 +364,34 @@ const ProjectGroup = memo(function ProjectGroup({
   );
 });
 
-/** A worktree; its chats are the tabs over the chat while it's selected. */
+/** A task (a worktree): its chats, and its branches' chats, are the tabs over the chat while it's selected. */
 const WorktreeRow = memo(function WorktreeRow({
   project,
   worktree,
   status,
+  unmerged,
   selected,
   threads,
   openThreadId,
   replying,
   requests,
-}: Omit<GroupProps, "current"> & { project: Project; worktree: Worktree; status: WorktreeStatus | undefined; selected: boolean }) {
+}: Omit<GroupProps, "current"> & { project: Project; worktree: Worktree; status: WorktreeStatus | undefined; unmerged: number; selected: boolean }) {
   const { actions, renaming, setRenaming } = useContext(TreeContext);
   const sortable = useSortableItem("worktree", project.id, worktree.path);
+  const merge = () => actions.mergeBranches(project.id, worktree.path);
   const menu: MenuEntry[] = [
+    ...(unmerged > 0 ? [{ label: MERGE, key: "m", run: merge }] : []),
     // A detached HEAD has no branch to rename.
-    ...(worktree.branch ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }, "separator" as const] : []),
+    ...(worktree.branch ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }] : []),
+    ...(unmerged > 0 || worktree.branch ? ["separator" as const] : []),
     // Putting it away, then for good.
     { label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) },
     { label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true },
   ];
-  const chats = useMemo(
-    () => threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path),
-    [threads, project.id, worktree.path],
-  );
+  const chats = useMemo(() => {
+    const here = new Set([worktree.path, ...project.worktrees.filter((w) => w.task === worktree.path).map((w) => w.path)]);
+    return threads.filter((t) => t.projectId === project.id && t.worktreePath !== null && here.has(t.worktreePath));
+  }, [threads, project.id, project.worktrees, worktree.path]);
   const activity = useMemo(() => rollUp(chats.filter((t) => !t.archivedAt), replying, openThreadId), [chats, replying, openThreadId]);
   const waiting = useMemo(() => waitingIn(chats, requests), [chats, requests]);
 
@@ -412,21 +405,11 @@ const WorktreeRow = memo(function WorktreeRow({
         selected={selected}
         dragProps={sortable.dragProps}
         onClick={() => actions.openPlace(project.id, worktree.path)}
-        // One or the other: uncommitted lines, else what its pull request needs next.
+        // One or the other: uncommitted lines, else what its pull request needs next. Icons only: clicking one is clicking the row.
         end={
           <>
-            <LineCounts
-              status={status}
-              // Opens the worktree, as clicking its row does, with its changes beside it.
-              onClick={() => actions.openPlace(project.id, worktree.path, "changes")}
-            />
-            <PrActionButton
-              status={status}
-              // To where it's done: the worktree with its changes beside it, or its pull request.
-              onOpen={(action) =>
-                action.kind === "create" ? actions.openPlace(project.id, worktree.path, "changes") : actions.openPr(project.id, worktree.path, action.url)
-              }
-            />
+            <LineCounts status={status} />
+            <PrActionIcon status={status} unmerged={unmerged} />
           </>
         }
         menu={menu}
@@ -571,7 +554,7 @@ function rowContent({ depth = 0, icon, label, heading, expanded, selected, onCli
   return (
     <div
       className={clsx("row", `depth-${depth}`, selected && "selected")}
-      // Anywhere on the row, its merge state included, counts as clicking it; its buttons do their own thing.
+      // Anywhere on the row, its line counts and what's next included, counts as clicking it; its buttons do their own thing.
       // So do its ⋯ menu's entries: React passes their clicks up to the row though the menu isn't in it.
       onClick={(e) => {
         if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button")) onClick?.();

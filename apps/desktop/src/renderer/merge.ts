@@ -1,13 +1,4 @@
-import type { Thread, Worktree } from "../shared/types";
-
-const list = new Intl.ListFormat("en", { type: "conjunction" });
-
-/** The first message of a chat whose new worktree should take in every one of `worktrees`' branches; the Merge worktrees skill goes with it. */
-export function mergeMessage(worktrees: Worktree[], threads: Thread[]): string {
-  const branches = worktrees.map((worktree) => {
-    const branch = worktree.branch ?? worktree.label;
-    const titles = threads.filter((t) => t.worktreePath === worktree.path && !t.archivedAt).map((t) => `“${t.title}”`);
-    return titles.length > 0 ? `${branch} (${titles.join(", ")})` : branch;
-  });
-  return `merge ${list.format(branches)}`;
+/** What a task's Merge branches sends its chat: the skill's text, with the task's branch and the one its pull request goes into. */
+export function mergeMessage(skill: string, branch: string, base: string | null): string {
+  return skill.replaceAll("{branch}", branch).replaceAll("{base}", base ?? "the default branch").trim();
 }

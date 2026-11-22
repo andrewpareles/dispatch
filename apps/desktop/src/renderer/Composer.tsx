@@ -24,6 +24,8 @@ interface ComposerProps {
   onRemoveFile?(file: FileUIPart): void;
   /** Files are being dragged over the chat, to go here. */
   dropping?: boolean;
+  /** Floats over the box, centered: a next step to suggest, such as the task's Create PR. */
+  suggestion?: ReactNode;
 }
 
 const noFiles: FileUIPart[] = [];
@@ -41,6 +43,7 @@ export function Composer({
   files = noFiles,
   onRemoveFile,
   dropping = false,
+  suggestion,
 }: ComposerProps) {
   const [text, setText] = useState(initialText);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -81,6 +84,7 @@ export function Composer({
         void submit();
       }}
     >
+      {suggestion && <div className="composer-suggestion">{suggestion}</div>}
       {/* Clicking around the text still puts the cursor in it. */}
       <div
         className={clsx("composer-box", dropping && "dropping")}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { AppState, Provider } from "../shared/types";
 import { ApiKeySettings, ChatSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
+import { BrowserSettings } from "./settings/BrowserSettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { SkillsSettings } from "./settings/SkillsSettings";
 import { Tip, TipIf } from "./Tip";
@@ -14,6 +15,7 @@ const SECTIONS = [
   { id: "chat", label: "Chat" },
   { id: "skills", label: "Skills" },
   { id: "appearance", label: "Appearance" },
+  { id: "browser", label: "Browser" },
   { id: "archived", label: "Closed chats" },
   { id: "worktrees", label: "Archived worktrees" },
 ] as const;
@@ -125,6 +127,9 @@ export function SettingsModal({
             </Tabs.Content>
             <Tabs.Content value="appearance" className="settings-page">
               <AppearanceSettings />
+            </Tabs.Content>
+            <Tabs.Content value="browser" className="settings-page">
+              <BrowserSettings />
             </Tabs.Content>
             <Tabs.Content value="archived" className="settings-page">
               {archived.length === 0 ? (

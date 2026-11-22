@@ -1,3 +1,4 @@
+import { BrowserWindow } from "electron";
 import { execFile } from "node:child_process";
 import { open, stat } from "node:fs/promises";
 import path from "node:path";
@@ -13,6 +14,11 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout;
 }
 
+/** Tells the windows an agent just ran tools in the worktree, so they look at its changes now rather than at their next look. */
+export function worktreeChanged(worktree: string): void {
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send("worktree:changed", worktree);
+}
+
 /**
  * Uncommitted changes and merge state of each worktree, keyed by path, and the pull requests
  * its branch has had since the worktree was made.
@@ -23,7 +29,9 @@ export async function projectStatus(repo: string, worktrees: Worktree[]): Promis
     worktrees.map(async (w) => {
       const folder = await stat(w.path).catch(() => null);
       if (!folder?.isDirectory()) return null;
-      const [changes, merge] = await Promise.all([uncommittedLines(w.path), mergeState(repo, w, defaultBranch, prs)]);
+      // A task's branches started off it, so they have its commits: they don't count as having taken them in.
+      const branches = worktrees.flatMap((b) => (b.task === w.path && b.branch ? [b.branch] : []));
+      const [changes, merge] = await Promise.all([uncommittedLines(w.path), mergeState(repo, w, defaultBranch, prs, branches)]);
       // Its branch's name may have had pull requests before this worktree was made.
       const since = folder.birthtimeMs || 0;
       const own = (w.branch && w.branch !== defaultBranch ? (prs.get(w.branch) ?? []) : []).filter((pr) => pr.createdAt >= since);
@@ -64,11 +72,14 @@ async function uncommittedLines(dir: string): Promise<{ added: number; removed: 
 }
 
 // Plain unified diffs whatever the user's git config says (colors, external diff tools, prefixes).
-const PATCH = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
+export const PATCH = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
 
-/** The same changes as `uncommittedLines` counts, as a unified diff: tracked files vs HEAD, then untracked files. */
-export async function uncommittedDiff(dir: string): Promise<string> {
-  const tracked = await git(dir, "-c", "core.quotePath=false", "diff", "HEAD", ...PATCH).catch(() => "");
+/**
+ * The changes since a commit, committed or not, as a unified diff: tracked files as they are vs
+ * then, then untracked files. Since HEAD, the same changes as `uncommittedLines` counts.
+ */
+export async function diffSince(dir: string, since: string): Promise<string> {
+  const tracked = await git(dir, "-c", "core.quotePath=false", "diff", since, ...PATCH).catch(() => "");
   const untracked = await git(dir, "ls-files", "--others", "--exclude-standard", "-z").catch(() => "");
   const files = untracked.split("\0").filter(Boolean).slice(0, 500);
   const added: string[] = [];
@@ -112,6 +123,8 @@ async function mergeState(
   worktree: Worktree,
   defaultBranch: string | null,
   prs: Map<string, PullRequestSummary[]>,
+  /** A task's branches: that they have its commits doesn't make it merged. */
+  own: string[] = [],
 ): Promise<{ merge: MergeState; pr?: { number: number; url: string } }> {
   const branch = worktree.branch;
   if (!branch || branch === defaultBranch) return { merge: "none" };
@@ -120,9 +133,10 @@ async function mergeState(
   if (pr?.state === "OPEN") return { merge: "pr-open", pr: { number: pr.number, url: pr.url } };
 
   const ref = `refs/heads/${branch}`;
+  const mine = [branch, ...own];
   const [unique, head, created] = await Promise.all([
     // Commits on the branch that no other local branch or remote branch has (its own upstream aside).
-    git(repo, "rev-list", "--count", ref, "--not", `--exclude=${branch}`, "--branches", `--exclude=*/${branch}`, "--remotes")
+    git(repo, "rev-list", "--count", ref, "--not", ...mine.map((b) => `--exclude=${b}`), "--branches", ...mine.map((b) => `--exclude=*/${b}`), "--remotes")
       .then((out) => Number(out.trim()))
       .catch(() => 0),
     git(repo, "rev-parse", ref).then((out) => out.trim()).catch(() => null),
@@ -136,7 +150,8 @@ async function mergeState(
   return { merge: created && created === head ? "none" : "merged" };
 }
 
-async function defaultBranchOf(repo: string): Promise<string | null> {
+/** The branch pull requests go into: origin's HEAD, else the branch of the repository's own checkout. */
+export async function defaultBranchOf(repo: string): Promise<string | null> {
   const remoteHead = await git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").catch(() => "");
   if (remoteHead.trim()) return remoteHead.trim().replace(/^origin\//, "");
   // Else the branch of the repository's own checkout.

@@ -8,11 +8,15 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import type { FileUIPart } from "ai";
 import type { FileContents } from "../shared/types";
 import { api, errorMessage } from "./api";
+import { refreshWorktree } from "./queries";
 import { attachmentOf, attachmentText, isAttachment } from "./attachmentFiles";
 import { useConfirm } from "./ConfirmDialog";
 import { draftOf, setDraft, useDrafts } from "./fileDrafts";
+import { useFileMenu } from "./fileMenu";
+import { RightClickMenu } from "./RightClickMenu";
 import type { FilesTab } from "./sideTabs";
 import "./FilesView.css";
+import "./tokens.css";
 
 // CodeMirror and its languages load once a file's first opened.
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -66,7 +70,7 @@ interface FilesViewProps {
 export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps) {
   const files = useQuery({ queryKey: ["files", cwd], queryFn: () => api.listFiles(cwd!), enabled: cwd !== null, refetchInterval: 10_000, refetchOnWindowFocus: true });
   const tree = useMemo(() => (cwd ? fileTree(files.data ?? [], cwd) : []), [files.data, cwd]);
-  const { save, failed } = useSave();
+  const { save, failed } = useSave(cwd);
   // ⌘S saves the file in front, wherever in the tab the focus is: its editor, the tree or the tabs.
   const onKeyDown = (event: KeyboardEvent) => {
     const mod = api.platform === "darwin" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -114,8 +118,8 @@ export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps)
   );
 }
 
-/** Saving a file's unsaved edits; the last that failed, by file, to say why. */
-function useSave() {
+/** Saving a file's unsaved edits; the last that failed, by file, to say why. Saved, the worktree's changes show at once. */
+function useSave(cwd: string | null) {
   const client = useQueryClient();
   const [failed, setFailed] = useState<{ file: string; message: string } | null>(null);
   const save = (file: string) => {
@@ -128,6 +132,7 @@ function useSave() {
         // Unless more was typed while it saved.
         if (draftOf(file) === text) setDraft(file, null);
         setFailed((last) => (last?.file === file ? null : last));
+        if (cwd) refreshWorktree(client, cwd);
       },
       (err: unknown) => setFailed({ file, message: errorMessage(err) }),
     );
@@ -190,17 +195,21 @@ function Explorer({ entries, selected, onOpen }: { entries: Entry[]; selected: s
   );
 }
 
+/** A file or folder in the tree; right-clicking a file opens its menu. */
 function FileNode({ node, style }: NodeRendererProps<Entry>) {
   const Icon = node.isLeaf ? FileText : node.isOpen ? FolderOpen : Folder;
   const drafts = useDrafts();
+  const fileMenu = useFileMenu();
   const unsaved = node.isLeaf ? drafts.has(node.data.path) : [...drafts.keys()].some((file) => file.startsWith(`${node.data.path}/`));
   return (
-    <div style={style} className={clsx("file-node", node.isSelected && "selected")} data-path={node.id}>
-      <ChevronRight size={12} className={clsx("file-node-chevron", node.isOpen && "open", node.isLeaf && "leaf")} />
-      <Icon size={14} />
-      <span className="file-node-name">{node.data.name}</span>
-      {unsaved && <span className="file-node-unsaved" role="img" aria-label="Unsaved" />}
-    </div>
+    <RightClickMenu entries={node.isLeaf ? fileMenu(node.data.path, node.id) : []} disabled={!node.isLeaf}>
+      <div style={style} className={clsx("file-node", node.isSelected && "selected")} data-path={node.id}>
+        <ChevronRight size={12} className={clsx("file-node-chevron", node.isOpen && "open", node.isLeaf && "leaf")} />
+        <Icon size={14} />
+        <span className="file-node-name">{node.data.name}</span>
+        {unsaved && <span className="file-node-unsaved" role="img" aria-label="Unsaved" />}
+      </div>
+    </RightClickMenu>
   );
 }
 
@@ -213,6 +222,7 @@ const fileName = (file: string) => (isAttachment(file) ? (attachmentOf(file)?.fi
 function FileTabs({ tab, name, onShow, onClose }: { tab: FilesTab; name(file: string): string; onShow(file: string): void; onClose(file: string): void }) {
   const drafts = useDrafts();
   const confirm = useConfirm();
+  const fileMenu = useFileMenu();
   const close = async (file: string) => {
     const label = fileName(file);
     if (drafts.has(file)) {
@@ -227,22 +237,23 @@ function FileTabs({ tab, name, onShow, onClose }: { tab: FilesTab; name(file: st
     <Tabs.Root value={tab.active ?? ""} activationMode="manual" onValueChange={onShow}>
       <Tabs.List className="file-tabs" aria-label="Open files">
         {tab.open.map((file) => (
-          <div
-            key={file}
-            className={clsx("file-tab", file === tab.active && "selected")}
-            title={isAttachment(file) ? fileName(file) : `${name(file)}${drafts.has(file) ? ` (unsaved: ${saveKeys} saves)` : ""}`}
-            onAuxClick={(e) => {
-              if (e.button === 1) void close(file);
-            }}
-          >
-            <Tabs.Trigger value={file} className="file-tab-main">
-              <span className="label">{fileName(file)}</span>
-              {drafts.has(file) && <span className="file-tab-unsaved" role="img" aria-label="Unsaved" />}
-            </Tabs.Trigger>
-            <button type="button" className="file-tab-close" aria-label={`Close ${fileName(file)}`} onClick={() => void close(file)}>
-              <X size={12} />
-            </button>
-          </div>
+          <RightClickMenu key={file} entries={isAttachment(file) ? [] : fileMenu(file, name(file))} disabled={isAttachment(file)}>
+            <div
+              className={clsx("file-tab", file === tab.active && "selected")}
+              title={isAttachment(file) ? fileName(file) : `${name(file)}${drafts.has(file) ? ` (unsaved: ${saveKeys} saves)` : ""}`}
+              onAuxClick={(e) => {
+                if (e.button === 1) void close(file);
+              }}
+            >
+              <Tabs.Trigger value={file} className="file-tab-main">
+                <span className="label">{fileName(file)}</span>
+                {drafts.has(file) && <span className="file-tab-unsaved" role="img" aria-label="Unsaved" />}
+              </Tabs.Trigger>
+              <button type="button" className="file-tab-close" aria-label={`Close ${fileName(file)}`} onClick={() => void close(file)}>
+                <X size={12} />
+              </button>
+            </div>
+          </RightClickMenu>
         ))}
       </Tabs.List>
     </Tabs.Root>

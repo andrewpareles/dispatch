@@ -1,0 +1,70 @@
+import { z } from "zod";
+import { tool, type ToolContext } from "./context";
+
+/** Waits `ms`, unless the reply stops first. */
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(new Error("Stopped."));
+      },
+      { once: true },
+    );
+  });
+
+/**
+ * A task's branches, for its chat: each a worktree off the task's, with an agent of its own working
+ * there, which the user sees (and can talk to) as a tab beside the task's chat.
+ */
+export function branchTools(ctx: ToolContext) {
+  const branches = ctx.branches!;
+  return {
+    start_branch: tool({
+      description:
+        "Start a branch for a part of this task that can go on beside the others: a worktree off this branch's last commit (commit first, so it has your work), with an agent of its own working there on `prompt`. The user sees it as a tab and can talk to it there. When the branches are done, merge them into this branch.",
+      inputSchema: z.object({
+        title: z.string().describe('What it\'s for, in a few words, e.g. "Add the settings page": its tab\'s name, and its branch\'s'),
+        prompt: z.string().describe("Everything its agent needs to do it; it can't see this chat"),
+      }),
+      execute: async ({ title, prompt }) => branches.start(title, prompt),
+    }),
+
+    list_branches: tool({
+      description:
+        "This task's branches: for each, whether its agent is working, waiting on the user, done, or failed (message it to try again); its last reply; the commits it has that this branch doesn't; and its uncommitted files.",
+      inputSchema: z.object({}),
+      execute: async () => ({ branches: await branches.list() }),
+    }),
+
+    wait_for_branches: tool({
+      description: "Wait until this task's branches' agents stop working (done, waiting on the user, or failed), then list the branches as list_branches does.",
+      inputSchema: z.object({
+        branches: z.array(z.string()).optional().describe("Only these; by default, all of them"),
+        timeout_seconds: z.number().int().min(10).max(1800).optional().describe("How long to wait at most (default 600)"),
+      }),
+      execute: async ({ branches: only, timeout_seconds = 600 }, { abortSignal }) => {
+        const signal = abortSignal ?? ctx.signal;
+        const end = Date.now() + timeout_seconds * 1000;
+        for (;;) {
+          const all = await branches.list();
+          const watched = only?.length ? all.filter((b) => only.includes(b.branch)) : all;
+          const working = watched.some((b) => b.state === "working");
+          if (!working || Date.now() >= end) return { timedOut: working, branches: all };
+          await sleep(2000, signal);
+        }
+      },
+    }),
+
+    message_branch: tool({
+      description: "Message a branch's agent, as the user would in its tab: to steer it, ask more of it, or have it try again. Not while it's working or waiting on the user.",
+      inputSchema: z.object({ branch: z.string(), message: z.string() }),
+      execute: async ({ branch, message }) => {
+        await branches.message(branch, message);
+        return { sent: true };
+      },
+    }),
+  };
+}

@@ -1,23 +1,41 @@
 import clsx from "clsx";
-import { Ellipsis } from "lucide-react";
+import { ChevronRight, Ellipsis } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 
-/** An action in a row's or tab's menu. `key`: pressed while the menu is open, it chooses this. */
-export type MenuEntry = { label: string; run(): void; key?: string; danger?: boolean } | "separator";
+/**
+ * An action in a row's or tab's menu, maybe with an icon before it. `key`: pressed while the menu
+ * is open, it chooses this. One with `submenu` opens more beside it.
+ */
+export type MenuEntry =
+  | { label: string; run(): void; key?: string; danger?: boolean; icon?: ReactNode }
+  | { label: string; submenu: MenuEntry[] }
+  | "separator";
 
 /**
  * A menu's entries, each with its key at the right, for the right-click menu and the ⋯ one alike
  * (Radix gives them the same parts under different names).
  */
 function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof DropdownMenu) {
-  const { Item, Separator } = menu as typeof ContextMenu;
+  const { Item, Separator, Sub, SubTrigger, SubContent, Portal } = menu as typeof ContextMenu;
   // Once an entry is chosen, the focus stays where it put it (a rename's input, say), not on what opened the menu.
   const chosen = useRef(false);
-  return {
-    items: entries.map((entry, i) =>
+  const items = (list: MenuEntry[]): ReactNode[] =>
+    list.map((entry, i) =>
       entry === "separator" ? (
         <Separator key={i} className="menu-separator" />
+      ) : "submenu" in entry ? (
+        <Sub key={entry.label}>
+          <SubTrigger className="menu-item">
+            <span className="label">{entry.label}</span>
+            <ChevronRight size={12} className="menu-sub-chevron" />
+          </SubTrigger>
+          <Portal>
+            <SubContent className="menu" sideOffset={2} alignOffset={-5} collisionPadding={8}>
+              {items(entry.submenu)}
+            </SubContent>
+          </Portal>
+        </Sub>
       ) : (
         <Item
           key={entry.label}
@@ -29,6 +47,7 @@ function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof Drop
             entry.run();
           }}
         >
+          {entry.icon}
           <span className="label">{entry.label}</span>
           {entry.key && (
             <kbd className="menu-key" aria-hidden>
@@ -37,10 +56,13 @@ function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof Drop
           )}
         </Item>
       ),
-    ),
-    // An entry's key chooses it, as a click would.
+    );
+  return {
+    items: items(entries),
+    // An entry's key chooses it, as a click would; not from a submenu, which has none.
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return;
+      if (!event.currentTarget.contains(event.target as Node)) return;
       const item = event.currentTarget.querySelector<HTMLElement>(`[data-key="${CSS.escape(event.key.toLowerCase())}"]`);
       if (!item) return;
       event.preventDefault();

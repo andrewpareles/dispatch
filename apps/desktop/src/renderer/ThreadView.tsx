@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getToolName, isToolUIPart, type FileUIPart, type UIMessage } from "ai";
 import { BookOpen, ChevronRight, LoaderCircle } from "lucide-react";
 import { Collapsible } from "radix-ui";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
 import { api, errorMessage } from "./api";
@@ -30,9 +30,11 @@ interface ThreadViewProps {
   /** This chat's replies come from `model` from now on. */
   onModelChange(model: string): void;
   onOpenSettings(): void;
+  /** Floats over the input box: the task's next step. */
+  suggestion?: ReactNode;
 }
 
-export function ThreadView({ thread, requests, onSend, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings }: ThreadViewProps) {
+export function ThreadView({ thread, requests, onSend, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion }: ThreadViewProps) {
   const { messages, status, error: replyError, sendMessage, stop } = useChat({ chat: chatFor(thread), throttle: 50 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +80,7 @@ export function ThreadView({ thread, requests, onSend, onAnswer, onRun, onOpenFi
           files={files}
           onRemoveFile={(file) => setFiles((current) => current.filter((f) => f !== file))}
           dropping={dragging}
+          suggestion={suggestion}
           onSubmit={async (text) => {
             setBusy(true);
             setError(null);

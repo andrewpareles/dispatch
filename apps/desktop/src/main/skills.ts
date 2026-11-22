@@ -15,11 +15,11 @@ const BUILT_IN: Record<SkillId, { name: string; description: string; content: st
     content: "Merge the pull request with gh.\n",
   },
   "merge-worktrees": {
-    name: "Merge worktrees",
-    description: "Merging worktrees starts a chat in a new worktree that takes in their branches, following this.",
+    name: "Merge branches",
+    description: "Merge branches sends this to a task's chat, with {branch} as the task's branch and {base} as the branch its pull request goes into.",
     content:
-      "use the context from the other threads and the git history. recap all merge conflict changes you made that required more than simply picking existing code from one side or the other.\n\n" +
-      "Then start a subagent to review all changes made here for correctness and code quality and tell me if anything that is not simply a nit is missing.\n",
+      "for each branch you manage, merge all the PRs into the {branch} branch and then start a subagent to review all the changes: run all tests, check for vulnerabilities, and report whether any chats left anything unaddressed. " +
+      "if there are any problems, report them in the PR and tell the user in the chat. otherwise, create a PR of the {branch} branch into {base}.\n",
   },
 };
 

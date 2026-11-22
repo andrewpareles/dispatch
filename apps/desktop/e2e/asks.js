@@ -1,0 +1,282 @@
+// The agent's tools for the user: ask_user (questions with options, and an answer of one's own),
+// request_env_var (a secret typed into a hidden field, set for commands and hidden from the agent),
+// and wait_for_user; and the orange line under a worktree saying what its chats wait on.
+// The mock model calls a tool for "/tool <name> <json>".
+// Usage: node e2e/asks.js [shots-prefix]
+const { _electron: electron } = require("playwright-core");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const APP = path.join(__dirname, "..");
+const PREFIX = process.argv[2];
+const ELECTRON = require("electron");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const WORK = path.join(TMP, "asks");
+const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin");
+const REPO = path.join(WORK, "demo");
+const FEATURE = path.join(WORK, "demo-feature");
+const OTHER = path.join(WORK, "demo-other");
+const OUT = path.join(TMP, "shots");
+const SECRET = "s3cret-value-123";
+
+let failures = 0;
+function check(ok, what, got) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got).slice(0, 800)}`}`);
+  if (!ok) failures++;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+fs.rmSync(WORK, { recursive: true, force: true });
+for (const dir of [DATA, path.join(DATA, "threads"), REPO, BIN, OUT]) fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString();
+fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
+git(REPO, "init", "-qb", "main");
+git(REPO, "add", ".");
+git(REPO, "commit", "-qm", "init");
+git(REPO, "worktree", "add", "-qb", "feature", FEATURE);
+git(REPO, "worktree", "add", "-qb", "other", OTHER);
+fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }]));
+const chat = (id, title, worktreePath, minutesAgo) => {
+  const at = Date.now() - minutesAgo * 60_000;
+  const thread = {
+    id,
+    projectId: "p-demo",
+    worktreePath,
+    worktreeLabel: path.basename(worktreePath).replace("demo-", ""),
+    title,
+    createdAt: at,
+    updatedAt: at,
+    readAt: at,
+    messages: [{ id: `m-${id}`, role: "user", text: title, createdAt: at }],
+  };
+  fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify(thread));
+  return thread;
+};
+const A = chat("aaaaaaaa-0000-4000-8000-000000000001", "Plan the API", FEATURE, 30);
+const B = chat("bbbbbbbb-0000-4000-8000-000000000002", "Fix the tests", FEATURE, 20);
+const C = chat("cccccccc-0000-4000-8000-000000000003", "Other work", OTHER, 10);
+const threadFile = (t) => fs.readFileSync(path.join(DATA, "threads", `${t.id}.json`), "utf8");
+const saved = (t) => JSON.parse(threadFile(t));
+
+(async () => {
+  const app = await electron.launch({
+    executablePath: ELECTRON,
+    args: [APP, "--hidden", "--mock-ai"],
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA },
+  });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
+  const page = await app.firstWindow();
+  const logs = [];
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
+  page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
+  await page.waitForSelector(".sidebar");
+  await page.emulateMedia({ colorScheme: null });
+  await page.evaluate(() => window.api.saveApiKey("anthropic", "sk-ant-e2e-fake-key-ABCD"));
+  const shot = async (name) => {
+    if (!PREFIX) return;
+    await sleep(300);
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
+    fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
+  };
+  const until = async (fn, ms = 8000) => {
+    const end = Date.now() + ms;
+    let got;
+    while (Date.now() < end) {
+      got = await fn();
+      if (got) return got;
+      await sleep(100);
+    }
+    return got;
+  };
+  const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${label}")`) });
+  const waitingIn = (label) => worktree(label).locator(".row-extra.waiting");
+  const waitingText = async (label) => ((await waitingIn(label).count()) ? (await waitingIn(label).innerText()).replace(/\s+/g, " ").trim() : null);
+  const open = async (title) => {
+    await page.locator(".main-header .chat-tab", { hasText: title }).locator(".chat-tab-main").click();
+    await page.locator(".main-header .chat-tab.selected", { hasText: title }).waitFor();
+  };
+  const send = async (text) => {
+    await page.fill(".thread-composer textarea", text);
+    await page.press(".thread-composer textarea", "Enter");
+  };
+  const replyDone = (t) => until(async () => !(await page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), t.id)) && saved(t).messages.at(-1)?.role === "assistant", 15000);
+  const tooltip = async (locator) => {
+    await locator.hover();
+    const text = await until(async () => (await page.locator(".tooltip").count()) > 0 && (await page.locator(".tooltip").first().innerText()));
+    await page.mouse.move(700, 800);
+    await until(async () => (await page.locator(".tooltip").count()) === 0, 2000);
+    return text;
+  };
+
+  await worktree("feature").locator(".row-main").click();
+  await open("Plan the API");
+
+  // ---- ask_user: each question with its options, and a box for an answer of one's own
+  const questions = {
+    questions: [
+      {
+        question: "Which database should we use?",
+        header: "Database",
+        options: [
+          { label: "Postgres", description: "What production runs" },
+          { label: "SQLite", description: "No server to run" },
+        ],
+      },
+      { question: "Which parts should change?", header: "Scope", options: [{ label: "API" }, { label: "Web" }, { label: "CLI" }], multiSelect: true },
+    ],
+  };
+  await send(`/tool ask_user ${JSON.stringify(questions)}`);
+  await page.locator(".questions").waitFor({ timeout: 8000 });
+  const shown = await page.locator(".question").evaluateAll((els) =>
+    els.map((el) => ({
+      header: el.querySelector(".question-header").innerText,
+      text: el.querySelector(".question-text").innerText,
+      radios: el.querySelectorAll('[role="radio"]').length,
+      checkboxes: el.querySelectorAll('[role="checkbox"]').length,
+      options: [...el.querySelectorAll(".question-option")].map((o) => o.innerText.replace(/\s+/g, " ").trim()),
+      other: el.querySelector(".question-other").placeholder,
+    })),
+  );
+  check(
+    JSON.stringify(shown) ===
+      JSON.stringify([
+        { header: "Database", text: "Database\nWhich database should we use?", radios: 2, checkboxes: 0, options: ["Postgres What production runs", "SQLite No server to run"], other: "Something else…" },
+        { header: "Scope", text: "Scope\nWhich parts should change?", radios: 0, checkboxes: 3, options: ["API", "Web", "CLI"], other: "Something else…" },
+      ]),
+    "the questions show in the chat: a radio button per option, checkboxes for several, and a box for an answer of one's own",
+    shown,
+  );
+  const submit = page.locator('.questions button:has-text("Submit")');
+  check(await submit.isDisabled(), "Submit waits until every question has an answer");
+  await until(async () => (await waitingText("feature")) === "Answer questions");
+  check((await waitingText("feature")) === "Answer questions", "the worktree's line says its chat waits for answers", await waitingText("feature"));
+  check((await waitingIn("feature").evaluate((el) => getComputedStyle(el).color)) === "rgb(234, 122, 12)", "in orange");
+  check((await tooltip(waitingIn("feature"))) === "Answer questions · Plan the API", "its tooltip says which chat", await tooltip(waitingIn("feature")));
+  await shot("light-questions");
+
+  const db = page.locator(".question", { hasText: "Which database" });
+  await db.locator(".question-option", { hasText: "Postgres" }).click();
+  await db.locator(".question-other").fill("MySQL");
+  check((await db.locator('[role="radio"][aria-checked="true"]').count()) === 0, "typing an answer of one's own unpicks the option");
+  await db.locator(".question-option", { hasText: "SQLite" }).click();
+  check((await db.locator(".question-other").inputValue()) === "", "and picking an option clears what was typed");
+  check(await submit.isDisabled(), "one question answered isn't enough");
+  const scope = page.locator(".question", { hasText: "Which parts" });
+  await scope.locator(".question-option", { hasText: "API" }).click();
+  await scope.locator(".question-option", { hasText: "CLI" }).click();
+  await scope.locator(".question-other").fill("docs");
+  check(!(await submit.isDisabled()), "with both answered, Submit is on");
+  await submit.click();
+  await replyDone(A);
+  const answered = saved(A).messages.at(-1).text;
+  check(
+    answered.includes(`"value":{"answers":{"Which database should we use?":"SQLite","Which parts should change?":"API, CLI, docs"}}`),
+    "the agent gets each answer by its question: the option, or the options and the typed answer together",
+    answered,
+  );
+  check((await waitingIn("feature").count()) === 0, "and the worktree no longer waits");
+  const call = page.locator(".tool-call", { hasText: "Which database should we use? (+1 more)" });
+  check((await call.count()) === 1, "the call reads as its first question, and how many more");
+  await call.locator(".tool-call-head").click();
+  const answers = (await call.locator(".tool-call-answers").innerText()).replace(/\s+/g, " ").trim();
+  check(answers === "Which database should we use? SQLite Which parts should change? API, CLI, docs", "opened, it shows each question with its answer", answers);
+
+  // Skipping tells the agent.
+  await send(`/tool ask_user ${JSON.stringify({ questions: [questions.questions[0]] })}`);
+  await page.locator(".questions").waitFor();
+  check((await until(() => waitingText("feature"))) === "Answer a question", "one question: Answer a question", await waitingText("feature"));
+  await page.click('.questions button:has-text("Skip")');
+  await replyDone(A);
+  check(saved(A).messages.at(-1).text.includes("The user skipped these questions."), "Skip tells the agent they were skipped", saved(A).messages.at(-1).text);
+
+  // ---- request_env_var: a hidden field; the agent's commands get it, the agent never sees it
+  await send(`/tool request_env_var ${JSON.stringify({ name: "DEMO_TOKEN", reason: "The tests call the demo API with it." })}`);
+  await page.locator(".secret").waitFor({ timeout: 8000 });
+  check((await page.locator(".secret-reason").innerText()) === "The tests call the demo API with it.", "the agent's reason shows");
+  check((await page.locator(".secret-input").getAttribute("type")) === "password" && (await page.locator(".secret-input").getAttribute("placeholder")) === "DEMO_TOKEN", "in a hidden field named for the variable");
+  check((await page.locator(".tool-call.asking .tool-call-title").innerText()) === "Asked for DEMO_TOKEN", "the call says what it asked for");
+  check((await until(() => waitingText("feature"))) === "Enter DEMO_TOKEN", "the worktree's line says it waits for DEMO_TOKEN", await waitingText("feature"));
+  check(await page.locator('.secret button:has-text("Save")').isDisabled(), "Save waits for a value");
+  await shot("light-secret");
+  await page.fill(".secret-input", SECRET);
+  await page.click('.secret button:has-text("Save")');
+  await replyDone(A);
+  check(saved(A).messages.at(-1).text.includes('"value":{"name":"DEMO_TOKEN","set":true}'), "the agent hears it's set", saved(A).messages.at(-1).text);
+  const vars = JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"));
+  check(!!vars["p-demo"]?.DEMO_TOKEN && !fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8").includes(SECRET), "it's kept for the project, not as plain text in the file", vars);
+  check(!threadFile(A).includes(SECRET), "and isn't in the chat");
+
+  await send('/tool bash {"command":"echo token=$DEMO_TOKEN"}');
+  await page.locator(".approval").waitFor({ timeout: 8000 });
+  check((await until(() => waitingText("feature"))) === "Allow a command", "a command waiting to be allowed shows too", await waitingText("feature"));
+  await page.click('.approval button:has-text("Allow")');
+  await replyDone(A);
+  const ran = saved(A).messages.at(-1).text;
+  check(ran.includes("token=[DEMO_TOKEN]") && !ran.includes(SECRET), "commands have it, and its value is hidden from their output", ran);
+  check(!threadFile(A).includes(SECRET), "so it's in none of the chat");
+
+  await send(`/tool request_env_var ${JSON.stringify({ name: "DEMO_TOKEN", reason: "Again" })}`);
+  await replyDone(A);
+  check(saved(A).messages.at(-1).text.includes("It was already set."), "asking again for one that's set doesn't ask the user", saved(A).messages.at(-1).text);
+
+  await page.click('.sidebar button[aria-label="Project settings"]', { force: true });
+  await page.locator(".env-vars").waitFor();
+  check((await page.locator(".env-vars li").allInnerTexts()).map((t) => t.trim()).join() === "DEMO_TOKEN", "the project's settings list it by name");
+  await shot("light-env-settings");
+  await page.click('button[aria-label="Remove DEMO_TOKEN"]');
+  await until(async () => (await page.locator(".env-vars").count()) === 0);
+  check(!JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"))["p-demo"]?.DEMO_TOKEN, "and Remove takes it away");
+  await page.keyboard.press("Escape");
+  await until(async () => (await page.locator(".modal").count()) === 0);
+
+  // ---- wait_for_user: the reply ends, and the worktree says what the chat waits for
+  await send('/tool wait_for_user {"awaiting":"Review the plan"}');
+  await replyDone(A);
+  const last = saved(A).messages.at(-1);
+  check(last.parts.some((p) => p.type === "tool-wait_for_user") && !last.parts.some((p) => p.type === "text"), "the reply ends with it: nothing comes after", last.parts.map((p) => p.type));
+  check((await page.locator(".tool-call-title", { hasText: "Waiting for you: Review the plan" }).count()) === 1, "the chat shows what it waits for");
+  check((await until(() => waitingText("feature"))) === "Review the plan", "and so does the worktree's line", await waitingText("feature"));
+
+  await open("Fix the tests");
+  await send('/tool wait_for_user {"awaiting":"Pick a test runner"}');
+  await replyDone(B);
+  check((await until(async () => (await waitingText("feature"))?.includes("2") && waitingText("feature"))) === "Review the plan · 2", "with two waiting, the first's words and how many", await waitingText("feature"));
+  check((await tooltip(waitingIn("feature"))) === "Review the plan · Plan the API\nPick a test runner · Fix the tests", "the tooltip lists each, with its chat", await tooltip(waitingIn("feature")));
+  await shot("light-waiting-two");
+  await waitingIn("feature").click();
+  await page.locator(".main-header .chat-tab.selected", { hasText: "Plan the API" }).waitFor({ timeout: 3000 }).catch(() => {});
+  check((await page.locator(".main-header .chat-tab.selected").innerText()).includes("Plan the API"), "clicking it goes to the first chat waiting");
+
+  await send("Looks good");
+  await replyDone(A);
+  check((await until(async () => (await waitingText("feature")) === "Pick a test runner" && waitingText("feature"))) === "Pick a test runner", "replying to a chat ends its wait", await waitingText("feature"));
+
+  // Too many words: the agent's told to say it shorter, and nothing waits.
+  await worktree("other").locator(".row-main").click();
+  await page.locator(".main-header .chat-tab.selected", { hasText: "Other work" }).waitFor();
+  await send('/tool wait_for_user {"awaiting":"Please review the whole plan now"}');
+  await replyDone(C);
+  check(saved(C).messages.at(-1).text.includes("1 to 4 words") && (await waitingIn("other").count()) === 0, "more than 4 words is sent back to the agent, and nothing waits", saved(C).messages.at(-1).text);
+
+  // A closed chat's wait doesn't count.
+  await worktree("feature").locator(".row-main").click();
+  await open("Fix the tests");
+  const tab = page.locator(".main-header .chat-tab", { hasText: "Fix the tests" });
+  await tab.hover();
+  await tab.locator(".chat-tab-close").click();
+  await until(async () => (await waitingIn("feature").count()) === 0);
+  check((await waitingIn("feature").count()) === 0, "closing the chat that waits takes it off the worktree's line");
+
+  check(logs.length === 0, "no errors or warnings in the console", logs);
+  await app.close();
+  console.log(failures ? `\n${failures} failed` : "\nall passed");
+  process.exit(failures ? 1 : 0);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

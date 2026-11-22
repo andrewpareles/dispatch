@@ -78,14 +78,20 @@ export function openBrowser(panes: Panes, id: string): Panes {
   return { ...panes, side, shown: key };
 }
 
-/** Takes a tab out; if it was the one shown, the one after it shows, else the one before. With none left, the column has nothing to show. */
+/**
+ * Takes a tab out; if it was the one shown, the one after it shows, else the one before. The last
+ * tab gives way to a new tab, so the column stays open; a lone new tab stays.
+ */
 export function closeSide(panes: Panes, key: string): Panes {
   const i = panes.side.findIndex((t) => t.key === key);
-  if (i < 0) return panes;
+  if (i < 0 || isLoneNewTab(panes, key)) return panes;
   const side = panes.side.filter((t) => t.key !== key);
-  if (side.length === 0) return { ...panes, side, shown: null };
+  if (side.length === 0) return { ...panes, side: [NEW], shown: NEW.key };
   return { ...panes, side, shown: panes.shown === key ? (side[i] ?? side[i - 1]).key : panes.shown };
 }
+
+/** Whether `key` is the column's only tab, a new tab: it can't close. */
+export const isLoneNewTab = (panes: Panes, key: string) => panes.side.length === 1 && panes.side[0].key === key && panes.side[0].kind === "new";
 
 /** A new tab becomes one of `kind` in its place, unless that kind is open already: that one shows, and the new tab goes. */
 export function chooseSide(panes: Panes, key: string, kind: SingleKind | "pr" | "files"): Panes {

@@ -1,0 +1,408 @@
+// The agent's newer tools: web_fetch (a page's main text as Markdown, a PDF or image as itself),
+// todo_write's checklist, reading images and PDFs (Claude's text editor; read_file for other models),
+// a saved web search's links, the project's AGENTS.md and CLAUDE.md (atop each chat, and in the
+// system prompt), and a notification when a chat waits on the user.
+// The mock model calls a tool for "/tool <name> <json>" and answers "/system" with its system prompt.
+// Usage: node e2e/newtools.js [shots-prefix]
+const { _electron: electron } = require("playwright-core");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const http = require("node:http");
+const path = require("node:path");
+
+const APP = path.join(__dirname, "..");
+const PREFIX = process.argv[2];
+const ELECTRON = require("electron");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const WORK = path.join(TMP, "newtools");
+const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin");
+const REPO = path.join(WORK, "demo");
+const FEATURE = path.join(WORK, "demo-feature");
+const OTHER = path.join(WORK, "demo-other");
+const OUT = path.join(TMP, "shots");
+// A 1×1 PNG, and a one-page PDF.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const PDF = Buffer.from(
+  "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n",
+);
+
+let failures = 0;
+function check(ok, what, got) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got).slice(0, 800)}`}`);
+  if (!ok) failures++;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+fs.rmSync(WORK, { recursive: true, force: true });
+for (const dir of [DATA, path.join(DATA, "threads"), REPO, BIN, OUT]) fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString();
+fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
+fs.writeFileSync(path.join(REPO, "notes.txt"), "one\ntwo\nthree\nfour\n");
+git(REPO, "init", "-qb", "main");
+git(REPO, "add", ".");
+git(REPO, "commit", "-qm", "init");
+// "other" has no instructions; "feature" has the AGENTS.md committed after it, and a CLAUDE.md of its own.
+git(REPO, "worktree", "add", "-qb", "other", OTHER);
+fs.writeFileSync(path.join(REPO, "AGENTS.md"), "# Rules for agents\n\n- Run `pnpm test` before you finish.\n- Never edit generated files.\n");
+git(REPO, "add", ".");
+git(REPO, "commit", "-qm", "Add AGENTS.md");
+git(REPO, "worktree", "add", "-qb", "feature", FEATURE);
+fs.writeFileSync(path.join(FEATURE, "CLAUDE.md"), "Prefer small commits.\n");
+fs.mkdirSync(path.join(FEATURE, "assets"));
+fs.writeFileSync(path.join(FEATURE, "assets/logo.png"), PNG);
+fs.mkdirSync(path.join(FEATURE, "docs"));
+fs.writeFileSync(path.join(FEATURE, "docs/spec.pdf"), PDF);
+fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }]));
+const chat = (id, title, worktreePath, minutesAgo, extra = {}) => {
+  const at = Date.now() - minutesAgo * 60_000;
+  const thread = {
+    id,
+    projectId: "p-demo",
+    worktreePath,
+    worktreeLabel: path.basename(worktreePath).replace("demo-", ""),
+    title,
+    createdAt: at,
+    updatedAt: at,
+    readAt: at,
+    model: "claude-sonnet-5-5",
+    messages: [{ id: `m-${id}`, role: "user", text: title, createdAt: at }],
+    ...extra,
+  };
+  fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify(thread));
+  return thread;
+};
+const A = chat("aaaaaaaa-0000-4000-8000-000000000001", "Read the docs", FEATURE, 30);
+const C = chat("cccccccc-0000-4000-8000-000000000003", "GPT chat", FEATURE, 20, { model: "gpt-6-astra" });
+const B = chat("bbbbbbbb-0000-4000-8000-000000000002", "Other work", OTHER, 10);
+// A web search runs on the provider's servers, so the mock can't make one: a chat that has one, as it's saved.
+const searchedAt = Date.now() - 40 * 60_000;
+chat("dddddddd-0000-4000-8000-000000000004", "Searched before", OTHER, 40, {
+  messages: [
+    { id: "m-d1", role: "user", text: "Find the widget docs", createdAt: searchedAt },
+    {
+      id: "m-d2",
+      role: "assistant",
+      text: "Found them.",
+      createdAt: searchedAt,
+      parts: [
+        {
+          type: "tool-web_search",
+          toolCallId: "srvtoolu_01",
+          state: "output-available",
+          providerExecuted: true,
+          input: { query: "widget docs" },
+          output: [
+            { type: "web_search_result", url: "https://example.com/widget", title: "Widget docs", pageAge: null, encryptedContent: "abc" },
+            { type: "web_search_result", url: "https://example.org/guide", title: "A widget guide", pageAge: "2 days ago", encryptedContent: "def" },
+          ],
+        },
+        { type: "text", text: "Found them." },
+      ],
+    },
+  ],
+});
+const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.id}.json`), "utf8"));
+
+// ---- a local site for web_fetch
+const ARTICLE = `<!doctype html><html><head><title>Widget docs</title></head><body>
+<nav class="menu"><a href="/">Home</a> <a href="/pricing">Pricing</a></nav>
+<article>
+<h1>Installing Widget</h1>
+<p>Widget is a small library for drawing widgets in Node and in browsers. This page shows how to install it and draw a first widget, step by step, with the defaults most projects want.</p>
+<p>Install it with <code>pnpm add widget</code>, then import it in the file where you draw. It has no dependencies of its own, and it works with every bundler we know of.</p>
+<h2>Next steps</h2>
+<p>Read <a href="/guide/drawing">the drawing guide</a> for the rest: colors, sizes, borders, and how widgets lay themselves out in a grid of whatever size you like.</p>
+<p>When something looks wrong, the troubleshooting page lists the problems people meet most often, with what causes each of them and how to fix it in a line or two.</p>
+<script>window.tracking = "TRACKING-SCRIPT";</script>
+</article>
+<footer>Widget Inc. All rights reserved.</footer>
+</body></html>`;
+const server = http.createServer((req, res) => {
+  const send = (status, type, body) => {
+    res.writeHead(status, { "content-type": type });
+    res.end(body);
+  };
+  if (req.url === "/docs") return send(200, "text/html; charset=utf-8", ARTICLE);
+  if (req.url === "/old-docs") {
+    res.writeHead(302, { location: "/docs" });
+    return res.end();
+  }
+  if (req.url === "/spec.pdf") return send(200, "application/pdf", PDF);
+  if (req.url === "/logo.png") return send(200, "image/png", PNG);
+  if (req.url === "/data.json") return send(200, "application/json", JSON.stringify({ widgets: 3 }));
+  send(404, "text/plain", "Not here");
+});
+
+(async () => {
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  const site = `http://127.0.0.1:${port}`;
+  const app = await electron.launch({
+    executablePath: ELECTRON,
+    args: [APP, "--hidden", "--mock-ai"],
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA, EFFICIENT_WORKTREES_NOTIFICATIONS: "1" },
+  });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
+  // Notifications are kept here, not shown; the window stays hidden, and whether it has focus is up to the checks.
+  await app.evaluate(({ BrowserWindow, Notification }) => {
+    globalThis.notes = [];
+    globalThis.shows = 0;
+    Notification.prototype.show = function () {
+      globalThis.notes.push(this);
+    };
+    const win = BrowserWindow.getAllWindows()[0];
+    win.show = () => globalThis.shows++;
+    win.focus = () => {};
+    win.isMinimized = () => false;
+    win.isFocused = () => globalThis.focused === true;
+  });
+  const notes = () => app.evaluate(() => globalThis.notes.map((n) => ({ title: n.title, body: n.body })));
+  const page = await app.firstWindow();
+  const logs = [];
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
+  page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
+  await page.waitForSelector(".sidebar");
+  await page.emulateMedia({ colorScheme: null });
+  await page.evaluate(() => window.api.saveApiKey("anthropic", "sk-ant-e2e-fake-key-ABCD"));
+  await page.evaluate(() => window.api.saveApiKey("openai", "sk-e2e-fake-openai-key-ABCD"));
+  const shot = async (name) => {
+    if (!PREFIX) return;
+    await sleep(300);
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
+    fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
+  };
+  const until = async (fn, ms = 8000) => {
+    const end = Date.now() + ms;
+    let got;
+    while (Date.now() < end) {
+      got = await fn();
+      if (got) return got;
+      await sleep(100);
+    }
+    return got;
+  };
+  const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${label}")`) });
+  const open = async (label, title) => {
+    await worktree(label).locator(".row-main").click();
+    await page.locator(".main-header .chat-tab", { hasText: title }).locator(".chat-tab-main").click();
+    await page.locator(".main-header .chat-tab.selected", { hasText: title }).waitFor();
+  };
+  const replying = (t) => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), t.id);
+  /** Sends `text` in the open chat `t` and waits for its reply: the message saved, and its block. */
+  const ask = async (t, text, { during } = {}) => {
+    const before = saved(t).messages.length;
+    await page.fill(".thread-composer textarea", text);
+    await page.press(".thread-composer textarea", "Enter");
+    await during?.();
+    const done = await until(async () => saved(t).messages.length >= before + 2 && saved(t).messages.at(-1).role === "assistant" && !(await replying(t)), 20000);
+    if (!done) throw new Error(`No reply to ${text.slice(0, 80)}`);
+    await page.waitForTimeout(200);
+    return { message: saved(t).messages.at(-1), reply: page.locator(".reply:visible").last() };
+  };
+  const tool = (name, input) => `/tool ${name} ${JSON.stringify(input)}`;
+  // A call whose input didn't fit the tool's schema is saved as a dynamic tool's.
+  const partOf = (message, type) => message.parts?.find((p) => p.type === type || (p.type === "dynamic-tool" && `tool-${p.toolName}` === type));
+  const short = (output) => output && { ...output, data: output.data?.slice(0, 16) };
+  const answer = (button) => async () => {
+    await page.locator(".approval").last().waitFor({ timeout: 15000 });
+    await page.locator(`.approval button:text-is("${button}")`).last().click();
+  };
+
+  // ---- AGENTS.md and CLAUDE.md: atop each chat, closed to a line; and the model is told to follow them
+  await open("feature", "Read the docs");
+  const card = page.locator(".instructions:visible");
+  await card.waitFor({ timeout: 8000 });
+  const chips = await card.locator(".instructions-file").allInnerTexts();
+  check(JSON.stringify(chips) === JSON.stringify(["AGENTS.md", "CLAUDE.md"]), "atop the chat: the instruction files its agent follows", chips);
+  check((await card.locator(".instructions-label").innerText()) === "Instructions", "under a plain label");
+  check(!(await card.locator(".instructions-body").isVisible().catch(() => false)), "closed at first");
+  await card.locator(".instructions-head").click();
+  const body = card.locator(".instructions-body");
+  await body.waitFor();
+  check((await body.locator("li").allInnerTexts()).includes("Never edit generated files."), "opened, each file as Markdown", await body.innerText());
+  check((await body.locator("code").allInnerTexts()).includes("pnpm test"), "code and all");
+  check(JSON.stringify(await body.locator(".instructions-path").allInnerTexts()) === JSON.stringify(["AGENTS.md", "CLAUDE.md"]), "under each file's name");
+  await shot("instructions");
+  let { message } = await ask(A, "/system");
+  check(message.text.includes("The project's instructions for agents, from its AGENTS.md and CLAUDE.md; follow them:"), "the model is told to follow them", message.text.slice(-600));
+  check(
+    message.text.includes('<file path="AGENTS.md">\n# Rules for agents') && message.text.includes("Never edit generated files.") && message.text.includes('<file path="CLAUDE.md">\nPrefer small commits.\n</file>'),
+    "with each file's text",
+    message.text.slice(-600),
+  );
+  check(message.text.includes("keep a checklist with todo_write"), "and about the checklist");
+  await open("other", "Other work");
+  await sleep(500);
+  check((await page.locator(".instructions:visible").count()) === 0, "a worktree without any shows none");
+  ({ message } = await ask(B, "/system"));
+  check(!message.text.includes("instructions for agents"), "and tells the model of none", message.text.slice(-300));
+  // They're read for each reply, so one added now applies to the next.
+  fs.mkdirSync(path.join(OTHER, ".claude"));
+  fs.writeFileSync(path.join(OTHER, ".claude/CLAUDE.md"), "Use tabs.\n");
+  ({ message } = await ask(B, "/system"));
+  check(message.text.includes('<file path=".claude/CLAUDE.md">\nUse tabs.\n</file>'), "one added since applies from the next reply (.claude/CLAUDE.md too)", message.text.slice(-300));
+
+  // ---- a saved web search: what it searched for, and links to what it found
+  await open("other", "Searched before");
+  const search = page.locator(".reply:visible").last();
+  check((await search.locator(".tool-call-title").first().innerText()) === "Search the web for widget docs", "a web search shows what it searched for", await search.locator(".tool-call-title").first().innerText());
+  await search.locator(".tool-call-head").first().click();
+  const links = await search.locator(".tool-call-links a").evaluateAll((els) => els.map((a) => [a.textContent, a.getAttribute("href")]));
+  check(
+    JSON.stringify(links) === JSON.stringify([["Widget docs", "https://example.com/widget"], ["A widget guide", "https://example.org/guide"]]),
+    "and opens to links to what it found",
+    links,
+  );
+  await shot("search");
+
+  // ---- web_fetch: a page's main text as Markdown, with absolute links
+  await open("feature", "Read the docs");
+  let reply;
+  ({ message, reply } = await ask(A, tool("web_fetch", { url: `${site}/old-docs` })));
+  let part = partOf(message, "tool-web_fetch");
+  const doc = part?.output ?? {};
+  check(part?.state === "output-available" && doc.url === `${site}/docs`, "web_fetch follows a redirect to the page", part);
+  check(["Installing Widget", "Widget docs"].includes(doc.title), "and gives its title", doc.title);
+  check(doc.content?.includes("## Next steps") && doc.content.includes("`pnpm add widget`"), "and its main text, as Markdown", doc.content);
+  check(doc.content?.includes(`[the drawing guide](${site}/guide/drawing)`), "with links that work from anywhere", doc.content);
+  check(!/TRACKING-SCRIPT|Pricing|All rights reserved/.test(doc.content ?? ""), "and without its scripts, menu or footer", doc.content);
+  check(doc.truncated === false, "whole");
+  check(message.text.includes("Next steps"), "the model reads it", message.text.slice(0, 300));
+  check((await reply.locator(".tool-call-title").first().innerText()) === `Read ${site}/old-docs`, "shown as Read <the address>", await reply.locator(".tool-call-title").first().innerText());
+
+  // A PDF and an image come back as themselves.
+  ({ message, reply } = await ask(A, tool("web_fetch", { url: `${site}/spec.pdf` })));
+  part = partOf(message, "tool-web_fetch");
+  check(part?.output?.mediaType === "application/pdf" && Buffer.from(part.output.data, "base64").equals(PDF), "a PDF comes back as itself", short(part?.output));
+  check(message.text.includes('"type":"content"') && message.text.includes(`${site}/spec.pdf (application/pdf)`) && message.text.includes('"mediaType":"application/pdf"'), "and goes to the model as a file", message.text.slice(0, 400));
+  await reply.locator(".tool-call-head").first().click();
+  check((await reply.locator(".tool-call-body").first().innerText()).includes(`${site}/spec.pdf (application/pdf)`), "shown by its address");
+  ({ message, reply } = await ask(A, tool("web_fetch", { url: `${site}/logo.png` })));
+  part = partOf(message, "tool-web_fetch");
+  check(part?.output?.mediaType === "image/png" && Buffer.from(part.output.data, "base64").equals(PNG), "an image too", short(part?.output));
+  await reply.locator(".tool-call-head").first().click();
+  check(await until(() => reply.locator("img.tool-call-image").evaluate((el) => el.complete && el.naturalWidth === 1)), "and it shows");
+  ({ message } = await ask(A, tool("web_fetch", { url: `${site}/data.json` })));
+  check(partOf(message, "tool-web_fetch")?.output?.content === '{"widgets":3}', "other text comes back as it is", partOf(message, "tool-web_fetch")?.output);
+  ({ message } = await ask(A, tool("web_fetch", { url: `localhost:${port}/docs` })));
+  part = partOf(message, "tool-web_fetch");
+  check(part?.state === "output-available" && part.output.content?.includes("Next steps"), "a local dev server works written as localhost:<port>", part);
+  ({ message } = await ask(A, tool("web_fetch", { url: `${site}/missing` })));
+  part = partOf(message, "tool-web_fetch");
+  check(part?.state === "output-error" && part.errorText.includes("answered 404"), "a missing page is an error the model sees", part);
+  // A port nothing listens on: one just freed.
+  const spare = http.createServer();
+  await new Promise((r) => spare.listen(0, "127.0.0.1", r));
+  const down = `http://127.0.0.1:${spare.address().port}/`;
+  await new Promise((r) => spare.close(r));
+  ({ message } = await ask(A, tool("web_fetch", { url: down })));
+  part = partOf(message, "tool-web_fetch");
+  check(part?.state === "output-error" && part.errorText.includes(`Couldn't reach ${down}: ECONNREFUSED.`), "a server that isn't running says so", part);
+  ({ message } = await ask(A, tool("web_fetch", { url: "file:///etc/hosts" })));
+  part = partOf(message, "tool-web_fetch");
+  check(part?.state === "output-error" && part.errorText.includes("only web pages (http or https)"), "and it reads web pages, not files on this computer", part);
+
+  // ---- reading images and PDFs in the worktree, with Claude's text editor
+  const view = (file, extra = {}) => tool("str_replace_based_edit_tool", { command: "view", path: file, ...extra });
+  ({ message, reply } = await ask(A, view("assets/logo.png")));
+  part = partOf(message, "tool-str_replace_based_edit_tool");
+  check(part?.output?.path === "assets/logo.png" && part.output.mediaType === "image/png" && Buffer.from(part.output.data, "base64").equals(PNG), "Claude's text editor reads an image as itself", short(part?.output));
+  check(message.text.includes('"type":"content"') && message.text.includes("assets/logo.png (image/png)"), "so the model sees it", message.text.slice(0, 300));
+  check((await reply.locator(".tool-call-title").first().innerText()) === "Read assets/logo.png", "shown as Read <the file>");
+  await reply.locator(".tool-call-head").first().click();
+  check(await until(() => reply.locator("img.tool-call-image").evaluate((el) => el.complete && el.naturalWidth === 1)), "and opens to the image");
+  await shot("image");
+  ({ message } = await ask(A, view("docs/spec.pdf")));
+  part = partOf(message, "tool-str_replace_based_edit_tool");
+  check(part?.output?.mediaType === "application/pdf" && message.text.includes("docs/spec.pdf (application/pdf)"), "and a PDF", short(part?.output));
+  ({ message } = await ask(A, view("notes.txt", { view_range: [2, 3] })));
+  check(partOf(message, "tool-str_replace_based_edit_tool")?.output === "     2\ttwo\n     3\tthree", "a text file's lines, numbered, as many as asked for", partOf(message, "tool-str_replace_based_edit_tool")?.output);
+  ({ message } = await ask(A, view(".")));
+  const listing = (partOf(message, "tool-str_replace_based_edit_tool")?.output ?? "").split("\n");
+  check(
+    ["AGENTS.md", "CLAUDE.md", "assets/", "assets/logo.png", "docs/", "docs/spec.pdf", "notes.txt"].every((l) => listing.includes(l)) && !listing.some((l) => l.startsWith(".")),
+    "a folder: what's in it, two levels deep, without hidden files",
+    listing,
+  );
+  ({ message } = await ask(A, tool("str_replace_based_edit_tool", { command: "insert", path: "notes.txt", insert_line: 1, insert_text: "one and a half" }), { during: answer("Allow") }));
+  check(fs.readFileSync(path.join(FEATURE, "notes.txt"), "utf8") === "one\none and a half\ntwo\nthree\nfour\n", "insert adds lines after the one given, once allowed", fs.readFileSync(path.join(FEATURE, "notes.txt"), "utf8"));
+
+  // Other models read them with read_file.
+  await open("feature", "GPT chat");
+  ({ message, reply } = await ask(C, tool("read_file", { path: "assets/logo.png" })));
+  part = partOf(message, "tool-read_file");
+  check(part?.output?.mediaType === "image/png" && message.text.includes("assets/logo.png (image/png)"), "another model's read_file reads an image as itself too", short(part?.output));
+  ({ message } = await ask(C, tool("read_file", { path: "notes.txt", offset: 2, limit: 1 })));
+  part = partOf(message, "tool-read_file");
+  check(part?.output?.content === "     2\tone and a half" && part.output.totalLines === 6, "and text as numbered lines", part?.output);
+
+  // ---- todo_write: a checklist in the chat, the latest open and earlier ones a line each
+  await open("feature", "Read the docs");
+  const plan = (statuses) => ({
+    todos: ["Read the docs", "Add the widget", "Run the tests"].map((content, i) => ({ content, status: statuses[i] })),
+  });
+  ({ message } = await ask(A, tool("todo_write", plan(["completed", "in_progress", "pending"]))));
+  check(message.text.includes('{"done":1,"of":3}'), "todo_write tells the model how far along it is", message.text);
+  let todos = page.locator(".todo:visible");
+  check((await todos.count()) === 1, "the plan shows in the chat");
+  const first = todos.first();
+  check((await first.locator(".tool-call-title").innerText()) === "Plan · 1 of 3 done", "saying how far along it is", await first.locator(".tool-call-title").innerText());
+  const steps = await first.locator(".todo-step").evaluateAll((els) => els.map((el) => [el.innerText.trim(), el.className.replace("todo-step", "").trim()]));
+  check(
+    JSON.stringify(steps) === JSON.stringify([["Read the docs", "completed"], ["Add the widget", "in_progress"], ["Run the tests", "pending"]]),
+    "open, with each step and whether it's done",
+    steps,
+  );
+  await shot("todo");
+  ({ message } = await ask(A, tool("todo_write", plan(["completed", "completed", "completed"]))));
+  todos = page.locator(".todo:visible");
+  check((await todos.count()) === 2, "a new plan shows below");
+  check((await todos.nth(1).getAttribute("data-state")) === "open" && (await todos.nth(1).locator(".tool-call-title").innerText()) === "Plan · 3 of 3 done", "open, as the latest", await todos.nth(1).locator(".tool-call-title").innerText());
+  check((await todos.nth(0).getAttribute("data-state")) === "closed" && (await todos.nth(0).locator(".todo-step").count()) === 0, "and the earlier one closes to its line");
+  await todos.nth(0).locator(".tool-call-head").click();
+  check((await todos.nth(0).locator(".todo-step").count()) === 3, "which opens to it");
+  ({ message, reply } = await ask(A, tool("todo_write", { todos: [] })));
+  check(partOf(message, "tool-todo_write")?.state === "output-error", "an empty plan is refused", partOf(message, "tool-todo_write"));
+  check((await todos.count()) === 2 && (await todos.nth(1).getAttribute("data-state")) === "open" && (await reply.locator(".tool-call.failed").count()) === 1, "showing as a failed call, not as the latest plan");
+
+  // ---- notifications: when a chat waits on the user and they're in another app
+  check((await notes()).length === 1, "so far one notification: for the change that waited to be allowed", await notes());
+  check(JSON.stringify((await notes())[0]) === JSON.stringify({ title: "Read the docs", body: "Allow a file change: Edit notes.txt" }), "named for the chat, saying what it needs", (await notes())[0]);
+  await app.evaluate(() => (globalThis.notes = []));
+  await ask(A, tool("wait_for_user", { awaiting: "Review the plan" }));
+  check(JSON.stringify(await notes()) === JSON.stringify([{ title: "Read the docs", body: "Review the plan" }]), "wait_for_user notifies with what it waits for", await notes());
+  await ask(A, tool("bash", { command: "echo notified" }), { during: answer("Deny") });
+  check(JSON.stringify((await notes())[1]) === JSON.stringify({ title: "Read the docs", body: "Allow a command: echo notified" }), "so does a command waiting to be allowed", await notes());
+  await ask(A, tool("ask_user", { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "This" }, { label: "That" }] }] }), {
+    during: async () => {
+      await page.locator(".questions").waitFor({ timeout: 15000 });
+      await page.click('.questions button:has-text("Skip")');
+    },
+  });
+  check(JSON.stringify((await notes())[2]) === JSON.stringify({ title: "Read the docs", body: "Answer a question" }), "and a question", await notes());
+  // Clicked, it brings the app up on that chat.
+  await open("other", "Other work");
+  await app.evaluate(() => globalThis.notes[0].emit("click"));
+  check(!!(await until(() => page.locator(".main-header .chat-tab.selected", { hasText: "Read the docs" }).count())), "clicking one opens its chat", await page.locator(".main-header .chat-tab.selected").allInnerTexts());
+  check((await app.evaluate(() => globalThis.shows)) === 1, "and shows the window");
+  // Not while the user is in the app.
+  await app.evaluate(() => {
+    globalThis.notes = [];
+    globalThis.focused = true;
+  });
+  await ask(A, tool("wait_for_user", { awaiting: "Check it" }));
+  check((await notes()).length === 0, "none while the app has focus", await notes());
+
+  check(logs.length === 0, "no errors or warnings in the page", logs);
+  await app.close();
+  server.close();
+  console.log(failures ? `\n${failures} FAILED` : "\nall passed");
+  process.exit(failures ? 1 : 0);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

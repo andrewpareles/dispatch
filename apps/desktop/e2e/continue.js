@@ -1,0 +1,304 @@
+// "Continue in Void" under a Claude Code chat: a new chat in its worktree with the chat attached as
+// Markdown, which the model gets as text. Fixtures sit where each agent keeps them, under a stand-in
+// home folder; replies come from the mock model (--mock-ai).
+// Usage: node e2e/continue.js [shots-prefix]
+const { _electron: electron } = require("playwright-core");
+const { execFileSync } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+
+const APP = path.join(__dirname, "..");
+const PREFIX = process.argv[2];
+const ELECTRON = require("electron");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const WORK = path.join(TMP, "continue");
+const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin");
+const MAIN = path.join(WORK, "demo-repo");
+const REPO = path.join(WORK, "demo"); // its worktree "work"
+const HOME = path.join(WORK, "home");
+const CLAUDE = path.join(HOME, ".claude");
+const CODEX = path.join(HOME, ".codex");
+const OUT = path.join(TMP, "shots");
+
+let failures = 0;
+function check(ok, what, got) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got).slice(0, 1500)}`}`);
+  if (!ok) failures++;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, timeout = 15000) {
+  const start = Date.now();
+  for (;;) {
+    const value = await fn();
+    if (value || Date.now() - start > timeout) return value;
+    await sleep(200);
+  }
+}
+
+// ---- a repo and its worktree
+fs.rmSync(WORK, { recursive: true, force: true });
+for (const dir of [DATA, BIN, MAIN, OUT]) fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+fs.writeFileSync(path.join(MAIN, "README.md"), "# Demo\n");
+for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"], ["worktree", "add", "-q", "-b", "work", REPO]]) {
+  execFileSync("git", args, { cwd: MAIN, env });
+}
+fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }]));
+
+// ---- a Claude Code session continued from an earlier log: it starts with Claude Code's summary
+const now = Date.now();
+const minutesAgo = (m) => now - m * 60_000;
+const stamp = (m) => new Date(minutesAgo(m)).toISOString();
+const claudeDir = path.join(CLAUDE, "projects", REPO.replace(/[^a-zA-Z0-9]/g, "-"));
+fs.mkdirSync(claudeDir, { recursive: true });
+const user = (content, extra = {}) => ({ type: "user", uuid: randomUUID(), timestamp: stamp(30), cwd: REPO, message: { role: "user", content }, ...extra });
+const assistant = (content) => ({ type: "assistant", uuid: randomUUID(), timestamp: stamp(29), cwd: REPO, message: { role: "assistant", content } });
+const SUMMARY = "This session is being continued from a previous conversation.\n\nSummary:\n1. We renamed the API routes to /v2.";
+const claudeId = randomUUID();
+const claudeLog = path.join(claudeDir, `${claudeId}.jsonl`);
+fs.writeFileSync(
+  claudeLog,
+  [
+    { type: "file-history-snapshot", messageId: "m", snapshot: { files: {} } },
+    { type: "ai-title", aiTitle: "Refactor the API" },
+    { type: "system", subtype: "compact_boundary", uuid: randomUUID(), logicalParentUuid: randomUUID(), timestamp: stamp(31), cwd: REPO },
+    user(SUMMARY, { isCompactSummary: true, isVisibleInTranscriptOnly: true }),
+    user("keep refactoring"),
+    assistant([{ type: "text", text: "Running the tests first." }]),
+    assistant([{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "npm test\n  --watch=false" } }]),
+    user([{ type: "tool_result", tool_use_id: "toolu_1", content: "SECRET-OUTPUT 2 failing", is_error: true }]),
+    assistant([{ type: "tool_use", id: "toolu_2", name: "Edit", input: { file_path: `${REPO}/src/api.ts`, old_string: "a", new_string: "b" } }]),
+    user([{ type: "tool_result", tool_use_id: "toolu_2", content: "SECRET-OUTPUT edited" }]),
+    assistant([{ type: "text", text: "Done: **all routes** moved." }]),
+  ]
+    .map((e) => JSON.stringify(e))
+    .join("\n") + "\n",
+);
+fs.utimesSync(claudeLog, minutesAgo(1) / 1000, minutesAgo(1) / 1000);
+
+// ---- a Codex thread beside it, which gets no button
+fs.mkdirSync(path.join(CODEX, "sessions"), { recursive: true });
+const codexId = randomUUID();
+const rollout = path.join(CODEX, "sessions", `rollout-${codexId}.jsonl`);
+const item = (payload) => JSON.stringify({ timestamp: stamp(10), type: "response_item", payload });
+fs.writeFileSync(
+  rollout,
+  [
+    JSON.stringify({ timestamp: stamp(10), type: "session_meta", payload: { id: codexId, cwd: REPO } }),
+    item({ type: "message", role: "user", content: [{ type: "input_text", text: "make the build faster" }] }),
+    item({ type: "message", role: "assistant", content: [{ type: "output_text", text: "Faster now." }] }),
+  ].join("\n") + "\n",
+);
+fs.utimesSync(rollout, minutesAgo(5) / 1000, minutesAgo(5) / 1000);
+{
+  const db = new DatabaseSync(path.join(CODEX, "state_5.sqlite"));
+  db.exec(`CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    source TEXT NOT NULL, cwd TEXT NOT NULL, title TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, name TEXT, updated_at_ms INTEGER)`);
+  db.prepare("INSERT INTO threads VALUES (?, ?, ?, ?, 'vscode', ?, ?, 0, ?, ?)").run(
+    codexId, rollout, Math.floor(minutesAgo(40) / 1000), Math.floor(minutesAgo(5) / 1000), REPO, "make the build faster", "Speed up the build", minutesAgo(5),
+  );
+  db.close();
+}
+
+const threads = () =>
+  fs.existsSync(path.join(DATA, "threads"))
+    ? fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8"))).sort((a, b) => a.createdAt - b.createdAt)
+    : [];
+const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64").toString("utf8");
+
+(async () => {
+  const app = await electron.launch({
+    executablePath: ELECTRON,
+    args: [APP, "--hidden", "--mock-ai"],
+    env: Object.fromEntries(
+      Object.entries({ ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA }).filter(
+        ([key]) => !["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"].includes(key),
+      ),
+    ),
+    timeout: 30000,
+  });
+  app.process().stdout.on("data", (d) => process.stdout.write(`  [main] ${d}`));
+  app.process().stderr.on("data", (d) => process.stdout.write(`  [main:err] ${d}`));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1200, 800));
+  const page = await app.firstWindow();
+  const logs = [];
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
+  page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
+  page.on("crash", () => console.log("  [page crashed]"));
+  page.on("close", () => console.log("  [page closed]"));
+  await page.waitForSelector(".sidebar");
+  await page.evaluate(() => window.api.saveApiKey("anthropic", "sk-ant-e2e-fake-key-ABCD"));
+  await page.reload();
+  await page.waitForSelector(".sidebar");
+  await page.emulateMedia({ colorScheme: null }); // follow the app's theme, for the dark screenshots
+
+  const tabs = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".chat-tab")].map((tab) => {
+        const key = tab.dataset.tab ?? "";
+        const agent = key.includes(":") ? `${key.split(":")[0]}: ` : "";
+        return `${agent}${tab.querySelector(".label")?.textContent}${tab.classList.contains("selected") ? " *" : ""}`;
+      }),
+    );
+  const tab = (title) => page.locator(".chat-tab", { has: page.locator(`.label:text-is("${title}")`) });
+  const continueButton = page.getByRole("button", { name: "Continue in Void" });
+  const chips = () => page.locator(".composer .file-chip-name").allTextContents();
+  const send = page.locator('.composer button[aria-label="Send"]');
+  const shot = async (name) => {
+    if (!PREFIX) return;
+    await sleep(300);
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
+    fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
+  };
+
+  // ---- a Claude Code chat: the button under it, where a chat here has its composer
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
+  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Refactor the API");
+  await page.locator(".reply").first().waitFor({ timeout: 10000 });
+  const view = await page.evaluate(() => ({
+    users: [...document.querySelectorAll(".message")].map((m) => m.textContent),
+    text: document.querySelector(".messages").textContent,
+    composer: document.querySelectorAll(".composer").length,
+  }));
+  check(
+    JSON.stringify(view.users) === JSON.stringify(["keep refactoring"]) && !view.text.includes("renamed the API routes") && view.composer === 0,
+    "the chat shows what was typed, not Claude Code's summary of the log before",
+    view,
+  );
+  check(await continueButton.isVisible(), "Continue in Void under a Claude Code chat");
+  const placed = await page.evaluate(() => {
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue in Void").getBoundingClientRect();
+    const messages = document.querySelector(".messages").getBoundingClientRect();
+    const chat = document.querySelector(".conversation").getBoundingClientRect();
+    return { below: button.top >= messages.bottom - 1, bottomGap: chat.bottom - button.bottom, centered: Math.abs(button.left + button.width / 2 - (messages.left + messages.width / 2)) < 2 };
+  });
+  check(placed.below && placed.bottomGap >= 0 && placed.bottomGap < 30 && placed.centered, "at the bottom, under the messages, centered", placed);
+  await shot("claude-chat");
+
+  await tab("Speed up the build").locator(".chat-tab-main").click();
+  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Speed up the build");
+  await page.locator(".reply").first().waitFor({ timeout: 10000 });
+  check((await continueButton.count()) === 0, "not under other agents' chats (Codex)");
+
+  // ---- continuing it: a new chat in its worktree, with the chat attached
+  await tab("Refactor the API").locator(".chat-tab-main").click();
+  await continueButton.click();
+  await page.locator(".composer .file-chip").waitFor();
+  check(JSON.stringify(await tabs()) === JSON.stringify(["codex: Speed up the build", "claude: Refactor the API", "New chat *"]), "a new chat's tab, beside the Claude Code chat's", await tabs());
+  check(((await page.textContent('.new-chat button[aria-label="Worktree"]')) ?? "").includes("work"), "in the chat's worktree");
+  check(JSON.stringify(await chips()) === JSON.stringify(["Refactor the API.md"]), "the chat attached as a Markdown file, named after it", await chips());
+  check(await page.evaluate(() => document.activeElement?.matches(".composer textarea")), "the text box has the focus");
+  check(await send.isEnabled(), "it can go with no text: the file is the message");
+  await shot("continue-composer");
+  await page.locator('.composer .file-chip button[aria-label="Remove"]').click();
+  check((await page.locator(".composer .file-chip").count()) === 0 && (await send.isDisabled()), "× takes the file off; with no text, there's nothing to send");
+  await tab("Refactor the API").locator(".chat-tab-main").click();
+  await continueButton.click();
+  await page.locator(".composer .file-chip").waitFor();
+  check(JSON.stringify(await chips()) === JSON.stringify(["Refactor the API.md"]), "Continue again attaches it again", await chips());
+
+  // ---- sent: the file with the message, and its text to the model
+  await page.fill(".composer textarea", "finish the refactor");
+  await page.press(".composer textarea", "Enter");
+  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "finish the refactor", null, { timeout: 15000 });
+  await page.waitForSelector('button[aria-label="Send"]', { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector(".messages-inner > .reply")?.textContent.includes("Provider"), null, { timeout: 20000 });
+  const sent = await page.evaluate(() => ({
+    chips: [...document.querySelectorAll(".message-files .file-chip-name")].map((c) => c.textContent),
+    bubbles: [...document.querySelectorAll(".message")].map((m) => m.textContent),
+    reply: document.querySelector(".messages-inner > .reply")?.textContent ?? "",
+    order: [...document.querySelector(".messages-inner").children].map((el) => el.className),
+  }));
+  check(
+    JSON.stringify(sent.chips) === JSON.stringify(["Refactor the API.md"]) && JSON.stringify(sent.bubbles) === JSON.stringify(["finish the refactor"]) && sent.order[0] === "message-files" && sent.order[1] === "message",
+    "the sent message shows the file over its text",
+    sent,
+  );
+  check(
+    sent.reply.includes('<attachment filename="Refactor the API.md">') && sent.reply.includes("A chat with Claude Code in") && sent.reply.includes("finish the refactor"),
+    "the model gets the file's text in the message, then what was typed",
+    sent.reply.slice(0, 600),
+  );
+  const [first] = threads();
+  const message = first?.messages[0];
+  const file = message?.parts?.[0];
+  check(
+    first?.worktreePath === REPO &&
+      message?.text === "finish the refactor" &&
+      message.parts.length === 2 &&
+      file.type === "file" &&
+      file.mediaType === "text/markdown" &&
+      file.filename === "Refactor the API.md" &&
+      file.url.startsWith("data:text/markdown;base64,") &&
+      message.parts[1].type === "text" &&
+      message.parts[1].text === "finish the refactor",
+    "saved with the chat: the file as a data URL, then the text, as the AI SDK sends them",
+    message && { ...message, parts: message.parts?.map((p) => ({ ...p, url: p.url?.slice(0, 40) })) },
+  );
+  const markdown = file?.url ? dataText(file.url) : "";
+  const expected = [
+    "# Refactor the API",
+    "",
+    `A chat with Claude Code in \`${REPO}\`.`,
+    "",
+    "## Summary of the chat before this",
+    "",
+    SUMMARY,
+    "",
+    "## User",
+    "",
+    "keep refactoring",
+    "",
+    "## Claude Code",
+    "",
+    "Running the tests first.",
+    "",
+    "- Run npm test --watch=false (failed)",
+    "- Edit src/api.ts",
+    "",
+    "Done: **all routes** moved.",
+    "",
+  ].join("\n");
+  check(markdown === expected, "the Markdown: the summary, the messages, a line per tool call (failed ones marked), no tool output", markdown);
+  check((await tabs()).includes("claude: Refactor the API"), "the Claude Code chat stays a tab", await tabs());
+  await page.evaluate(() => (document.querySelector(".messages").scrollTop = 0));
+  await shot("continued-chat");
+  await page.evaluate(() => window.api.setTheme("dark"));
+  await shot("continued-chat-dark");
+  await tab("Refactor the API").locator(".chat-tab-main").click();
+  await continueButton.waitFor();
+  await shot("claude-chat-dark");
+  await page.evaluate(() => window.api.setTheme("light"));
+
+  // ---- just the file: the chat is named after it
+  await tab("Refactor the API").locator(".chat-tab-main").click();
+  await continueButton.click();
+  await page.locator(".composer .file-chip").waitFor();
+  await page.press(".composer textarea", "Enter");
+  await until(() => threads().length === 2);
+  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Refactor the API" && document.querySelector(".chat-tab.selected")?.dataset.tab.indexOf(":") === -1, null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".messages-inner > .reply")?.textContent.includes("Provider"), null, { timeout: 20000 });
+  const second = threads()[1];
+  check(
+    second?.title === "Refactor the API" && second.messages[0].text === "" && second.messages[0].parts.length === 1 && second.messages[0].parts[0].type === "file",
+    "sent with no text: named after the file, the file alone in the message",
+    second && { title: second.title, text: second.messages[0].text, parts: second.messages[0].parts.map((p) => p.type) },
+  );
+  check(
+    (await page.locator(".message-files .file-chip").count()) === 1 && (await page.locator(".message").count()) === 0,
+    "and shown as the file alone, with no empty bubble",
+  );
+
+  check(logs.length === 0, "no errors or warnings in the console", logs);
+  await app.close();
+  console.log(failures ? `\n${failures} failed` : "\nall passed");
+  process.exit(failures ? 1 : 0);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

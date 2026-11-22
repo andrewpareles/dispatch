@@ -3,6 +3,7 @@ import type { LanguageModel, Tool } from "ai";
 import type { BrowserWindow } from "electron";
 import path from "node:path";
 import type { Question, RequestAnswer } from "../../shared/types";
+import type { BranchAccess } from "../branches";
 
 /** What every tool needs to know about the chat it's working for. */
 export interface ToolContext {
@@ -29,6 +30,8 @@ export interface ToolContext {
   notify(what: string): void;
   /** The project's instructions (its AGENTS.md and CLAUDE.md), for the system prompt. */
   instructions: string | null;
+  /** A task's chat's branches; null in a branch's chat, and outside a project's worktree. */
+  branches: BranchAccess | null;
 }
 
 /** Tools a provider defines and its models are trained on. */

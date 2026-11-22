@@ -1,9 +1,11 @@
 import type { Tool, ToolSet } from "ai";
 import { z } from "zod";
+import { worktreeChanged } from "../status";
 import type { Store } from "../store";
 import { tool, type ToolContext } from "./context";
 import { fileTools } from "./files";
 import { historyTools } from "./history";
+import { branchTools } from "./branches";
 import { browserTools, terminalTools } from "./panels";
 import { shellTools } from "./shell";
 import { userTools } from "./user";
@@ -24,7 +26,7 @@ export function createTools(ctx: ToolContext, store: Store, { subagent = false }
     ...browserTools(ctx),
     ...historyTools(ctx, store),
   };
-  return subagent ? tools : { ...tools, ...userTools(ctx), agent: agentTool(ctx, store) };
+  return subagent ? tools : { ...tools, ...userTools(ctx), ...(ctx.branches && branchTools(ctx)), agent: agentTool(ctx, store) };
 }
 
 export function systemPrompt(ctx: ToolContext, subagent = false): string {
@@ -48,6 +50,11 @@ export function systemPrompt(ctx: ToolContext, subagent = false): string {
   }
   if (!subagent) {
     if (ctx.cwd !== null) lines.push("When you mention a file, give its path from the worktree in backticks, with :line for a line (e.g. `src/app.ts:42`): the app links it to the file.");
+    if (ctx.branches) {
+      lines.push(
+        "This chat is a task. For parts of it that can go on side by side, start_branch starts a branch off this one (commit first) with an agent working there, which the user sees as a tab. Follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one.",
+      );
+    }
     lines.push(
       "When a choice is the user's to make, ask with ask_user; when you can't go on without them, end with wait_for_user. For work with several steps, keep a checklist with todo_write.",
     );
@@ -73,6 +80,9 @@ function agentTool(ctx: ToolContext, store: Store): Tool<{ description: string; 
         prompt,
         tools: createTools(ctx, store, { subagent: true }),
         stopWhen: stepCountIs(30),
+        onStepFinish: ({ toolCalls }) => {
+          if (ctx.cwd && toolCalls.length > 0) worktreeChanged(ctx.cwd);
+        },
         abortSignal: abortSignal ?? ctx.signal,
       });
       return { report: await result.text };

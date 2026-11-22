@@ -71,7 +71,7 @@ export function BrowserView({ id, visible }: { id: string; visible: boolean }) {
         <input
           className="browser-address"
           aria-label="Address"
-          placeholder="Enter a URL, e.g. localhost:3000"
+          placeholder="Search or enter a URL"
           value={address}
           spellCheck={false}
           onFocus={(e) => {

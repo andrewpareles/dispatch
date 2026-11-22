@@ -27,9 +27,13 @@ Run these from the repo root:
 pnpm dev        # website dev server
 pnpm desktop    # build and open the Electron app
 pnpm test       # the Python core's tests
+pnpm e2e        # build the desktop app and run its end-to-end tests (apps/desktop/e2e)
 pnpm build      # build the website (apps/website/dist) and the desktop app
 pnpm typecheck
 ```
+
+`pnpm e2e tasks prs` runs just those tests. Each drives the app hidden with `--mock-ai`, against
+scratch repos and data in the temp dir, with a fake `gh`, so nothing reaches a provider or GitHub.
 
 `pnpm --filter @efficient-worktrees/desktop smoke` loads the desktop app without showing a window.
 It checks that the UI rendered, saves a screenshot to the temp dir, and exits non-zero on failure.

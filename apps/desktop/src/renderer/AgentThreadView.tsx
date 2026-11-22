@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { FileUIPart, UIMessage } from "ai";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import type { AgentThread, Message } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { chatFile } from "./chatFile";
@@ -23,10 +23,12 @@ interface AgentThreadViewProps {
   onOpenFile(file: string, line: number | null): void;
   /** Goes on with a Claude Code chat in a new chat here, with the chat attached as Markdown. */
   onContinue(file: FileUIPart): void;
+  /** Floats over the bottom of the chat: the task's next step. */
+  suggestion?: ReactNode;
 }
 
 /** Another coding agent's chat as its files have it, read again when they change; only read. */
-export function AgentThreadView({ thread, onRun, onOpenFile, onContinue }: AgentThreadViewProps) {
+export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggestion }: AgentThreadViewProps) {
   const { data, error, refetch } = useQuery({
     queryKey: ["agent-thread", thread.agent, thread.id],
     // When it was read from, to tell when the chat has changed since.
@@ -52,16 +54,21 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue }: Agent
           {error && <p className="error">{errorMessage(error)}</p>}
         </div>
       </div>
-      {thread.agent === "claude" && (
+      {(thread.agent === "claude" || suggestion) && (
         <div className="thread-composer agent-continue">
-          <button
-            type="button"
-            className="button"
-            disabled={!data}
-            onClick={() => data && void chatFile(thread, data.messages).then(onContinue)}
-          >
-            Continue in Void
-          </button>
+          <div className="agent-continue-box">
+            {suggestion && <div className="composer-suggestion">{suggestion}</div>}
+            {thread.agent === "claude" && (
+              <button
+                type="button"
+                className="button"
+                disabled={!data}
+                onClick={() => data && void chatFile(thread, data.messages).then(onContinue)}
+              >
+                Continue in Void
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

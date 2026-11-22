@@ -21,6 +21,8 @@ export interface Layout {
   agentTabs: Record<string, boolean>;
   /** Worktrees archived out of the sidebar, by path; they're still on disk. */
   archivedWorktrees: string[];
+  /** Branches tasks started: each one's worktree path -> its task's. */
+  branches: Record<string, string>;
 }
 
 /** Plain JSON on disk: `projects.json`, plus one file per thread in `threads/`. */
@@ -78,6 +80,7 @@ export class Store {
       worktrees: saved?.worktrees ?? {},
       agentTabs: saved?.agentTabs ?? {},
       archivedWorktrees: saved?.archivedWorktrees ?? [],
+      branches: saved?.branches ?? {},
     };
   }
 

@@ -29,7 +29,8 @@ const api: Api = {
   onStateChanged: (listener) => listen("state:changed", listener),
   deleteThread: (threadId) => ipcRenderer.invoke("thread:delete", threadId),
   getStatus: (projectId) => ipcRenderer.invoke("status:get", projectId),
-  getDiff: (worktreePath) => ipcRenderer.invoke("diff:get", worktreePath),
+  getDiff: (worktreePath, scope) => ipcRenderer.invoke("diff:get", worktreePath, scope),
+  branchCommits: (worktreePath) => ipcRenderer.invoke("diff:commits", worktreePath),
   getAgentThreads: (projectId) => ipcRenderer.invoke("agents:threads", projectId),
   readAgentThread: (agent, id) => ipcRenderer.invoke("agents:read", agent, id),
   setAgentTab: (agent, id, open) => ipcRenderer.invoke("layout:agentTab", agent, id, open),
@@ -44,6 +45,7 @@ const api: Api = {
   stopReply: (threadId) => ipcRenderer.invoke("ai:stop", threadId),
   onReplyChunk: (listener) => listen("ai:chunk", listener),
   setAutoApprove: (on) => ipcRenderer.invoke("ai:set-auto-approve", on),
+  setEffort: (model, effort) => ipcRenderer.invoke("ai:set-effort", model, effort),
   answerRequest: (id, answer) => ipcRenderer.invoke("ai:answer", id, answer),
   envVarNames: (projectId) => ipcRenderer.invoke("env:names", projectId),
   removeEnvVar: (projectId, name) => ipcRenderer.invoke("env:remove", projectId, name),
@@ -62,9 +64,13 @@ const api: Api = {
   findFiles: (worktreePath, paths) => ipcRenderer.invoke("files:find", worktreePath, paths),
   fileContents: (file) => ipcRenderer.invoke("files:read", file),
   revealFile: (file) => ipcRenderer.invoke("files:reveal", file),
+  editors: () => ipcRenderer.invoke("editors:list"),
+  openInEditor: (editor, file) => ipcRenderer.invoke("editors:open", editor, file),
   listFiles: (worktreePath) => ipcRenderer.invoke("files:list", worktreePath),
   saveFile: (file, text) => ipcRenderer.invoke("files:save", file, text),
+  onWorktreeChanged: (listener) => listen("worktree:changed", listener),
   onOpenChat: (listener) => listen("chat:open", listener),
+  onChatReply: (listener) => listen("chat:reply", listener),
 
   terminalOpen: (cwd) => ipcRenderer.invoke("terminal:open", cwd),
   terminalInput: (cwd, data) => ipcRenderer.send("terminal:input", cwd, data),
@@ -88,6 +94,8 @@ const api: Api = {
   onCommand: (listener) => listen("app:command", listener),
   getTheme: () => ipcRenderer.invoke("theme:get"),
   setTheme: (theme) => ipcRenderer.invoke("theme:set", theme),
+  getSearchEngine: () => ipcRenderer.invoke("search-engine:get"),
+  setSearchEngine: (engine) => ipcRenderer.invoke("search-engine:set", engine),
 };
 
 contextBridge.exposeInMainWorld("api", api);

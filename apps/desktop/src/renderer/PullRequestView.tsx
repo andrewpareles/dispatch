@@ -7,6 +7,7 @@ import { getChangeKey, type ChangeData, type FileData } from "react-diff-view";
 import type { DiffSide, PendingComment, PullRequestComment, PullRequestDetails, ReviewComment } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { ChangedFile, diffFiles } from "./DiffView";
+import { ago } from "./time";
 import { Markdown } from "./Markdown";
 import { PullRequestIcon, pullRequestState } from "./PullRequestIcon";
 import { usePendingComments, useSubmitReview } from "./queries";
@@ -379,19 +380,3 @@ function CommentEditor({ url, spot, onDone }: { url: string; spot: Spot; onDone(
   );
 }
 
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-const UNITS = [
-  ["year", 365 * 86400],
-  ["month", 30 * 86400],
-  ["week", 7 * 86400],
-  ["day", 86400],
-  ["hour", 3600],
-  ["minute", 60],
-] as const;
-
-/** e.g. "3 days ago". */
-function ago(ms: number): string {
-  const seconds = (ms - Date.now()) / 1000;
-  for (const [unit, size] of UNITS) if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
-  return "just now";
-}

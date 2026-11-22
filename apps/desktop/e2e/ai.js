@@ -1,0 +1,465 @@
+// Drives the built desktop app with the mock model and the fake encryptor (--mock-ai), hidden,
+// against a scratch repo and data dir. Usage: node e2e/ai.js [shots-prefix]
+const { _electron: electron } = require("playwright-core");
+const { execFileSync } = require("node:child_process");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const APP = path.join(__dirname, "..");
+const PREFIX = process.argv[2];
+const ELECTRON = require("electron");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const WORK = path.join(TMP, "ai");
+const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin");
+const OUT = path.join(TMP, "shots");
+/** The project's repository is on main; the chats go in its worktree on BRANCH. */
+const REPO = path.join(WORK, "demo");
+const BRANCH = "feature";
+/** The worktree picker is a Radix Select now. */
+async function pickWorktree(page) {
+  await page.click('button[aria-label="Worktree"]');
+  await page.getByRole("option", { name: BRANCH, exact: true }).click();
+}
+
+let failures = 0;
+function check(ok, what) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+const readJson = (...parts) => JSON.parse(fs.readFileSync(path.join(DATA, ...parts), "utf8"));
+const threads = () =>
+  fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => readJson("threads", f)).sort((a, b) => a.createdAt - b.createdAt);
+
+async function launch() {
+  const app = await electron.launch({
+    executablePath: ELECTRON,
+    args: [APP, "--hidden", "--mock-ai"],
+    env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA },
+    timeout: 30000,
+  });
+  app.process().stdout.on("data", (d) => process.stdout.write(`  [main] ${d}`));
+  app.process().stderr.on("data", (d) => process.stdout.write(`  [main:err] ${d}`));
+  const page = await app.firstWindow();
+  page.on("console", (m) => m.type() === "error" && console.log(`  [page:error] ${m.text()}`));
+  page.on("pageerror", (e) => console.log(`  [page:exception] ${e.message}`));
+  await page.waitForSelector(".sidebar");
+  return { app, page };
+}
+
+async function shot(app, name) {
+  if (!PREFIX) return;
+  const png = await app.evaluate(async ({ BrowserWindow }) =>
+    (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"),
+  );
+  fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}`), Buffer.from(png, "base64"));
+}
+
+async function send(page, text) {
+  await page.fill(".composer textarea", text);
+  await page.press(".composer textarea", "Enter");
+}
+
+/** Waits for the reply to finish: the stop button turns back into the send button. */
+async function settled(page) {
+  await page.waitForSelector('button[aria-label="Send"]', { timeout: 15000 });
+}
+
+(async () => {
+  fs.rmSync(WORK, { recursive: true, force: true });
+  for (const dir of [DATA, BIN, REPO, OUT]) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args) => execFileSync("git", args, { cwd: REPO, env });
+  fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
+  git("init", "-qb", "main");
+  git("add", ".");
+  git("commit", "-qm", "init");
+  git("worktree", "add", "-qb", BRANCH, path.join(WORK, BRANCH));
+  fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: crypto.randomUUID(), name: "efficient-worktrees", path: REPO }]));
+
+  let { app, page } = await launch();
+
+  // 1. A new chat without any key: the message is saved and the reply fails inline.
+  await pickWorktree(page);
+  await send(page, "Hello there");
+  await page.waitForSelector(".messages .error", { timeout: 10000 });
+  check((await page.textContent(".messages .error")) === "Add an API key in Settings to get replies.", "no key: inline error");
+  await shot(app, "1-no-key.png");
+  check(threads().length === 1 && threads()[0].messages.length === 1, "no key: user message saved, no reply");
+  check(await page.isVisible('.composer button.pill:has-text("Add API key")'), "no key: the reply box offers to add one");
+
+  // 2. Settings: save, clear and save keys (fake encryptor), pick a model.
+  await page.click('.composer button.pill:has-text("Add API key")'); // opens Settings
+  await page.waitForSelector(".modal >> text=API keys");
+  const tabs = await page.getByRole("tab").allTextContents();
+  check(
+    JSON.stringify(tabs) === JSON.stringify(["API keys", "Chat", "Skills", "Appearance", "Browser", "Closed chats", "Archived worktrees", "efficient-worktrees"]),
+    "settings: a sidebar of sections, then each project's",
+    tabs,
+  );
+  check((await page.getByRole("tab", { selected: true }).textContent()) === "API keys", "settings: Add API key opens it on API keys");
+  const section = (name) => page.getByRole("tab", { name, exact: true }).click();
+  await section("Chat");
+  check(await page.isVisible("text=Add an API key to choose a model"), "settings: no models without a key");
+  await shot(app, "2-settings-empty.png");
+  await section("API keys");
+
+  const anthropicKey = "sk-ant-e2e-fake-key-ABCD";
+  await page.fill('input[aria-label="Anthropic API key"]', anthropicKey);
+  await page.click('button[aria-label="Save Anthropic key"]');
+  await page.waitForSelector("text=••••ABCD");
+  const keysFile = fs.readFileSync(path.join(DATA, "api-keys.json"), "utf8");
+  const saved = JSON.parse(keysFile).anthropic;
+  check(saved?.hint === "ABCD" && Buffer.from(saved.encrypted, "base64").toString() === anthropicKey, "save key: stored via the fake encryptor");
+  check(!keysFile.includes(anthropicKey), "save key: plain key not in the file");
+  await section("Chat");
+  check(((await page.textContent('button[aria-label="Default model"]')) ?? "").includes("Claude Opus 5.5"), "default model: Claude Opus 5.5");
+  await section("API keys");
+  const pageKnows = await page.evaluate(async () => JSON.stringify(await window.api.getAiSettings()));
+  check(!pageKnows.includes(anthropicKey) && pageKnows.includes('"anthropic":"ABCD"'), "page only learns the hint");
+
+  await page.click('button[aria-label="Clear Anthropic key"]');
+  await page.waitForSelector('input[aria-label="Anthropic API key"]');
+  check(!("anthropic" in readJson("api-keys.json")), "clear key: removed from the file");
+  await section("Chat");
+  check(await page.isVisible("text=Add an API key to choose a model"), "clear key: models gone");
+  await section("API keys");
+
+  await page.fill('input[aria-label="Anthropic API key"]', anthropicKey);
+  await page.press('input[aria-label="Anthropic API key"]', "Enter");
+  await page.fill('input[aria-label="OpenAI API key"]', "sk-e2e-fake-openai-WXYZ");
+  await page.click('button[aria-label="Save OpenAI key"]');
+  await page.waitForSelector("text=••••WXYZ");
+  await section("Chat");
+  await page.click('button[aria-label="Default model"]');
+  await page.getByRole("listbox").waitFor();
+  const groups = await page.$$eval('[role="listbox"] [role="group"]', (els) =>
+    els.map((g) => `${g.querySelector(".menu-label")?.textContent}: ${[...g.querySelectorAll('[role="option"]')].map((o) => o.textContent).join(", ")}`),
+  );
+  console.log("  models:", groups);
+  check(groups.length === 2 && groups[0].startsWith("Anthropic: Claude Opus 5.5, Claude Fable 5.1"), "both providers' models listed, the default first");
+  await page.getByRole("option", { name: "Claude Sonnet 5.5" }).click();
+  await page.waitForFunction(() => document.querySelector('button[aria-label="Default model"]')?.textContent.includes("Claude Sonnet 5.5"));
+  check(readJson("chat-settings.json").model === "claude-sonnet-5-5", "pick model: saved");
+  await shot(app, "3-settings.png");
+
+  // A typed key keeps Settings open until it's saved or cancelled.
+  await section("API keys");
+  await page.click('button[aria-label="Clear OpenAI key"]');
+  await page.fill('input[aria-label="OpenAI API key"]', "sk-e2e-fake-openai-WXYZ");
+  await section("Appearance");
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "API keys", selected: true }).waitFor({ timeout: 3000 });
+  check(true, "settings: trying to close shows the unsaved key");
+  await page.mouse.click(4, 300); // the overlay, outside the dialog
+  await page.click('button[aria-label="Close"]', { force: true }); // force: it's aria-disabled
+  await page.waitForTimeout(300);
+  check(await page.isVisible(".modal >> text=API keys"), "settings: an unsaved key keeps it open (Escape, clicking outside, ✕)");
+  check((await page.getAttribute('button[aria-label="Close"]', "aria-disabled")) === "true", "settings: ✕ is grayed out meanwhile");
+  await page.mouse.move(4, 300); // a click closes a tooltip until the pointer comes back
+  await page.hover('button[aria-label="Close"]');
+  const why = page.getByRole("tooltip").filter({ hasText: "Save or cancel" });
+  await why.waitFor({ timeout: 5000 });
+  check((await why.textContent()) === "Save or cancel your changes first", "with a tooltip saying why", await why.textContent());
+  await shot(app, "3b-settings-unsaved.png");
+  await page.click('button[aria-label="Cancel OpenAI key"]');
+  check((await page.inputValue('input[aria-label="OpenAI API key"]')) === "", "settings: Cancel empties the field");
+  check(!(await page.isVisible('button[aria-label="Cancel OpenAI key"]')), "settings: and hides itself");
+  await page.fill('input[aria-label="OpenAI API key"]', "sk-e2e-fake-openai-WXYZ");
+  await page.click('button[aria-label="Save OpenAI key"]');
+  await page.waitForSelector("text=••••WXYZ");
+  await page.click('button[aria-label="Close"]');
+  await page.waitForSelector(".modal >> text=API keys", { state: "detached" });
+  check(true, "settings: closes once nothing is unsaved");
+
+  // ⌘, opens it, from Settings… in the app menu.
+  const settingsItem = await app.evaluate(({ Menu }) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById("settings");
+    item?.click();
+    return item ? { label: item.label, accelerator: item.accelerator } : null;
+  });
+  await page.waitForSelector(".modal >> text=API keys", { timeout: 5000 });
+  check(settingsItem?.label === "Settings…" && settingsItem.accelerator === "CmdOrCtrl+,", "⌘, opens Settings (its menu item)", settingsItem);
+
+  // Appearance: the theme, for the whole app, remembered. (Playwright pins the page to light
+  // mode; let the app decide, as it does outside tests.)
+  await page.emulateMedia({ colorScheme: null });
+  await section("Appearance");
+  const pickTheme = async (name) => {
+    await page.click('button[aria-label="Theme"]');
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const themeSource = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  await pickTheme("Dark");
+  await page.waitForFunction(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  check((await background()) === "rgb(25, 24, 23)", "theme: Dark turns the app dark", await background());
+  await page.waitForTimeout(300);
+  check((await themeSource()) === "dark" && readJson("appearance.json").theme === "dark", "theme: for the whole app (menus, dialogs too), and remembered");
+  await shot(app, "3c-settings-dark.png");
+  await pickTheme("Light");
+  await page.waitForFunction(() => !matchMedia("(prefers-color-scheme: dark)").matches);
+  check((await background()) === "rgb(255, 255, 255)", "theme: Light turns it light", await background());
+  await pickTheme("System");
+  await page.waitForTimeout(300);
+  check((await themeSource()) === "system" && readJson("appearance.json").theme === "system", "theme: System follows the system again");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // Browser: the engine its address bar searches with, remembered.
+  await section("Browser");
+  const engine = page.locator('button[aria-label="Search engine"]');
+  check((await engine.innerText()) === "Google", "browser: it searches with Google at first", await engine.innerText());
+  await engine.click();
+  const engines = await page.getByRole("option").allInnerTexts();
+  check(JSON.stringify(engines) === JSON.stringify(["Google", "DuckDuckGo", "Bing"]), "browser: or DuckDuckGo, or Bing", engines);
+  await page.getByRole("option", { name: "DuckDuckGo", exact: true }).click();
+  await page.waitForTimeout(300);
+  check((await engine.innerText()) === "DuckDuckGo" && readJson("browser.json").searchEngine === "duckduckgo", "browser: the one picked is remembered", await engine.innerText());
+  await shot(app, "3d-settings-browser.png");
+  await page.click('button[aria-label="Close"]');
+
+  // 3. Reply in the existing chat: streams, renders Markdown, is saved.
+  await send(page, "Show me some *Markdown*");
+  await page.waitForSelector('button[aria-label="Stop"]', { timeout: 5000 });
+  check(await page.isVisible(".reply-pending"), "spinner until the first words arrive");
+  const lengths = [];
+  for (let i = 0; i < 6; i++) {
+    lengths.push(await page.$$eval(".messages-inner > .reply", (els) => els.at(-1)?.textContent.length ?? 0));
+    await page.waitForTimeout(150);
+  }
+  console.log("  reply length while streaming:", lengths.join(" → "));
+  check(lengths.some((n, i) => i > 0 && n > lengths[i - 1]), "reply grows while streaming");
+  await settled(page);
+  check(await page.isVisible(".markdown table"), "markdown: table");
+  check(await page.isVisible(".markdown pre code"), "markdown: code block");
+  check((await page.$$(".markdown li")).length === 2, "markdown: list");
+  check((await page.textContent(".markdown strong")) === "Claude Sonnet 5.5", "reply from the picked model");
+  check(!(await page.isVisible(".messages .error")), "earlier error cleared");
+  await shot(app, "4-reply.png");
+  let msgs = threads()[0].messages;
+  check(msgs.length === 3 && msgs[2].role === "assistant" && msgs[2].text.includes("| Provider | Model |"), "reply saved as assistant");
+
+  // One line at first, with ↵ in it at the right; the model and permissions under it at the right.
+  const bar = await page.locator(".composer-box").boundingBox();
+  const sendBox = await page.locator('.composer button[aria-label="Send"]').boundingBox();
+  const pickerBox = await page.locator('.composer button[aria-label="Model"]').boundingBox();
+  const permissionsBox = await page.locator('.composer button[aria-label="Permissions"]').boundingBox();
+  const barRight = bar.x + bar.width;
+  check(bar.height <= 46, "reply box: one line at first", bar.height);
+  check(sendBox.y > bar.y && sendBox.y + sendBox.height < bar.y + bar.height && barRight - (sendBox.x + sendBox.width) < 12, "with ↵ in it at the right", { bar, sendBox });
+  check(
+    pickerBox.y > bar.y + bar.height && permissionsBox.x > pickerBox.x + pickerBox.width && barRight - (permissionsBox.x + permissionsBox.width) < 12,
+    "and the model and permissions under it at the right",
+    { bar, pickerBox, permissionsBox },
+  );
+  check((await page.textContent('.composer button[aria-label="Permissions"]')) === "Ask", "permissions: asks first by default");
+  check((await page.locator('.composer button[aria-label="Model"] .lucide-sparkles').count()) === 0, "the model picker has no sparkle icon");
+
+  // A chat's own model, switched in its reply box; it doesn't change the default.
+  check(((await page.textContent('button[aria-label="Model"]')) ?? "").includes("Claude Sonnet 5.5"), "chat model: shows the default it follows");
+  await page.click('button[aria-label="Model"]');
+  await page.getByRole("menuitemradio", { name: "Claude Haiku 5.5" }).click();
+  await page.waitForFunction(() => document.querySelector('button[aria-label="Model"]')?.textContent.includes("Claude Haiku 5.5"));
+  await page.waitForTimeout(300);
+  check(threads()[0].model === "claude-haiku-5-5" && readJson("chat-settings.json").model === "claude-sonnet-5-5", "chat model: saved on the chat, default unchanged");
+
+  // Effort: beside the model in its menu, the levels that model takes, its default recommended; picked, it's sent with each reply.
+  /** The provider options the mock model was called with, which it replies with to "/options". */
+  const optionsSent = async () => {
+    const before = threads()[0].messages.length;
+    await send(page, "/options");
+    await page.waitForSelector('button[aria-label="Stop"]', { timeout: 5000 }).catch(() => {});
+    await settled(page);
+    for (let i = 0; i < 50 && threads()[0].messages.length < before + 2; i++) await page.waitForTimeout(100);
+    return threads()[0].messages.at(-1)?.text ?? "";
+  };
+  const unpicked = await optionsSent();
+  check(!unpicked.includes("effort"), "effort: none picked, none is sent, so the model's own default applies", unpicked);
+  await page.click('button[aria-label="Model"]');
+  const effortItem = page.getByRole("menuitem", { name: /^Effort/ });
+  check((await effortItem.innerText()).replace(/\s+/g, " ").trim() === "Effort Medium", "effort: the model menu shows it, at the model's default", await effortItem.innerText());
+  await effortItem.hover();
+  await page.locator(".effort-menu").waitFor();
+  const levels = await page.locator(".effort-menu .menu-item").evaluateAll((els) =>
+    els.map((el) => ({ name: el.querySelector(".label").textContent, badge: el.querySelector(".menu-badge")?.textContent ?? null, checked: el.getAttribute("aria-checked") === "true" })),
+  );
+  check(
+    JSON.stringify(levels.map((l) => l.name)) === JSON.stringify(["Low", "Medium", "High", "Extra", "Max"]) &&
+      JSON.stringify(levels.filter((l) => l.badge).map((l) => [l.name, l.badge])) === JSON.stringify([["Medium", "Recommended"]]) &&
+      levels.find((l) => l.checked)?.name === "Medium",
+    "effort: beside it, Haiku's levels, low to max, on Medium, which it recommends",
+    levels,
+  );
+  check((await page.locator(".effort-menu .menu-note").innerText()).startsWith("Higher effort means more thorough replies"), "with a word on what effort costs");
+  await shot(app, "6b-effort.png");
+  // Into the submenu as a hand goes, across the menu toward it (a jump straight there closes it, as Radix reads it).
+  const high = page.locator(".effort-menu .menu-item", { hasText: "High" });
+  const highBox = await high.boundingBox();
+  await page.mouse.move(highBox.x + highBox.width / 2, highBox.y + highBox.height / 2, { steps: 12 });
+  await high.click();
+  await page.waitForFunction(() => document.querySelector('button[aria-label="Model"]')?.textContent === "Claude Haiku 5.5 · High");
+  await page.waitForTimeout(300);
+  check(
+    (await page.textContent('button[aria-label="Model"]')) === "Claude Haiku 5.5 · High" && JSON.stringify(readJson("chat-settings.json").efforts) === JSON.stringify({ "claude-haiku-5-5": "high" }),
+    "effort: picked, the picker says so, and it's saved for the model",
+    { pill: await page.textContent('button[aria-label="Model"]'), saved: readJson("chat-settings.json").efforts },
+  );
+  const picked = await optionsSent();
+  check(picked.includes('"effort":"high"'), "effort: and each reply is asked for at that effort", picked);
+  // Each model's own levels and default, from its provider's docs.
+  const efforts = Object.fromEntries((await page.evaluate(() => window.api.getAiSettings())).models.map((m) => [m.id, `${m.efforts.join(" ")} (${m.defaultEffort})`]));
+  const LOW_TO_MAX = "low medium high xhigh max";
+  check(
+    JSON.stringify(efforts) ===
+      JSON.stringify({
+        "claude-opus-5-5": `${LOW_TO_MAX} (medium)`,
+        "claude-fable-5-1": `${LOW_TO_MAX} (high)`,
+        "claude-sonnet-5-5": `${LOW_TO_MAX} (high)`,
+        "claude-haiku-5-5": `${LOW_TO_MAX} (medium)`,
+        "gpt-6-astra": `${LOW_TO_MAX} (medium)`,
+        "gpt-6.1-sol": `${LOW_TO_MAX} (medium)`,
+        "gpt-6.1-terra": `none ${LOW_TO_MAX} (medium)`,
+        "gpt-6-luna": `none ${LOW_TO_MAX} (medium)`,
+      }),
+    "effort: each model's own levels and default (Terra and Luna can also not reason)",
+    efforts,
+  );
+
+  // 4. Stop mid-reply: the partial reply stays and is saved.
+  await send(page, "Stop me");
+  await page.waitForFunction(() => [...document.querySelectorAll(".messages-inner > .reply")].at(-1)?.textContent.includes("Stop me"));
+  await page.press(".composer textarea", "Escape"); // as the Stop button does
+  await settled(page);
+  await page.waitForTimeout(500);
+  msgs = threads()[0].messages;
+  const partial = msgs[msgs.length - 1];
+  check(partial.role === "assistant" && partial.text.length > 0 && !partial.text.includes("| Provider"), `stop (Esc): partial reply saved (${partial.text.length} chars)`);
+  const shown = await page.$$eval(".messages-inner > .reply", (els) => els.at(-1)?.textContent ?? "");
+  check(shown.includes("Stop me") && !shown.includes("Provider"), "stop: partial reply shown");
+  check((await page.$$eval(".markdown strong", (els) => els.at(-1)?.textContent)) === "Claude Haiku 5.5", "chat model: replies come from it");
+
+  // 5. A failed request shows a short inline error.
+  await send(page, "fail");
+  await page.waitForSelector(".messages .error", { timeout: 10000 });
+  check((await page.textContent(".messages .error")) === "The mock request failed.", "failed request: inline error");
+  await shot(app, "5-error.png");
+
+  // The thread now overflows; a growing reply keeps the view at the end (the list's 24px
+  // bottom padding stays below it, as before).
+  await send(page, "One more");
+  await page.waitForSelector('button[aria-label="Stop"]', { timeout: 5000 }); // the reply started
+  await settled(page);
+  const gap = await page.$eval(".messages", (el) => (el.scrollHeight > el.clientHeight ? el.scrollHeight - el.clientHeight - el.scrollTop : -1));
+  check(gap >= 0 && gap <= 26, `long thread: view follows the growing reply (${Math.round(gap)}px from the bottom)`);
+
+  // 6. A new chat gets its first reply.
+  await page.click('.sidebar-top button:has-text("New chat")');
+  await pickWorktree(page);
+  check(((await page.textContent('.new-chat button[aria-label="Model"]')) ?? "").includes("Claude Sonnet 5.5"), "new chat: a model picker, on the default");
+  const newBar = await page.locator(".new-chat .composer-box").boundingBox();
+  const newPicker = await page.locator('.new-chat button[aria-label="Model"]').boundingBox();
+  const projectBox = await page.locator('.new-chat button[aria-label="Project"]').boundingBox();
+  check(
+    newBar.height <= 46 && projectBox.y > newBar.y + newBar.height && Math.abs(projectBox.y - newPicker.y) < 2 && projectBox.x < newPicker.x,
+    "new chat: one line, with the project and worktree under it at the left, the model at the right",
+    { newBar, projectBox, newPicker },
+  );
+  await page.click('button[aria-label="Model"]');
+  await page.getByRole("menuitemradio", { name: "Claude Fable 5.1" }).click();
+  await page.waitForFunction(() => document.querySelector('button[aria-label="Model"]')?.textContent.includes("Claude Fable 5.1"));
+  await shot(app, "9-new-chat-model.png");
+  await send(page, "First message of a new chat");
+  await page.waitForSelector('button[aria-label="Stop"]');
+  await settled(page);
+  const second = threads()[1];
+  check(second.messages.length === 2 && second.messages[1].role === "assistant", "new chat: first reply saved");
+  check(
+    second.model === "claude-fable-5-1" && readJson("chat-settings.json").model === "claude-fable-5-1" && (await page.textContent(".markdown strong")) === "Claude Fable 5.1",
+    "new chat: the picked model becomes the default, the chat keeps it, and replies with it",
+  );
+
+  // Switching chats mid-reply: the reply keeps streaming and is there on return.
+  await send(page, "Keep going while I look away");
+  await page.waitForSelector('button[aria-label="Stop"]');
+  await page.click('.chat-tab-main:has-text("Hello there")');
+  await page.waitForSelector('button[aria-label="Send"]');
+  check(!(await page.isVisible('button[aria-label="Stop"]')), "other chat isn't replying");
+  await page.click('.chat-tab-main:has-text("First message of a new chat")');
+  check(await page.isVisible('button[aria-label="Stop"]'), "back: still streaming");
+  await settled(page);
+  check((await page.$$eval(".messages-inner > .reply", (els) => els.at(-1)?.textContent ?? "")).includes("Keep going while I look away"), "back: reply finished");
+  check(threads()[1].messages.length === 4, "back: reply saved");
+
+  // Chat status: orange while a reply streams in a chat that isn't open, blue once it's done
+  // unseen, both rolled up into the worktree and the project; opening the chat clears it.
+  const chatRow = (title) => page.locator(".chat-tab", { has: page.locator(".label", { hasText: title }) });
+  const worktreeRow = page.locator(".row.depth-1", { has: page.locator(".label", { hasText: BRANCH }) });
+  const projectRow = page.locator(".row.depth-0", { has: page.locator(".label", { hasText: "efficient-worktrees" }) });
+  const busyChat = chatRow("First message of a new chat");
+  await send(page, "Status check ".repeat(40));
+  await page.waitForSelector('button[aria-label="Stop"]');
+  await page.click('.chat-tab-main:has-text("Hello there")');
+  await busyChat.locator(".activity.replying").waitFor({ timeout: 5000 });
+  await shot(app, "7-in-progress.png");
+  check((await busyChat.locator(".activity").getAttribute("aria-label")) === "In progress", "status: orange dot on the chat while its reply streams");
+  check(
+    (await worktreeRow.locator(".activity.replying").count()) === 1 && (await projectRow.locator(".activity.replying").getAttribute("aria-label")) === "1 chat in progress",
+    "status: in progress rolls up to the worktree and the project",
+  );
+  const dotFirst = await worktreeRow.evaluate((row) => row.querySelector(".activity").getBoundingClientRect().right <= row.querySelector(".label").getBoundingClientRect().left);
+  check(dotFirst, "status: the worktree's dot is left of its name, where an icon would be");
+  await busyChat.locator(".activity.unread").waitFor({ timeout: 20000 });
+  await shot(app, "8-unread.png");
+  check(
+    (await worktreeRow.locator(".activity.unread").count()) === 1 && (await projectRow.locator(".activity.unread").getAttribute("aria-label")) === "1 unread chat",
+    "status: then blue (unread), rolled up the same way",
+  );
+  check((await chatRow("Hello there").locator(".activity").count()) === 0, "status: the open chat has none");
+  await page.click('.chat-tab-main:has-text("First message of a new chat")');
+  await busyChat.locator(".activity").waitFor({ state: "detached", timeout: 5000 });
+  await page.waitForTimeout(400);
+  const seen = threads()[1];
+  check(seen.readAt >= seen.messages.at(-1).createdAt && (await projectRow.locator(".activity").count()) === 0, "status: opening it marks it read, everywhere");
+
+  await app.close();
+
+  // 7. After a restart, the saved replies render as Markdown.
+  ({ app, page } = await launch());
+  // It opens on the project's main worktree: the chats are in another one's tabs.
+  await page.locator(".row.depth-1 .row-main", { has: page.locator(".label", { hasText: BRANCH }) }).click();
+  await page.click('.chat-tab-main:has-text("Hello there")');
+  await page.waitForSelector(".markdown table");
+  // Its three, and the two that told what effort they were asked for.
+  const savedReplies = threads()[0].messages.filter((message) => message.role === "assistant").length;
+  check(savedReplies === 5 && (await page.$$(".messages-inner > .reply")).length === savedReplies, "restart: all 5 replies shown");
+  check((await page.textContent(".markdown strong")) === "Claude Sonnet 5.5", "restart: reply content");
+  await shot(app, "6-after-restart.png");
+
+  // 8. Links don't navigate the window; they go to the browser (stubbed here). Last, since
+  // Playwright then waits forever for the blocked navigation.
+  const stubbed = await app.evaluate((electronModule) => {
+    const stub = async (url) => void (globalThis.opened = url);
+    electronModule.shell.openExternal = stub;
+    return electronModule.shell.openExternal === stub;
+  });
+  if (stubbed) {
+    const before = page.url();
+    await page.evaluate(() => (location.href = "https://example.com/"));
+    await page.waitForTimeout(500);
+    const opened = await app.evaluate(() => globalThis.opened);
+    const url = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getURL());
+    check(url === before && opened === "https://example.com/", "links open outside the app");
+  } else {
+    console.log("skip: couldn't stub shell.openExternal, so links aren't checked");
+  }
+  await app.close();
+
+  console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
+  process.exit(failures ? 1 : 0);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

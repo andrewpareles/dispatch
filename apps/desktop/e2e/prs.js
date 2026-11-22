@@ -1,0 +1,566 @@
+// Pull requests: the sidebar's merge icon and its list, the PR review tab (conversation, files,
+// line comments kept pending and submitted as one review), the suggestion floating over the input box
+// (Create PR, Submit review, Merge PR), the side column's tabs and +, and the CI tab.
+// A fake gh answers from fixtures and logs every call; nothing reaches GitHub.
+// Usage: node e2e/prs.js [shots-prefix]
+const { _electron: electron } = require("playwright-core");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const APP = path.join(__dirname, "..");
+const PREFIX = process.argv[2];
+const ELECTRON = require("electron");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const WORK = path.join(TMP, "prs");
+const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin");
+const REPO = path.join(WORK, "demo");
+const FEATURE = path.join(WORK, "demo-feature");
+const FRESH = path.join(WORK, "demo-fresh");
+const GH_DATA = path.join(WORK, "gh.json");
+const GH_LOG = path.join(WORK, "gh.log");
+const GH_POSTED = path.join(WORK, "gh-posted.json");
+const OUT = path.join(TMP, "shots");
+
+let failures = 0;
+function check(ok, what, got) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got).slice(0, 800)}`}`);
+  if (!ok) failures++;
+}
+/** A message's attached file, by name: its text. */
+const attached = (message, filename) => {
+  const file = message?.parts?.find((p) => p.type === "file" && p.filename === filename);
+  return file ? Buffer.from(file.url.slice(file.url.indexOf(",") + 1), "base64").toString("utf8") : null;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+fs.rmSync(WORK, { recursive: true, force: true });
+for (const dir of [DATA, path.join(DATA, "threads"), REPO, BIN, OUT]) fs.mkdirSync(dir, { recursive: true });
+const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString();
+fs.mkdirSync(path.join(REPO, "src"));
+fs.writeFileSync(path.join(REPO, "src/app.ts"), 'import { start } from "./start";\nconst port = 3000;\nstart(port);\nexport {};\n');
+git(REPO, "init", "-qb", "main");
+git(REPO, "add", ".");
+git(REPO, "commit", "-qm", "init");
+// A GitHub remote that's never fetched: it only says where the repository is.
+git(REPO, "remote", "add", "origin", "git@github.com:acme/demo.git");
+git(REPO, "worktree", "add", "-qb", "feature", FEATURE);
+git(REPO, "worktree", "add", "-qb", "fresh", FRESH);
+// Committed, so the worktrees have nothing uncommitted: CI files on feature, a change on fresh.
+fs.mkdirSync(path.join(FEATURE, ".github/workflows"), { recursive: true });
+fs.writeFileSync(path.join(FEATURE, ".github/workflows/ci.yml"), "name: Build and test\non: push\njobs: {}\n");
+fs.writeFileSync(path.join(FEATURE, ".github/workflows/release.yaml"), "on: push\njobs: {}\n");
+fs.writeFileSync(path.join(FEATURE, ".gitlab-ci.yml"), "test:\n  script: echo\n");
+git(FEATURE, "add", ".");
+git(FEATURE, "commit", "-qm", "ci");
+fs.writeFileSync(path.join(FRESH, "notes.md"), "fresh work\n");
+git(FRESH, "add", ".");
+git(FRESH, "commit", "-qm", "fresh work");
+
+// Made after the worktrees, so they count as their branches' since then; #3 is from before.
+const now = new Date(Date.now() + 1000).toISOString();
+const old = "2020-01-01T00:00:00Z";
+const pr = (number, headRefName, state, createdAt, extra = {}) => ({
+  number,
+  title: { 7: "Read the port from the environment", 3: "An old one", 9: "From a fork", 5: "Other work" }[number],
+  url: `https://github.com/acme/demo/pull/${number}`,
+  state,
+  isDraft: false,
+  author: { login: "octo" },
+  headRefName,
+  createdAt,
+  isCrossRepository: false,
+  ...extra,
+});
+const diff7 = [
+  "diff --git a/src/app.ts b/src/app.ts",
+  "index 1111111..2222222 100644",
+  "--- a/src/app.ts",
+  "+++ b/src/app.ts",
+  "@@ -1,4 +1,5 @@",
+  ' import { start } from "./start";',
+  "-const port = 3000;",
+  "+const port = Number(process.env.PORT ?? 3000);",
+  '+const host = "localhost";',
+  " start(port);",
+  " export {};",
+  "diff --git a/README.md b/README.md",
+  "new file mode 100644",
+  "index 0000000..3333333",
+  "--- /dev/null",
+  "+++ b/README.md",
+  "@@ -0,0 +1,2 @@",
+  "+# Demo",
+  "+Runs the app.",
+  "",
+].join("\n");
+const view = (p, extra) => ({ ...p, body: "", baseRefName: "main", additions: 0, deletions: 0, comments: [], reviews: [], ...extra });
+const list = [pr(7, "feature", "OPEN", now), pr(9, "feature", "OPEN", now, { isCrossRepository: true }), pr(5, "other", "OPEN", now), pr(3, "feature", "MERGED", old)];
+fs.writeFileSync(
+  GH_DATA,
+  JSON.stringify({
+    list,
+    prs: {
+      7: {
+        view: view(list[0], {
+          body: "Lets **PORT** set the port.\n\n- keeps 3000 as the default",
+          additions: 4,
+          deletions: 1,
+          comments: [{ id: "IC_1", author: { login: "reviewer" }, body: "Looks good overall.", createdAt: now }],
+          reviews: [
+            { id: "PRR_1", author: { login: "lead" }, body: "", state: "APPROVED", submittedAt: now },
+            // Only line comments: it shows by those.
+            { id: "PRR_2", author: { login: "reviewer" }, body: "", state: "COMMENTED", submittedAt: now },
+          ],
+        }),
+        diff: diff7,
+        lines: [
+          { id: 101, path: "src/app.ts", line: 2, side: "RIGHT", body: "Should **3000** stay the default?", created_at: now, in_reply_to_id: null, user: "reviewer" },
+          { id: 102, path: "src/app.ts", line: 2, side: "RIGHT", body: "Yes, for local runs.", created_at: now, in_reply_to_id: 101, user: "octo" },
+          { id: 103, path: "src/app.ts", line: null, side: "RIGHT", body: "An outdated note", created_at: old, in_reply_to_id: null, user: "reviewer" },
+          { id: 104, path: "src/app.ts", line: 2, side: "LEFT", body: "Glad this went", created_at: now, in_reply_to_id: null, user: "lead" },
+        ],
+      },
+      5: { view: view(list[2], { body: "Other work's description" }), diff: "", lines: [] },
+    },
+  }),
+);
+fs.writeFileSync(
+  path.join(BIN, "gh"),
+  `#!/usr/bin/env node
+const fs = require("fs");
+const args = process.argv.slice(2);
+const data = JSON.parse(fs.readFileSync(process.env.FAKE_GH_DATA, "utf8"));
+const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const fail = (message) => { process.stderr.write(message + "\\n"); process.exit(1); };
+const answer = (stdin) => {
+  fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args, cwd: process.cwd() }) + "\\n");
+  const [cmd, sub] = args;
+  if (cmd === "pr" && sub === "list") return process.stdout.write(JSON.stringify(data.list));
+  if (cmd === "pr" && (sub === "view" || sub === "diff")) {
+    const found = data.prs[args[2]];
+    if (!found) fail("GraphQL: Could not resolve to a PullRequest with the number of " + args[2] + ".");
+    if (sub === "diff") return process.stdout.write(found.diff);
+    return process.stdout.write(JSON.stringify(flag("--json") === "url" ? { url: found.view.url } : found.view));
+  }
+  if (cmd === "api") {
+    const route = args.find((a) => a.startsWith("repos/"));
+    if (flag("--method") === "POST") {
+      fs.writeFileSync(process.env.FAKE_GH_POSTED, JSON.stringify({ route, body: JSON.parse(stdin) }));
+      return process.stdout.write("{}");
+    }
+    const number = /pulls\\/(\\d+)\\/comments/.exec(route)[1];
+    return process.stdout.write(data.prs[number].lines.map((l) => JSON.stringify(l)).join("\\n"));
+  }
+  fail("unknown command: " + args.join(" "));
+};
+if (args.includes("--input")) {
+  let stdin = "";
+  process.stdin.on("data", (d) => (stdin += d));
+  process.stdin.on("end", () => answer(stdin));
+} else answer("");
+`,
+  { mode: 0o755 },
+);
+fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }]));
+const chat = {
+  id: "11111111-2222-4333-8444-555555555555",
+  projectId: "p-demo",
+  worktreePath: FEATURE,
+  worktreeLabel: "feature",
+  title: "Port from env",
+  createdAt: Date.now() - 60_000,
+  updatedAt: Date.now() - 60_000,
+  readAt: Date.now(),
+  messages: [{ id: "m1", role: "user", text: "Read the port from the environment", createdAt: Date.now() - 60_000 }],
+};
+fs.writeFileSync(path.join(DATA, "threads", `${chat.id}.json`), JSON.stringify(chat));
+const threads = () => fs.readdirSync(path.join(DATA, "threads")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
+const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+(async () => {
+  const app = await electron.launch({
+    executablePath: ELECTRON,
+    args: [APP, "--hidden", "--mock-ai"],
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA, FAKE_GH_DATA: GH_DATA, FAKE_GH_LOG: GH_LOG, FAKE_GH_POSTED: GH_POSTED },
+  });
+  // Links open outside the app: caught here instead, so none does.
+  await app.evaluate(({ shell }) => {
+    globalThis.opened = [];
+    shell.openExternal = async (url) => void globalThis.opened.push(url);
+  });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 860));
+  const page = await app.firstWindow();
+  const logs = [];
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
+  page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
+  await page.waitForSelector(".sidebar");
+  // The app's own light or dark, not Playwright's.
+  await page.emulateMedia({ colorScheme: null });
+  await page.evaluate(() => window.api.saveApiKey("anthropic", "sk-ant-e2e-fake-key-ABCD"));
+  const shot = async (name) => {
+    if (!PREFIX) return;
+    await sleep(300);
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
+    fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
+  };
+  const until = async (fn, ms = 6000) => {
+    const end = Date.now() + ms;
+    let got;
+    while (Date.now() < end) {
+      got = await fn();
+      if (got) return got;
+      await sleep(100);
+    }
+    return got;
+  };
+  // A worktree's own group: the innermost one with its name (its project's has it too).
+  const worktreeRow = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${label}")`) });
+  const bg = (locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const tooltip = async (locator) => {
+    await locator.hover();
+    return until(async () => (await page.locator(".tooltip").count()) > 0 && (await page.locator(".tooltip").first().innerText()));
+  };
+  const sideTabs = () => page.locator(".side-tabs .side-tab .label").allInnerTexts();
+  const shownSideTab = () => page.locator(".side-tabs .side-tab.selected .label").innerText();
+
+  // ---- the sidebar: a merge icon under the worktree whose branch has pull requests since it was made
+  const feature = worktreeRow("feature");
+  const fresh = worktreeRow("fresh");
+  await until(async () => (await feature.locator(".row-extra.prs").count()) === 1);
+  check((await feature.locator(".row-extra.prs").count()) === 1, "a worktree whose branch has a pull request shows a merge icon under its row");
+  check((await feature.locator(".row-extra.waiting").count()) === 0, "with no waiting text, as nothing waits on the user");
+  check((await fresh.locator(".row-extras").count()) === 0, "a branch without pull requests has no line under its row");
+  const icon = feature.locator(".row-extra.prs");
+  check((await icon.evaluate((el) => getComputedStyle(el).color)) === "rgb(26, 127, 55)", "the icon is green", await icon.evaluate((el) => getComputedStyle(el).color));
+  const iconBox = await icon.boundingBox();
+  const labelBox = await feature.locator(".row-main .label").boundingBox();
+  check(iconBox && labelBox && iconBox.y >= labelBox.y + labelBox.height && Math.abs(iconBox.x + 4 - labelBox.x) <= 2, "under the row, lined up with the branch's name", { iconBox, labelBox });
+  check((await bg(icon)) === "rgba(0, 0, 0, 0)", "no background until hovered");
+  const tip = await tooltip(icon);
+  check((await bg(icon)) !== "rgba(0, 0, 0, 0)", "gray when hovered", await bg(icon));
+  check(tip === "1 pull request", "its tooltip says how many", tip);
+  await page.mouse.move(700, 700);
+  await icon.click();
+  await page.locator(".pr-menu").waitFor();
+  const items = await page.locator(".pr-menu .menu-item").allInnerTexts();
+  check(items.length === 1 && items[0].includes("Read the port from the environment") && items[0].includes("#7"), "its list has the branch's pull request, not one from before the worktree or a fork's", items);
+  await shot("light-pr-menu");
+  await page.locator(".pr-menu .menu-item").first().click();
+
+  // ---- choosing it opens the worktree's chat with the pull request beside it
+  await page.locator(".side-tabs").waitFor();
+  check((await page.locator('.chat-tab.selected .label').first().innerText()) === "Port from env", "the worktree opens on its chat", await page.locator(".chat-tab.selected .label").first().innerText());
+  check((await feature.locator(".row.selected").count()) === 1, "and its row is selected");
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7"]) && (await shownSideTab()) === "PR #7", "beside it, after its new tab, a tab for the pull request, in front", await sideTabs());
+  await page.locator(".pr-title").waitFor();
+  check((await page.locator(".pr-title").innerText()).startsWith("Read the port from the environment") && (await page.locator(".pr-number").innerText()) === "#7", "it shows the pull request's title and number");
+  check((await page.locator(".pr-state").innerText()) === "Open", "that it's open", await page.locator(".pr-state").innerText());
+  check((await page.locator(".pr-branches").innerText()).includes("feature → main"), "its branches", await page.locator(".pr-branches").innerText());
+  check((await page.locator(".pr-github").getAttribute("href")) === "https://github.com/acme/demo/pull/7", "and links to it on GitHub");
+  const files = await page.locator(".pr-files .changed-file-toggle").evaluateAll((els) => els.map((el) => [el.querySelector(".changed-file-name").textContent, el.querySelector(".changed-file-folder")?.textContent ?? ""]));
+  check(JSON.stringify(files) === JSON.stringify([["app.ts", "src"], ["README.md", ""]]), "Files changed shows first, file by file: each one's name, then its folder", files);
+  check((await page.locator(".pr-tab", { hasText: "Files changed" }).innerText()).includes("2"), "with their count on its tab");
+
+  // Line comments go under their lines: the reply in its thread, the old line's on the removed line, outdated ones under the file.
+  const rowOf = (text) => page.locator(".pr-files tr.diff-line", { hasText: text });
+  const widgetAfter = (text) =>
+    rowOf(text).evaluate((tr) => {
+      const next = tr.nextElementSibling;
+      return next?.classList.contains("diff-widget") ? next.innerText : null;
+    });
+  const under2 = await widgetAfter("Number(process.env.PORT");
+  check(!!under2 && under2.includes("Should 3000 stay the default?") && under2.includes("Yes, for local runs."), "a comment and its reply go under their line, in one thread", under2);
+  const underRemoved = await widgetAfter("const port = 3000;");
+  check(!!underRemoved && underRemoved.includes("Glad this went"), "a comment on a removed line goes under it", underRemoved);
+  check((await page.locator(".pr-outdated").innerText()).includes("An outdated note"), "one whose line is gone is listed as outdated");
+  await shot("light-pr-files");
+
+  await page.locator(".pr-tab", { hasText: "Conversation" }).click();
+  const conversation = await page.locator(".pr-conversation").innerText();
+  check(conversation.includes("Lets PORT set the port.") && conversation.includes("keeps 3000 as the default"), "Conversation shows its description, in Markdown", conversation);
+  check(conversation.includes("Looks good overall.") && conversation.includes("approved these changes"), "then its comments and reviews", conversation);
+  check(!conversation.includes("reviewed\n"), "but not a review that only commented on lines", conversation);
+  await shot("light-pr-conversation");
+  await page.locator(".pr-tab", { hasText: "Files changed" }).click();
+
+  // ---- the suggestion: the branch has an open pull request, and nothing's pending
+  const suggestion = page.locator(".pr-suggestion");
+  await suggestion.waitFor();
+  check((await suggestion.innerText()) === "Merge PR #7", "over the input box, a suggestion offers to merge the pull request", await suggestion.innerText());
+  check((await bg(suggestion)) === "rgb(130, 80, 223)", "on purple", await bg(suggestion));
+  const rowAction = () =>
+    worktreeRow("feature")
+      .locator(".pr-action")
+      .evaluate((el) => ({ kind: el.dataset.kind, icon: el.querySelector("svg").getAttribute("class"), color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, label: el.getAttribute("aria-label") }));
+  let next = await rowAction();
+  check(
+    next.kind === "merge" && next.icon.includes("lucide-git-merge") && next.color === "rgb(130, 80, 223)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Merge PR #7",
+    "the worktree's row shows the same next step: Merge PR's icon, in purple",
+    next,
+  );
+  const [pillBox, inputBox] = [await suggestion.boundingBox(), await page.locator(".thread-composer .composer-box").boundingBox()];
+  check(
+    Math.round(pillBox.y + pillBox.height) === Math.round(inputBox.y - 8) &&
+      Math.abs(pillBox.x + pillBox.width / 2 - (inputBox.x + inputBox.width / 2)) <= 1 &&
+      pillBox.height === 28 &&
+      (await page.locator(".side .pr-suggestion").count()) === 0,
+    "it floats just over the input box, centered, and not in the column beside the chat",
+    { pillBox, inputBox },
+  );
+  const besidePill = await page.evaluate(({ x, y }) => !document.elementFromPoint(x, y)?.closest(".composer-suggestion"), { x: inputBox.x + 10, y: pillBox.y + pillBox.height / 2 });
+  check(besidePill, "only the pill takes clicks, not the row it's centered in");
+  const room = await page.locator(".messages").evaluate((el) => getComputedStyle(el).paddingBottom);
+  check(room === "60px", "with room under the last message, so it covers none of it", room);
+
+  // ---- a comment on a line stays pending, as the suggestion then says
+  await rowOf('const host = "localhost"').locator("td.diff-gutter").nth(1).click();
+  await page.locator(".pr-comment-editor textarea").waitFor();
+  check((await widgetAfter('const host = "localhost"'))?.includes("Add comment"), "clicking a line's number opens a comment box under it");
+  await page.fill(".pr-comment-editor textarea", "Maybe read **HOST** too?");
+  await page.click('.pr-comment-editor button:has-text("Add comment")');
+  await page.locator(".pr-comment.pending").waitFor();
+  const pendingText = await widgetAfter('const host = "localhost"');
+  check(pendingText?.includes("Pending") && pendingText.includes("Maybe read HOST too?") && !pendingText.includes("Add comment"), "the comment shows under its line, pending", pendingText);
+  const saved = JSON.parse(fs.readFileSync(path.join(DATA, "pending-reviews.json"), "utf8"))["https://github.com/acme/demo/pull/7"];
+  check(saved?.length === 1 && saved[0].path === "src/app.ts" && saved[0].line === 3 && saved[0].side === "RIGHT", "it's kept on this computer, on line 3 of the new file", saved);
+  check(!ghCalls().some((c) => c.args.includes("POST")), "and nothing is posted yet");
+  check((await page.locator(".pr-review-bar").innerText()).includes("1 pending comment"), "the files say one comment is pending, with Submit review");
+  await until(async () => (await suggestion.innerText()).startsWith("Submit review"));
+  check((await suggestion.innerText()) === "Submit review · 1 comment", "the suggestion asks to submit the review first", await suggestion.innerText());
+  await until(async () => (await rowAction()).kind === "review");
+  next = await rowAction();
+  check(
+    next.kind === "review" && next.icon.includes("lucide-message-square") && next.color === "rgb(154, 103, 0)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Submit review · 1 comment",
+    "and so does its row: Submit review's icon, in amber",
+    next,
+  );
+  check((await bg(suggestion)) === "rgb(154, 103, 0)", "on amber", await bg(suggestion));
+  await shot("light-pr-pending");
+
+  // A comment on a removed line is on its old side.
+  await rowOf("const port = 3000;").locator("td.diff-gutter").first().click();
+  await page.fill(".pr-comment-editor textarea", "Was 3000 used elsewhere?");
+  await page.keyboard.press("Meta+Enter");
+  await until(async () => (await page.locator(".pr-comment.pending").count()) === 2);
+  const both = JSON.parse(fs.readFileSync(path.join(DATA, "pending-reviews.json"), "utf8"))["https://github.com/acme/demo/pull/7"];
+  check(both?.length === 2 && both[1].line === 2 && both[1].side === "LEFT", "⌘↩ adds one too; on a removed line, it's on the old side", both);
+  check((await suggestion.innerText()) === "Submit review · 2 comments", "the suggestion counts both", await suggestion.innerText());
+
+  // Deleting one, then cancelling a new one, leaves the other.
+  await page.locator(".pr-comment.pending", { hasText: "Was 3000 used elsewhere?" }).locator('button[aria-label="Delete comment"]').click();
+  await until(async () => (await page.locator(".pr-comment.pending").count()) === 1);
+  await rowOf("start(port);").locator("td.diff-gutter").nth(1).click();
+  await page.locator(".pr-comment-editor").waitFor();
+  await page.keyboard.press("Escape");
+  await until(async () => (await page.locator(".pr-comment-editor").count()) === 0);
+  check((await page.locator(".pr-comment.pending").count()) === 1 && (await suggestion.innerText()) === "Submit review · 1 comment", "deleting one and cancelling another leaves one pending", await suggestion.innerText());
+
+  // ---- submitting posts them as one review, and the suggestion moves on to merging
+  await suggestion.click();
+  await until(async () => fs.existsSync(GH_POSTED));
+  const posted = fs.existsSync(GH_POSTED) ? JSON.parse(fs.readFileSync(GH_POSTED, "utf8")) : null;
+  check(
+    posted?.route === "repos/acme/demo/pulls/7/reviews" &&
+      posted.body.event === "COMMENT" &&
+      JSON.stringify(posted.body.comments) === JSON.stringify([{ path: "src/app.ts", line: 3, side: "RIGHT", body: "Maybe read **HOST** too?" }]),
+    "Submit review posts the pending comments as one review that comments",
+    posted,
+  );
+  await until(async () => (await suggestion.innerText()) === "Merge PR #7");
+  check((await suggestion.innerText()) === "Merge PR #7", "then the suggestion offers to merge", await suggestion.innerText());
+  check((await page.locator(".pr-comment.pending").count()) === 0 && !fs.readFileSync(path.join(DATA, "pending-reviews.json"), "utf8").includes("HOST"), "and nothing's pending any more");
+  await until(() => ghCalls().filter((c) => c.args[0] === "pr" && c.args[1] === "view").length >= 2);
+  check(ghCalls().filter((c) => c.args[0] === "pr" && c.args[1] === "view").length >= 2, "the pull request is fetched again, to show the review");
+
+  // ---- Merge PR asks the worktree's agent, in the chat shown
+  await suggestion.click();
+  await page.locator(".message", { hasText: "Merge PR #7" }).waitFor({ timeout: 5000 });
+  const sent = threads().find((t) => t.id === chat.id)?.messages.at(-1);
+  check(sent?.role === "user" && sent.text === "Merge PR #7", "Merge PR sends the agent a message in the chat shown", sent);
+  check(attached(sent, "merge-pr.md") === "Merge the pull request with gh.\n", "with the Merge PR skill as a file", sent?.parts);
+  await page.locator(".reply", { hasText: "(mock) got:" }).last().waitFor({ timeout: 10000 });
+  check(true, "and its reply comes");
+
+  // ---- the side column's tabs: + offers each kind in the middle; one that opens once goes to its tab
+  await page.click('.side-tabs button[aria-label="New tab"]');
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "New tab"]) && (await shownSideTab()) === "New tab", "+ opens a new tab at the end, and shows it", await sideTabs());
+  const options = await page.locator(".side-new-option").allInnerTexts();
+  check(JSON.stringify(options) === JSON.stringify(["Changes", "Files", "Terminal", "Browser", "PR review", "CI Overview"]), "offering changes, files, the terminal, the browser, a PR review and CI Overview", options);
+  const center = await page.evaluate(() => {
+    const body = document.querySelector(".side-body").getBoundingClientRect();
+    const list = document.querySelector(".side-new-option").parentElement.getBoundingClientRect();
+    const first = document.querySelector(".side-new-option").getBoundingClientRect();
+    const last = [...document.querySelectorAll(".side-new-option")].at(-1).getBoundingClientRect();
+    return { dx: Math.round((first.left + first.right) / 2 - (body.left + body.right) / 2), dy: Math.round((first.top + last.bottom) / 2 - (body.top + body.bottom) / 2), list: list.width };
+  });
+  check(Math.abs(center.dx) <= 2 && Math.abs(center.dy) <= 10, "in the middle of the column", center);
+  check((await page.locator('.side-tabs button[aria-label="New tab"]').count()) === 1, "+ stays while the new tab is shown");
+  await page.click('.side-tabs button[aria-label="New tab"]');
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "New tab", "New tab"]) && (await page.locator(".side-new").count()) === 1, "and adds another new tab, at the end", await sideTabs());
+  const second = page.locator(".side-tabs .side-tab").last();
+  await second.hover();
+  await second.locator(".side-tab-close").click();
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "New tab"]) && (await shownSideTab()) === "New tab", "closing it shows the one before", await sideTabs());
+  await shot("light-new-tab");
+  await page.click('.side-new-option:has-text("CI")');
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI Overview"]) && (await shownSideTab()) === "CI Overview", "choosing CI makes the new tab CI, in its place", await sideTabs());
+
+  // ---- CI: the worktree's CI files, in the middle, linked to their runs
+  await page.locator(".ci-item").first().waitFor();
+  const ci = await page.locator(".ci-item").evaluateAll((els) =>
+    els.map((el) => ({ text: el.innerText.replace(/\s+/g, " ").trim(), href: el.getAttribute("href") })),
+  );
+  check(
+    JSON.stringify(ci) ===
+      JSON.stringify([
+        { text: "Build and test GitHub Actions · .github/workflows/ci.yml", href: "https://github.com/acme/demo/actions/workflows/ci.yml?query=branch%3Afeature" },
+        { text: "release.yaml GitHub Actions · .github/workflows/release.yaml", href: "https://github.com/acme/demo/actions/workflows/release.yaml?query=branch%3Afeature" },
+        { text: ".gitlab-ci.yml GitLab CI · .gitlab-ci.yml", href: null },
+      ]),
+    "it lists each CI file: a workflow by its name (or its file's), with a link to its runs on this branch; GitLab's has none, the repository being on GitHub",
+    ci,
+  );
+  const ciCenter = await page.evaluate(() => {
+    const body = document.querySelector(".side-body").getBoundingClientRect();
+    const list = document.querySelector(".ci-list").getBoundingClientRect();
+    return { dx: Math.round((list.left + list.right) / 2 - (body.left + body.right) / 2), dy: Math.round((list.top + list.bottom) / 2 - (body.top + body.bottom) / 2) };
+  });
+  check(Math.abs(ciCenter.dx) <= 2 && Math.abs(ciCenter.dy) <= 2, "in the middle of the tab", ciCenter);
+  await page.locator(".ci-item").first().click();
+  const opened = await until(() => app.evaluate(() => globalThis.opened.slice()), 3000);
+  check(JSON.stringify(opened) === JSON.stringify(["https://github.com/acme/demo/actions/workflows/ci.yml?query=branch%3Afeature"]), "clicking one opens its runs in the browser", opened);
+  await shot("light-ci");
+
+  await page.click('.side-tabs button[aria-label="New tab"]');
+  await page.click('.side-new-option:has-text("CI")');
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI Overview"]) && (await shownSideTab()) === "CI Overview", "choosing a kind that's open goes to its tab, and the new tab goes", await sideTabs());
+  await page.locator(".side-tabs .side-tab", { hasText: "New tab" }).locator(".side-tab-main").click();
+  await page.click('.side-new-option:has-text("Changes")');
+  check(
+    JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI Overview"]) && (await shownSideTab()) === "Changes" && (await page.locator(".side-body .review-scope.selected").innerText()) === "All changes",
+    "clicking a tab shows it; the first new tab, chosen as Changes, shows all the worktree's changes in its place",
+    await sideTabs(),
+  );
+  const headerButtons = await page.locator(".panel-toggles button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+  check(JSON.stringify(headerButtons) === '["Side panel"]', "the header has the side panel's button only: no Terminal, Changes or Browser", headerButtons);
+  const togglesBox = () => page.locator(".panel-toggles").evaluate((el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; });
+  const withColumn = await togglesBox();
+  check((await page.locator(".side-tabs .panel-toggles").count()) === 1 && withColumn.y + withColumn.h <= 36, "the header's buttons stay at the right of the column's tabs, in the top row", withColumn);
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
+  await until(async () => (await page.locator(".side").count()) === 0);
+  check((await page.locator(".side").count()) === 0, "the side panel button hides the column");
+  const withoutColumn = await togglesBox();
+  check(
+    (await page.locator(".main-header .panel-toggles").count()) === 1 && withoutColumn.y + withoutColumn.h <= 36,
+    "with the column hidden, the button's in the chat's header, in the top row too",
+    { withColumn, withoutColumn },
+  );
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
+  await page.locator(".side").waitFor();
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI Overview"]) && (await shownSideTab()) === "Changes", "and shows it again with its tabs", await sideTabs());
+
+  // ---- PR review from +: by number, or from the project's newest
+  await page.click('.side-tabs button[aria-label="New tab"]');
+  await page.click('.side-new-option:has-text("PR review")');
+  check((await shownSideTab()) === "PR review", "PR review opens a tab to choose one in");
+  await page.locator(".pr-list-item").first().waitFor();
+  const listed = await page.locator(".pr-list-item").allInnerTexts();
+  check(listed.length === 3 && listed[0].includes("Read the port") && !listed.some((t) => t.includes("From a fork")), "it lists the project's newest pull requests, not forks'", listed);
+  await page.fill(".pr-choose-input", "nope");
+  await page.press(".pr-choose-input", "Enter");
+  await page.locator(".pr-choose .error").waitFor();
+  check((await page.locator(".pr-choose .error").innerText()) === "That isn’t a pull request: give its number or its URL.", "something that isn't one says so");
+  await page.fill(".pr-choose-input", "#5");
+  await page.press(".pr-choose-input", "Enter");
+  await page.locator(".pr-title", { hasText: "Other work" }).waitFor();
+  check((await shownSideTab()) === "PR #5", "a number opens that pull request, its tab named for it", await shownSideTab());
+  check(ghCalls().some((c) => c.args.join(" ") === "pr view 5 --json url" && fs.realpathSync(c.cwd) === fs.realpathSync(REPO)), "found by number in the project's repository");
+  check((await page.locator(".pr-files .empty, .pr-files .changed-file").count()) === 0 && (await page.locator(".pr-tab", { hasText: "Files changed" }).innerText()).includes("0"), "with no files for an empty diff");
+  // A tab's × shows while it's hovered.
+  const closeTab = async (label) => {
+    const tab = page.locator(".side-tabs .side-tab", { hasText: label });
+    await tab.hover();
+    await tab.locator(".side-tab-close").click();
+  };
+  for (const label of ["PR #5", "PR #7", "CI Overview", "Changes"]) await closeTab(label);
+  await until(async () => JSON.stringify(await sideTabs()) === '["New tab"]');
+  check(JSON.stringify(await sideTabs()) === '["New tab"]' && (await page.locator(".side").count()) === 1, "closing every tab leaves the column open, on a new tab", await sideTabs());
+  check((await page.locator('.side button[aria-label="Close New tab"]').count()) === 0, "which has no ×");
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
+  await page.locator(".side").waitFor({ state: "detached" });
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
+  await page.locator(".side").waitFor();
+  check(JSON.stringify(await sideTabs()) === '["New tab"]', "the side panel button hides it, and brings it back on its new tab", await sideTabs());
+
+  // ---- Settings › Skills: each of the app's skills, as built in, to change
+  await page.locator(".sidebar .row-main", { hasText: "Settings" }).click();
+  await page.locator(".settings-nav-item", { hasText: "Skills" }).click();
+  await page.locator(".skill").first().waitFor();
+  const skillNames = await page.locator(".skill-name").allInnerTexts();
+  check(JSON.stringify(skillNames) === JSON.stringify(["Create PR", "Merge PR", "Merge branches"]), "Settings has Skills: Create PR, Merge PR, Merge branches", skillNames);
+  const createSkill = page.locator('.skill[data-skill="create-pr"]');
+  check(
+    (await createSkill.locator(".skill-editor").inputValue()) === "Push this branch and open a pull request for it with gh, with a title and description that sum up its changes.\n" &&
+      (await createSkill.locator("button", { hasText: "Reset" }).count()) === 0,
+    "each as built in, with no Reset",
+  );
+  await shot("light-skills");
+  await createSkill.locator(".skill-editor").fill("Open a draft pull request for this branch with gh.");
+  await createSkill.locator(".skill-name").click();
+  const skillFile = path.join(DATA, "skills", "create-pr.md");
+  await until(() => fs.existsSync(skillFile));
+  check(fs.existsSync(skillFile) && fs.readFileSync(skillFile, "utf8") === "Open a draft pull request for this branch with gh.\n", "a changed one is kept as a Markdown file", fs.existsSync(skillFile) && fs.readFileSync(skillFile, "utf8"));
+  await until(async () => (await createSkill.locator("button", { hasText: "Reset" }).count()) === 1, 3000);
+  check((await createSkill.locator("button", { hasText: "Reset" }).count()) === 1, "with a Reset");
+  await page.keyboard.press("Escape");
+  await page.locator(".modal.settings").waitFor({ state: "detached" });
+
+  // ---- Create PR: a branch with work of its own, nothing uncommitted and no pull request
+  await fresh.locator(".row-main").click();
+  await until(async () => (await page.locator('.chat-tab.selected .label').first().innerText()) === "New chat");
+  await suggestion.waitFor();
+  check((await suggestion.innerText()) === "Create PR", "for it, a suggestion over its new chat's input box offers to create a pull request", await suggestion.innerText());
+  check((await page.locator(".new-chat .composer-suggestion .pr-suggestion").count()) === 1, "floating over that input box", await page.locator(".pr-suggestion").count());
+  check((await bg(suggestion)) === "rgb(31, 136, 61)", "on green", await bg(suggestion));
+  await shot("light-create-pr");
+  await page.evaluate(() => window.api.setTheme("dark"));
+  await sleep(200);
+  check((await bg(suggestion)) === "rgb(35, 134, 54)", "a darker green in dark mode", await bg(suggestion));
+  await shot("dark-create-pr");
+  await page.evaluate(() => window.api.setTheme("light"));
+  await suggestion.click();
+  const created = await until(() => threads().find((t) => t.worktreePath === FRESH));
+  check(created?.messages[0]?.text === "Create a PR", "with no chat of its own to ask in, a new chat there asks its agent", created?.messages[0]);
+  check(attached(created?.messages[0], "create-pr.md") === "Open a draft pull request for this branch with gh.\n", "with the Create PR skill as a file, as changed in Settings", created?.messages[0]?.parts);
+  await page.locator(".message", { hasText: "Create a PR" }).waitFor();
+  check((await page.locator(".side").count()) === 1 && (await shownSideTab()) === "New tab", "the new chat keeps the tabs that were beside it", await sideTabs());
+
+  // Reset in Settings: the built-in one again.
+  await page.locator(".sidebar .row-main", { hasText: "Settings" }).click();
+  await page.locator(".settings-nav-item", { hasText: "Skills" }).click();
+  await createSkill.locator("button", { hasText: "Reset" }).click();
+  await until(async () => !fs.existsSync(skillFile) && (await createSkill.locator("button", { hasText: "Reset" }).count()) === 0, 3000);
+  check(
+    !fs.existsSync(skillFile) && (await createSkill.locator(".skill-editor").inputValue()).startsWith("Push this branch") && (await createSkill.locator("button", { hasText: "Reset" }).count()) === 0,
+    "Reset puts the built-in one back",
+  );
+  await page.keyboard.press("Escape");
+  await page.locator(".modal.settings").waitFor({ state: "detached" });
+
+  // Uncommitted changes hide the suggestion.
+  fs.writeFileSync(path.join(FRESH, "notes.md"), "fresh work, changed\n");
+  await until(async () => (await suggestion.count()) === 0, 10000);
+  check((await suggestion.count()) === 0, "with uncommitted changes, there's no suggestion");
+
+  check(logs.length === 0, "no errors or warnings in the console", logs);
+  await app.close();
+  console.log(failures ? `\n${failures} failed` : "\nall passed");
+  process.exit(failures ? 1 : 0);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

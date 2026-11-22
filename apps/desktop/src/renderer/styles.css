@@ -23,10 +23,11 @@
   --merged: #1a7f37;
   --tooltip: #262422;
   --on-tooltip: #f4f2ee;
-  /* Pull requests, in GitHub's colors: open, merged, closed; and the banner over the side column's tabs. */
+  /* Pull requests, in GitHub's colors: open, merged, closed, a review to submit; and the suggestion over the input box. */
   --pr-open: #1a7f37;
   --pr-merged: #8250df;
   --pr-closed: #cf222e;
+  --pr-review: #9a6700;
   --banner-create: #1f883d;
   --banner-review: #9a6700;
   --banner-merge: #8250df;
@@ -65,6 +66,7 @@
     --pr-open: #3fb950;
     --pr-merged: #a371f7;
     --pr-closed: #f85149;
+    --pr-review: #d29922;
     --banner-create: #238636;
     --banner-review: #9e6a03;
     --banner-merge: #8957e5;
@@ -360,15 +362,8 @@ button {
   margin-right: 1px;
   padding: 0 5px;
   gap: 3px;
-  border: 0;
-  border-radius: 5px;
-  background: none;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-}
-
-.line-counts:hover {
-  background: var(--selected);
 }
 
 .added {
@@ -379,7 +374,7 @@ button {
   color: var(--removed);
 }
 
-/* Its icon on the action's color, as the banner beside the chat has it: Create PR green, Submit review amber, Merge PR purple. */
+/* Its icon in the action's color, as the suggestion over the input box has it: Create PR green, Submit review amber, Merge PR (and merging branches) purple. */
 .pr-action {
   display: inline-flex;
   flex: none;
@@ -388,27 +383,16 @@ button {
   width: 20px;
   height: 20px;
   margin-right: 1px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: var(--banner-create);
-  color: var(--on-banner);
+  color: var(--pr-open);
 }
 
 .pr-action[data-kind="review"] {
-  background: var(--banner-review);
+  color: var(--pr-review);
 }
 
-.pr-action[data-kind="merge"] {
-  background: var(--banner-merge);
-}
-
-.pr-action:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-
-.pr-action:disabled {
-  opacity: 0.7;
+.pr-action[data-kind="merge"],
+.pr-action[data-kind="branches"] {
+  color: var(--pr-merged);
 }
 
 /*
@@ -542,6 +526,66 @@ button {
 .menu-item > svg {
   flex: none;
   color: var(--muted);
+}
+
+/* An app's own icon before its name, e.g. an editor's under Open in. */
+.menu-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* An entry that opens more beside it. */
+.menu-item:has(.menu-sub-chevron) {
+  padding-right: 8px;
+}
+
+.menu-sub-chevron {
+  margin-left: auto;
+  padding-left: 16px;
+  box-sizing: content-box;
+}
+
+.menu-item[data-state="open"]:not([data-highlighted]) {
+  background: var(--hover);
+}
+
+/* What's picked in the menu an entry opens, before its chevron: e.g. Effort's level. */
+.menu-value {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--faint);
+}
+
+.menu-value + .menu-sub-chevron {
+  margin-left: 0;
+  padding-left: 6px;
+}
+
+/* A word on what a menu's choices do, over them. */
+.menu-note {
+  padding: 6px 10px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: normal;
+}
+
+/* A choice's tag after its name, e.g. the effort a model recommends. */
+.menu-badge {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bubble);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* The model menu, and how hard the model thinks beside it. */
+.model-menu {
+  min-width: 220px;
+}
+
+.effort-menu {
+  width: 290px;
 }
 
 /* An entry's key: pressed while the menu is open, it chooses it. */
@@ -847,7 +891,68 @@ button {
 }
 
 .composer {
+  position: relative;
   width: 100%;
+}
+
+/* Floating over the input box, centered, as a suggestion: the task's next step. Only the pill takes clicks, not the row it's centered in. */
+.composer-suggestion {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.composer-suggestion > * {
+  pointer-events: auto;
+}
+
+.composer-suggestion .error {
+  margin: 0;
+}
+
+/* Merge branches, Create PR, Submit review or Merge PR, on its kind's color. */
+.pr-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--banner-create);
+  color: var(--on-banner);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.16);
+}
+
+.pr-suggestion > svg {
+  flex: none;
+}
+
+.pr-suggestion:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.pr-suggestion:disabled {
+  opacity: 0.7;
+}
+
+/* Kinds by attribute, not class: the sidebar's merge state is a global .merge. */
+.pr-suggestion[data-kind="review"] {
+  background: var(--banner-review);
+}
+
+.pr-suggestion[data-kind="merge"],
+.pr-suggestion[data-kind="branches"] {
+  background: var(--banner-merge);
 }
 
 /* One line, growing with the text; ↵ stays at the bottom right. */
@@ -1001,6 +1106,11 @@ button {
   padding: 8px 32px 24px;
 }
 
+/* Room under the last message for a suggestion floating over the input box. */
+.thread:has(.pr-suggestion) .messages {
+  padding-bottom: 60px;
+}
+
 .messages-inner {
   display: flex;
   flex-direction: column;
@@ -1144,7 +1254,8 @@ button {
 }
 
 /* Under another agent's chat, where a chat here has its composer. */
-.agent-continue {
+.agent-continue-box {
+  position: relative;
   display: flex;
   justify-content: center;
 }

@@ -1,0 +1,315 @@
+// Projects as named groups with a folder or none: New project named in place, its settings
+// (name, folder), the gear and ⋯ on its row, and chats with no folder, in a
+// project without one or in no project. Replies come from the mock model (--mock-ai).
+// Usage: node e2e/projects.js [shots-prefix]
+const { _electron: electron } = require("playwright-core");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const APP = path.join(__dirname, "..");
+const PREFIX = process.argv[2];
+const ELECTRON = require("electron");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const WORK = path.join(TMP, "projects");
+const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin");
+const MAIN = path.join(WORK, "demo-repo");
+const REPO = path.join(WORK, "demo"); // its worktree "work"
+const OTHER = path.join(WORK, "other-repo");
+const HOME = path.join(WORK, "home"); // no other agents' chats
+const OUT = path.join(TMP, "shots");
+const TOUCHED = path.join(WORK, "should-not-exist");
+
+let failures = 0;
+function check(ok, what, got) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got).slice(0, 1200)}`}`);
+  if (!ok) failures++;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+fs.rmSync(WORK, { recursive: true, force: true });
+for (const dir of [DATA, BIN, MAIN, OTHER, HOME, OUT]) fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+for (const dir of [MAIN, OTHER]) {
+  fs.writeFileSync(path.join(dir, "README.md"), "# Demo\n");
+  for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"]]) execFileSync("git", args, { cwd: dir, env });
+}
+execFileSync("git", ["worktree", "add", "-q", "-b", "work", REPO], { cwd: MAIN, env });
+fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }]));
+const readJson = (...parts) => JSON.parse(fs.readFileSync(path.join(DATA, ...parts), "utf8"));
+const threads = () =>
+  fs.existsSync(path.join(DATA, "threads"))
+    ? fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => readJson("threads", f)).sort((a, b) => a.createdAt - b.createdAt)
+    : [];
+
+(async () => {
+  const app = await electron.launch({
+    executablePath: ELECTRON,
+    args: [APP, "--hidden", "--mock-ai"],
+    env: Object.fromEntries(
+      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA }).filter(
+        ([key]) => !["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"].includes(key),
+      ),
+    ),
+    timeout: 30000,
+  });
+  app.process().stderr.on("data", (d) => /error/i.test(String(d)) && process.stdout.write(`  [main:err] ${d}`));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1200, 800));
+  const page = await app.firstWindow();
+  const logs = [];
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
+  page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
+  await page.waitForSelector(".sidebar");
+  await page.evaluate(() => window.api.saveApiKey("anthropic", "sk-ant-e2e-fake-key-ABCD"));
+  await page.reload();
+  await page.waitForSelector(".sidebar .row");
+  await page.emulateMedia({ colorScheme: null });
+
+  const shot = async (name) => {
+    if (!PREFIX) return;
+    await sleep(300);
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
+    fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
+  };
+  const pickFolder = (dir) =>
+    app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+    }, dir);
+  const heading = (name) => page.locator(".tree .row.depth-0", { has: page.locator(`.label:text-is("${name}")`) });
+  const headings = () => page.locator(".tree .row.depth-0 .label").allTextContents();
+  const tabs = () =>
+    page.evaluate(() => [...document.querySelectorAll(".chat-tab")].map((t) => `${t.querySelector(".label")?.textContent}${t.classList.contains("selected") ? " *" : ""}`));
+  const settings = page.locator(".modal.settings");
+  const closeSettings = async () => {
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "detached" });
+  };
+  const activeSection = () => page.locator('.settings-nav-item[data-state="active"]').textContent();
+  const toggles = () => page.locator(".panel-toggles button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  const projectPicker = page.locator('.new-chat button[aria-label="Project"]');
+  /** Sends a message from the composer and waits for the reply to finish, saying `expect`. */
+  const send = async (text, expect = "Provider") => {
+    await page.fill(".composer textarea", text);
+    await page.press(".composer textarea", "Enter");
+    // Chats are named after the message's first line, cut at 80 characters.
+    const title = text.split("\n")[0].trim().slice(0, 80);
+    await page.waitForFunction((t) => document.querySelector(".chat-tab.selected .label")?.textContent === t, title, { timeout: 15000 });
+    await page.waitForFunction((e) => [...document.querySelectorAll(".messages-inner > .reply")].at(-1)?.textContent.includes(e), expect, { timeout: 20000 });
+    await page.waitForSelector('.composer button[aria-label="Send"]', { timeout: 15000 });
+  };
+
+  // ---- New project, above New chat
+  const top = await page.locator(".sidebar-top .row").evaluateAll((rows) =>
+    rows.map((r) => ({ label: r.querySelector(".label").textContent, icon: r.querySelector("svg").getAttribute("class") })),
+  );
+  check(
+    same(top.map((t) => t.label), ["New project", "New chat"]) && top[0].icon.includes("lucide-package-plus"),
+    "New project sits above New chat, with a project icon",
+    top,
+  );
+  await page.locator(".sidebar-top .row", { hasText: "New project" }).click();
+  const nameInput = page.locator(".tree .row-input");
+  await nameInput.waitFor();
+  await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
+  check(
+    await page.locator(".tree > .group").last().evaluate((el) => !!el.querySelector(".row-input")),
+    "its name is typed in place, under the projects, with no dialog or page",
+  );
+  check((await settings.count()) === 0 && (await page.locator(".new-chat").count()) === 1, "nothing else opens yet");
+  await page.keyboard.press("Escape");
+  await nameInput.waitFor({ state: "detached" });
+  check(same(await headings(), ["demo"]) && readJson("projects.json").length === 1, "Escape: no project");
+  await page.locator(".sidebar-top .row", { hasText: "New project" }).click();
+  await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
+  await page.keyboard.type("Research");
+  await shot("naming");
+  await page.keyboard.press("Enter");
+  await settings.waitFor({ timeout: 5000 });
+  check(same(await headings(), ["demo", "Research"]), "Enter: the project, under the others", await headings());
+  check((await activeSection()) === "Research", "and its settings open on it, to add its folder", await activeSection());
+  const nav = await page
+    .locator(".settings-nav-item")
+    .evaluateAll((items) => items.map((el) => `${el.textContent}${el.firstElementChild?.matches("svg.lucide-package") ? " +box" : ""}`));
+  check(
+    same(nav.slice(-2), ["demo +box", "Research +box"]) && nav.slice(0, -2).every((n) => !n.includes("+box")),
+    "in settings, each project has a box icon before its name, and nothing else does",
+    nav,
+  );
+  check(
+    (await page.locator(".settings-page input").inputValue()) === "Research" && (await page.getByRole("button", { name: "Add folder…" }).isVisible()),
+    "showing its name, and no folder yet",
+  );
+  const saved = readJson("projects.json").find((p) => p.name === "Research");
+  check(saved && !("path" in saved), "saved with no folder", saved);
+  await shot("new-project-settings");
+  await closeSettings();
+  check(((await projectPicker.textContent()) ?? "").includes("Research"), "the new-chat page is on it");
+
+  // ---- double-clicking the space under the projects does what New project does
+  const spot = (where) =>
+    page.locator(".tree").evaluate((tree, where) => {
+      const box = tree.getBoundingClientRect();
+      const groups = [...tree.children].map((g) => g.getBoundingClientRect());
+      const y = where === "under" ? (groups.at(-1).bottom + box.bottom) / 2 : (groups[0].bottom + groups[1].top) / 2;
+      return { x: box.left + box.width / 2, y };
+    }, where);
+  await heading("Research").dblclick();
+  const between = await spot("between");
+  await page.mouse.dblclick(between.x, between.y);
+  await sleep(300);
+  check((await nameInput.count()) === 0, "double-clicking a project, or the space between two, starts nothing");
+  const under = await spot("under");
+  await page.mouse.dblclick(under.x, under.y);
+  await nameInput.waitFor({ timeout: 5000 });
+  await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
+  check(
+    await page.locator(".tree > .group").last().evaluate((el) => !!el.querySelector(".row-input")),
+    "double-clicking the space under the projects starts a new one there, as New project does",
+  );
+  await shot("double-click-naming");
+  await page.keyboard.press("Escape");
+  await nameInput.waitFor({ state: "detached" });
+
+  // ---- the gear for settings; nothing pops up over a project on hover
+  await heading("demo").hover();
+  await sleep(1000);
+  check((await page.locator("[data-radix-popper-content-wrapper]").count()) === 0, "hovering a project shows nothing beside it");
+  await heading("demo").getByRole("button", { name: "Project settings" }).click();
+  await settings.waitFor();
+  check((await activeSection()) === "demo", "its gear opens the project's settings", await activeSection());
+  check(
+    (await page.locator(".project-folder-setting .folder-name").textContent()) === "demo-repo" &&
+      (await page.locator(".project-folder-setting .folder-path").textContent()) === MAIN,
+    "its folder, by name and path",
+  );
+  await closeSettings();
+  await heading("Research").hover();
+  const buttons = await heading("Research").locator(".row-buttons button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  check(same(buttons, ["Project settings", "More", "New chat"]), "its buttons: the settings gear, ⋯, then +", buttons);
+  await heading("Research").getByRole("button", { name: "Project settings" }).click();
+  await settings.waitFor();
+  check((await activeSection()) === "Research", "the gear opens the project's settings", await activeSection());
+  await closeSettings();
+
+  // ---- the new chat's project: its own icon, and Don't work in a project below Choose folder…
+  check((await projectPicker.locator("svg").first().getAttribute("class")).includes("lucide-package"), "the project picker has the project icon, not a folder");
+  await projectPicker.click();
+  const options = await page.getByRole("option").evaluateAll((els) =>
+    els.map((e) => ({ text: e.textContent, icon: e.querySelector("svg:not(.lucide-check)")?.getAttribute("class") ?? null })),
+  );
+  check(
+    same(options.map((o) => o.text), ["Don’t work in a project", "Choose folder…", "demo", "Research"]) &&
+      options[0].icon?.includes("lucide-x") &&
+      options[1].icon?.includes("lucide-folder-plus") &&
+      options[2].icon?.includes("lucide-package") &&
+      options[3].icon?.includes("lucide-package"),
+    "its list: ✕ Don't work in a project, Choose folder…, then the projects with the project icon",
+    options,
+  );
+  await shot("project-picker");
+  await page.getByRole("option", { name: "Don’t work in a project" }).click();
+  const picked = await projectPicker.evaluate((el) => ({ text: el.textContent, icon: el.querySelector("svg").getAttribute("class") }));
+  check(picked.text === "Don’t work in a project" && picked.icon.includes("lucide-x"), "picked, it shows ✕", picked);
+  check((await page.locator('.new-chat button[aria-label="Worktree"]').count()) === 0, "with no worktree to pick");
+  check(same(await toggles(), ["Side panel"]), "and only the side panel's button: no folder for a terminal", await toggles());
+
+  // ---- a chat in no project: no folder, no tools that need one
+  const toolMessage = `/tool bash {"command": "touch ${TOUCHED}"}`;
+  await send(toolMessage, "Tool result");
+  await sleep(500);
+  const toolReply = await page.locator(".messages-inner > .reply").last().textContent();
+  const loose = threads()[0];
+  check(loose?.projectId === null && loose.worktreePath === null && loose.worktreeLabel === "", "saved with no project and no folder", loose && { projectId: loose.projectId, worktreePath: loose.worktreePath });
+  check(
+    !fs.existsSync(TOUCHED) && (await page.locator(".approval").count()) === 0 && /bash/.test(toolReply),
+    "it can't run commands: its model has no shell, and is told so",
+    { touched: fs.existsSync(TOUCHED), toolReply },
+  );
+  await page.locator(".chat-tabs button[aria-label='New chat']").click();
+  await page.waitForFunction(() => document.querySelector(".new-chat"));
+  check(((await projectPicker.textContent()) ?? "").includes("Don’t work in a project"), "+ starts another chat in no project");
+  await send("hello plain");
+  check((await page.locator(".messages .run-button").count()) === 0, "a command in its reply gets no ▶: no terminal to run it in");
+  check(same(await headings(), ["demo", "Research", "Chats"]) && (await heading("Chats").evaluate((el) => el.classList.contains("selected"))), "chats in no project are under Chats, below the projects", await headings());
+  check(same(await tabs(), [toolMessage.slice(0, 80), "hello plain *"]), "as tabs, like a worktree's", await tabs());
+
+  // ---- a chat in a project with no folder
+  await heading("Research").locator(".row-main").click();
+  await page.waitForFunction(() => document.querySelector(".new-chat"));
+  check(((await projectPicker.textContent()) ?? "").includes("Research") && (await heading("Research").evaluate((el) => el.classList.contains("selected"))), "clicking a project with no folder opens its chats (a new one, with none yet)");
+  check((await heading("Research").locator(".caret").count()) === 0, "it has nothing to expand");
+  await send("plan the launch");
+  const planned = threads().find((t) => t.title === "plan the launch");
+  check(planned?.projectId === saved.id && planned.worktreePath === null, "saved in the project, with no folder", planned && { projectId: planned.projectId, worktreePath: planned.worktreePath });
+  check(same(await toggles(), ["Side panel"]), "no terminal there either", await toggles());
+  await page.locator(".row.depth-1", { has: page.locator('.label:text-is("work")') }).click();
+  await page.waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "work");
+  check(same(await toggles(), ["Side panel"]), "a worktree has the side panel's (its terminal being a tab in it)", await toggles());
+  await heading("Research").locator(".row-main").click();
+  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "plan the launch");
+  check(same(await tabs(), ["plan the launch *"]), "back on the project: its chat", await tabs());
+
+  // ---- giving it a folder later: its chats from before stay, under No folder
+  await heading("Research").getByRole("button", { name: "Project settings" }).click();
+  await settings.waitFor();
+  await pickFolder(path.join(OTHER, "README.md").replace("/README.md", ""));
+  await page.getByRole("button", { name: "Add folder…" }).click();
+  await page.locator(".project-folder-setting").waitFor();
+  const name = page.locator(".settings-page input");
+  await name.fill("Launch");
+  await name.press("Enter");
+  await page.waitForFunction(() => [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === "Launch"));
+  check(same(await headings(), ["demo", "Launch", "Chats"]), "renaming it in its settings renames it in the sidebar", await headings());
+  check(readJson("projects.json").find((p) => p.id === saved.id)?.path === OTHER, "and its folder is saved");
+  await closeSettings();
+  await page.locator(".row.depth-1", { has: page.locator('.label:text-is("No folder")') }).waitFor();
+  check((await heading("Launch").locator(".caret").count()) === 1, "now it expands, to its folder's worktrees");
+  check(
+    await page.locator(".row.depth-1.selected", { has: page.locator('.label:text-is("No folder")') }).count() === 1 &&
+      same(await tabs(), ["plan the launch *"]),
+    "and its chat from before has a row of its own, No folder, still open",
+    await tabs(),
+  );
+  await page.locator(".row.depth-1", { has: page.locator('.label:text-is("work")') }).click();
+  await page.waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "work");
+  await page.locator(".row.depth-1", { has: page.locator('.label:text-is("No folder")') }).click();
+  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "plan the launch");
+  check(true, "clicking No folder shows it again");
+  await heading("Launch").hover();
+  await heading("Launch").getByRole("button", { name: "Project settings" }).click();
+  await settings.waitFor();
+  await pickFolder(MAIN);
+  await page.getByRole("button", { name: "Remove folder" }).click();
+  await page.getByRole("button", { name: "Add folder…" }).click();
+  await page.locator(".settings-page .error").waitFor();
+  check((await page.locator(".settings-page .error").textContent()) === "That folder is already demo’s.", "a folder is one project's at a time", await page.locator(".settings-page .error").textContent());
+  await closeSettings();
+  check((await heading("Launch").locator(".caret").count()) === 0 && !("path" in readJson("projects.json").find((p) => p.id === saved.id)), "× took its folder away");
+
+  // ---- removing a project without a folder asks first too
+  await heading("Launch").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Remove…" }).click();
+  const alert = page.getByRole("alertdialog");
+  await alert.waitFor({ timeout: 5000 });
+  check(
+    (await alert.locator(".alert-title").textContent()) === "Remove “Launch”?" &&
+      (await alert.locator(".alert-description").textContent()) === "Are you sure you want to remove this project from the sidebar?",
+    "Remove… on a project without a folder asks first",
+    await alert.textContent(),
+  );
+  await alert.getByRole("button", { name: "Remove" }).click();
+  await heading("Launch").waitFor({ state: "detached", timeout: 5000 });
+  check(same(await headings(), ["demo", "Chats"]) && fs.existsSync(path.join(DATA, "threads", `${planned.id}.json`)), "Remove takes it out of the app; its chat is still on disk", await headings());
+
+  check(logs.length === 0, "no errors or warnings in the console", logs);
+  await app.close();
+  console.log(failures ? `\n${failures} failed` : "\nall passed");
+  process.exit(failures ? 1 : 0);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

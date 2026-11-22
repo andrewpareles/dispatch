@@ -5,7 +5,7 @@ import { PanelRight } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
-import type { AgentThread, AppCommand, AppState, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, Worktree, WorktreeStatus } from "../shared/types";
+import type { AgentThread, AppCommand, AppState, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, Worktree, WorktreeStatus } from "../shared/types";
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
 import { agentKey, ChatTabs, NEW_TAB, placeTabs, type Tab } from "./ChatTabs";
@@ -14,8 +14,10 @@ import { attachmentKey, OpenAttachment } from "./attachmentFiles";
 import { textDataUrl } from "./attachments";
 import { mergeMessage } from "./merge";
 import { NewChat } from "./NewChat";
+import { PrSuggestion } from "./prAction";
 import {
   agentThreadsQuery,
+  refreshWorktree,
   stateKey,
   useAgentThreads,
   useAiSettings,
@@ -144,6 +146,12 @@ export function App() {
   };
   // Where what's shown is: a chat's place, or the new chat's target.
   const at = thread ?? (view.kind === "new" ? view.target : view.kind === "agent" ? agentTarget(view) : null);
+  /** The task that's shown: where `at` is, or the task whose branch it is. Its chats and its branches' are the tabs. */
+  const place = at && state ? taskPlace(state.projects, at) : null;
+  const branches = useMemo(
+    () => (place && state ? branchesOf(state.projects, place) : []),
+    [state?.projects, place?.projectId, place?.worktreePath],
+  );
   /** What's shown is in a place with tabs: a chat, or a new one in a place, not one that will make a worktree. */
   const atPlace = view.kind !== "new" || (!!view.target && !!state && isPlace(view.target, state.projects));
   // Other agents' chats in the shown project, for its worktrees' tabs.
@@ -157,9 +165,9 @@ export function App() {
   const newKey = view.kind === "new" ? (view.tab ?? NEW_TAB) : null;
   /** The place's new chats' tabs, the shown one among them. */
   const newTabs = useMemo(() => {
-    const tabs = at ? (newTabsByPlace[placeKey(at)] ?? []) : [];
+    const tabs = place ? (newTabsByPlace[placeKey(place)] ?? []) : [];
     return newKey && !tabs.includes(newKey) ? [...tabs, newKey] : tabs;
-  }, [newTabsByPlace, at?.projectId, at?.worktreePath, newKey]);
+  }, [newTabsByPlace, place?.projectId, place?.worktreePath, newKey]);
   /** A new chat in a place, not about to make a worktree: ⌘W closes it. */
   const newInPlace = view.kind === "new" && atPlace;
   const atProject = state?.projects.find((p) => p.id === at?.projectId);
@@ -216,13 +224,13 @@ export function App() {
       document.removeEventListener("focusin", note, true);
     };
   }, []);
-  // The place's chats: its tabs, and its history.
+  // The place's chats (a task's, with its branches'): its tabs, and its history.
   const { tabs, closed } = useMemo(() => {
-    if (!state || !at || !atPlace) return { tabs: [], closed: [] };
+    if (!state || !place || !atPlace) return { tabs: [], closed: [] };
     // The shown agent chat stays a tab even if it's no longer found.
     const found = agentThread && !agentThreads.includes(agentThread) ? [agentThread, ...agentThreads] : agentThreads;
-    return placeTabs(state.threads, found, state.agentTabs, { projectId: at.projectId, worktreePath: at.worktreePath }, shownKey);
-  }, [state?.threads, state?.agentTabs, agentThreads, agentThread, at?.projectId, at?.worktreePath, atPlace, shownKey]);
+    return placeTabs(state.threads, found, state.agentTabs, place, shownKey, branches);
+  }, [state?.threads, state?.agentTabs, agentThreads, agentThread, place?.projectId, place?.worktreePath, branches, atPlace, shownKey]);
   const replying = useMemo(() => new Set(state?.replying), [state?.replying]);
   const report = (err: unknown) => console.error(err);
 
@@ -244,7 +252,7 @@ export function App() {
   /** Shows a new chat's tab in the place shown: its page as it was, if it's shown. */
   const openNewTab = (key: string) => {
     if (view.kind === "new") setView({ ...view, tab: key });
-    else if (at) setView({ kind: "new", target: { projectId: at.projectId, worktreePath: at.worktreePath }, tab: key });
+    else if (place) setView({ kind: "new", target: place, tab: key });
   };
   /** Other agents' chats are only in worktrees, so only in projects. */
   const showTab = (projectId: string | null, tab: Tab) => {
@@ -253,12 +261,12 @@ export function App() {
   };
   /** `tab` is leaving the tabs: if it's shown, show the one shown before it, else its neighbor, else a new chat. */
   const leaveTab = (tab: Tab) => {
-    if (tab.key !== shownKey || !at || !atPlace) return;
+    if (tab.key !== shownKey || !place || !atPlace) return;
     const i = tabs.findIndex((t) => t.key === tab.key);
     const rest = tabs.filter((t) => t.key !== tab.key);
     const next = lastShown(rest) ?? rest[i] ?? rest[i - 1];
-    if (next) showTab(at.projectId, next);
-    else startNew({ projectId: at.projectId, worktreePath: at.worktreePath });
+    if (next) showTab(place.projectId, next);
+    else startNew(place);
   };
   const setAgentTab = (agentThread: AgentThread, open: boolean) =>
     update(
@@ -313,19 +321,17 @@ export function App() {
     }
   };
 
-  /** Where a new chat goes: the place shown, else the first project, else none. */
+  /** Where a new chat goes: the place shown (the task, from one of its branches' chats), else the first project, else none. */
   const newChatTarget = (): Target =>
-    thread
-      ? { projectId: thread.projectId, worktreePath: thread.worktreePath }
-      : view.kind === "agent"
-        ? agentTarget(view)
-        : view.kind === "new" && view.target
-          ? view.target
-          : state?.projects[0]
-            ? projectTarget(state.projects[0].id)
-            : noProject;
+    place && view.kind !== "new"
+      ? place
+      : view.kind === "new" && view.target
+        ? view.target
+        : state?.projects[0]
+          ? projectTarget(state.projects[0].id)
+          : noProject;
 
-  /** Whether `current` shows something in the project (and in the worktree, if given). */
+  /** Whether `current` shows something in the project (and in the worktree, if given: in the task, or one of its branches). */
   const showing = (current: View | null, projectId: string, worktreePath?: string) => {
     const at =
       current?.kind === "new"
@@ -335,7 +341,8 @@ export function App() {
           : current?.kind === "agent"
             ? agentTarget(current)
             : null;
-    return !!at && at.projectId === projectId && (worktreePath === undefined || at.worktreePath === worktreePath);
+    if (!at || at.projectId !== projectId) return false;
+    return worktreePath === undefined || at.worktreePath === worktreePath || (!!state && taskPlace(state.projects, at).worktreePath === worktreePath);
   };
 
   const actions = useStableCallbacks({
@@ -400,12 +407,14 @@ export function App() {
     continueChat: (file: FileUIPart) => {
       if (view.kind === "agent") startNew(agentTarget(view), undefined, [file]);
     },
-    startMerge: (projectId: string, worktrees: Worktree[]) =>
-      startNew(
-        { projectId, worktreePath: null },
-        { id: Date.now(), text: mergeMessage(worktrees, state?.threads ?? []), worktreeName: "merge" },
-        skillFiles("merge-worktrees"),
-      ),
+    mergeBranches: (projectId: string, task: string) =>
+      void (async () => {
+        const project = state?.projects.find((p) => p.id === projectId);
+        const worktree = project?.worktrees.find((w) => w.path === task);
+        const skill = (await client.ensureQueryData({ queryKey: ["skills"], queryFn: api.skills })).find((s) => s.id === "merge-worktrees");
+        if (!project || !worktree || !skill) return;
+        instructIn(projectId, task, mergeMessage(skill.content, worktree.branch ?? worktree.label, project.defaultBranch), []);
+      })().catch(report),
     createPrIn: (projectId: string, worktreePath: string) => instructIn(projectId, worktreePath, "Create a PR", skillFiles("create-pr")),
     mergePrIn: (projectId: string, worktreePath: string, number: number) =>
       instructIn(projectId, worktreePath, `Merge PR #${number}`, skillFiles("merge-pr")),
@@ -438,7 +447,7 @@ export function App() {
       })().catch(report),
     restoreWorktree: (projectId: string, worktreePath: string) =>
       update(() => api.archiveWorktree(projectId, worktreePath, false)).catch(report),
-    openPlace: (projectId: string | null, worktreePath: string | null, pane?: "changes" | { pr: string }) => {
+    openPlace: (projectId: string | null, worktreePath: string | null, pane?: { pr: string }) => {
       const click = ++worktreeClicks.current;
       // Other agents' chats are only in worktrees.
       const agents = projectId && worktreePath ? client.ensureQueryData(agentThreadsQuery(projectId)) : Promise.resolve([]);
@@ -447,13 +456,15 @@ export function App() {
         .then((found) => {
           const current = client.getQueryData<AppState>(stateKey);
           if (click !== worktreeClicks.current || !current) return;
-          const { tabs } = placeTabs(current.threads, found, current.agentTabs, { projectId, worktreePath }, null);
-          const tab = lastShown(tabs) ?? tabs.reduce<Tab | undefined>((newest, t) => (newest && newest.thread.updatedAt >= t.thread.updatedAt ? newest : t), undefined);
+          const { tabs } = placeTabs(current.threads, found, current.agentTabs, { projectId, worktreePath }, null, branchesOf(current.projects, { projectId, worktreePath }));
+          const newest = (list: Tab[]) => list.reduce<Tab | undefined>((n, t) => (n && n.thread.updatedAt >= t.thread.updatedAt ? n : t), undefined);
+          // None shown there yet: its newest chat, a task's own before its branches' (which reply after it).
+          const tab = lastShown(tabs) ?? newest(tabs.filter((t) => !t.branch)) ?? newest(tabs);
           if (tab) showTab(projectId, tab);
           else startNew({ projectId, worktreePath });
           if (pane) {
             setSideOpen(true);
-            updatePanes((p) => (pane === "changes" ? openSide(p, "changes") : openSide(p, "pr", pane.pr)), tab?.key ?? NEW_TAB);
+            updatePanes((p) => openSide(p, "pr", pane.pr), tab?.key ?? NEW_TAB);
           }
         });
     },
@@ -515,8 +526,8 @@ export function App() {
     },
     openNew: openNewTab,
     closeNew: (key: string) => {
-      if (!at) return;
-      dropNewTab(at, key);
+      if (!place) return;
+      dropNewTab(place, key);
       if (key !== newKey || !atPlace) {
         // Not shown, or one of a new worktree's: another of its new chats' tabs shows.
         const rest = newTabs.filter((k) => k !== key);
@@ -527,9 +538,9 @@ export function App() {
       const others = newTabs.filter((k) => k !== key);
       const back = lastShownKey([...tabs.map((t) => t.key), ...others]) ?? tabs.at(-1)?.key ?? others.at(-1);
       const backTab = tabs.find((t) => t.key === back);
-      if (backTab) showTab(at.projectId, backTab);
+      if (backTab) showTab(place.projectId, backTab);
       else if (back) openNewTab(back);
-      else if (at.projectId && at.worktreePath !== null) startNew(projectTarget(at.projectId));
+      else if (place.projectId && place.worktreePath !== null) startNew(projectTarget(place.projectId));
     },
     reopen: (tab: Tab) => {
       if (tab.kind === "chat") setArchived(tab.thread.id, false);
@@ -583,7 +594,7 @@ export function App() {
     },
   });
 
-  /** For the column beside the chat: its tabs, and its banner's buttons. */
+  /** For the column beside the chat: its tabs. */
   const sideActions = useStableCallbacks({
     show: (key: string) => updatePanes((p) => (p.shown === key ? p : { ...p, shown: key })),
     update: (change: (panes: Panes) => Panes) => updatePanes(change),
@@ -593,12 +604,22 @@ export function App() {
       const owner = shownKey ?? NEW_TAB;
       void api.browserOpen(shownKey).then((id) => updatePanes((p) => chooseBrowser(p, key, id), owner), report);
     },
-    createPr: () => at?.projectId && at.worktreePath && actions.createPrIn(at.projectId, at.worktreePath),
-    mergePr: (number: number) => at?.projectId && at.worktreePath && actions.mergePrIn(at.projectId, at.worktreePath, number),
   });
+  /** What the suggestion over the input box asks the shown task's agent to do. */
+  const prActions = useStableCallbacks({
+    mergeBranches: () => place?.projectId && place.worktreePath && actions.mergeBranches(place.projectId, place.worktreePath),
+    createPr: () => place?.projectId && place.worktreePath && actions.createPrIn(place.projectId, place.worktreePath),
+    mergePr: (number: number) => place?.projectId && place.worktreePath && actions.mergePrIn(place.projectId, place.worktreePath, number),
+  });
+  // The task's next step, floating over the input box: not for a new chat that will make a worktree.
+  const suggestion =
+    atPlace && place?.projectId && place.worktreePath ? (
+      <PrSuggestion projectId={place.projectId} task={place.worktreePath} branches={branches} actions={prActions} />
+    ) : null;
 
   // A reply started or ended, or a tool call started or stopped waiting: fetch the state again.
   useEffect(() => api.onStateChanged(() => void client.invalidateQueries({ queryKey: stateKey })), [client]);
+  useEffect(() => api.onWorktreeChanged((worktree) => refreshWorktree(client, worktree)), [client]);
 
   // A chat's agent ran a command in the terminal: its tab beside that chat comes to the front, and the column shows.
   useEffect(
@@ -623,6 +644,22 @@ export function App() {
 
   // A notification that a chat waits on the user was clicked: show that chat.
   useEffect(() => api.onOpenChat((threadId) => actions.openChat(threadId)), []);
+
+  // A chat was saved with a message to reply to (a task's branch's first, or one the task sent it): its reply starts, as saved.
+  useEffect(
+    () =>
+      api.onChatReply(
+        (threadId) =>
+          void (async () => {
+            const next = await client.fetchQuery({ queryKey: stateKey, queryFn: api.getState });
+            const chat = next.threads.find((t) => t.id === threadId);
+            if (!chat) return;
+            const { replyAsSaved } = await import("./chat");
+            replyAsSaved(chat);
+          })().catch(report),
+      ),
+    [client],
+  );
 
   // Settings… in the app menu (⌘,).
   useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), []);
@@ -724,7 +761,7 @@ export function App() {
           <Sidebar
             state={state}
             currentProject={at?.projectId ?? null}
-            current={at && atPlace ? { projectId: at.projectId, worktreePath: at.worktreePath } : null}
+            current={place && atPlace ? place : null}
             openThreadId={thread?.id ?? null}
             newChatShown={view.kind === "new"}
             actions={actions}
@@ -771,6 +808,7 @@ export function App() {
                               ).catch(report)
                             }
                             onOpenSettings={actions.openApiKeys}
+                            suggestion={suggestion}
                           />
                         </Suspense>
                       ) : agentThread ? (
@@ -781,6 +819,7 @@ export function App() {
                             onRun={actions.runCommand}
                             onOpenFile={actions.openFile}
                             onContinue={actions.continueChat}
+                            suggestion={suggestion}
                           />
                         </Suspense>
                       ) : (
@@ -788,6 +827,7 @@ export function App() {
                           key={send?.id}
                           state={state}
                           suggestions={suggestions}
+                          suggestion={suggestion}
                           target={view.kind === "new" ? view.target : null}
                           initialText={send?.text}
                           autoSubmit={send !== undefined}
@@ -842,8 +882,6 @@ export function App() {
                           toggles={toggles}
                           cwd={cwd}
                           projectId={at?.projectId ?? null}
-                          // The banner is a worktree's: not for a new chat's new worktree.
-                          worktreePath={atPlace ? (at?.worktreePath ?? null) : null}
                           // The page is a native view drawn over the app, so it hides while a dialog is open.
                           browserVisible={!settingsOpen}
                           actions={sideActions}
@@ -879,6 +917,19 @@ const placeKey = (place: Target) => `${place.projectId ?? ""}\0${place.worktreeP
 let newTabsOpened = 0;
 /** The most new chats' tabs a place has at a time. */
 const MAX_NEW_TABS = 8;
+
+/** The task a place is in: the place, or for a task's branch, its task. */
+function taskPlace(projects: Project[], place: Target): Target {
+  const project = projects.find((p) => p.id === place.projectId);
+  const task = place.worktreePath ? project?.worktrees.find((w) => w.path === place.worktreePath)?.task : undefined;
+  return task ? { projectId: place.projectId, worktreePath: task } : { projectId: place.projectId, worktreePath: place.worktreePath };
+}
+
+/** A task's branches. */
+function branchesOf(projects: Project[], task: Target): Worktree[] {
+  if (!task.worktreePath) return [];
+  return projects.find((p) => p.id === task.projectId)?.worktrees.filter((w) => w.task === task.worktreePath) ?? [];
+}
 
 /** Where an agent chat ran, as a new chat's target. */
 const agentTarget = (view: { projectId: string; thread: AgentThread }): Target => ({

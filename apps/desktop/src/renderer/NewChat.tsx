@@ -1,6 +1,6 @@
 import type { FileUIPart } from "ai";
 import { Folder, FolderPlus, GitBranch, Package, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { AppState, Suggestion } from "../shared/types";
 import { errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
@@ -33,6 +33,8 @@ interface NewChatProps {
   onAddProject(path?: string): Promise<void>;
   onSubmit(target: Target, text: string): Promise<void>;
   onOpenSettings(): void;
+  /** Floats over the input box: the task's next step, in a task. */
+  suggestion?: ReactNode;
 }
 
 export function NewChat({
@@ -48,6 +50,7 @@ export function NewChat({
   onAddProject,
   onSubmit,
   onOpenSettings,
+  suggestion,
 }: NewChatProps) {
   const setDefaultModel = useSetDefaultModel();
   const [busy, setBusy] = useState(false);
@@ -88,6 +91,7 @@ export function NewChat({
           files={files}
           onRemoveFile={onRemoveFile}
           dropping={dragging}
+          suggestion={suggestion}
           // Picking one here makes it the default, as in Settings.
           trailing={
             <>
@@ -124,7 +128,7 @@ export function NewChat({
               icon={<GitBranch size={14} />}
               value={target?.worktreePath ?? NEW_WORKTREE}
               options={[
-                ...project.worktrees.map((w) => ({ value: w.path, label: w.label, icon: <GitBranch size={14} /> })),
+                ...project.worktrees.filter((w) => !w.task).map((w) => ({ value: w.path, label: w.label, icon: <GitBranch size={14} /> })),
                 { value: NEW_WORKTREE, label: "New worktree", icon: <Plus size={14} /> },
               ]}
               onChange={(value) =>

@@ -1,6 +1,6 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
-import type { AgentThread, AiSettings, AppState, BrowserState, PendingComment, Suggestion, WorktreeStatus } from "../shared/types";
+import type { AgentThread, AiSettings, AppState, BrowserState, Effort, PendingComment, Suggestion, WorktreeStatus } from "../shared/types";
 import { api } from "./api";
 
 export const stateKey = ["state"] as const;
@@ -31,6 +31,21 @@ export function useSetDefaultModel(): (model: string) => void {
   );
 }
 
+/** Picks how hard a model thinks, showing it right away. */
+export function useSetEffort(): (model: string, effort: Effort) => void {
+  const client = useQueryClient();
+  return useCallback(
+    (model: string, effort: Effort) => {
+      client.setQueryData<AiSettings>(aiSettingsKey, (settings) => settings && { ...settings, efforts: { ...settings.efforts, [model]: effort } });
+      api.setEffort(model, effort).then(
+        (next) => client.setQueryData(aiSettingsKey, next),
+        () => void client.invalidateQueries({ queryKey: aiSettingsKey }),
+      );
+    },
+    [client],
+  );
+}
+
 /** Turns asking before commands and file changes off (true) or on, showing it right away. */
 export function useSetAutoApprove(): (on: boolean) => void {
   const client = useQueryClient();
@@ -44,6 +59,19 @@ export function useSetAutoApprove(): (on: boolean) => void {
     },
     [client],
   );
+}
+
+/**
+ * Once the app has changed files in a worktree (a file saved, an agent's tools): its line counts,
+ * changes and files are looked at again now, not at their next look.
+ */
+export function refreshWorktree(client: QueryClient, worktree: string): void {
+  const inside = (file: unknown) => typeof file === "string" && file.startsWith(`${worktree}/`);
+  void client.invalidateQueries({ queryKey: ["status"], predicate: (query) => worktree in ((query.state.data as object | undefined) ?? {}) });
+  void client.invalidateQueries({ queryKey: ["diff", worktree] });
+  void client.invalidateQueries({ queryKey: ["commits", worktree] });
+  void client.invalidateQueries({ queryKey: ["files", worktree] });
+  void client.invalidateQueries({ queryKey: ["file"], predicate: (query) => inside(query.queryKey[1]) });
 }
 
 /** Git status of a project's worktrees (none for null), refreshed every few seconds while the window is visible. */

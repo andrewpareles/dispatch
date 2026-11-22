@@ -72,9 +72,10 @@ export async function renameBranch(worktree: string, from: string, to: string): 
 }
 
 /** Make a new worktree on a new branch with the copy-on-write tool from packages/cow-worktree. */
-export async function createWorktree(repo: string, branch: string): Promise<Worktree> {
+export async function createWorktree(repo: string, branch: string, from: string = repo): Promise<Worktree> {
   try {
-    const { stdout } = await exec("python3", [COW_WORKTREE, branch], { cwd: repo, maxBuffer: 16 * 1024 * 1024 });
+    // From `from`: a new branch off its last commit, with its ignored files (node_modules…) copied.
+    const { stdout } = await exec("python3", [COW_WORKTREE, branch], { cwd: from, maxBuffer: 16 * 1024 * 1024 });
     const dest = stdout.trim().split("\n").pop();
     if (!dest) throw new Error("cow_worktree didn't print the new worktree's path.");
     return { path: dest, label: branch, branch, isMain: false };

@@ -7,28 +7,31 @@ import {
   shell,
   type MenuItemConstructorOptions,
 } from "electron";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
-import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, Thread, Worktree } from "../shared/types";
+import type { AgentKind, AppState, CreateThreadInput, Project, SortableKind, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { isModel, registerAiIpc, replyingThreads } from "./ai";
 import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
 import { registerBrowserIpc } from "./browser";
+import { registerEditorIpc } from "./editors";
 import { ciConfigs } from "./ci";
 import { createWorktree, deleteWorktree, listWorktrees, mainWorktreePath, renameBranch } from "./git";
 import { forgetPullRequests, pullRequest, repoPullRequests } from "./github";
 import { fileContents, findFiles, listFiles, saveFile } from "./files";
 import { instructionsIn } from "./instructions";
+import { branchName, userMessage } from "./messages";
 import { arrange, sameList, serialized } from "./layout";
 import { pendingRequests } from "./requests";
 import { isSkillId, Skills } from "./skills";
 import { PendingReviews } from "./reviews";
-import { projectStatus, uncommittedDiff } from "./status";
-import { Store, type StoredProject } from "./store";
+import { branchCommits, isCommit, reviewDiff } from "./review";
+import { defaultBranchOf, projectStatus } from "./status";
+import { Store, type Layout, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
 import { stopAllTasks } from "./tasks";
 import { closeTerminals, registerTerminalIpc } from "./terminal";
@@ -65,11 +68,28 @@ async function projectWorktrees(project: StoredProject, threads: Thread[]): Prom
   return worktrees;
 }
 
-/** The project's worktrees in the sidebar: not the repository's own checkout, nor archived ones. */
+/** Archived worktrees: those archived, and a task's branches with it. */
+function archivedWorktrees(layout: Layout): Set<string> {
+  const archived = new Set(layout.archivedWorktrees);
+  for (const [branch, task] of Object.entries(layout.branches)) if (archived.has(task)) archived.add(branch);
+  return archived;
+}
+
+/** Marks each branch a task started as that task's, while the task's among `worktrees`. */
+function markBranches(worktrees: Worktree[], layout: Layout): void {
+  for (const w of worktrees) {
+    const task = layout.branches[w.path];
+    if (task && worktrees.some((t) => t.path === task)) w.task = task;
+  }
+}
+
+/** The project's worktrees in the sidebar (a task's branches marked its): not the repository's own checkout, nor archived ones. */
 async function shownWorktrees(project: StoredProject): Promise<Worktree[]> {
   const [threads, layout] = await Promise.all([store.threads(), store.layout()]);
-  const archived = new Set(layout.archivedWorktrees);
-  return (await projectWorktrees(project, threads)).filter((w) => !w.isMain && !archived.has(w.path));
+  const archived = archivedWorktrees(layout);
+  const shown = (await projectWorktrees(project, threads)).filter((w) => !w.isMain && !archived.has(w.path));
+  markBranches(shown, layout);
+  return shown;
 }
 
 /**
@@ -93,11 +113,13 @@ function loadState(): Promise<AppState> {
     const ordered = arrange(stored, (p) => p.id, layout.projects, true);
     layout.projects = keep(layout.projects, ordered.order);
 
-    const archived = new Set(layout.archivedWorktrees);
+    const archived = archivedWorktrees(layout);
     const projects = await Promise.all(
       ordered.items.map(async (project): Promise<Project> => {
+        const [listed, defaultBranch] = await Promise.all([projectWorktrees(project, threads), project.path ? defaultBranchOf(project.path) : null]);
         // Not the repository's own checkout: the app shows only its worktrees.
-        const worktrees = (await projectWorktrees(project, threads)).filter((w) => !w.isMain);
+        const worktrees = listed.filter((w) => !w.isMain);
+        markBranches(worktrees, layout);
         worktrees.sort((a, b) => a.label.localeCompare(b.label));
         const arranged = arrange(worktrees, (w) => w.path, layout.worktrees[project.id]);
         layout.worktrees[project.id] = keep(layout.worktrees[project.id], arranged.order);
@@ -105,6 +127,7 @@ function loadState(): Promise<AppState> {
         return {
           ...project,
           path: project.path ?? null,
+          defaultBranch,
           worktrees: arranged.items.filter((w) => !archived.has(w.path)),
           archived: arranged.items.filter((w) => archived.has(w.path)),
         };
@@ -120,13 +143,6 @@ function loadState(): Promise<AppState> {
       requests: pendingRequests(),
     };
   });
-}
-
-/** e.g. "Fix the login bug" -> "fix-the-login-bug-3f9a". */
-function branchName(text: string): string {
-  const words = text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, 5);
-  const slug = words.join("-").slice(0, 40).replace(/-+$/, "");
-  return `${slug || "worktree"}-${randomBytes(2).toString("hex")}`;
 }
 
 /** A message's text; with a file, it can be just that. */
@@ -146,12 +162,6 @@ function attachedFiles(value: unknown): FileUIPart[] {
     }
     return { type: "file", mediaType: file.mediaType, filename: typeof file.filename === "string" ? file.filename : undefined, url: file.url };
   });
-}
-
-/** The user's message as saved. With files, its parts are as the AI SDK sends them: the files, then the text. */
-function userMessage(text: string, files: FileUIPart[], createdAt: number): Message {
-  const parts = files.length > 0 ? [...files, ...(text ? [{ type: "text" as const, text }] : [])] : undefined;
-  return { id: randomUUID(), role: "user", text, parts, createdAt };
 }
 
 /** A project's name: one line, not empty. */
@@ -197,7 +207,8 @@ function stateChanged(): void {
 async function registerIpc(): Promise<void> {
   await registerAiIpc(store, stateChanged);
   registerTerminalIpc();
-  registerBrowserIpc();
+  await registerBrowserIpc(store.dir);
+  registerEditorIpc();
 
   ipcMain.handle("state:get", () => loadState());
 
@@ -314,7 +325,15 @@ async function registerIpc(): Promise<void> {
     // The chats go with the folder; if it's still there, they stay.
     const remaining = project.path ? await listWorktrees(project.path).catch(() => null) : [];
     const deleted = remaining !== null && !remaining.some((w) => w.path === worktreePath);
-    if (deleted) await Promise.all(chats.map((t) => store.deleteThread(t.id)));
+    if (deleted) {
+      await Promise.all(chats.map((t) => store.deleteThread(t.id)));
+      // A task's branches are tasks of their own once it's gone; a branch is no longer its task's.
+      await serialized(async () => {
+        const layout = await store.layout();
+        for (const [branch, task] of Object.entries(layout.branches)) if (branch === worktreePath || task === worktreePath) delete layout.branches[branch];
+        await store.saveLayout(layout);
+      });
+    }
     if (failure) throw failure; // for the app to show, once the chats are settled
     return { state: await loadState(), deleted };
   });
@@ -419,9 +438,26 @@ async function registerIpc(): Promise<void> {
     return readAgentThread(agent as AgentKind, id);
   });
 
-  ipcMain.handle("diff:get", (_event, worktreePath: unknown) => {
+  /** The branch a worktree's work started from: its task's branch for a task's branch, else its repository's default one. */
+  const baseBranchOf = async (worktreePath: string): Promise<string | null> => {
+    for (const project of await store.projects()) {
+      if (!project.path || project.removedAt) continue;
+      const worktrees = await shownWorktrees(project);
+      const worktree = worktrees.find((w) => w.path === worktreePath);
+      if (!worktree) continue;
+      const task = worktree.task ? worktrees.find((w) => w.path === worktree.task) : undefined;
+      return task ? task.branch : defaultBranchOf(project.path);
+    }
+    return null;
+  };
+  ipcMain.handle("diff:get", async (_event, worktreePath: unknown, scope: unknown = "uncommitted") => {
     if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
-    return uncommittedDiff(worktreePath);
+    if (typeof scope !== "string" || !(scope === "all" || scope === "uncommitted" || isCommit(scope))) throw new Error("No such changes.");
+    return reviewDiff(worktreePath, scope, scope === "all" ? await baseBranchOf(worktreePath) : null);
+  });
+  ipcMain.handle("diff:commits", async (_event, worktreePath: unknown) => {
+    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
+    return branchCommits(worktreePath, await baseBranchOf(worktreePath));
   });
 
   ipcMain.handle("ci:list", (_event, worktreePath: unknown) => {
