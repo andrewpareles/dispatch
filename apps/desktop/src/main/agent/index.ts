@@ -65,7 +65,7 @@ export function systemPrompt(ctx: ToolContext, subagent = false): string {
         "- [response 3] Use SQLite: their reply about item 3 ([response] alone: about an item with no number, from before)",
         "Messages can come in while you work: you get them between your steps.",
         "They see the spec, with what these tools show under each item, by its number; your replies' text and other tool calls are in a Full response they rarely open:",
-        "- item_status(3, working | done): when you start on item 3, and once it's finished",
+        "- item_status(3, working | done): when you start on item 3 or go back to it (after [resume 3], say), and once it's finished",
         "- tell_user(3, text): a note: a question, a notable decision, a problem, something only they can do; briefly. A newer one replaces it",
         "- ask_user(3, questions): questions to pick answers to; the answers come as [response 3]",
         "- wait_for_user(3, what): you can't go on with item 3 without them; go on with the others",

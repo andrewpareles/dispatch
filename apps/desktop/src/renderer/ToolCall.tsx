@@ -255,12 +255,7 @@ export function describeCall(part: Part, whole = false): [LucideIcon, string] {
   return [icon, `${said} ${object}`.trim()];
 }
 
-/** What a tell_user call shows the user (spec mode's way of telling them something): its text, once it's all there. */
-export function toldText(part: Part): string | null {
-  if (getToolName(part) !== "tell_user" || part.state === "input-streaming") return null;
-  const text = (part.input as { text?: unknown } | undefined)?.text;
-  return typeof text === "string" && text.trim() ? text : null;
-}
+export { toldText } from "../shared/specState";
 
 interface ToolGroupProps {
   /** Tool calls in a row in a reply, with no text between them. */

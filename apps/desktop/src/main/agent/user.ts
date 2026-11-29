@@ -131,7 +131,7 @@ export function userTools(ctx: ToolContext) {
         },
       }),
       item_status: tool({
-        description: "Show the user what you're doing with an item of their spec: working on it when you start (or go back to) it, done when it's finished.",
+        description: "Show the user what you're doing with an item of their spec: working on it when you start on it or go back to it (after [resume <id>], say), done once it's finished.",
         inputSchema: z.object({
           id: z.number().int().positive().describe("The item's number"),
           status: z.enum(["working", "done"]),

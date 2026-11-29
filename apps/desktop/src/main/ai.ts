@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Experimental_Steering as Steering, UIMessage, UIMessageChunk } from "ai";
 import { itemIds, parseSpec, weave } from "../shared/spec";
+import { open, savedLog, specOf } from "../shared/specState";
 import type { AiSettings, ChatMode, ConnectMethod, Effort, Message, ModelOption, Thread } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
 import { createTools, systemPrompt, type NativeTools, type ToolContext } from "./agent";
@@ -42,6 +43,10 @@ const starting = new Set<string>();
 const steerings = new Map<string, Steering>();
 /** The item of its spec each reply is working on, as it said with item_status, by thread ID. */
 const workingOn = new Map<string, number>();
+/** The items each reply said it finished, which the chat as saved doesn't have yet, by thread ID. */
+const doneIn = new Map<string, Set<number>>();
+/** Chats whose reply was stopped for an item the user paused or revoked. */
+const stopped = new Set<string>();
 
 /** Asks the windows to reply in the chat, as they're asked to in a task's branch's chat, unless a reply's going or asked for. */
 export function replyTo(threadId: string): void {
@@ -60,15 +65,23 @@ function askToReply(threadId: string, tries = 4): void {
 
 /**
  * A message the user added to a spec chat goes to the agent: between the steps of the reply
- * going, if there is one, else in a reply of its own. Pausing or revoking the item the reply is
- * working on stops it instead; the next reply starts from the chat as it is.
+ * going, if there is one, else in a reply of its own. Pausing or revoking an item takes it out of
+ * the agent's hands: with no reply going, nothing need be told; the item the reply is on stops it
+ * then and there (see `settle` for what's next).
  */
 export function specSent(threadId: string, message: Message): void {
-  const reply = replies.get(threadId);
-  if (!reply) return replyTo(threadId);
   const spec = parseSpec(message.text);
-  if (spec?.kind === "action" && spec.action !== "resume" && workingOn.get(threadId) === spec.id) return reply.abort();
+  const stops = spec?.kind === "action" && spec.action !== "resume";
+  const reply = replies.get(threadId);
+  if (!reply) {
+    if (!stops) replyTo(threadId);
+    return;
+  }
   void (async () => {
+    if (stops && spec.id === (await workingItem(threadId, message.id))) {
+      stopped.add(threadId);
+      return reply.abort();
+    }
     const steering = steerings.get(threadId);
     if (!steering) return;
     const { convertToModelMessages } = await import("ai");
@@ -77,10 +90,34 @@ export function specSent(threadId: string, message: Message): void {
   })();
 }
 
-/** A reply in a spec chat ended: what it didn't take in (sent as it ended, or once it was stopped) gets a reply of its own. */
+/**
+ * The item a spec chat's reply is on: the one it said with item_status, or else (it works on them in
+ * order) the first it has left, from the chat as it was before the message `sent`.
+ */
+async function workingItem(threadId: string, sent: string): Promise<number | null> {
+  const said = workingOn.get(threadId);
+  if (said !== undefined) return said;
+  const messages = ((await chatStore?.thread(threadId))?.messages ?? []).filter((m) => m.id !== sent);
+  const done = doneIn.get(threadId);
+  return specOf(savedLog(messages), true).items.find((item) => item.id !== null && open(item) && !done?.has(item.id))?.id ?? null;
+}
+
+/**
+ * A reply in a spec chat ended: what it didn't take in (sent as it ended, or once it was stopped)
+ * gets a reply of its own if it's for the agent: a new item, a reply about one, one resumed (not
+ * one paused or revoked). And if it was stopped for an item paused or revoked, the spec's other
+ * items get one, if any are left to do.
+ */
 async function settle(threadId: string): Promise<void> {
-  const last = (await chatStore?.thread(threadId))?.messages.at(-1);
-  if (last?.role === "user" && parseSpec(last.text) && !failed.has(threadId)) replyTo(threadId);
+  const wasStopped = stopped.delete(threadId);
+  if (failed.has(threadId)) return;
+  const messages = (await chatStore?.thread(threadId))?.messages ?? [];
+  const after = messages.slice(messages.map((m) => m.role).lastIndexOf("assistant") + 1);
+  const forAgent = after.some((m) => {
+    const spec = m.role === "user" ? parseSpec(m.text) : null;
+    return !!spec && !(spec.kind === "action" && spec.action !== "resume");
+  });
+  if (forAgent || (wasStopped && specOf(savedLog(messages), false).items.some(open))) replyTo(threadId);
 }
 
 /** Chats with a reply in progress. */
@@ -249,7 +286,10 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         spec: mode === "spec",
         onItem: (item, status) => {
           if (status === "working") workingOn.set(id, item);
-          else if (workingOn.get(id) === item) workingOn.delete(id);
+          else {
+            if (workingOn.get(id) === item) workingOn.delete(id);
+            doneIn.set(id, new Set([...(doneIn.get(id) ?? []), item]));
+          }
         },
         items: async () => itemIds((await chatStore?.thread(id))?.messages ?? []),
         // Read for each reply, so a change to them applies from the next one.
@@ -270,6 +310,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         streaming.delete(id);
         steerings.delete(id);
         workingOn.delete(id);
+        doneIn.delete(id);
         onChange();
         void settle(id);
       });
