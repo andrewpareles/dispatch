@@ -45,8 +45,8 @@ fs.writeFileSync(path.join(DATA, "threads", `${CHAT}.json`), JSON.stringify({ id
     args: [APP, "--hidden", "--mock-ai"],
     env: { ...env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA },
   });
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 700));
   const page = await app.firstWindow();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 700));
   await page.waitForSelector(".sidebar");
   await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
   await page.fill(".thread-composer textarea", `/tool bash {"command":"sleep 60"}`);

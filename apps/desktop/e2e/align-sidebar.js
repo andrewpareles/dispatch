@@ -543,8 +543,8 @@ function checkSettings(theme, page, s) {
     args: [APP, "--hidden", "--mock-ai"],
     env: { ...env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA, EFFICIENT_WORKTREES_MODELS_PATH: path.join(WORK, "api.json") },
   });
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));
   page = await app.firstWindow();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.waitForSelector(".sidebar");

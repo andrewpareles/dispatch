@@ -72,8 +72,8 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
     ),
     timeout: 30000,
   });
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1200, 800));
   const page = await app.firstWindow();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1200, 800));
   await page.waitForSelector(".sidebar .row");
   // The column beside the chat starts open; these checks are about the chat at full width.
   await page.click('.panel-toggles button[aria-label="Side panel"]');

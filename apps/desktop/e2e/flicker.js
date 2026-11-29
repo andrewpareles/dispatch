@@ -176,8 +176,8 @@ function installRecorder() {
     timeout: 30000,
   });
   const resize = (width, height = 800) => app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width, height]);
-  await resize(1200);
   const page = await app.firstWindow();
+  await resize(1200);
   // Playwright makes the page light; the app's theme decides instead.
   await page.emulateMedia({ colorScheme: null });
   await page.waitForSelector(".sidebar .row");

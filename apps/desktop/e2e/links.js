@@ -85,6 +85,7 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
     args: [APP, "--hidden", "--mock-ai"],
     env: { ...env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA },
   });
+  await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
   // Showing a file in Finder is noted, not done.
   await app.evaluate(({ ipcMain }) => {

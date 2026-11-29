@@ -107,8 +107,8 @@ const RECORDER = `(() => {
     ),
     timeout: 30000,
   });
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1200, 800));
   const page = await app.firstWindow();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1200, 800));
   const logs = [];
   page.on("console", (m) => m.type() === "error" && logs.push(`[error] ${m.text()}`));
   page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));

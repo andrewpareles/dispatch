@@ -146,6 +146,7 @@ const server = http.createServer((req, res) => {
     args: [APP, "--hidden", "--mock-ai"],
     env: { ...env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA, EFFICIENT_WORKTREES_NOTIFICATIONS: "1" },
   });
+  await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
   // Notifications are kept here, not shown; the window stays hidden, and whether it has focus is up to the checks.
   await app.evaluate(({ BrowserWindow, Notification }) => {
