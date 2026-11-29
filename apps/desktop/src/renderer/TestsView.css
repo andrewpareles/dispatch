@@ -1,0 +1,105 @@
+/* Tests mode: the worktree's test suites, a line each, as a spec's items are, with how each went when last run. */
+
+/* Its suites and what waits on the user, each in the chat's column as if on their own. */
+.tests-view {
+  display: contents;
+}
+
+.tests {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* As a spec's item's line: its icon and its words' lowercase letters in the middle of its background, gray where a click opens it. */
+.test-line {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 4px 6px 8px;
+  border-radius: 8px;
+}
+
+.test-line:hover {
+  background: var(--hover);
+}
+
+/* Passed or failed; cleared, nothing (its room kept). On its words' lowercase letters' middle. */
+.test-state {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
+}
+
+.test-suite[data-state="passed"] .test-state {
+  color: var(--added);
+}
+
+.test-suite[data-state="failed"] .test-state {
+  color: var(--removed);
+}
+
+/* Its name, then what it tests: one line until it's clicked open. */
+.test-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  line-height: 19px;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.test-text.expanded {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The whole line is its button. */
+.test-text::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.test-description {
+  margin-left: 8px;
+  color: var(--muted);
+}
+
+/* Under it, lined up with its name (past its icon): what failed, and once it's opened, its files. */
+.test-failure,
+.test-files {
+  margin: 2px 4px 8px 30px;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.test-failure {
+  color: var(--removed);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.test-files {
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.tests-view > .empty {
+  padding: 3px 8px;
+}

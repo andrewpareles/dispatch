@@ -35,6 +35,7 @@ import { defaultBranchOf, projectStatus } from "./status";
 import { Store, type Layout, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
 import { stopAllTasks } from "./tasks";
+import { readTests } from "./tests";
 import { closeTerminals, registerTerminalIpc } from "./terminal";
 
 // `--smoke-test` loads the window without showing it, checks that the UI rendered,
@@ -506,6 +507,10 @@ async function registerIpc(): Promise<void> {
   ipcMain.handle("instructions:get", (_event, worktreePath: unknown) => {
     if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
     return instructionsIn(worktreePath);
+  });
+  ipcMain.handle("tests:get", (_event, worktreePath: unknown) => {
+    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
+    return readTests(worktreePath);
   });
 
   // Files that replies mention: which are files, a file's text for its tab, and showing one in Finder.

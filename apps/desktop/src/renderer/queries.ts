@@ -108,6 +108,7 @@ export function refreshWorktree(client: QueryClient, worktree: string): void {
   void client.invalidateQueries({ queryKey: ["diff", worktree] });
   void client.invalidateQueries({ queryKey: ["commits", worktree] });
   void client.invalidateQueries({ queryKey: ["files", worktree] });
+  void client.invalidateQueries({ queryKey: ["tests", worktree] });
   void client.invalidateQueries({ queryKey: ["file"], predicate: (query) => inside(query.queryKey[1]) });
 }
 
@@ -144,6 +145,9 @@ export const agentThreadsQuery = (projectId: string) =>
 /** A worktree's instruction files for agents (AGENTS.md, CLAUDE.md), kept once read. */
 export const instructionsQuery = (worktree: string) =>
   queryOptions({ queryKey: ["instructions", worktree], queryFn: () => api.instructions(worktree), staleTime: 30_000, gcTime: Infinity });
+
+/** A worktree's test suites and how each went when last run (tests mode), looked at again as its agents work in it. */
+export const testsQuery = (worktree: string) => queryOptions({ queryKey: ["tests", worktree], queryFn: () => api.tests(worktree) });
 
 /** Another agent's chat as its files have it, and when it was read from, to tell when it has changed since. */
 export const agentThreadQuery = (thread: Pick<AgentThread, "agent" | "id">) =>

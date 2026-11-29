@@ -16,6 +16,7 @@ import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
 import { instructionsQuery, useAiSettings, useStableCallbacks } from "./queries";
 import { SpecView } from "./SpecView";
+import { TestsView } from "./TestsView";
 import { RequestCard, TODO_TOOLS, TodoList, toldText, ToolGroup, type Part } from "./ToolCall";
 
 interface ThreadViewProps {
@@ -39,8 +40,11 @@ interface ThreadViewProps {
 }
 
 export function ThreadView({ thread, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion }: ThreadViewProps) {
-  // Spec mode: what the user asked for, with how far the agent's got with each, rather than the conversation.
-  const spec = useAiSettings()?.mode === "spec";
+  // Rather than the conversation: in spec mode, what the user asked for, with how far the agent's got with each; in
+  // tests mode, the worktree's test suites, with how each went when the agent last ran it.
+  const mode = useAiSettings()?.mode;
+  const spec = mode === "spec";
+  const tests = mode === "tests";
   const { messages, status, error: replyError, sendMessage, stop } = useChat({ chat: chatFor(thread), throttle: 50 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +82,8 @@ export function ThreadView({ thread, requests, onSend, onSendSpec, onAnswer, onR
             <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
               <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
             </FileLinks>
+          ) : tests ? (
+            <TestsView worktree={thread.worktreePath} messages={messages} requests={requests} onAnswer={onAnswer} />
           ) : (
             <>
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
@@ -96,7 +102,7 @@ export function ThreadView({ thread, requests, onSend, onSendSpec, onAnswer, onR
       </div>
       <div className="thread-composer">
         <Composer
-          placeholder={spec ? "Add to the spec" : "Reply"}
+          placeholder={spec ? "Add to the spec" : tests ? "Ask about the tests" : "Reply"}
           busy={busy}
           // A spec takes more while the agent works: each waits its turn.
           canSubmit={spec || !replying}

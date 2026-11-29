@@ -8,6 +8,7 @@ import { historyTools } from "./history";
 import { branchTools } from "./branches";
 import { browserTools, terminalTools } from "./panels";
 import { shellTools } from "./shell";
+import { testsPrompt, testTools } from "./tests";
 import { userTools } from "./user";
 import { webTools } from "./web";
 
@@ -26,7 +27,9 @@ export function createTools(ctx: ToolContext, store: Store, { subagent = false }
     ...browserTools(ctx),
     ...historyTools(ctx, store),
   };
-  return subagent ? tools : { ...tools, ...userTools(ctx), ...(ctx.branches && branchTools(ctx)), agent: agentTool(ctx, store) };
+  return subagent
+    ? tools
+    : { ...tools, ...userTools(ctx), ...(ctx.branches && branchTools(ctx)), ...(ctx.tests && worktree && testTools(worktree.cwd)), agent: agentTool(ctx, store) };
 }
 
 export function systemPrompt(ctx: ToolContext, subagent = false): string {
@@ -73,6 +76,7 @@ export function systemPrompt(ctx: ToolContext, subagent = false): string {
         "Work on the items in order, unless they say otherwise.",
       );
     } else {
+      if (ctx.tests) lines.push(...testsPrompt(ctx.tests));
       lines.push("When a choice is the user's to make, ask with ask_user; when you can't go on without them, end with wait_for_user.");
     }
     lines.push("For work with several steps, keep a checklist with todo_write.");

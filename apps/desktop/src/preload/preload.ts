@@ -62,6 +62,7 @@ const api: Api = {
   submitReview: (url) => ipcRenderer.invoke("review:submit", url),
   ciConfigs: (worktreePath) => ipcRenderer.invoke("ci:list", worktreePath),
   instructions: (worktreePath) => ipcRenderer.invoke("instructions:get", worktreePath),
+  tests: (worktreePath) => ipcRenderer.invoke("tests:get", worktreePath),
   skills: () => ipcRenderer.invoke("skills:list"),
   saveSkill: (id, content) => ipcRenderer.invoke("skills:save", id, content),
   resetSkill: (id) => ipcRenderer.invoke("skills:reset", id),

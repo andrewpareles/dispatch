@@ -169,10 +169,27 @@ export interface Message {
 
 /**
  * How chats show: legacy, as a conversation; spec, as the user's numbered items (each message
- * "[3] …", and "[pause 3]", "[resume 3]", "[revoke 3]", "[response 3] …" on one), each with
- * what the agent showed them about it. The same chat, either way.
+ * "[3] …", and "[pause 3]", "[resume 3]", "[revoke 3]", "[add to 3] …", "[response 3] …" on one),
+ * each with what the agent showed them about it. The same chat, either way. Tests: the chat's
+ * worktree's test suites, each with how it went when the agent last ran it.
  */
-export type ChatMode = "legacy" | "spec";
+export type ChatMode = "legacy" | "spec" | "tests";
+
+/** A test suite, as a worktree's .void/tests.json caches which tests it has: a very small description, and its test files. */
+export interface TestSuite {
+  description: string;
+  /** Paths from the worktree. */
+  files: string[];
+}
+
+/** How a test suite went when the agent last ran it, as .void/test-state.json keeps it. One with none is cleared. */
+export type TestState = { state: "passed" } | { state: "failed"; message: string };
+
+/** A worktree's test suites by name, in its .void/tests.json's order (null with none cached yet), and each one's state. */
+export interface Tests {
+  suites: Record<string, TestSuite> | null;
+  states: Record<string, TestState>;
+}
 
 /** A question a reply asks the user, with options to pick from; they can also type their own answer. */
 export interface Question {
@@ -509,6 +526,8 @@ export interface Api {
   ciConfigs(worktreePath: string): Promise<CiConfig[]>;
   /** The worktree's instruction files for agents, which its chats' replies follow. */
   instructions(worktreePath: string): Promise<Instructions[]>;
+  /** The worktree's test suites, as its .void/tests.json caches them, and how each went when last run. */
+  tests(worktreePath: string): Promise<Tests>;
   /** The app's skills, as the user has them. */
   skills(): Promise<Skill[]>;
   /** Changes a skill; resolves to all of them. */

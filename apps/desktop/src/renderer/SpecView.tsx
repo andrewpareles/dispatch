@@ -42,8 +42,6 @@ export function SpecView({ thread, messages, replying, requests, onAnswer, onSen
   const live = last?.role === "assistant" ? last : null;
   const log = useMemo(() => logOf(thread, live), [thread, live]);
   const items = useMemo(() => specOf(log, replying), [log, replying]);
-  // The calls that wait on the user, where the chat has them (else a subagent's).
-  const calls = useMemo(() => new Map(log.flatMap((m) => (m.role === "assistant" ? m.parts.filter(isTool) : [])).map((part) => [part.toolCallId, part as Part])), [log]);
   return (
     <div className="spec-view">
       <ol className="spec">
@@ -51,12 +49,18 @@ export function SpecView({ thread, messages, replying, requests, onAnswer, onSen
           <SpecRow key={item.key} item={item} replying={replying} onSend={onSend} />
         ))}
       </ol>
-      {requests.map((request) => {
-        const call = calls.get(request.id);
-        return call ? <ToolCall key={request.id} part={call} request={request} onAnswer={onAnswer} /> : <RequestCard key={request.id} request={request} onAnswer={onAnswer} />;
-      })}
+      <Requests messages={log} requests={requests} onAnswer={onAnswer} />
     </div>
   );
+}
+
+/** What waits on the user that's about no item (or suite, in tests mode): each where the chat has its call, else on its own (a subagent's). */
+export function Requests({ messages, requests, onAnswer }: { messages: UIMessage[]; requests: UserRequest[]; onAnswer(id: string, answer: RequestAnswer): void }) {
+  const calls = useMemo(() => new Map(messages.flatMap((m) => (m.role === "assistant" ? m.parts.filter(isTool) : [])).map((part) => [part.toolCallId, part as Part])), [messages]);
+  return requests.map((request) => {
+    const call = calls.get(request.id);
+    return call ? <ToolCall key={request.id} part={call} request={request} onAnswer={onAnswer} /> : <RequestCard key={request.id} request={request} onAnswer={onAnswer} />;
+  });
 }
 
 interface SpecRowProps {
