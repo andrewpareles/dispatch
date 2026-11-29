@@ -112,9 +112,10 @@
   position: relative;
 }
 
+/* Its middle on its command's lowercase letters' middle. */
 .run-button {
   position: absolute;
-  top: 6px;
+  top: 11px;
   right: 6px;
   display: grid;
   place-items: center;

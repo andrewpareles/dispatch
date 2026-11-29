@@ -17,11 +17,13 @@
   overflow: hidden;
 }
 
+/* In from the column's edges as Changes' rows are, with as much room before its chevron as after its last part. */
 .file-node {
   display: flex;
   align-items: center;
   gap: 5px;
   height: 24px;
+  margin: 0 6px;
   padding-right: 8px;
   border-radius: 5px;
   color: var(--muted);
@@ -45,6 +47,7 @@
 }
 
 .file-node-chevron {
+  margin-left: 8px;
   transition: transform 0.15s;
 }
 
@@ -56,7 +59,10 @@
   visibility: hidden;
 }
 
+/* A pixel up: its lowercase letters' middle on its icons' and dot's, in the row's middle. */
 .file-node-name {
+  position: relative;
+  top: -1px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -108,17 +114,19 @@
   color: var(--text);
 }
 
+/* From 2px before its name to 2px past its ×. */
 .file-tab.selected::after {
   position: absolute;
-  right: 6px;
+  right: 2px;
   bottom: 0;
-  left: 6px;
+  left: 8px;
   height: 2px;
   border-radius: 1px;
   background: var(--text);
   content: "";
 }
 
+/* Its words on a 19px line, which puts them as high on a 1x screen as on a 2x one. */
 .file-tab-main {
   display: flex;
   align-items: center;
@@ -132,9 +140,13 @@
   color: inherit;
   font: inherit;
   font-size: 12.5px;
+  line-height: 19px;
 }
 
+/* A pixel up: its lowercase letters' middle on its dot's and its ×'s. */
 .file-tab-main > .label {
+  position: relative;
+  top: -1px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

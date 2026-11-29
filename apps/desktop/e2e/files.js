@@ -104,8 +104,8 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   const fileTabs = () => page.locator(".file-tab").evaluateAll((els) => els.map((el) => `${el.querySelector(".label").textContent}${el.querySelector(".file-tab-unsaved") ? " •" : ""}${el.classList.contains("selected") ? " *" : ""}`));
   const editorText = () => page.locator(".code-editor .cm-content").innerText();
 
-  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("feature")') }).locator(".row-main").click();
-  await page.locator(".main-header .chat-tab", { hasText: "Work on it" }).locator(".chat-tab-main").click();
+  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("feature")') }).locator(".row-main").first().click();
+  await page.locator('.tree .row[data-title="Work on it"] .row-main').click();
   await page.locator(".side").waitFor();
 
   // ---- a chat's column starts on a new tab; + adds another, at the end
@@ -389,20 +389,12 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await until(async () => same(await listed(), [".gitkeep", "app.ts"]), 5000);
   check(same(await listed(), [".gitkeep", "app.ts"]), "a commit: only its own changes", await listed());
 
-  // ---- New chat in the sidebar goes to a new chat there is; + adds another, up to 8 at a time
-  const chatTabs = () => page.locator(".main-header .chat-tab").evaluateAll((els) => els.map((el) => `${el.querySelector(".label").textContent}${el.classList.contains("selected") ? " *" : ""}`));
+  // ---- New chat in the sidebar starts a new chat in the worktree shown, whose row is then the selected one
   const sidebarNewChat = page.locator(".sidebar-top .row-main", { has: page.locator('.label:text-is("New chat")') });
   await sidebarNewChat.click();
-  await until(async () => same(await chatTabs(), ["Work on it", "New chat *"]));
-  check(same(await chatTabs(), ["Work on it", "New chat *"]), "New chat in the sidebar starts a new chat there", await chatTabs());
-  await page.locator(".main-header .chat-tab", { hasText: "Work on it" }).locator(".chat-tab-main").click();
-  await sidebarNewChat.click();
-  await until(async () => same(await chatTabs(), ["Work on it", "New chat *"]));
-  check(same(await chatTabs(), ["Work on it", "New chat *"]), "and again goes to that one, rather than another", await chatTabs());
-  for (let i = 0; i < 9; i++) await page.click('.chat-tabs button[aria-label="New chat"]');
-  await sleep(300);
-  const many = await chatTabs();
-  check(many.length === 9 && many.filter((t) => t.startsWith("New chat")).length === 8 && many.at(-1) === "New chat *", "+ adds new chats' tabs, up to 8 at a time", many);
+  await page.locator(".new-chat").waitFor({ timeout: 5000 });
+  const newIn = await page.evaluate(() => ({ worktree: document.querySelector('button[aria-label="Worktree"]')?.textContent?.trim(), selected: document.querySelector(".tree .row.selected .label")?.textContent }));
+  check(same(newIn, { worktree: "feature", selected: "feature" }), "New chat in the sidebar starts a new chat in the worktree shown", newIn);
 
   check(logs.length === 0, "no errors or warnings in the page", logs);
   await app.close();

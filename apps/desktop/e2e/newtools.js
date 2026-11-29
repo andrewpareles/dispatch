@@ -187,9 +187,9 @@ const server = http.createServer((req, res) => {
   };
   const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${label}")`) });
   const open = async (label, title) => {
-    await worktree(label).locator(".row-main").click();
-    await page.locator(".main-header .chat-tab", { hasText: title }).locator(".chat-tab-main").click();
-    await page.locator(".main-header .chat-tab.selected", { hasText: title }).waitFor();
+    await worktree(label).locator(".row-main").first().click();
+    await page.locator(`.tree .row[data-title="${title}"] .row-main`).click();
+    await page.locator(`.tree .row.selected[data-title="${title}"]`).waitFor();
   };
   const replying = (t) => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), t.id);
   /** Sends `text` in the open chat `t` and waits for its reply: the message saved, and its block. */
@@ -249,7 +249,7 @@ const server = http.createServer((req, res) => {
   // ---- a saved web search: what it searched for, and links to what it found
   await open("other", "Searched before");
   const search = page.locator(".reply:visible").last();
-  check((await search.locator(".tool-call-title").first().innerText()) === "Search the web for widget docs", "a web search shows what it searched for", await search.locator(".tool-call-title").first().innerText());
+  check((await search.locator(".tool-call-title").first().innerText()) === "Searched the web for widget docs", "a web search shows what it searched for", await search.locator(".tool-call-title").first().innerText());
   await search.locator(".tool-call-head").first().click();
   const links = await search.locator(".tool-call-links a").evaluateAll((els) => els.map((a) => [a.textContent, a.getAttribute("href")]));
   check(
@@ -272,7 +272,7 @@ const server = http.createServer((req, res) => {
   check(!/TRACKING-SCRIPT|Pricing|All rights reserved/.test(doc.content ?? ""), "and without its scripts, menu or footer", doc.content);
   check(doc.truncated === false, "whole");
   check(message.text.includes("Next steps"), "the model reads it", message.text.slice(0, 300));
-  check((await reply.locator(".tool-call-title").first().innerText()) === `Read ${site}/old-docs`, "shown as Read <the address>", await reply.locator(".tool-call-title").first().innerText());
+  check((await reply.locator(".tool-call-title").first().innerText()) === `Read ${new URL(site).host}`, "shown as Read <the site>", await reply.locator(".tool-call-title").first().innerText());
 
   // A PDF and an image come back as themselves.
   ({ message, reply } = await ask(A, tool("web_fetch", { url: `${site}/spec.pdf` })));
@@ -312,7 +312,7 @@ const server = http.createServer((req, res) => {
   part = partOf(message, "tool-str_replace_based_edit_tool");
   check(part?.output?.path === "assets/logo.png" && part.output.mediaType === "image/png" && Buffer.from(part.output.data, "base64").equals(PNG), "Claude's text editor reads an image as itself", short(part?.output));
   check(message.text.includes('"type":"content"') && message.text.includes("assets/logo.png (image/png)"), "so the model sees it", message.text.slice(0, 300));
-  check((await reply.locator(".tool-call-title").first().innerText()) === "Read assets/logo.png", "shown as Read <the file>");
+  check((await reply.locator(".tool-call-title").first().innerText()) === "Read logo.png", "shown as Read <the file's name>");
   await reply.locator(".tool-call-head").first().click();
   check(await until(() => reply.locator("img.tool-call-image").evaluate((el) => el.complete && el.naturalWidth === 1)), "and opens to the image");
   await shot("image");
@@ -387,7 +387,7 @@ const server = http.createServer((req, res) => {
   // Clicked, it brings the app up on that chat.
   await open("other", "Other work");
   await app.evaluate(() => globalThis.notes[0].emit("click"));
-  check(!!(await until(() => page.locator(".main-header .chat-tab.selected", { hasText: "Read the docs" }).count())), "clicking one opens its chat", await page.locator(".main-header .chat-tab.selected").allInnerTexts());
+  check(!!(await until(() => page.locator('.tree .row.selected[data-title="Read the docs"]').count())), "clicking one opens its chat", await page.locator(".tree .row.selected").getAttribute("data-title"));
   check((await app.evaluate(() => globalThis.shows)) === 1, "and shows the window");
   // Not while the user is in the app.
   await app.evaluate(() => {

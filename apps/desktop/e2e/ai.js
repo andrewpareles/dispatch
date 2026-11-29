@@ -82,57 +82,64 @@ async function settled(page) {
 
   let { app, page } = await launch();
 
-  // 1. A new chat without any key: the message is saved and the reply fails inline.
+  // 1. A new chat with no provider: the message is saved and the reply fails inline.
   await pickWorktree(page);
   await send(page, "Hello there");
   await page.waitForSelector(".messages .error", { timeout: 10000 });
-  check((await page.textContent(".messages .error")) === "Add an API key in Settings to get replies.", "no key: inline error");
+  check((await page.textContent(".messages .error")) === "Connect a provider in Settings to get replies.", "no provider: inline error");
   await shot(app, "1-no-key.png");
-  check(threads().length === 1 && threads()[0].messages.length === 1, "no key: user message saved, no reply");
-  check(await page.isVisible('.composer button.pill:has-text("Add API key")'), "no key: the reply box offers to add one");
+  check(threads().length === 1 && threads()[0].messages.length === 1, "no provider: user message saved, no reply");
+  check(await page.isVisible('.composer button.pill:has-text("Connect a provider")'), "no provider: the reply box offers to connect one");
 
-  // 2. Settings: save, clear and save keys (fake encryptor), pick a model.
-  await page.click('.composer button.pill:has-text("Add API key")'); // opens Settings
-  await page.waitForSelector(".modal >> text=API keys");
+  // 2. Settings: connect, disconnect and connect providers with keys (fake encryptor), pick a model.
+  await page.click('.composer button.pill:has-text("Connect a provider")'); // opens Settings
+  await page.waitForSelector(".modal .connect-list");
   const tabs = await page.getByRole("tab").allTextContents();
   check(
-    JSON.stringify(tabs) === JSON.stringify(["API keys", "Chat", "Skills", "Appearance", "Browser", "Closed chats", "Archived worktrees", "efficient-worktrees"]),
+    JSON.stringify(tabs) === JSON.stringify(["Providers", "Chat", "Skills", "Appearance", "Browser", "Worktrees", "Closed chats", "Archived worktrees", "efficient-worktrees"]),
     "settings: a sidebar of sections, then each project's",
     tabs,
   );
-  check((await page.getByRole("tab", { selected: true }).textContent()) === "API keys", "settings: Add API key opens it on API keys");
+  check((await page.getByRole("tab", { selected: true }).textContent()) === "Providers", "settings: Connect a provider opens it on Providers");
   const section = (name) => page.getByRole("tab", { name, exact: true }).click();
   await section("Chat");
-  check(await page.isVisible("text=Add an API key to choose a model"), "settings: no models without a key");
+  check(await page.isVisible("text=Connect a provider to choose a model"), "settings: no models without a provider");
   await shot(app, "2-settings-empty.png");
-  await section("API keys");
+  await section("Providers");
 
+  /** Picks a provider in the list, opening it if it isn't, and types its key. */
+  const typeKey = async (name, key) => {
+    if ((await page.locator(".connect-list").count()) === 0) await page.click('button:has-text("Connect a provider")');
+    await page.locator(".connect-list [cmdk-item]", { hasText: name }).first().click();
+    await page.fill(`input[aria-label="${name} API key"]`, key);
+  };
   const anthropicKey = "sk-ant-e2e-fake-key-ABCD";
-  await page.fill('input[aria-label="Anthropic API key"]', anthropicKey);
-  await page.click('button[aria-label="Save Anthropic key"]');
-  await page.waitForSelector("text=••••ABCD");
+  await typeKey("Anthropic", anthropicKey);
+  await page.click('button[aria-label="Connect Anthropic"]');
+  await page.waitForSelector("text=API key ••••ABCD");
   const keysFile = fs.readFileSync(path.join(DATA, "api-keys.json"), "utf8");
   const saved = JSON.parse(keysFile).anthropic;
   check(saved?.hint === "ABCD" && Buffer.from(saved.encrypted, "base64").toString() === anthropicKey, "save key: stored via the fake encryptor");
   check(!keysFile.includes(anthropicKey), "save key: plain key not in the file");
   await section("Chat");
   check(((await page.textContent('button[aria-label="Default model"]')) ?? "").includes("Claude Opus 5.5"), "default model: Claude Opus 5.5");
-  await section("API keys");
+  await section("Providers");
   const pageKnows = await page.evaluate(async () => JSON.stringify(await window.api.getAiSettings()));
-  check(!pageKnows.includes(anthropicKey) && pageKnows.includes('"anthropic":"ABCD"'), "page only learns the hint");
+  check(!pageKnows.includes(anthropicKey) && pageKnows.includes("API key ••••ABCD"), "page only learns the hint");
 
-  await page.click('button[aria-label="Clear Anthropic key"]');
-  await page.waitForSelector('input[aria-label="Anthropic API key"]');
-  check(!("anthropic" in readJson("api-keys.json")), "clear key: removed from the file");
+  await page.click('button[aria-label="Disconnect Anthropic"]');
+  await page.waitForSelector(".connect-list");
+  check(!("anthropic" in readJson("api-keys.json")), "disconnect: the key removed from the file");
   await section("Chat");
-  check(await page.isVisible("text=Add an API key to choose a model"), "clear key: models gone");
-  await section("API keys");
+  check(await page.isVisible("text=Connect a provider to choose a model"), "disconnect: models gone");
+  await section("Providers");
 
-  await page.fill('input[aria-label="Anthropic API key"]', anthropicKey);
+  await typeKey("Anthropic", anthropicKey);
   await page.press('input[aria-label="Anthropic API key"]', "Enter");
-  await page.fill('input[aria-label="OpenAI API key"]', "sk-e2e-fake-openai-WXYZ");
-  await page.click('button[aria-label="Save OpenAI key"]');
-  await page.waitForSelector("text=••••WXYZ");
+  await page.waitForSelector("text=API key ••••ABCD");
+  await typeKey("OpenAI", "sk-e2e-fake-openai-WXYZ");
+  await page.click('button[aria-label="Connect OpenAI"]');
+  await page.waitForSelector("text=API key ••••WXYZ");
   await section("Chat");
   await page.click('button[aria-label="Default model"]');
   await page.getByRole("listbox").waitFor();
@@ -146,18 +153,18 @@ async function settled(page) {
   check(readJson("chat-settings.json").model === "claude-sonnet-5-5", "pick model: saved");
   await shot(app, "3-settings.png");
 
-  // A typed key keeps Settings open until it's saved or cancelled.
-  await section("API keys");
-  await page.click('button[aria-label="Clear OpenAI key"]');
-  await page.fill('input[aria-label="OpenAI API key"]', "sk-e2e-fake-openai-WXYZ");
+  // A typed key keeps Settings open until it's connected or cancelled, though another section's shown.
+  await section("Providers");
+  await page.click('button[aria-label="Disconnect OpenAI"]');
+  await typeKey("OpenAI", "sk-e2e-fake-openai-WXYZ");
   await section("Appearance");
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "API keys", selected: true }).waitFor({ timeout: 3000 });
-  check(true, "settings: trying to close shows the unsaved key");
+  await page.getByRole("tab", { name: "Providers", selected: true }).waitFor({ timeout: 3000 });
+  check((await page.inputValue('input[aria-label="OpenAI API key"]')) === "sk-e2e-fake-openai-WXYZ", "settings: trying to close shows the unsaved key, as typed");
   await page.mouse.click(4, 300); // the overlay, outside the dialog
   await page.click('button[aria-label="Close"]', { force: true }); // force: it's aria-disabled
   await page.waitForTimeout(300);
-  check(await page.isVisible(".modal >> text=API keys"), "settings: an unsaved key keeps it open (Escape, clicking outside, ✕)");
+  check(await page.isVisible(".modal.settings"), "settings: an unsaved key keeps it open (Escape, clicking outside, ✕)");
   check((await page.getAttribute('button[aria-label="Close"]', "aria-disabled")) === "true", "settings: ✕ is grayed out meanwhile");
   await page.mouse.move(4, 300); // a click closes a tooltip until the pointer comes back
   await page.hover('button[aria-label="Close"]');
@@ -165,14 +172,14 @@ async function settled(page) {
   await why.waitFor({ timeout: 5000 });
   check((await why.textContent()) === "Save or cancel your changes first", "with a tooltip saying why", await why.textContent());
   await shot(app, "3b-settings-unsaved.png");
-  await page.click('button[aria-label="Cancel OpenAI key"]');
-  check((await page.inputValue('input[aria-label="OpenAI API key"]')) === "", "settings: Cancel empties the field");
-  check(!(await page.isVisible('button[aria-label="Cancel OpenAI key"]')), "settings: and hides itself");
-  await page.fill('input[aria-label="OpenAI API key"]', "sk-e2e-fake-openai-WXYZ");
-  await page.click('button[aria-label="Save OpenAI key"]');
-  await page.waitForSelector("text=••••WXYZ");
+  await page.click('form[aria-label="Connect OpenAI"] button:has-text("Cancel")');
+  check(await page.isVisible(".connect-list"), "settings: Cancel goes back to the providers");
+  check((await page.getAttribute('button[aria-label="Close"]', "aria-disabled")) === null, "settings: with nothing unsaved");
+  await typeKey("OpenAI", "sk-e2e-fake-openai-WXYZ");
+  await page.click('button[aria-label="Connect OpenAI"]');
+  await page.waitForSelector("text=API key ••••WXYZ");
   await page.click('button[aria-label="Close"]');
-  await page.waitForSelector(".modal >> text=API keys", { state: "detached" });
+  await page.waitForSelector(".modal.settings", { state: "detached" });
   check(true, "settings: closes once nothing is unsaved");
 
   // ⌘, opens it, from Settings… in the app menu.
@@ -181,7 +188,7 @@ async function settled(page) {
     item?.click();
     return item ? { label: item.label, accelerator: item.accelerator } : null;
   });
-  await page.waitForSelector(".modal >> text=API keys", { timeout: 5000 });
+  await page.waitForSelector(".modal.settings", { timeout: 5000 });
   check(settingsItem?.label === "Settings…" && settingsItem.accelerator === "CmdOrCtrl+,", "⌘, opens Settings (its menu item)", settingsItem);
 
   // Appearance: the theme, for the whole app, remembered. (Playwright pins the page to light
@@ -381,13 +388,28 @@ async function settled(page) {
     "new chat: the picked model becomes the default, the chat keeps it, and replies with it",
   );
 
+  // Typing with nothing focused types into the chat's input box; on a sidebar row's button too, but for Space, which presses it.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.type("Typed anywhere");
+  const typed = await page.evaluate(() => ({ value: document.querySelector(".composer textarea")?.value, focused: document.activeElement?.matches(".composer textarea") }));
+  check(typed.value === "Typed anywhere" && typed.focused, "typing with nothing focused types into the chat's input box", typed);
+  await page.fill(".composer textarea", "");
+  await page.locator('.tree .row[data-title^="First message of a new chat"] .row-main').focus();
+  await page.keyboard.type("x y");
+  check(
+    (await page.evaluate(() => document.querySelector(".composer textarea")?.value)) === "x y",
+    "and with a sidebar row focused",
+    await page.evaluate(() => document.querySelector(".composer textarea")?.value),
+  );
+  await page.fill(".composer textarea", "");
+
   // Switching chats mid-reply: the reply keeps streaming and is there on return.
   await send(page, "Keep going while I look away");
   await page.waitForSelector('button[aria-label="Stop"]');
-  await page.click('.chat-tab-main:has-text("Hello there")');
+  await page.click('.tree .row[data-title^="Hello there"] .row-main');
   await page.waitForSelector('button[aria-label="Send"]');
   check(!(await page.isVisible('button[aria-label="Stop"]')), "other chat isn't replying");
-  await page.click('.chat-tab-main:has-text("First message of a new chat")');
+  await page.click('.tree .row[data-title^="First message of a new chat"] .row-main');
   check(await page.isVisible('button[aria-label="Stop"]'), "back: still streaming");
   await settled(page);
   check((await page.$$eval(".messages-inner > .reply", (els) => els.at(-1)?.textContent ?? "")).includes("Keep going while I look away"), "back: reply finished");
@@ -395,30 +417,34 @@ async function settled(page) {
 
   // Chat status: orange while a reply streams in a chat that isn't open, blue once it's done
   // unseen, both rolled up into the worktree and the project; opening the chat clears it.
-  const chatRow = (title) => page.locator(".chat-tab", { has: page.locator(".label", { hasText: title }) });
+  // A chat's row: the worktree's own for its first chat (Hello there), one under it for the other.
+  const chatRow = (title) => page.locator(`.tree .row[data-title^="${title}"]`);
   const worktreeRow = page.locator(".row.depth-1", { has: page.locator(".label", { hasText: BRANCH }) });
   const projectRow = page.locator(".row.depth-0", { has: page.locator(".label", { hasText: "efficient-worktrees" }) });
   const busyChat = chatRow("First message of a new chat");
   await send(page, "Status check ".repeat(40));
   await page.waitForSelector('button[aria-label="Stop"]');
-  await page.click('.chat-tab-main:has-text("Hello there")');
+  await page.click('.tree .row[data-title^="Hello there"] .row-main');
   await busyChat.locator(".activity.replying").waitFor({ timeout: 5000 });
   await shot(app, "7-in-progress.png");
-  check((await busyChat.locator(".activity").getAttribute("aria-label")) === "In progress", "status: orange dot on the chat while its reply streams");
+  const spinner = await busyChat.locator(".activity").evaluate((el) => ({ label: el.getAttribute("aria-label"), drawn: el.children.length > 0, background: getComputedStyle(el).backgroundColor }));
+  check(spinner.label === "In progress" && spinner.drawn && spinner.background === "rgba(0, 0, 0, 0)", "status: a spinner on the chat while its reply streams, not an orange dot", spinner);
   check(
     (await worktreeRow.locator(".activity.replying").count()) === 1 && (await projectRow.locator(".activity.replying").getAttribute("aria-label")) === "1 chat in progress",
     "status: in progress rolls up to the worktree and the project",
   );
-  const dotFirst = await worktreeRow.evaluate((row) => row.querySelector(".activity").getBoundingClientRect().right <= row.querySelector(".label").getBoundingClientRect().left);
-  check(dotFirst, "status: the worktree's dot is left of its name, where an icon would be");
+  const dotAfter = await worktreeRow.evaluate((row) => {
+    const name = row.querySelector(".label").getBoundingClientRect();
+    return row.querySelector(".row-main > svg").getBoundingClientRect().right <= name.left && row.querySelector(".activity").getBoundingClientRect().left >= name.right;
+  });
+  check(dotAfter, "status: the worktree's dot is after its name, its chat's icon before it");
   await busyChat.locator(".activity.unread").waitFor({ timeout: 20000 });
   await shot(app, "8-unread.png");
   check(
     (await worktreeRow.locator(".activity.unread").count()) === 1 && (await projectRow.locator(".activity.unread").getAttribute("aria-label")) === "1 unread chat",
     "status: then blue (unread), rolled up the same way",
   );
-  check((await chatRow("Hello there").locator(".activity").count()) === 0, "status: the open chat has none");
-  await page.click('.chat-tab-main:has-text("First message of a new chat")');
+  await page.click('.tree .row[data-title^="First message of a new chat"] .row-main');
   await busyChat.locator(".activity").waitFor({ state: "detached", timeout: 5000 });
   await page.waitForTimeout(400);
   const seen = threads()[1];
@@ -428,9 +454,9 @@ async function settled(page) {
 
   // 7. After a restart, the saved replies render as Markdown.
   ({ app, page } = await launch());
-  // It opens on the project's main worktree: the chats are in another one's tabs.
+  // It opens on the project's main worktree: the chats are another one's.
   await page.locator(".row.depth-1 .row-main", { has: page.locator(".label", { hasText: BRANCH }) }).click();
-  await page.click('.chat-tab-main:has-text("Hello there")');
+  await page.click('.tree .row[data-title^="Hello there"] .row-main');
   await page.waitForSelector(".markdown table");
   // Its three, and the two that told what effort they were asked for.
   const savedReplies = threads()[0].messages.filter((message) => message.role === "assistant").length;

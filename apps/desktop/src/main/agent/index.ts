@@ -52,12 +52,29 @@ export function systemPrompt(ctx: ToolContext, subagent = false): string {
     if (ctx.cwd !== null) lines.push("When you mention a file, give its path from the worktree in backticks, with :line for a line (e.g. `src/app.ts:42`): the app links it to the file.");
     if (ctx.branches) {
       lines.push(
-        "This chat is a task. For parts of it that can go on side by side, start_branch starts a branch off this one (commit first) with an agent working there, which the user sees as a tab. Follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one.",
+        "This chat is a task. For parts of it that can go on side by side, start_branch starts a branch off this one (commit first) with an agent working there, which the user sees under this task in the sidebar. Follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one.",
       );
     }
-    lines.push(
-      "When a choice is the user's to make, ask with ask_user; when you can't go on without them, end with wait_for_user. For work with several steps, keep a checklist with todo_write.",
-    );
+    if (ctx.spec) {
+      lines.push(
+        "The user works from a spec. Their messages are its items, numbered, and what they do with them:",
+        "- [3] Add a settings page: item 3",
+        "- [pause 3]: stop working on item 3 until [resume 3]",
+        "- [resume 3]: go on with item 3",
+        "- [revoke 3]: drop item 3",
+        "- [response 3] Use SQLite: their reply about item 3 ([response] alone: about an item with no number, from before)",
+        "Messages can come in while you work: you get them between your steps.",
+        "They see the spec, with what these tools show under each item, by its number; your replies' text and other tool calls are in a Full response they rarely open:",
+        "- item_status(3, working | done): when you start on item 3, and once it's finished",
+        "- tell_user(3, text): a note: a question, a notable decision, a problem, something only they can do; briefly. A newer one replaces it",
+        "- ask_user(3, questions): questions to pick answers to; the answers come as [response 3]",
+        "- wait_for_user(3, what): you can't go on with item 3 without them; go on with the others",
+        "Work on the items in order, unless they say otherwise.",
+      );
+    } else {
+      lines.push("When a choice is the user's to make, ask with ask_user; when you can't go on without them, end with wait_for_user.");
+    }
+    lines.push("For work with several steps, keep a checklist with todo_write.");
   }
   lines.push("Be concise.");
   if (ctx.instructions) lines.push("", ctx.instructions);

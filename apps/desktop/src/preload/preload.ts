@@ -39,13 +39,17 @@ const api: Api = {
   reorder: (kind, parent, ids) => ipcRenderer.invoke("layout:reorder", kind, parent, ids),
   getAiSettings: () => ipcRenderer.invoke("ai:settings"),
   saveApiKey: (provider, key) => ipcRenderer.invoke("ai:save-key", provider, key),
-  clearApiKey: (provider) => ipcRenderer.invoke("ai:clear-key", provider),
+  providerChoices: () => ipcRenderer.invoke("providers:choices"),
+  connectProvider: (id, method, values) => ipcRenderer.invoke("providers:connect", id, method, values),
+  disconnectProvider: (id) => ipcRenderer.invoke("providers:disconnect", id),
   setModel: (modelId) => ipcRenderer.invoke("ai:set-model", modelId),
   reply: (threadId) => ipcRenderer.invoke("ai:reply", threadId),
   stopReply: (threadId) => ipcRenderer.invoke("ai:stop", threadId),
   onReplyChunk: (listener) => listen("ai:chunk", listener),
   setAutoApprove: (on) => ipcRenderer.invoke("ai:set-auto-approve", on),
   setEffort: (model, effort) => ipcRenderer.invoke("ai:set-effort", model, effort),
+  setChatMode: (mode) => ipcRenderer.invoke("ai:set-mode", mode),
+  sendSpec: (threadId, text, files) => ipcRenderer.invoke("spec:send", threadId, text, files),
   answerRequest: (id, answer) => ipcRenderer.invoke("ai:answer", id, answer),
   envVarNames: (projectId) => ipcRenderer.invoke("env:names", projectId),
   removeEnvVar: (projectId, name) => ipcRenderer.invoke("env:remove", projectId, name),
@@ -96,6 +100,8 @@ const api: Api = {
   setTheme: (theme) => ipcRenderer.invoke("theme:set", theme),
   getSearchEngine: () => ipcRenderer.invoke("search-engine:get"),
   setSearchEngine: (engine) => ipcRenderer.invoke("search-engine:set", engine),
+  getWorktreesFolder: () => ipcRenderer.invoke("worktrees-folder:get"),
+  setWorktreesFolder: (path) => ipcRenderer.invoke("worktrees-folder:set", path),
 };
 
 contextBridge.exposeInMainWorld("api", api);

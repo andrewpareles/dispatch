@@ -18,6 +18,7 @@ const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "demo-repo");
 const REPO = path.join(WORK, "demo"); // its worktree "work"
 const OTHER = path.join(WORK, "other-repo");
+const EMPTY = path.join(WORK, "sketches"); // a repository with no commits yet
 const HOME = path.join(WORK, "home"); // no other agents' chats
 const OUT = path.join(TMP, "shots");
 const TOUCHED = path.join(WORK, "should-not-exist");
@@ -31,7 +32,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 fs.rmSync(WORK, { recursive: true, force: true });
-for (const dir of [DATA, BIN, MAIN, OTHER, HOME, OUT]) fs.mkdirSync(dir, { recursive: true });
+for (const dir of [DATA, BIN, MAIN, OTHER, EMPTY, HOME, OUT]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 for (const dir of [MAIN, OTHER]) {
@@ -39,6 +40,8 @@ for (const dir of [MAIN, OTHER]) {
   for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"]]) execFileSync("git", args, { cwd: dir, env });
 }
 execFileSync("git", ["worktree", "add", "-q", "-b", "work", REPO], { cwd: MAIN, env });
+execFileSync("git", ["init", "-qb", "main"], { cwd: EMPTY, env });
+fs.writeFileSync(path.join(EMPTY, "notes.txt"), "a cat, in pencil\n");
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }]));
 const readJson = (...parts) => JSON.parse(fs.readFileSync(path.join(DATA, ...parts), "utf8"));
 const threads = () =>
@@ -57,7 +60,8 @@ const threads = () =>
     ),
     timeout: 30000,
   });
-  app.process().stderr.on("data", (d) => /error/i.test(String(d)) && process.stdout.write(`  [main:err] ${d}`));
+  const mainErrors = [];
+  app.process().stderr.on("data", (d) => /error/i.test(String(d)) && (mainErrors.push(String(d)), process.stdout.write(`  [main:err] ${d}`)));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1200, 800));
   const page = await app.firstWindow();
   const logs = [];
@@ -81,8 +85,11 @@ const threads = () =>
     }, dir);
   const heading = (name) => page.locator(".tree .row.depth-0", { has: page.locator(`.label:text-is("${name}")`) });
   const headings = () => page.locator(".tree .row.depth-0 .label").allTextContents();
+  /** The chats' rows (each its title, * if it's the one shown) in the group the chat shown is in. */
   const tabs = () =>
-    page.evaluate(() => [...document.querySelectorAll(".chat-tab")].map((t) => `${t.querySelector(".label")?.textContent}${t.classList.contains("selected") ? " *" : ""}`));
+    page.evaluate(() =>
+      [...(document.querySelector(".tree .row.selected")?.closest(".group")?.querySelectorAll(".row[data-title]") ?? [])].map((r) => `${r.dataset.title}${r.classList.contains("selected") ? " *" : ""}`),
+    );
   const settings = page.locator(".modal.settings");
   const closeSettings = async () => {
     await page.keyboard.press("Escape");
@@ -97,21 +104,23 @@ const threads = () =>
     await page.press(".composer textarea", "Enter");
     // Chats are named after the message's first line, cut at 80 characters.
     const title = text.split("\n")[0].trim().slice(0, 80);
-    await page.waitForFunction((t) => document.querySelector(".chat-tab.selected .label")?.textContent === t, title, { timeout: 15000 });
+    await page.waitForFunction((t) => document.querySelector(".tree .row.selected")?.dataset.title === t, title, { timeout: 15000 });
     await page.waitForFunction((e) => [...document.querySelectorAll(".messages-inner > .reply")].at(-1)?.textContent.includes(e), expect, { timeout: 20000 });
     await page.waitForSelector('.composer button[aria-label="Send"]', { timeout: 15000 });
   };
 
-  // ---- New project, above New chat
-  const top = await page.locator(".sidebar-top .row").evaluateAll((rows) =>
-    rows.map((r) => ({ label: r.querySelector(".label").textContent, icon: r.querySelector("svg").getAttribute("class") })),
-  );
-  check(
-    same(top.map((t) => t.label), ["New project", "New chat"]) && top[0].icon.includes("lucide-package-plus"),
-    "New project sits above New chat, with a project icon",
-    top,
-  );
-  await page.locator(".sidebar-top .row", { hasText: "New project" }).click();
+  // ---- New project, in New chat's ⋯
+  /** New chat's ⋯, opened: its entries. */
+  const newChatMenu = async () => {
+    const row = page.locator(".sidebar-top .row", { hasText: "New chat" });
+    await row.hover();
+    await row.locator('button[aria-label="More"]').click();
+    return page.locator(".menu .menu-item .label").allInnerTexts();
+  };
+  const top = await page.locator(".sidebar-top .row .label").allInnerTexts();
+  const entries = await newChatMenu();
+  check(same(top, ["New chat"]) && same(entries, ["New project"]), "New project is in New chat's ⋯, not a row of its own", { top, entries });
+  await page.getByRole("menuitem", { name: /New project/ }).click();
   const nameInput = page.locator(".tree .row-input");
   await nameInput.waitFor();
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
@@ -123,7 +132,8 @@ const threads = () =>
   await page.keyboard.press("Escape");
   await nameInput.waitFor({ state: "detached" });
   check(same(await headings(), ["demo"]) && readJson("projects.json").length === 1, "Escape: no project");
-  await page.locator(".sidebar-top .row", { hasText: "New project" }).click();
+  await newChatMenu();
+  await page.getByRole("menuitem", { name: /New project/ }).click();
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
   await page.keyboard.type("Research");
   await shot("naming");
@@ -229,13 +239,13 @@ const threads = () =>
     "it can't run commands: its model has no shell, and is told so",
     { touched: fs.existsSync(TOUCHED), toolReply },
   );
-  await page.locator(".chat-tabs button[aria-label='New chat']").click();
+  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
   await page.waitForFunction(() => document.querySelector(".new-chat"));
-  check(((await projectPicker.textContent()) ?? "").includes("Don’t work in a project"), "+ starts another chat in no project");
+  check(((await projectPicker.textContent()) ?? "").includes("Don’t work in a project"), "New chat starts another chat in no project");
   await send("hello plain");
   check((await page.locator(".messages .run-button").count()) === 0, "a command in its reply gets no ▶: no terminal to run it in");
-  check(same(await headings(), ["demo", "Research", "Chats"]) && (await heading("Chats").evaluate((el) => el.classList.contains("selected"))), "chats in no project are under Chats, below the projects", await headings());
-  check(same(await tabs(), [toolMessage.slice(0, 80), "hello plain *"]), "as tabs, like a worktree's", await tabs());
+  check(same(await headings(), ["demo", "Research", "Chats"]), "chats in no project are under Chats, below the projects", await headings());
+  check(same(await tabs(), [toolMessage.slice(0, 80), "hello plain *"]), "each a row under it, the one shown selected", await tabs());
 
   // ---- a chat in a project with no folder
   await heading("Research").locator(".row-main").click();
@@ -250,7 +260,7 @@ const threads = () =>
   await page.waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "work");
   check(same(await toggles(), ["Side panel"]), "a worktree has the side panel's (its terminal being a tab in it)", await toggles());
   await heading("Research").locator(".row-main").click();
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "plan the launch");
+  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "plan the launch");
   check(same(await tabs(), ["plan the launch *"]), "back on the project: its chat", await tabs());
 
   // ---- giving it a folder later: its chats from before stay, under No folder
@@ -269,15 +279,15 @@ const threads = () =>
   await page.locator(".row.depth-1", { has: page.locator('.label:text-is("No folder")') }).waitFor();
   check((await heading("Launch").locator(".caret").count()) === 1, "now it expands, to its folder's worktrees");
   check(
-    await page.locator(".row.depth-1.selected", { has: page.locator('.label:text-is("No folder")') }).count() === 1 &&
-      same(await tabs(), ["plan the launch *"]),
-    "and its chat from before has a row of its own, No folder, still open",
+    (await page.locator(".row.depth-1", { has: page.locator('.label:text-is("No folder")') }).count()) === 1 &&
+      (await page.locator('.row.depth-2.selected[data-title="plan the launch"]').count()) === 1,
+    "and its chat from before is under a row of its own, No folder, still open",
     await tabs(),
   );
   await page.locator(".row.depth-1", { has: page.locator('.label:text-is("work")') }).click();
   await page.waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "work");
   await page.locator(".row.depth-1", { has: page.locator('.label:text-is("No folder")') }).click();
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "plan the launch");
+  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "plan the launch");
   check(true, "clicking No folder shows it again");
   await heading("Launch").hover();
   await heading("Launch").getByRole("button", { name: "Project settings" }).click();
@@ -304,6 +314,81 @@ const threads = () =>
   await alert.getByRole("button", { name: "Remove" }).click();
   await heading("Launch").waitFor({ state: "detached", timeout: 5000 });
   check(same(await headings(), ["demo", "Chats"]) && fs.existsSync(path.join(DATA, "threads", `${planned.id}.json`)), "Remove takes it out of the app; its chat is still on disk", await headings());
+
+  // ---- a folder with no commits yet: nothing to branch a worktree from, so its chats work in the folder itself
+  const erred = mainErrors.length;
+  const worktreesOf = (dir) => execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: dir, env }).toString().split("\n").filter((l) => l.startsWith("worktree ")).length;
+  await newChatMenu();
+  await page.getByRole("menuitem", { name: /New project/ }).click();
+  await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
+  await page.keyboard.type("Sketches");
+  await page.keyboard.press("Enter");
+  await settings.waitFor({ timeout: 5000 });
+  await pickFolder(EMPTY);
+  await page.getByRole("button", { name: "Add folder…" }).click();
+  await page.locator(".project-folder-setting").waitFor();
+  await closeSettings();
+  const newWorktree = async () => {
+    await heading("Sketches").hover();
+    await heading("Sketches").getByRole("button", { name: "New worktree" }).click();
+    await page.waitForFunction(() => document.querySelector(".new-chat"));
+  };
+  await newWorktree();
+  const view = '/tool str_replace_based_edit_tool {"command": "view", "path": "notes.txt"}';
+  await send(view, "Tool result");
+  const sketch = threads().find((t) => t.title === view);
+  check(
+    sketch?.worktreePath === EMPTY && sketch.worktreeLabel === "main" && worktreesOf(EMPTY) === 1,
+    "New worktree in a folder with no commits: the chat works in the folder itself, with no worktree made",
+    sketch && { worktreePath: sketch.worktreePath, label: sketch.worktreeLabel, worktrees: worktreesOf(EMPTY) },
+  );
+  const readReply = await page.locator(".messages-inner > .reply").last().textContent();
+  check(readReply.includes("a cat, in pencil"), "and its agent reads the folder's files", readReply);
+  const folderRow = page.locator(".row.depth-1", { has: page.locator('.label:text-is("main")') });
+  check(
+    (await folderRow.count()) === 1 && (await folderRow.evaluate((el, title) => el.classList.contains("selected") && el.dataset.title === title, view)),
+    "its row is the folder's, named for its branch, and shows the chat",
+    await tabs(),
+  );
+  await folderRow.click({ button: "right" });
+  const folderMenu = await page.getByRole("menuitem").allInnerTexts();
+  await page.keyboard.press("Escape");
+  check(
+    folderMenu.some((t) => t.startsWith("Archive")) && !folderMenu.some((t) => /^(Rename|Delete)/.test(t)),
+    "its menu can't rename the folder's branch or delete the folder",
+    folderMenu,
+  );
+  const sidePanel = page.locator('.panel-toggles button[aria-label="Side panel"]');
+  if ((await sidePanel.getAttribute("aria-pressed")) !== "true") await sidePanel.click();
+  const changesTab = page.locator(".side-tabs .side-tab", { hasText: "Changes" });
+  if ((await changesTab.count()) === 0) {
+    await page.click('.side-tabs button[aria-label="New tab"]');
+    await page.click('.side-new-option:has-text("Changes")');
+  } else await changesTab.locator(".side-tab-main").click();
+  const listed = await page.locator(".side-body", { hasText: "notes.txt" }).waitFor({ timeout: 10000 }).then(() => true, () => false);
+  check(listed, "its Changes: the files not committed yet", await page.evaluate(() => ({ tabs: [...document.querySelectorAll(".side-tabs .side-tab .label")].map((e) => e.textContent), body: document.querySelector(".side-body")?.innerText.slice(0, 600) })));
+  await shot("no-commits");
+
+  // Once it has a commit, a new chat gets a worktree of its own again, and the folder's row stays with its chat.
+  execFileSync("git", ["add", "."], { cwd: EMPTY, env });
+  execFileSync("git", ["commit", "-qm", "first"], { cwd: EMPTY, env });
+  await newWorktree();
+  await send("ink it");
+  const inked = threads().find((t) => t.title === "ink it");
+  check(
+    !!inked?.worktreePath && inked.worktreePath !== EMPTY && worktreesOf(EMPTY) === 2 && (await folderRow.count()) === 1,
+    "once it has a commit, New worktree makes a worktree again; the folder's row stays",
+    inked && { worktreePath: inked.worktreePath, worktrees: worktreesOf(EMPTY), folderRows: await folderRow.count() },
+  );
+  check(mainErrors.length === erred, "and nothing failed in the app", mainErrors.slice(erred));
+
+  // ---- its folder gone: New chat says so
+  fs.rmSync(EMPTY, { recursive: true, force: true });
+  await newWorktree();
+  await page.fill(".composer textarea", "still there?");
+  await page.press(".composer textarea", "Enter");
+  const gone = await page.locator(".new-chat .error").textContent({ timeout: 10000 }).catch(() => null);
+  check(gone === `${EMPTY} isn’t there any more.`, "New chat in a project whose folder is gone says so", gone);
 
   check(logs.length === 0, "no errors or warnings in the console", logs);
   await app.close();

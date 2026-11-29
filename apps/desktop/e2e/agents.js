@@ -303,17 +303,17 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
   await page.waitForSelector(".sidebar");
   await page.emulateMedia({ colorScheme: null });
-  // The column beside the chat starts open; these checks are about the chat's tabs at full width.
+  // The column beside the chat starts open; these checks are about the chat at full width.
   await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor({ state: "detached" });
 
-  /** The tabs over the chat, in order: "agent: title", or just the title for the app's own; the shown one starred. */
+  /** The shown worktree's chats' rows, in order: "agent: title", or just the title for the app's own; the shown one starred. */
   const tabs = () =>
     page.evaluate(() =>
-      [...document.querySelectorAll(".chat-tab")].map((tab) => {
-        const key = tab.dataset.tab ?? "";
+      [...(document.querySelector(".tree .row.selected")?.closest(".group")?.querySelectorAll(".row[data-chat]") ?? [])].map((row) => {
+        const key = row.dataset.chat ?? "";
         const agent = key.includes(":") ? `${key.split(":")[0]}: ` : "";
-        return `${agent}${tab.querySelector(".label")?.textContent ?? tab.querySelector("input")?.value}${tab.classList.contains("selected") ? " *" : ""}`;
+        return `${agent}${row.dataset.title}${row.classList.contains("selected") ? " *" : ""}`;
       }),
     );
   /** The worktree's chat history, in order. */
@@ -328,7 +328,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     return items;
   };
   const worktree = (label) => page.locator(".row.depth-1 .row-main", { has: page.locator(`.label:text-is("${label}")`) });
-  const tab = (title) => page.locator(".chat-tab", { has: page.locator(`.label:text-is("${title}")`) });
+  const tab = (title) => page.locator(`.tree .row[data-title="${title}"]`);
   const shot = async (name, clip) => {
     if (!PREFIX) return;
     await sleep(300);
@@ -336,33 +336,29 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
   };
 
-  // ---- each worktree's chats are tabs: the app's own and other agents' newest few, in the order they started
+  // ---- other agents' chats aren't rows: a worktree's row is its own chat; theirs are in its history
   check(
-    JSON.stringify(await page.locator(".sidebar .row.depth-1 .label").allTextContents()) === JSON.stringify(["feature", "long", "work"]) &&
-      (await page.locator(".sidebar .row").allTextContents()).every((text) => !/App chat|Fix login bug|Show/.test(text)),
-    "the sidebar lists the worktrees, not the repository's own checkout, nor chats",
-    await page.locator(".sidebar .row").allTextContents(),
+    JSON.stringify(await page.locator(".sidebar .row.depth-1 .label").allTextContents()) === JSON.stringify(["feature", "long", "work"]),
+    "the sidebar lists the worktrees, not the repository's own checkout",
+    await page.locator(".sidebar .row.depth-1 .label").allTextContents(),
   );
   await worktree("work").click();
-  await page.locator('.chat-tab[data-tab^="claude:"]').first().waitFor({ timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "App chat");
   check(
-    JSON.stringify(await tabs()) ===
-      JSON.stringify([
-        "App chat",
-        "claude: Fix login bug *",
-        "claude: Explain the parser",
-        "claude: Refactor the API",
-        "codex: write tests for utils",
-        "codex: Speed up the build",
-      ]),
-    "a worktree’s tabs: its own chat, then other agents’ five newest, in the order they started; it opens on its newest",
+    JSON.stringify(await tabs()) === JSON.stringify(["App chat *"]) && (await page.locator('.tree .row[data-chat*=":"]').count()) === 0,
+    "other agents' chats have no rows: the worktree's row is its own chat",
     await tabs(),
   );
-  check((await page.locator(".row.depth-1.selected .label").textContent()) === "work", "the worktree whose tabs show is selected in the sidebar");
+  check((await page.locator(".row.depth-1.selected .label").textContent()) === "work", "the worktree's row is the one selected");
   const mainHistory = await history();
   check(
     JSON.stringify(mainHistory) ===
       JSON.stringify([
+        "claude: Fix login bug",
+        "codex: Speed up the build",
+        "claude: Explain the parser",
+        "codex: write tests for utils",
+        "claude: Refactor the API",
         "codex: Fix types",
         "cursor: Cursor fixes the parser",
         "cursor: Old-format Cursor chat",
@@ -371,7 +367,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
         "copilot: Run the tests",
         "opencode: OpenCode older messages",
       ]),
-    "the rest are in its chat history, every agent’s, newest first",
+    "they're in its chat history, every agent's, newest first",
     mainHistory,
   );
   const everything = await page.evaluate(() => window.api.getAgentThreads("p-demo"));
@@ -389,53 +385,78 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     "not other folders’ chats, older Codex databases, archived, draft or subagent chats, or ones with nothing sent",
     found,
   );
-  const fitting = await page.evaluate(() => {
-    const list = document.querySelector(".chat-tab-list");
-    return { fade: list.dataset.fade, mask: getComputedStyle(list).maskImage };
-  });
-  check(fitting.fade === "" && fitting.mask === "none", "tabs that fit don't fade at either edge", fitting);
-  await shot("light-tabs", { x: 0, y: 0, width: 1300, height: 260 });
+  await shot("light-rows", { x: 0, y: 0, width: 1300, height: 420 });
   await page.evaluate(() => window.api.setTheme("dark"));
-  await shot("dark-tabs", { x: 0, y: 0, width: 1300, height: 260 });
+  await shot("dark-rows", { x: 0, y: 0, width: 1300, height: 420 });
   await page.evaluate(() => window.api.setTheme("light"));
 
+  // ---- a new chat there suggests going on with the newest of them, each with its logo; one picked is attached
+  const suggested = () => page.locator(".new-chat-agents .new-chat-agent .label").allTextContents();
   await worktree("feature").click();
-  await page.waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "feature");
-  await until(async () => (await tabs()).length === 4);
+  await page.locator(".new-chat").waitFor({ timeout: 5000 });
+  await until(async () => (await suggested()).length === 4);
   check(
-    JSON.stringify(await tabs()) ===
-      JSON.stringify(["opencode: untitled but asked", "claude: Add the feature flag *", "codex: Feature work in Codex", "cursor: Cursor in feature"]),
-    "clicking another worktree shows its tabs, on its newest chat; an untitled OpenCode session is named by its first message",
-    await tabs(),
+    JSON.stringify(await suggested()) === JSON.stringify(["Add the feature flag", "Feature work in Codex", "untitled but asked", "Cursor in feature"]) &&
+      (await page.locator(".row.depth-1.selected .label").textContent()) === "feature" &&
+      ((await page.textContent('.new-chat button[aria-label="Worktree"]')) ?? "").includes("feature"),
+    "a worktree with no chat of the app's: its row starts one there, which suggests going on with its other agents' chats, newest first; an untitled OpenCode session is named by its first message",
+    await suggested(),
   );
-  check((await page.locator('button[aria-label="Past chats"]').count()) === 0, "no Past chats button while every chat is a tab");
   const logos = { claude: "Claude", codex: "Codex", opencode: "opencode", cursor: "Cursor", copilot: "GithubCopilot" };
-  const tabLogos = await page.evaluate(() =>
-    [...document.querySelectorAll('.chat-tab[data-tab*=":"]')].map((t) => {
-      const icon = t.querySelector(".agent-icon svg");
+  const agentOf = { "Add the feature flag": "claude", "Feature work in Codex": "codex", "Cursor in feature": "cursor", "untitled but asked": "opencode" };
+  const suggestionLogos = await page.evaluate(() =>
+    [...document.querySelectorAll(".new-chat-agent")].map((b) => {
+      const icon = b.querySelector(".agent-icon svg");
       return {
-        agent: t.dataset.tab.split(":")[0],
+        title: b.querySelector(".label").textContent,
         logo: icon?.querySelector("title")?.textContent,
         fill: icon && getComputedStyle(icon.querySelector("path")).fill,
-        text: getComputedStyle(t).color,
+        color: icon && getComputedStyle(icon).color,
       };
     }),
   );
+  check(suggestionLogos.length === 4 && suggestionLogos.every((t) => t.logo === logos[agentOf[t.title]]), "each has its agent's logo", suggestionLogos);
+  check((await page.locator(".new-chat-agents-head").innerText()) === "Or, continue these in Void", "under the header: Or, continue these in Void", await page.locator(".new-chat-agents-head").innerText());
   check(
-    tabLogos.length === 4 && tabLogos.every((t) => t.logo === logos[t.agent]),
-    "each other agent’s tab has its logo",
-    tabLogos,
+    suggestionLogos.every((t) => (agentOf[t.title] === "claude" ? t.fill === "rgb(217, 119, 87)" : t.fill === t.color)),
+    "Claude’s in its orange, the others in the color of the text around them",
+    suggestionLogos,
   );
+  await shot("light-suggestions", undefined);
+  // Its input box ends halfway down the page, whatever's attached or listed under it; the list's as tall as five of them.
+  const placed = () =>
+    page.evaluate(() => {
+      const shown = document.querySelector(".new-chat").getBoundingClientRect();
+      const box = document.querySelector(".new-chat .composer").getBoundingClientRect();
+      const list = document.querySelector(".new-chat-agents-list").getBoundingClientRect();
+      return { bottom: Math.round(box.bottom - shown.top), half: Math.round(shown.height / 2), top: Math.round(box.top), listTop: Math.round(list.top), listHeight: Math.round(list.height) };
+    });
+  const unattached = await placed();
+  check(Math.abs(unattached.bottom - unattached.half) <= 1 && unattached.listHeight === 158, "the new chat's input box ends halfway down the page; the list under it is as tall as five, with four in it", unattached);
+  await page.locator(".new-chat-agent", { hasText: "Add the feature flag" }).click();
+  await page.locator(".composer .file-chip").waitFor({ timeout: 10000 });
+  const attached = await placed();
+  check(attached.bottom === unattached.bottom && attached.listTop === unattached.listTop && attached.top < unattached.top, "attached, the box grows up: its bottom and the list under it stay where they were", { unattached, attached });
+  await page.locator(".new-chat-agent", { hasText: "Add the feature flag" }).click();
+  await sleep(300);
   check(
-    tabLogos.every((t) => (t.agent === "claude" ? t.fill === "rgb(217, 119, 87)" : t.fill === t.text)),
-    "Claude’s in its orange, the others in the tab’s text color",
-    tabLogos,
+    JSON.stringify(await page.locator(".composer .file-chip-name").allTextContents()) === JSON.stringify(["Add the feature flag.md"]),
+    "picking one attaches it to the new chat, once",
+    await page.locator(".composer .file-chip-name").allTextContents(),
   );
+  await page.locator('.composer .file-chip button[aria-label="Remove"]').click();
 
-  // ---- back on the first worktree: its newest chat, a Claude Code one
+  // ---- back on the first worktree: a Claude Code chat opens from its history, to read
+  /** Opens another agent's chat from the shown place's history (and waits for its replies, unless `bare`). */
+  const openFromHistory = async (title, bare = false) => {
+    await page.click('button[aria-label="Past chats"]');
+    await page.locator(".chat-history .menu-item", { hasText: title }).click();
+    await page.locator(`.thread[data-title="${title}"]`).waitFor({ timeout: 10000 });
+    if (!bare) await page.locator(".reply").first().waitFor({ timeout: 10000 });
+  };
   await worktree("work").click();
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Fix login bug");
-  await page.locator(".reply").first().waitFor({ timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "App chat");
+  await openFromHistory("Fix login bug");
   const claudeView = await page.evaluate(() => ({
     users: [...document.querySelectorAll(".message")].map((m) => m.textContent),
     replies: [...document.querySelectorAll(".reply")].map((r) => r.textContent),
@@ -443,16 +464,26 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     bold: document.querySelector(".reply strong")?.textContent,
     composer: document.querySelectorAll(".composer").length,
   }));
-  check((await tabs()).includes("claude: Fix login bug *"), "a worktree opens on its newest chat", await tabs());
+  check((await page.locator(".row.depth-1.selected .label").textContent()) === "work" && (await page.locator('.tree .row[data-chat*=":"]').count()) === 0, "with no row of its own: its worktree's is the one selected");
   check(JSON.stringify(claudeView.users) === JSON.stringify(["Fix the login bug"]), "what the user typed (not subagents’ prompts)", claudeView.users);
   check(
-    JSON.stringify(claudeView.tools) === JSON.stringify(["Run npm test"]) && claudeView.replies.length === 1 && claudeView.replies[0].includes("I'll look.") && claudeView.bold === "Fixed",
+    JSON.stringify(claudeView.tools) === JSON.stringify(["Ran npm"]) && claudeView.replies.length === 1 && claudeView.replies[0].includes("I'll look.") && claudeView.bold === "Fixed",
     "the reply: its text as Markdown and its tool calls, in one block",
     claudeView,
   );
   check(claudeView.composer === 0, "only to read: no reply box");
-  await page.locator(".tool-call-head").first().click();
-  check((await page.locator(".tool-call-body").first().textContent()).includes("3 passing"), "a tool call opens to its result");
+  // A call's output isn't shown as raw text: right-clicking it copies it.
+  await page.evaluate(() => {
+    window.copied = [];
+    navigator.clipboard.writeText = async (text) => void window.copied.push(text);
+  });
+  const copyOutput = async () => {
+    await page.locator(".tool-call-head").first().click({ button: "right" });
+    await page.locator(".menu .menu-item", { hasText: "Copy output" }).click();
+    return (await page.evaluate(() => window.copied)).at(-1) ?? "";
+  };
+  const claudeOutput = await copyOutput();
+  check(claudeOutput.includes("3 passing") && (await page.locator(".tool-call-body").count()) === 0, "a tool call's result is copied with a right-click, not shown as raw text", claudeOutput);
   await shot("light-claude-chat", undefined);
 
   // ---- it follows the session as it goes on
@@ -466,9 +497,8 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   await page.evaluate(() => (document.querySelector(".reply").dataset.mark = "kept"));
   const followed = await until(() => page.evaluate(() => document.querySelector(".messages").textContent.includes("Added one.")), 20000);
   check(followed, "new messages show up while it’s open");
-  const renamed = await until(async () => (await tabs()).includes("claude: Fix login bug and test it *"), 15000);
-  check(renamed, "and a new name on its tab", await tabs());
-  check((await tabs()).indexOf("claude: Fix login bug and test it *") === 1, "which stays where it was, though it’s now the newest", await tabs());
+  const renamed = await until(async () => (await page.evaluate(() => window.api.getAgentThreads("p-demo"))).some((t) => t.title === "Fix login bug and test it"), 15000);
+  check(renamed, "and its new name");
   check(
     (await page.evaluate(() => document.querySelector(".reply").dataset.mark)) === "kept" && (await page.locator(".message").count()) === 2,
     "only what was added is drawn: the earlier reply stays as it was",
@@ -494,11 +524,10 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     "Codex’s chats stay found while its database is locked for a moment",
     { blocked, titles: whileLocked.map((t) => t.title) },
   );
-  await tab("Speed up the build").locator(".chat-tab-main").click();
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Speed up the build");
+  await openFromHistory("Speed up the build");
   await page.locator(".tool-group").first().waitFor({ timeout: 10000 });
   const group = await page.locator(".tool-group-title").textContent();
-  check(group === "Ran a command, edited a file", "its two calls in a row: one closed line saying what they did", group);
+  check(group === "Ran tools", "its two calls in a row: one closed line, Ran tools", group);
   await shot("light-codex-closed", undefined);
   await page.locator(".tool-group-head").click();
   const codexView = await page.evaluate(() => ({
@@ -508,22 +537,22 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   }));
   check(JSON.stringify(codexView.users) === JSON.stringify(["make the build faster"]), "a Codex chat: what the user typed, not the folder and AGENTS.md Codex adds", codexView.users);
   check(
-    JSON.stringify(codexView.tools) === JSON.stringify(["Run npm run build", "Edit vite.config.ts"]) && codexView.text.includes("Looking at the config.") && codexView.text.includes("Done: 2s now."),
+    JSON.stringify(codexView.tools) === JSON.stringify(["Ran npm", "Edited vite.config.ts"]) && codexView.text.includes("Looking at the config.") && codexView.text.includes("Done: 2s now."),
     "its replies and tool calls",
     codexView,
   );
-  await page.locator(".tool-call-head").first().click();
-  check((await page.locator(".tool-call-body").first().textContent()).includes("built in 2s"), "with the command’s output");
+  const codexOutput = await copyOutput();
+  check(codexOutput.includes("built in 2s"), "with the command’s output", codexOutput);
   lock.exec("ROLLBACK");
   lock.close();
   await shot("light-codex-chat", undefined);
 
-  // ---- the other agents' chats, from the history: each becomes a tab
+  // ---- the other agents' chats, from the history: each gets a row
   /** Opens an agent chat from the history; what it says, with its runs of tool calls opened. */
   const readChat = async (title) => {
     await page.click('button[aria-label="Past chats"]');
     await page.locator(".chat-history .menu-item", { hasText: title }).click();
-    await page.waitForFunction((t) => document.querySelector(".chat-tab.selected .label")?.textContent === t, title);
+    await page.locator(`.thread[data-title="${title}"]`).waitFor({ timeout: 10000 });
     await page.locator(".reply").first().waitFor({ timeout: 10000 });
     const groups = await page.locator(".tool-group-title").allTextContents();
     for (const head of await page.locator(".tool-group-head").all()) await head.click();
@@ -541,7 +570,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   let chat = await readChat("Cursor fixes the parser");
   check(
-    same(chat.users, ["fix the parser"]) && same(chat.groups, ["Read a file, ran a command"]) && same(chat.tools, ["Read src/parser.ts", "Run npm test"]) && same(chat.text, ["Fixed the parser."]),
+    same(chat.users, ["fix the parser"]) && same(chat.groups, ["Ran tools"]) && same(chat.tools, ["Read parser.ts", "Ran npm"]) && same(chat.text, ["Fixed the parser."]),
     "Cursor: what the user asked, the reply, its tool calls as one line",
     chat,
   );
@@ -551,8 +580,8 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   chat = await readChat("Run the tests");
   check(
     same(chat.users, ["run the tests"]) &&
-      same(chat.groups, ["Ran a command, used a tool"]) &&
-      same(chat.tools, ["In the terminal: npm test", "Read app.ts, lines 1 to 20"]) &&
+      same(chat.groups, ["Ran tools"]) &&
+      same(chat.tools, ["Ran npm in the terminal", "Read app.ts, lines 1 to 20"]) &&
       same(chat.text, ["All tests pass."]),
     "Copilot: a chat put back together from its changes, tools VS Code names in its own words",
     chat,
@@ -562,7 +591,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   chat = await readChat("OpenCode tidies the README");
   check(
     same(chat.users, ["tidy the readme"]) &&
-      same(chat.groups, ["Read a file, edited a file"]) &&
+      same(chat.groups, ["Ran tools"]) &&
       same(chat.tools, ["Read README.md", "Edit README.md"]) &&
       same(chat.failed, ["Edit README.md"]) &&
       same(chat.text, ["Tidying."]),
@@ -570,80 +599,9 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     chat,
   );
   chat = await readChat("OpenCode older messages");
-  check(same(chat.users, ["older question"]) && same(chat.tools, ["Run ls"]) && same(chat.text, ["Older answer."]), "and sessions whose messages are in its older layout (not what it attached)", chat);
-  check(
-    same(await tabs(), [
-      "App chat",
-      "claude: Fix login bug and test it",
-      "opencode: OpenCode tidies the README",
-      "copilot: Explain utils",
-      "copilot: Run the tests",
-      "claude: Explain the parser",
-      "cursor: Cursor fixes the parser",
-      "claude: Refactor the API",
-      "codex: write tests for utils",
-      "codex: Speed up the build",
-      "opencode: OpenCode older messages *",
-      "cursor: Old-format Cursor chat",
-    ]),
-    "chats opened from the history are tabs now, in the order they started",
-    await tabs(),
-  );
-  check(same(await history(), ["codex: Fix types"]), "and out of the history", await history());
-  await shot("light-many-tabs", { x: 0, y: 0, width: 1300, height: 260 });
-  const fades = await page.evaluate(async () => {
-    const list = document.querySelector(".chat-tab-list");
-    const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const at = async (x) => {
-      list.scrollLeft = x;
-      await frames();
-      return list.dataset.fade;
-    };
-    const end = list.scrollWidth - list.clientWidth;
-    return { overflowing: end > 0, atStart: await at(0), between: await at(end / 2), atEnd: await at(end) };
-  });
-  check(
-    fades.overflowing && fades.atStart === "end" && fades.between === "both" && fades.atEnd === "start",
-    "tabs that don't fit fade only at an edge with more tabs past it",
-    fades,
-  );
-
-  // ---- closing tabs: the ×, a middle click, or the right-click menu
-  await tab("OpenCode older messages").hover();
-  await tab("OpenCode older messages").locator(".chat-tab-close").click();
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "OpenCode tidies the README");
-  check(!(await tabs()).some((t) => t.includes("OpenCode older messages")), "× closes a tab, going back to the one shown before it", await tabs());
-  await tab("Old-format Cursor chat").click({ button: "middle" });
-  await until(async () => !(await tabs()).some((t) => t.includes("Old-format Cursor chat")));
-  check(
-    !(await tabs()).some((t) => t.includes("Old-format")) && (await tabs()).includes("opencode: OpenCode tidies the README *"),
-    "a middle click closes one too, leaving the shown one",
-    await tabs(),
-  );
-  await tab("Refactor the API").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Close" }).click();
-  await until(async () => !(await tabs()).some((t) => t.includes("Refactor the API")));
-  check(!(await tabs()).some((t) => t.includes("Refactor the API")), "and the right-click menu’s Close", await tabs());
-  check(
-    same(await history(), ["claude: Refactor the API", "codex: Fix types", "cursor: Old-format Cursor chat", "opencode: OpenCode older messages"]),
-    "closed ones go back to the history, newest first",
-    await history(),
-  );
-  const saved = (await page.evaluate(() => window.api.getState())).agentTabs;
-  check(
-    saved["opencode:ses_older"] === false && saved["cursor:cur-old"] === false && Object.entries(saved).some(([key, open]) => key.startsWith("claude:") && open === false) && saved["cursor:cur-parser"] === true,
-    "which tabs were opened and closed is saved",
-    saved,
-  );
-  await page.reload();
-  await page.locator(".chat-tab").first().waitFor();
-  await worktree("work").click();
-  await until(async () => (await tabs()).some((t) => t.includes("Cursor fixes the parser")));
-  check(
-    !(await tabs()).some((t) => /Refactor the API|Old-format|OpenCode older/.test(t)) && (await tabs()).some((t) => t.includes("Cursor fixes the parser")),
-    "and kept after the app reloads",
-    await tabs(),
-  );
+  check(same(chat.users, ["older question"]) && same(chat.tools, ["Ran ls"]) && same(chat.text, ["Older answer."]), "and sessions whose messages are in its older layout (not what it attached)", chat);
+  check((await page.locator('.tree .row[data-chat*=":"]').count()) === 0, "read from the history, they still have no rows");
+  await shot("light-many-rows", { x: 0, y: 0, width: 1300, height: 600 });
 
   {
     // OpenCode before its newer layout: sessions are listed from the older one.
@@ -673,8 +631,8 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
 
   // ---- the terminal and new chats go to the agent chat’s worktree
   await worktree("feature").click();
-  await tab("Feature work in Codex").locator(".chat-tab-main").click();
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Feature work in Codex");
+  await page.locator(".new-chat").waitFor({ timeout: 5000 });
+  await openFromHistory("Feature work in Codex", true);
   // The column's terminal tab, there: its shell is in the agent chat's worktree.
   if ((await page.locator(".side").count()) === 0) await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor();
@@ -689,10 +647,10 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     where = await page.locator(".terminal-view .xterm-rows").innerText();
   }
   check(where.includes("demo-feature"), "the terminal is the agent chat’s worktree’s", where.slice(-200));
-  await page.locator(".chat-tabs button[aria-label='New chat']").click();
+  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
   const target = await page.getByRole("combobox", { name: "Worktree" }).textContent();
   check(target.includes("feature"), "and a new chat starts in it", target);
-  check((await tabs()).at(-1) === "New chat *" && (await tabs()).length === 5, "as a tab after its chats", await tabs());
+  check((await page.locator(".row.depth-1.selected .label").textContent()) === "feature", "with its row selected");
 
   check(logs.length === 0, "no errors or warnings in the console", logs);
   await app.close();

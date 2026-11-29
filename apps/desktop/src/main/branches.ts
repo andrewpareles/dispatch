@@ -73,7 +73,7 @@ export function taskBranches({ store, repo, task, projectId, model, window, repl
 
   return {
     async start(title, prompt) {
-      const worktree = await createWorktree(repo, branchName(title), task);
+      const worktree = await createWorktree(repo, branchName(title), await store.worktreesFolder(), task);
       await serialized(async () => {
         const layout = await store.layout();
         layout.branches[worktree.path] = task;

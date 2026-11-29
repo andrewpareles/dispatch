@@ -3,12 +3,13 @@ import clsx from "clsx";
 import { ChevronRight, FileText, Folder, FolderOpen, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { Tree, type NodeApi, type NodeRendererProps } from "react-arborist";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import type { FileUIPart } from "ai";
 import type { FileContents } from "../shared/types";
 import { api, errorMessage } from "./api";
-import { refreshWorktree } from "./queries";
+import { fileQuery, refreshWorktree } from "./queries";
 import { attachmentOf, attachmentText, isAttachment } from "./attachmentFiles";
 import { useConfirm } from "./ConfirmDialog";
 import { closeFileTab, draftOf, setDraft, useDrafts } from "./fileDrafts";
@@ -165,9 +166,14 @@ function AttachmentView({ file }: { file: FileUIPart | null }) {
 function Explorer({ entries, selected, onOpen }: { entries: Entry[]; selected: string | null; onOpen(path: string): void }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  // Measured before it's first drawn, and drawn again in the frame its size changes: no frame shows
+  // the tree empty, or at the size it was.
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
-    if (box.current) observer.observe(box.current);
+    const el = box.current!;
+    const resize = (width: number, height: number) => setSize((now) => (now.width === width && now.height === height ? now : { width, height }));
+    resize(el.clientWidth, el.clientHeight);
+    const observer = new ResizeObserver(([entry]) => flushSync(() => resize(entry.contentRect.width, entry.contentRect.height)));
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
   return (
@@ -178,7 +184,8 @@ function Explorer({ entries, selected, onOpen }: { entries: Entry[]; selected: s
           width={size.width}
           height={size.height}
           rowHeight={24}
-          indent={12}
+          // A folder's files and folders with their chevrons under its icon.
+          indent={18}
           padding={4}
           openByDefault={false}
           disableDrag
@@ -254,7 +261,7 @@ function FileTabs({ tab, name, onShow, onClose }: { tab: FilesTab; name(file: st
 
 /** The file in front: as it is on disk (read again every few seconds), or with the user's edits, which ⌘S in the tab saves. */
 function OpenFile({ file, line, at, error: saveError }: { file: string; line: number | null; at: number; error: string | null }) {
-  const { data, error } = useQuery({ queryKey: ["file", file], queryFn: () => api.fileContents(file), refetchInterval: 4000, refetchOnWindowFocus: true });
+  const { data, error } = useQuery({ ...fileQuery(file), refetchInterval: 4000, refetchOnWindowFocus: true });
   const draft = useDrafts().get(file) ?? null;
   if (error) return <p className="error">{errorMessage(error)}</p>;
   if (!data) return null;

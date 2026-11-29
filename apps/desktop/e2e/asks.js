@@ -94,11 +94,14 @@ const saved = (t) => JSON.parse(threadFile(t));
     return got;
   };
   const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${label}")`) });
-  const waitingIn = (label) => worktree(label).locator(".row-extra.waiting");
-  const waitingText = async (label) => ((await waitingIn(label).count()) ? (await waitingIn(label).innerText()).replace(/\s+/g, " ").trim() : null);
+  // A worktree's row: an orange dot while a chat of it waits on the user; its tooltip says for what, a line per chat ("what · chat").
+  const waitingIn = (label) => worktree(label).locator(".row-main").first().locator(".activity.waiting");
+  const waitingText = async (label) => ((await waitingIn(label).count()) ? tooltip(waitingIn(label)) : null);
+  /** The sidebar row that opens the chat titled `title` (a worktree's row opens its first). */
+  const chatRow = (title) => page.locator(`.tree .row[data-title="${title}"]`);
   const open = async (title) => {
-    await page.locator(".main-header .chat-tab", { hasText: title }).locator(".chat-tab-main").click();
-    await page.locator(".main-header .chat-tab.selected", { hasText: title }).waitFor();
+    await chatRow(title).locator(".row-main").click();
+    await page.locator(`.tree .row.selected[data-title="${title}"]`).waitFor();
   };
   const send = async (text) => {
     await page.fill(".thread-composer textarea", text);
@@ -106,6 +109,8 @@ const saved = (t) => JSON.parse(threadFile(t));
   };
   const replyDone = (t) => until(async () => !(await page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), t.id)) && saved(t).messages.at(-1)?.role === "assistant", 15000);
   const tooltip = async (locator) => {
+    // From elsewhere: a tooltip opens as the pointer comes onto what it's for, not if it's there already.
+    await page.mouse.move(700, 800);
     await locator.hover();
     const text = await until(async () => (await page.locator(".tooltip").count()) > 0 && (await page.locator(".tooltip").first().innerText()));
     await page.mouse.move(700, 800);
@@ -113,7 +118,7 @@ const saved = (t) => JSON.parse(threadFile(t));
     return text;
   };
 
-  await worktree("feature").locator(".row-main").click();
+  await worktree("feature").locator(".row-main").first().click();
   await open("Plan the API");
 
   // ---- ask_user: each question with its options, and a box for an answer of one's own
@@ -153,10 +158,11 @@ const saved = (t) => JSON.parse(threadFile(t));
   );
   const submit = page.locator('.questions button:has-text("Submit")');
   check(await submit.isDisabled(), "Submit waits until every question has an answer");
-  await until(async () => (await waitingText("feature")) === "Answer questions");
-  check((await waitingText("feature")) === "Answer questions", "the worktree's line says its chat waits for answers", await waitingText("feature"));
-  check((await waitingIn("feature").evaluate((el) => getComputedStyle(el).color)) === "rgb(234, 122, 12)", "in orange");
-  check((await tooltip(waitingIn("feature"))) === "Answer questions · Plan the API", "its tooltip says which chat", await tooltip(waitingIn("feature")));
+  await waitingIn("feature").waitFor({ timeout: 5000 }).catch(() => {});
+  check((await waitingIn("feature").getAttribute("aria-label").catch(() => null)) === "1 chat waiting for you", "the worktree's row has a dot: a chat of it waits on the user", await waitingIn("feature").count());
+  check((await waitingIn("feature").evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(234, 122, 12)", "an orange one");
+  check((await worktree("feature").locator(".row-main").first().innerText()).trim() === "feature", "the row stays one line: no words for it under the name", await worktree("feature").locator(".row-main").first().innerText());
+  check((await waitingText("feature")) === "Answer questions · Plan the API", "its tooltip says for what, and which chat", await waitingText("feature"));
   await shot("light-questions");
 
   const db = page.locator(".question", { hasText: "Which database" });
@@ -189,7 +195,7 @@ const saved = (t) => JSON.parse(threadFile(t));
   // Skipping tells the agent.
   await send(`/tool ask_user ${JSON.stringify({ questions: [questions.questions[0]] })}`);
   await page.locator(".questions").waitFor();
-  check((await until(() => waitingText("feature"))) === "Answer a question", "one question: Answer a question", await waitingText("feature"));
+  check((await until(() => waitingText("feature"))) === "Answer a question · Plan the API", "one question: Answer a question", await waitingText("feature"));
   await page.click('.questions button:has-text("Skip")');
   await replyDone(A);
   check(saved(A).messages.at(-1).text.includes("The user skipped these questions."), "Skip tells the agent they were skipped", saved(A).messages.at(-1).text);
@@ -200,7 +206,7 @@ const saved = (t) => JSON.parse(threadFile(t));
   check((await page.locator(".secret-reason").innerText()) === "The tests call the demo API with it.", "the agent's reason shows");
   check((await page.locator(".secret-input").getAttribute("type")) === "password" && (await page.locator(".secret-input").getAttribute("placeholder")) === "DEMO_TOKEN", "in a hidden field named for the variable");
   check((await page.locator(".tool-call.asking .tool-call-title").innerText()) === "Asked for DEMO_TOKEN", "the call says what it asked for");
-  check((await until(() => waitingText("feature"))) === "Enter DEMO_TOKEN", "the worktree's line says it waits for DEMO_TOKEN", await waitingText("feature"));
+  check((await until(() => waitingText("feature"))) === "Enter DEMO_TOKEN · Plan the API", "the worktree's dot says it waits for DEMO_TOKEN", await waitingText("feature"));
   check(await page.locator('.secret button:has-text("Save")').isDisabled(), "Save waits for a value");
   await shot("light-secret");
   await page.fill(".secret-input", SECRET);
@@ -213,7 +219,7 @@ const saved = (t) => JSON.parse(threadFile(t));
 
   await send('/tool bash {"command":"echo token=$DEMO_TOKEN"}');
   await page.locator(".approval").waitFor({ timeout: 8000 });
-  check((await until(() => waitingText("feature"))) === "Allow a command", "a command waiting to be allowed shows too", await waitingText("feature"));
+  check((await until(() => waitingText("feature"))) === "Allow a command · Plan the API", "a command waiting to be allowed shows too", await waitingText("feature"));
   await page.click('.approval button:has-text("Allow")');
   await replyDone(A);
   const ran = saved(A).messages.at(-1).text;
@@ -240,35 +246,42 @@ const saved = (t) => JSON.parse(threadFile(t));
   const last = saved(A).messages.at(-1);
   check(last.parts.some((p) => p.type === "tool-wait_for_user") && !last.parts.some((p) => p.type === "text"), "the reply ends with it: nothing comes after", last.parts.map((p) => p.type));
   check((await page.locator(".tool-call-title", { hasText: "Waiting for you: Review the plan" }).count()) === 1, "the chat shows what it waits for");
-  check((await until(() => waitingText("feature"))) === "Review the plan", "and so does the worktree's line", await waitingText("feature"));
+  check((await until(() => waitingText("feature"))) === "Review the plan · Plan the API", "and so does the worktree's dot", await waitingText("feature"));
 
   await open("Fix the tests");
   await send('/tool wait_for_user {"awaiting":"Pick a test runner"}');
   await replyDone(B);
-  check((await until(async () => (await waitingText("feature"))?.includes("2") && waitingText("feature"))) === "Review the plan · 2", "with two waiting, the first's words and how many", await waitingText("feature"));
-  check((await tooltip(waitingIn("feature"))) === "Review the plan · Plan the API\nPick a test runner · Fix the tests", "the tooltip lists each, with its chat", await tooltip(waitingIn("feature")));
+  await until(async () => (await waitingIn("feature").getAttribute("aria-label", { timeout: 500 }).catch(() => null)) === "2 chats waiting for you");
+  check((await waitingIn("feature").getAttribute("aria-label")) === "2 chats waiting for you", "with two waiting, one dot for both", await waitingIn("feature").getAttribute("aria-label"));
+  check((await waitingText("feature")) === "Review the plan · Plan the API\nPick a test runner · Fix the tests", "its tooltip lists each, with its chat", await waitingText("feature"));
   await shot("light-waiting-two");
   await waitingIn("feature").click();
-  await page.locator(".main-header .chat-tab.selected", { hasText: "Plan the API" }).waitFor({ timeout: 3000 }).catch(() => {});
-  check((await page.locator(".main-header .chat-tab.selected").innerText()).includes("Plan the API"), "clicking it goes to the first chat waiting");
+  await page.locator('.tree .row.selected[data-title="Plan the API"]').waitFor({ timeout: 3000 }).catch(() => {});
+  check((await page.locator('.tree .row.selected[data-title="Plan the API"]').count()) === 1, "clicking it opens the worktree's own chat");
 
   await send("Looks good");
   await replyDone(A);
-  check((await until(async () => (await waitingText("feature")) === "Pick a test runner" && waitingText("feature"))) === "Pick a test runner", "replying to a chat ends its wait", await waitingText("feature"));
+  await until(async () => (await waitingIn("feature").getAttribute("aria-label", { timeout: 500 }).catch(() => null)) === "1 chat waiting for you");
+  const left = await waitingText("feature");
+  check(left === "Pick a test runner · Fix the tests", "replying to a chat ends its wait", left);
+  // The worktree's row is its own chat, always: not the one of its chats that waits.
+  await open("Other work");
+  await worktree("feature").locator(".row-main").first().click();
+  await page.locator('.tree .row.selected[data-title="Plan the API"]').waitFor({ timeout: 3000 }).catch(() => {});
+  check((await page.locator('.tree .row.selected[data-title="Plan the API"]').count()) === 1, "with another of its chats waiting, its row still opens its own chat");
 
   // Too many words: the agent's told to say it shorter, and nothing waits.
-  await worktree("other").locator(".row-main").click();
-  await page.locator(".main-header .chat-tab.selected", { hasText: "Other work" }).waitFor();
+  await worktree("other").locator(".row-main").first().click();
+  await page.locator('.tree .row.selected[data-title="Other work"]').waitFor();
   await send('/tool wait_for_user {"awaiting":"Please review the whole plan now"}');
   await replyDone(C);
   check(saved(C).messages.at(-1).text.includes("1 to 4 words") && (await waitingIn("other").count()) === 0, "more than 4 words is sent back to the agent, and nothing waits", saved(C).messages.at(-1).text);
 
   // A closed chat's wait doesn't count.
-  await worktree("feature").locator(".row-main").click();
+  await worktree("feature").locator(".row-main").first().click();
   await open("Fix the tests");
-  const tab = page.locator(".main-header .chat-tab", { hasText: "Fix the tests" });
-  await tab.hover();
-  await tab.locator(".chat-tab-close").click();
+  await chatRow("Fix the tests").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Close" }).click();
   await until(async () => (await waitingIn("feature").count()) === 0);
   check((await waitingIn("feature").count()) === 0, "closing the chat that waits takes it off the worktree's line");
 

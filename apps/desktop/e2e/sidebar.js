@@ -142,7 +142,8 @@ const savedThreads = () =>
   };
   const projectRow = (name) => page.locator(".row.depth-0", { has: page.locator(".label", { hasText: exact(name) }) });
   const worktreeRow = (label) => page.locator(".row.depth-1", { has: page.locator(".label", { hasText: label }) });
-  const tab = (title) => page.locator(".chat-tab", { has: page.locator(".label", { hasText: exact(title) }) });
+  /** The row that opens the chat titled `title`: a worktree's own row for its first chat, else one under it. */
+  const tab = (title) => page.locator(`.tree .row[data-title="${title}"]`);
   /** Waits up to 3s for something the main process saves. */
   const savedSoon = async (test) => {
     for (let i = 0; i < 30; i++) {
@@ -151,9 +152,11 @@ const savedThreads = () =>
     }
     return false;
   };
-  /** The tabs over the chat, the shown one starred. */
+  /** The shown place's chats' rows, in order, the shown one starred. */
   const tabs = () =>
-    page.evaluate(() => [...document.querySelectorAll(".chat-tab")].map((t) => `${t.querySelector(".label")?.textContent ?? t.querySelector("input")?.value}${t.classList.contains("selected") ? " *" : ""}`));
+    page.evaluate(() =>
+      [...(document.querySelector(".tree .row.selected")?.closest(".group")?.querySelectorAll(".row[data-title]") ?? [])].map((r) => `${r.dataset.title}${r.classList.contains("selected") ? " *" : ""}`),
+    );
   const box = (loc) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; });
   const visibility = (loc) => loc.evaluate((el) => getComputedStyle(el).visibility);
   const shot = async (name, rect) => {
@@ -188,37 +191,48 @@ const savedThreads = () =>
   check((await worktreeRow(/^login-feature$/).locator(".line-counts").count()) === 0, "one without shows only what's next");
   check((await page.locator(".row.depth-0 :is(.line-counts, .pr-action)").count()) === 0, "project rows show neither");
 
-  // ---- a place's second line, in its row: how long ago it saw work (or what waits on the user), so every place's row is the same height
-  const places = await page.locator(".tree .row.depth-1").evaluateAll((els) =>
-    els.map((el) => {
-      const detail = el.querySelector(".row-detail");
-      return {
-        label: el.querySelector(".label").textContent,
-        detail: detail?.textContent ?? null,
-        height: Math.round(el.getBoundingClientRect().height),
-        aligned: !!detail && Math.round(detail.getBoundingClientRect().left + parseFloat(getComputedStyle(detail).paddingLeft)) === Math.round(el.querySelector(".label").getBoundingClientRect().left),
-      };
-    }),
+  // ---- a place's row is one line, like any other: its name, and what's after it on that line
+  const places = await page.locator(".tree .row.depth-1").evaluateAll((els) => els.map((el) => ({ label: el.querySelector(".label").textContent, height: Math.round(el.getBoundingClientRect().height) })));
+  check(places.length > 0 && places.every((p) => p.height === 28), "each worktree's row is one line, 28px tall", places);
+
+  // ---- with more rows than fit, the list fades out at an edge with more past it, and is sharp at an end it's scrolled to
+  // Made short, so its rows don't fit.
+  await page.locator(".tree").evaluate((el) => (el.style.flex = "0 0 120px"));
+  const fadesAt = (where) =>
+    page.locator(".tree").evaluate(async (el, where) => {
+      el.scrollTop = where === "top" ? 0 : where === "end" ? el.scrollHeight : (el.scrollHeight - el.clientHeight) / 2;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const style = getComputedStyle(el);
+      return { start: style.getPropertyValue("--fade-start"), end: style.getPropertyValue("--fade-end"), scrolls: el.scrollHeight > el.clientHeight };
+    }, where);
+  const fades = { top: await fadesAt("top"), between: await fadesAt("between"), end: await fadesAt("end") };
+  check(
+    fades.top.scrolls && [fades.top.start, fades.top.end, fades.between.start, fades.between.end, fades.end.start, fades.end.end].join() === "0px,24px,24px,24px,24px,0px",
+    "scrolled to the top, it fades at the bottom only; between, at both; at the end, at the top only",
+    fades,
   );
-  check(places.length > 0 && places.every((p) => /^(just now|\d+(m|h|d|w|mo|y) ago)$/.test(p.detail ?? "")), "each worktree's row has a second line in it: how long ago it saw work", places);
-  check(new Set(places.map((p) => p.height)).size === 1 && places[0].height > 28, "so every worktree's row is the same height", places.map((p) => p.height));
-  check(places.every((p) => p.aligned), "its second line lined up with its name", places);
+  await page.locator(".tree").evaluate((el) => {
+    el.scrollTop = 0;
+    el.style.flex = "";
+  });
 
   // ---- flat tree of worktrees: no indent per level; projects are small headings with the caret after the name
   const left = async (loc) => Math.round((await box(loc)).left);
-  const edges = [await left(shopRow.locator(".label")), await left(worktreeRow(/^db-refactor$/).locator(".row-dot"))];
-  check(edges[0] === edges[1], "project names and the space for worktrees' dots start at the same edge", edges);
-  check((await page.locator(".tree .row.depth-1 .row-main > svg").count()) === 0, "worktrees have no icon: that space is for their dot");
+  const edges = [await left(shopRow.locator(".label")), await left(worktreeRow(/^db-refactor$/).locator(".row-main > svg"))];
+  check(edges[0] === edges[1], "project names and worktrees' icons start at the same edge", edges);
+  const icons = await page.locator(".tree .row.depth-1 .row-main > svg").evaluateAll((els) => els.map((el) => el.getAttribute("class")));
+  check(icons.length === 6 && icons.every((c) => c.includes("lucide-message-square")), "each worktree has a chat's icon: the chat the user talks to", icons);
   check(
     JSON.stringify(await page.locator(".tree .row.depth-1 .label").allTextContents()) ===
       JSON.stringify(["db-refactor", DOCS, "login-feature", "storefront", "done-work", "posts"]),
     "only worktrees are listed, not each repository's own checkout (main)",
     await page.locator(".tree .row.depth-1 .label").allTextContents(),
   );
+  const underWorktrees = await page.locator(".tree .row.depth-2[data-chat]").evaluateAll((els) => els.map((el) => el.dataset.title));
   check(
-    (await page.locator(".tree .row .label", { hasText: /Refactor the DB|Plan the shop|Add login/ }).count()) === 0 && (await page.locator(".tree .row:not(.depth-0, .depth-1)").count()) === 0,
-    "the sidebar lists projects and worktrees, not chats",
-    await page.locator(".tree .row .label").allTextContents(),
+    JSON.stringify(underWorktrees) === JSON.stringify(["Fix login bug", "Pick a theme", "Set up payments"]),
+    "a worktree's row stands for its first chat; its other open chats are rows under it",
+    underWorktrees,
   );
   const heading = await shopRow.locator(".label").evaluate((el) => ({
     size: getComputedStyle(el).fontSize,
@@ -265,7 +279,7 @@ const savedThreads = () =>
   );
   check(
     (await page.locator(".row.depth-1.selected .label").textContent()) === "db-refactor" && JSON.stringify(await tabs()) === JSON.stringify(["Refactor the DB *"]),
-    "clicking a worktree selects it and shows its chats as tabs",
+    "clicking a worktree opens its chat, selecting its row",
     await tabs(),
   );
 
@@ -318,15 +332,16 @@ const savedThreads = () =>
   await page.locator('.side-tabs [data-side-tab="changes"]').hover();
   await page.click('button[aria-label="Close Changes"]');
   await page.locator('.side-tabs [data-side-tab="new"]').hover();
-  check((await page.locator('button[aria-label="Close New tab"]').count()) === 0, "the column's last tab, a new one, has no ×");
+  check((await page.locator('button[aria-label="Close New tab"]').count()) === 1, "the column's last tab, a new one, has an × (it closes the column)");
 
-  // ---- a worktree's chats are tabs, in the order they started; it opens on its newest
+  // ---- a worktree's row is its first chat; its others are rows under it, in the order they started
   await worktreeRow(/^storefront$/).locator(".row-main").click();
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Set up payments");
-  check(JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop", "Pick a theme", "Set up payments *"]), "a worktree's chats are tabs, oldest first, on its newest", await tabs());
-  await shot("tabs.png", { x: 0, y: 0, width: 1200, height: 120 });
+  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "Plan the shop");
+  check(JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop *", "Pick a theme", "Set up payments"]), "a worktree's row opens its first chat; its others are rows under it, oldest first", await tabs());
+  check((await page.locator(".main-header .chat-tab").count()) === 0, "no tabs over the chat");
+  await shot("rows.png", { x: 0, y: 0, width: 1200, height: 420 });
 
-  // ---- Claude's shortcuts for chats: ⇧⌘] / ⇧⌘[ and ⌃Tab go through the tabs; ⌘N starts one
+  // ---- Claude's shortcuts for chats: ⇧⌘] / ⇧⌘[ and ⌃Tab go through the worktree's chats; ⌘N starts one
   // Real key presses reach the app's shortcuts (before-input-event); Playwright's don't, so press
   // them the way Electron does.
   const shortcut = (keyCode, ...modifiers) =>
@@ -339,19 +354,24 @@ const savedThreads = () =>
       [keyCode, modifiers],
     );
   const chatOrder = ["Plan the shop", "Pick a theme", "Set up payments"];
-  /** Closes the new chats' tabs the shown place has, as their × does. */
+  /** Closes the shown place's new chat: shown by New chat, then ⌘W. */
   const closeNewTabs = async () => {
-    const newTabs = page.locator('.chat-tab[data-tab^="new"]');
-    while ((await newTabs.count()) > 0) {
-      await newTabs.first().hover();
-      await newTabs.first().locator(".chat-tab-close").click();
-    }
+    await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+    await page.locator(".new-chat").waitFor({ timeout: 5000 });
+    await shortcut("W", "meta");
+    await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
   };
+  /** The chat shown is `title`: its row is the selected one. */
   const titleIs = (title) =>
     page
-      .waitForFunction((t) => document.querySelector(".chat-tab.selected .label")?.textContent === t, title, { timeout: 5000 })
+      .waitForFunction((t) => document.querySelector(".tree .row.selected")?.dataset.title === t, title, { timeout: 5000 })
       .then(() => true, () => false);
-  await tab(chatOrder[0]).locator(".chat-tab-main").click();
+  /** A new chat is shown, in the place whose row is selected. */
+  const newChatShown = () =>
+    page
+      .waitForFunction(() => !!document.querySelector(".new-chat"), null, { timeout: 5000 })
+      .then(() => true, () => false);
+  await tab(chatOrder[0]).locator(".row-main").click();
   await titleIs(chatOrder[0]);
   await shortcut("]", "meta", "shift");
   const second = await titleIs(chatOrder[1]);
@@ -363,21 +383,14 @@ const savedThreads = () =>
   const backTwo = await titleIs(chatOrder[0]);
   await shortcut("[", "meta", "shift");
   const wrapped = await titleIs(chatOrder.at(-1));
-  check(second && third && backOne && backTwo, "⇧⌘] / ⇧⌘[ and ⌃Tab / ⌃⇧Tab go through the tabs in order", chatOrder);
+  check(second && third && backOne && backTwo, "⇧⌘] / ⇧⌘[ and ⌃Tab / ⌃⇧Tab go through the worktree's chats in order", chatOrder);
   check(wrapped, "and wrap around at the ends");
   await shortcut("N", "meta");
   check(
-    (await titleIs("New chat")) && (await page.locator(".new-chat").count()) === 1 && JSON.stringify(await tabs()) === JSON.stringify([...chatOrder, "New chat *"]),
-    "⌘N starts a new chat, as a tab after the worktree's chats",
+    (await newChatShown()) && (await page.locator(".row.depth-1.selected .label").textContent()) === "storefront" && (await page.textContent('.new-chat button[aria-label="Worktree"]'))?.includes("storefront"),
+    "⌘N starts a new chat in the worktree, whose row is then the selected one",
     await tabs(),
   );
-  check((await page.locator('.chat-tabs button[aria-label="New chat"]').count()) === 1, "with the new chat shown, + is still there");
-  await page.click('.chat-tabs button[aria-label="New chat"]');
-  check(JSON.stringify(await tabs()) === JSON.stringify([...chatOrder, "New chat", "New chat *"]), "+ again adds another new chat's tab, shown", await tabs());
-  check((await page.locator(".new-chat").count()) === 1, "both showing the one new-chat page");
-  await page.locator(".chat-tab.selected").hover();
-  await page.locator(".chat-tab.selected .chat-tab-close").click();
-  check(JSON.stringify(await tabs()) === JSON.stringify([...chatOrder, "New chat *"]), "closing it goes back to the other", await tabs());
   const sendIcon = await page.evaluate(() => ({
     send: document.querySelector('.composer button[aria-label="Send"] svg')?.getAttribute("class"),
     enter: document.querySelectorAll(".lucide-corner-down-left").length,
@@ -385,8 +398,7 @@ const savedThreads = () =>
   check(sendIcon.send?.includes("lucide-circle-arrow-up") && sendIcon.enter === 0, "Send is a circled up arrow, with no enter icons anywhere", sendIcon);
   await shot("preview-new-chat-header.png", { x: 0, y: 0, width: 1200, height: 160 });
   await shortcut("Tab", "control");
-  check(await titleIs(chatOrder[0]), "and ⌃Tab goes from it to the first tab");
-  check(JSON.stringify(await tabs()) === JSON.stringify([`${chatOrder[0]} *`, ...chatOrder.slice(1), "New chat"]), "the new chat's tab stays, until it's closed or sent", await tabs());
+  check(await titleIs(chatOrder[0]), "and ⌃Tab goes from it to the first chat");
   await closeNewTabs();
 
   // ---- each chat has its own panes open
@@ -398,7 +410,7 @@ const savedThreads = () =>
         .sort(),
     );
   const showTab = async (title) => {
-    await tab(title).locator(".chat-tab-main").click();
+    await tab(title).locator(".row-main").click();
     await titleIs(title);
   };
   // ⌘J: the terminal's tab, beside this chat.
@@ -427,7 +439,7 @@ const savedThreads = () =>
     { otherChat, backToFirst, backToSecond, toggles },
   );
   await shortcut("N", "meta");
-  await titleIs("New chat");
+  await newChatShown();
   await page.waitForTimeout(200);
   check(JSON.stringify(await openPanes()) === '["new"]', "and a new chat starts with just a new tab beside it", await openPanes());
   await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.getAllWindows()[0].webContents.send("panel:show", "terminal", id), ids["Set up payments"]);
@@ -440,42 +452,49 @@ const savedThreads = () =>
     "a chat's agent opening the terminal opens its tab beside that chat, not the one shown",
     { whileElsewhere, then: await openPanes() },
   );
-  // Closed again, for what follows: the new chat's tab, and the column (⌥⌘B), for every chat.
+  // Closed again, for what follows: the new chat, and the column (⌥⌘B), for every chat.
   await closeNewTabs();
   await shortcut("B", "meta", "alt");
   await page.waitForFunction(() => document.querySelectorAll("[data-pane]").length === 0, null, { timeout: 5000 });
 
-  // ---- renaming a tab: double-click it, or Rename in its right-click menu
-  await tab("Plan the shop").locator(".chat-tab-main").dblclick();
-  const renameInput = page.locator(".chat-tab input");
-  await page.waitForFunction(() => document.activeElement?.matches(".chat-tab input"), null, { timeout: 5000 });
-  check(await renameInput.evaluate((el) => el === document.activeElement && el.selectionStart === 0 && el.selectionEnd === el.value.length), "double-clicking a tab renames it, its name selected");
-  await renameInput.fill("Plan the store");
-  await renameInput.press("Enter");
-  await tab("Plan the store").waitFor();
-  check(JSON.parse(fs.readFileSync(threadFile("Plan the shop"), "utf8")).title === "Plan the store", "Enter saves the new name");
+  // ---- renaming a chat: Rename in its row's menu, the name typed in place
+  const renameInput = page.locator(".tree .row-input");
   await tab("Pick a theme").click({ button: "right" });
   await page.getByRole("menu").waitFor();
-  check(JSON.stringify(await menuEntries()) === JSON.stringify(["Rename R", "Close C", "Delete… D"]), "a tab's menu: Rename, Close, Delete…, each with its key", await menuEntries());
-  const tabLook = await tab("Pick a theme").evaluate((el) => getComputedStyle(el).color === getComputedStyle(document.body).color);
-  check(tabLook, "the tab keeps its hover look while its menu is open");
+  check(JSON.stringify(await menuEntries()) === JSON.stringify(["Rename R", "Close C", "Delete… D"]), "a chat's row's menu: Rename, Close, Delete…, each with its key", await menuEntries());
+  await page.mouse.move(700, 600);
+  const rowLook = await tab("Pick a theme").evaluate((el) => getComputedStyle(el).backgroundColor);
+  check(rowLook !== "rgba(0, 0, 0, 0)", "the row keeps its hover look while its menu is open", rowLook);
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await renameInput.waitFor();
   await page.waitForTimeout(100);
-  check(await renameInput.evaluate((el) => el === document.activeElement), "Rename from the menu keeps the focus in the name");
+  check(await renameInput.evaluate((el) => el === document.activeElement && el.value === "Pick a theme"), "Rename puts its name in place of the row's, with the focus");
+  await renameInput.fill("Something else");
   await renameInput.press("Escape");
   await tab("Pick a theme").waitFor();
   check(JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).title === "Pick a theme", "Escape leaves the name as it was");
+  await tab("Pick a theme").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await renameInput.fill("Pick the theme");
+  await renameInput.press("Enter");
+  await tab("Pick the theme").waitFor();
+  check(JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).title === "Pick the theme", "Enter saves the new name");
+  await tab("Pick the theme").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await renameInput.fill("Pick a theme");
+  await renameInput.press("Enter");
+  await tab("Pick a theme").waitFor();
 
-  // ---- closing a tab puts the chat in the worktree's history; choosing it there brings it back
-  await tab("Set up payments").locator(".chat-tab-main").click();
+  // ---- closing a chat puts it in the worktree's history; choosing it there brings it back
+  await tab("Set up payments").locator(".row-main").click();
   await titleIs("Set up payments");
-  await tab("Pick a theme").locator(".chat-tab-main").click();
+  await tab("Pick a theme").locator(".row-main").click();
   await titleIs("Pick a theme");
   await tab("Pick a theme").hover();
-  await tab("Pick a theme").locator(".chat-tab-close").click();
+  await tab("Pick a theme").getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Close" }).click();
   const back = await titleIs("Set up payments");
-  check(back && JSON.stringify(await tabs()) === JSON.stringify(["Plan the store", "Set up payments *"]), "× closes the tab, going back to the one shown before it", await tabs());
+  check(back && JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop", "Set up payments *"]), "Close in its ⋯ closes it, going back to the one shown before it", await tabs());
   check(typeof JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === "number", "the chat is kept, closed");
   await page.click('button[aria-label="Past chats"]');
   await page.locator(".chat-history").waitFor();
@@ -483,65 +502,42 @@ const savedThreads = () =>
   await shot("history.png", { x: 0, y: 0, width: 1200, height: 160 });
   await page.locator(".chat-history .menu-item", { hasText: "Pick a theme" }).click();
   check(
-    (await titleIs("Pick a theme")) && JSON.stringify(await tabs()) === JSON.stringify(["Plan the store", "Pick a theme *", "Set up payments"]),
-    "choosing it there makes it a tab again, in its place, and shows it",
+    (await titleIs("Pick a theme")) && JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop", "Pick a theme *", "Set up payments"]),
+    "choosing it there gives it its row again, in its place, and shows it",
     await tabs(),
   );
   check(JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === undefined, "and it's no longer closed");
   check((await page.locator('button[aria-label="Past chats"]').count()) === 0, "with none left, the Past chats button goes");
 
-  // ---- ⌘W closes the shown tab, not the window
+  // ---- ⌘W closes the shown chat, not the window
   await shortcut("W", "meta");
   const closedByKey = await titleIs("Set up payments");
   check(
     closedByKey &&
-      JSON.stringify(await tabs()) === JSON.stringify(["Plan the store", "Set up payments *"]) &&
+      JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop", "Set up payments *"]) &&
       (await savedSoon(() => typeof JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === "number")) &&
       (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1,
-    "⌘W closes the shown tab, going back to the one before; the window stays",
+    "⌘W closes the shown chat, going back to the one before; the window stays",
     await tabs(),
   );
 
-  // ---- a new chat's tab: its ×, or ⌘W, goes back to another of the worktree's chats;
-  // with none, the new chat becomes one for a new worktree
+  // ---- a new chat: ⌘W goes back to another of the worktree's chats; with none, the new chat
+  // becomes one for a new worktree
   const newWorktreeMode = () =>
     page
-      .waitForFunction(
-        () => {
-          const shown = [...document.querySelectorAll(".chat-tab")];
-          return (
-            shown.length === 1 &&
-            shown[0].dataset.tab === "new" &&
-            !shown[0].querySelector(".chat-tab-close") &&
-            document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent.includes("New worktree")
-          );
-        },
-        null,
-        { timeout: 5000 },
-      )
+      .waitForFunction(() => document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent.includes("New worktree"), null, { timeout: 5000 })
       .then(() => true, () => false);
-  const backToChats = JSON.stringify(["Plan the store", "Set up payments *"]);
+  const backToChats = JSON.stringify(["Plan the shop", "Set up payments *"]);
   await shortcut("N", "meta");
-  await titleIs("New chat");
-  const newTab = page.locator('.chat-tab[data-tab="new"]');
-  await newTab.hover();
-  await newTab.locator(".chat-tab-close").click();
-  check((await titleIs("Set up payments")) && JSON.stringify(await tabs()) === backToChats, "a new chat's tab has an ×: it goes back to the chat shown before", await tabs());
-  await shortcut("N", "meta");
-  await titleIs("New chat");
+  await newChatShown();
   await shortcut("W", "meta");
-  check((await titleIs("Set up payments")) && JSON.stringify(await tabs()) === backToChats, "and so does ⌘W on it", await tabs());
+  check((await titleIs("Set up payments")) && JSON.stringify(await tabs()) === backToChats, "⌘W on a new chat goes back to the chat shown before", await tabs());
   await worktreeRow(/^done-work$/).locator(".row-main").click();
-  await titleIs("New chat");
-  check(
-    JSON.stringify(await tabs()) === JSON.stringify(["New chat *"]) && (await page.locator('.chat-tab[data-tab="new"] .chat-tab-close').count()) === 0,
-    "a new chat that's the only tab has no ×",
-    await tabs(),
-  );
+  await newChatShown();
   await shortcut("W", "meta");
-  check(await newWorktreeMode(), "in a worktree with no chats, it makes the new chat one for a new worktree, whose tab has no ×");
+  check(await newWorktreeMode(), "in a worktree with no chats, it makes the new chat one for a new worktree");
   await worktreeRow(/^storefront$/).locator(".row-main").click();
-  await titleIs("Set up payments");
+  await titleIs("Plan the shop");
   const closeWindow = await app.evaluate(({ Menu }) => {
     const items = Menu.getApplicationMenu().items.flatMap((menu) => menu.submenu?.items ?? []);
     return items.find((item) => item.role === "close")?.accelerator;
@@ -601,7 +597,7 @@ const savedThreads = () =>
   const openedEmpty = await page
     .waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "done-work", null, { timeout: 5000 })
     .then(() => true, () => false);
-  check(openedEmpty && JSON.stringify(await tabs()) === JSON.stringify(["New chat *"]), "one with no chats opens a new chat in it", await tabs());
+  check(openedEmpty && (await page.locator(".new-chat").count()) === 1, "one with no chats opens a new chat in it", await tabs());
 
   // ---- every icon centered in its box, and on its row's center line (a place's first line: its name's)
   for (const [name, row] of Object.entries(rows)) {
@@ -697,26 +693,27 @@ const savedThreads = () =>
 
   // A chat's Delete… asks in the app too.
   await worktreeRow(/^login-feature$/).locator(".row-main").click();
-  await tab("Add login").locator(".chat-tab-main").click();
   await titleIs("Add login");
+  await tab("Fix login bug").locator(".row-main").click();
+  await titleIs("Fix login bug");
   await page.click('button[aria-label="Past chats"]');
   check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Old idea"]), "a chat closed before is in its worktree's history", await page.locator(".chat-history .menu-item").allTextContents());
   await page.keyboard.press("Escape");
   await page.locator(".chat-history").waitFor({ state: "detached" });
-  await tab("Add login").click({ button: "right" });
+  await tab("Fix login bug").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Delete…" }).click();
   await alert.waitFor({ timeout: 5000 });
   const chatAsk = await alertText();
-  check(chatAsk.title === "Delete “Add login”?" && chatAsk.detail === "This can’t be undone.", "deleting a chat asks first, in the app", chatAsk);
+  check(chatAsk.title === "Delete “Fix login bug”?" && chatAsk.detail === "This can’t be undone.", "deleting a chat asks first, in the app", chatAsk);
   await page.keyboard.press("Escape");
   await alert.waitFor({ state: "detached" });
-  check(fs.existsSync(threadFile("Add login")) && (await tab("Add login").count()) === 1, "Escape keeps it");
-  await tab("Add login").click({ button: "right" });
+  check(fs.existsSync(threadFile("Fix login bug")) && (await tab("Fix login bug").count()) === 1, "Escape keeps it");
+  await tab("Fix login bug").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Delete…" }).click();
   await alert.getByRole("button", { name: "Delete" }).click();
-  await tab("Add login").waitFor({ state: "detached", timeout: 5000 });
-  check(!fs.existsSync(threadFile("Add login")), "Delete deletes it");
-  check(JSON.stringify(await tabs()) === JSON.stringify(["Fix login bug *"]), "and shows the worktree's other chat", await tabs());
+  await tab("Fix login bug").waitFor({ state: "detached", timeout: 5000 });
+  check(!fs.existsSync(threadFile("Fix login bug")), "Delete deletes it");
+  check(JSON.stringify(await tabs()) === JSON.stringify(["Add login *"]), "and shows the worktree's other chat", await tabs());
 
   await blogRow.click({ button: "right" });
   await page.getByRole("menu").waitFor();
@@ -774,7 +771,7 @@ const savedThreads = () =>
   await archive(loginRow);
   await loginRow.waitFor({ state: "detached", timeout: 5000 });
   check(
-    fs.existsSync(login) && worktreeBranches(shop).includes("login-feature") && fs.existsSync(threadFile("Fix login bug")) && (await alert.count()) === 0,
+    fs.existsSync(login) && worktreeBranches(shop).includes("login-feature") && fs.existsSync(threadFile("Add login")) && (await alert.count()) === 0,
     "Archive takes a worktree with nothing uncommitted out of the sidebar at once; its folder, branch and chats stay",
   );
   await page.locator(".sidebar-bottom .row-main").click();

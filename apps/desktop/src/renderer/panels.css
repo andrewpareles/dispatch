@@ -1,17 +1,54 @@
-/* Over the chat: its worktree's chats as tabs, and the pane toggles. As tall as the panes' bars. */
+/*
+ * Over the chat: its worktree's chats as tabs, and the pane toggles. As tall as the panes' bars:
+ * 36px over its border, so its 26px buttons have 5px over and under them.
+ */
 .main-header {
   display: flex;
   flex: none;
   align-items: center;
   gap: 8px;
-  height: 36px;
+  height: 37px;
   padding: 0 6px 0 8px;
   border-bottom: 1px solid var(--border);
   -webkit-app-region: drag;
 }
 
-/* The column beside the chat has tabs that look like these. */
-.chat-tabs,
+/* At the right of the chat's header: Legacy or Spec, each as wide as the wider. */
+.mode-toggle {
+  display: inline-grid;
+  flex: none;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bubble);
+  -webkit-app-region: no-drag;
+}
+
+.mode-toggle-item {
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+.mode-toggle-item:hover {
+  color: var(--text);
+}
+
+.mode-toggle-item[data-state="on"] {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+}
+
+/* The column beside the chat's tabs. */
 .side-tabs {
   display: flex;
   flex: 0 1 auto;
@@ -21,44 +58,26 @@
   min-width: 0;
 }
 
-.chat-tabs > .icon-button,
-.side-tabs > .icon-button,
-.tab-add {
+.main-header > .icon-button,
+.side-tabs > .icon-button {
   -webkit-app-region: no-drag;
 }
 
-.chat-tabs > .icon-button[aria-expanded="true"] {
+.main-header > .icon-button[aria-expanded="true"] {
   background: var(--selected);
   color: var(--text);
 }
 
 /* Scrolls sideways when the tabs don't fit, without a scrollbar. */
-.chat-tab-list,
 .side-tab-list {
   display: flex;
   align-self: stretch;
   min-width: 0;
   overflow-x: auto;
-  /* The shown tab scrolls in clear of the fades. */
-  scroll-padding-inline: 32px;
   scrollbar-width: none;
   -webkit-app-region: no-drag;
 }
 
-/* An edge fades while there are more tabs past it. */
-.chat-tab-list[data-fade="start"] {
-  mask-image: linear-gradient(to right, transparent, #000 32px);
-}
-
-.chat-tab-list[data-fade="end"] {
-  mask-image: linear-gradient(to left, transparent, #000 32px);
-}
-
-.chat-tab-list[data-fade="both"] {
-  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
-}
-
-.chat-tab,
 .side-tab {
   position: relative;
   display: flex;
@@ -69,19 +88,15 @@
   color: var(--muted);
 }
 
-.chat-tab:hover,
-.chat-tab.selected,
-.chat-tab[data-state="open"],
 .side-tab:hover,
 .side-tab.selected {
   color: var(--text);
 }
 
-/* The shown tab is underlined. */
-.chat-tab.selected::after,
+/* The shown tab is underlined, from 2px before its icon to 2px past its ×. */
 .side-tab.selected::after {
   position: absolute;
-  right: 8px;
+  right: 3px;
   bottom: 0;
   left: 8px;
   height: 2px;
@@ -90,7 +105,6 @@
   content: "";
 }
 
-.chat-tab-main,
 .side-tab-main {
   display: flex;
   flex: 1;
@@ -104,17 +118,7 @@
   color: inherit;
 }
 
-.chat-tab .agent-icon {
-  color: inherit;
-}
-
-/* A chat on one of the task's branches. */
-.tab-branch {
-  flex: none;
-}
-
 /* Shown on hover, in room of its own that's kept while it's hidden: the title stops before it. */
-.chat-tab-close,
 .side-tab-close {
   display: grid;
   flex: none;
@@ -130,40 +134,38 @@
   visibility: hidden;
 }
 
-.chat-tab:hover .chat-tab-close,
 .side-tab:hover .side-tab-close {
   visibility: visible;
 }
 
-.chat-tab-main:has(+ .chat-tab-close),
 .side-tab-main:has(+ .side-tab-close) {
   padding-right: 2px;
 }
 
-.chat-tab-close:hover,
 .side-tab-close:hover {
   background: var(--selected);
   color: var(--text);
 }
 
-/* + after the tabs: as big as a tab's ×, on the same gray when hovered. */
-.tab-add {
+/*
+ * + after the tabs: a button as big as the header's others, to point at and click, around what
+ * shows, which is only as big as a tab's × (and gray as it is when it's hovered).
+ */
+.icon-button.tab-add,
+.icon-button.tab-add:hover {
+  background: none;
+}
+
+.tab-add-look {
   display: grid;
-  flex: none;
   place-items: center;
   width: 18px;
   height: 18px;
-  margin: 0 4px;
-  padding: 0;
-  border: 0;
   border-radius: 4px;
-  background: none;
-  color: var(--muted);
 }
 
-.tab-add:hover {
+.icon-button.tab-add:hover > .tab-add-look {
   background: var(--selected);
-  color: var(--text);
 }
 
 .tab-input {
@@ -183,8 +185,6 @@
 /* Every chat of the worktree that isn't a tab. */
 .chat-history {
   max-width: 360px;
-  max-height: min(420px, var(--radix-dropdown-menu-content-available-height));
-  overflow-y: auto;
 }
 
 .chat-history .menu-item {
@@ -263,7 +263,7 @@
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  height: 37px;
   padding: 0 6px 0 12px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
@@ -294,7 +294,7 @@
 /* Like the chat's header, it moves the window, but for its tabs and buttons. */
 .side-tabs {
   flex: none;
-  height: 36px;
+  height: 37px;
   padding: 0 6px 0 4px;
   border-bottom: 1px solid var(--border);
   -webkit-app-region: drag;
@@ -302,6 +302,12 @@
 
 .side-tab-main > svg {
   flex: none;
+}
+
+/* A pixel up: its lowercase letters' middle on its icon's, its ×'s and the row's buttons', in the row's middle. */
+.side-tab-main > .label {
+  position: relative;
+  top: -1px;
 }
 
 .side-body {
@@ -336,13 +342,14 @@
   width: min(240px, 100%);
 }
 
+/* Its words a pixel up and its icon back down: the icon in its middle, on the words' lowercase letters' middle. */
 .side-new-option {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
   height: 40px;
-  padding: 0 14px;
+  padding: 0 14px 2px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: none;
@@ -356,6 +363,7 @@
 
 .side-new-option > svg {
   flex: none;
+  margin-top: 2px;
   color: var(--muted);
 }
 

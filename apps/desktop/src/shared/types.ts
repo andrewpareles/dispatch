@@ -167,6 +167,13 @@ export interface Message {
   createdAt: number;
 }
 
+/**
+ * How chats show: legacy, as a conversation; spec, as the user's numbered items (each message
+ * "[3] …", and "[pause 3]", "[resume 3]", "[revoke 3]", "[response 3] …" on one), each with
+ * what the agent showed them about it. The same chat, either way.
+ */
+export type ChatMode = "legacy" | "spec";
+
 /** A question a reply asks the user, with options to pick from; they can also type their own answer. */
 export interface Question {
   question: string;
@@ -222,6 +229,13 @@ export type Theme = "system" | "light" | "dark";
 
 /** What the browser's address bar searches with. */
 export type SearchEngine = "google" | "duckduckgo" | "bing";
+
+/** The folder new worktrees go in, each in <path>/<repository's folder name>/<branch>. */
+export interface WorktreesFolder {
+  path: string;
+  /** Chosen in Settings, not the default one (~/.void/worktrees). */
+  custom: boolean;
+}
 
 /** An editor installed, which files can open in, with its app's icon (a data URL). */
 export interface Editor {
@@ -306,36 +320,88 @@ export interface CreateThreadInput {
   model?: string;
   /** Files sent with the message, as data URLs; with one, the text can be empty. */
   files?: FileUIPart[];
+  /** The message is the first item of a spec, which the agent then works on (spec mode). */
+  spec?: boolean;
 }
 
-export type Provider = "anthropic" | "openai";
+/**
+ * How the user signs in to a provider:
+ * - key: an API key (and whatever its address needs, like an account ID)
+ * - aws-profile: Amazon Bedrock, through a profile in ~/.aws (SSO or a named profile)
+ * - aws-keys: Amazon Bedrock, with AWS access keys
+ * - gcloud: Google Vertex AI, with Google Cloud credentials (gcloud auth, or the environment)
+ * - azure-cli: Azure, with Microsoft Entra ID through the Azure CLI
+ * - custom: any OpenAI-compatible API, at an address of the user's
+ */
+export type ConnectMethod = "key" | "aws-profile" | "aws-keys" | "gcloud" | "azure-cli" | "custom";
+
+/** Something to fill in to sign in. */
+export interface ConnectField {
+  name: string;
+  label: string;
+  /** Kept encrypted, and typed into a hidden field. */
+  secret?: boolean;
+  optional?: boolean;
+  placeholder?: string;
+  /** What it starts as: found in the environment or the provider's own config, say. */
+  value?: string;
+  /** To pick from (AWS profiles, say); anything else can be typed too. */
+  options?: string[];
+}
+
+/** One way to sign in to a provider, with what it takes. */
+export interface ConnectOption {
+  method: ConnectMethod;
+  label: string;
+  fields: ConnectField[];
+}
+
+/** A provider that can be connected: models.dev's catalog (as OpenCode uses it), and any OpenAI-compatible API. */
+export interface ProviderChoice {
+  id: string;
+  name: string;
+  /** Listed first. */
+  popular?: boolean;
+  methods: ConnectOption[];
+}
+
+/** A provider replies can come from now. */
+export interface ProviderStatus {
+  id: string;
+  name: string;
+  /** How it's signed in: "API key ••••1234", "AWS profile work · us-west-2", "$OPENROUTER_API_KEY", "Running on this computer". */
+  how: string;
+}
 
 /** How hard a model thinks before it answers: not at all ("none", for models that can skip it) up to its most ("max"). */
 export type Effort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface ModelOption {
-  /** The provider's model ID, e.g. "claude-fable-5-1". */
+  /** Anthropic's and OpenAI's own models by their IDs, e.g. "claude-fable-5-1"; others' as "<provider>/<model ID>". */
   id: string;
-  provider: Provider;
+  /** Its provider's ID. */
+  provider: string;
   label: string;
-  /** The efforts it takes, least first. */
+  /** The efforts it takes, least first; none, for a model whose effort can't be set. */
   efforts: Effort[];
   /** The effort it uses unless another's picked: its provider's default for it. */
-  defaultEffort: Effort;
+  defaultEffort?: Effort;
 }
 
 /** What the page may know about the AI settings: never the keys themselves. */
 export interface AiSettings {
-  /** The last 4 characters of each saved key; providers without a key are missing. */
-  keys: Partial<Record<Provider, string>>;
-  /** Models of the providers that have a key; the first is the default. */
+  /** Where replies can come from: providers connected in Settings, found in the environment, or running on this computer. */
+  providers: ProviderStatus[];
+  /** Their models, in their order; the first is the default. */
   models: ModelOption[];
-  /** The model replies come from, or null when there's no key. */
+  /** The model replies come from, or null with no provider. */
   model: string | null;
   /** Commands and file changes run without asking first. */
   autoApprove: boolean;
   /** The effort picked for each model, by its ID; one not picked uses its default. */
   efforts: Record<string, Effort>;
+  /** How chats work. */
+  mode: ChatMode;
 }
 
 /** What the preload script exposes to the page as `window.api`. */
@@ -399,8 +465,13 @@ export interface Api {
   reorder(kind: SortableKind, parent: string | null, ids: string[]): Promise<AppState>;
   getAiSettings(): Promise<AiSettings>;
   /** The key is encrypted and kept in the main process. */
-  saveApiKey(provider: Provider, key: string): Promise<AiSettings>;
-  clearApiKey(provider: Provider): Promise<AiSettings>;
+  /** Connects a provider with an API key. */
+  saveApiKey(provider: string, key: string): Promise<AiSettings>;
+  /** What can be connected, and how. */
+  providerChoices(): Promise<ProviderChoice[]>;
+  connectProvider(id: string, method: ConnectMethod, values: Record<string, string>): Promise<AiSettings>;
+  /** Signs out of a provider; one found in the environment or running on this computer is no longer used. */
+  disconnectProvider(id: string): Promise<AiSettings>;
   setModel(modelId: string): Promise<AiSettings>;
   /** Starts a reply to the thread as saved; it streams through `onReplyChunk`. */
   reply(threadId: string): Promise<void>;
@@ -411,6 +482,10 @@ export interface Api {
   setAutoApprove(on: boolean): Promise<AiSettings>;
   /** How hard the model thinks, in every chat's replies with it, from the next one on. */
   setEffort(model: string, effort: Effort): Promise<AiSettings>;
+  /** Legacy chats, or specs. */
+  setChatMode(mode: ChatMode): Promise<AiSettings>;
+  /** Spec mode: a new item of the chat's spec (numbered), or an action on one or a reply to it as typed ("[pause 3]", "[response 3] …"); the agent gets it as soon as it can. */
+  sendSpec(threadId: string, text: string, files: FileUIPart[]): Promise<AppState>;
   /**
    * Answers a tool call that's waiting (see `AppState.requests`): true or false allows or denies
    * it; or its questions' answers, or the secret it asked for; null skips it.
@@ -491,6 +566,9 @@ export interface Api {
   setTheme(theme: Theme): Promise<Theme>;
   getSearchEngine(): Promise<SearchEngine>;
   setSearchEngine(engine: SearchEngine): Promise<SearchEngine>;
+  getWorktreesFolder(): Promise<WorktreesFolder>;
+  /** Asks for a folder when there's no path; null goes back to the default one. Worktrees made before stay where they are. */
+  setWorktreesFolder(path?: string | null): Promise<WorktreesFolder>;
   /** A keyboard shortcut was pressed; `inBrowser` if the browser pane's page had focus. Returns an unsubscribe function. */
   onCommand(listener: (command: AppCommand, inBrowser: boolean) => void): () => void;
   /** Settings… was chosen from the menu (⌘,). Returns an unsubscribe function. */

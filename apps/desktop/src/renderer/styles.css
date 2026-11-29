@@ -104,10 +104,74 @@ button {
   cursor: default;
 }
 
+/* Icons keep their size, however little room their row has. */
+.lucide {
+  flex-shrink: 0;
+}
+
 /* No focus rings, from the keyboard or otherwise. */
 :focus,
 :focus-visible {
   outline: none;
+}
+
+/*
+ * A scrolling area fades out at an edge with more past it, rather than cutting off hard; at an end
+ * it's scrolled to, it's sharp. Each fade grows in over the first 24px scrolled away from its end.
+ */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes fade-start {
+  from {
+    --fade-start: 0px;
+  }
+  to {
+    --fade-start: 24px;
+  }
+}
+
+@keyframes fade-end {
+  from {
+    --fade-end: 24px;
+  }
+  to {
+    --fade-end: 0px;
+  }
+}
+
+.tree,
+.messages,
+.new-chat,
+.new-chat-agents-list,
+.spec-work,
+.menu-scroll,
+.command-list,
+.settings-page,
+.review-files,
+.changes,
+.pr-tab-content,
+.pr-choose,
+.ci {
+  mask-image: linear-gradient(transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  animation: fade-start linear both, fade-end linear both;
+  animation-timeline: scroll(self), scroll(self);
+  animation-range: 0px 24px, calc(100% - 24px) 100%;
+}
+
+/* With files' rows that stay at the top while their lines scroll under them: only at the end. */
+.changes,
+.pr-tab-content:has(.changed-file-header) {
+  animation-name: none, fade-end;
 }
 
 .app {
@@ -178,36 +242,16 @@ button {
   background: var(--selected);
 }
 
-/* A place's row: its name, and under it, in the row, what waits on the user or how long ago it saw work. */
-.row.has-detail {
-  flex-wrap: wrap;
-  height: auto;
-  padding-bottom: 4px;
+/* A task's branch, under its task: its icon under the task's name. */
+.row.depth-2 > .row-main,
+.row.depth-2 > .row-edit {
+  padding-left: 28px;
 }
 
-.row.has-detail > .row-main {
-  height: 28px;
-}
-
-.row-detail {
-  display: flex;
-  flex-basis: 100%;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: 16px;
-  margin-top: -4px;
-  /* Lined up with the name: past a worktree's dot, or a heading's padding. */
-  padding: 0 6px 0 28px;
-  font-size: 11.5px;
-}
-
-.row.depth-0 > .row-detail {
-  padding-left: 8px;
-}
-
-.row-ago {
-  color: var(--faint);
+/* An agent working in a branch, under it: its icon under the branch's name. */
+.row.depth-3 > .row-main,
+.row.depth-3 > .row-edit {
+  padding-left: 48px;
 }
 
 .row-main {
@@ -251,6 +295,16 @@ button {
   text-overflow: ellipsis;
 }
 
+/*
+ * Words beside icons, a pixel up: centered in their line, their capitals are, so their lowercase
+ * letters' middle is a pixel under the icons'. Up a pixel, it's on it, and the icons stay in the
+ * middle of the row's or item's background.
+ */
+:is(.row-main, .menu-item, .settings-nav-item, .new-chat-agent, .archived li) > :is(.label, .menu-key, .menu-value, .pr-menu-number, .where) {
+  position: relative;
+  top: -1px;
+}
+
 /* Projects read as small section headings, with the expand caret after the name. */
 .label.heading {
   color: var(--muted);
@@ -290,13 +344,16 @@ button {
   flex: none;
 }
 
-/* Its text where the label's was. */
+/*
+ * Its text where the label's was, on the same screen pixels: lifted as the label is, by room under
+ * it, a heading's by less (measured: its smaller text lands a pixel higher).
+ */
 .row-input {
   flex: 1;
   min-width: 0;
   height: 24px;
   margin-left: -7px;
-  padding: 0 6px;
+  padding: 0 6px 3px;
   border: 1px solid var(--accent);
   border-radius: 6px;
   outline: 0;
@@ -307,6 +364,7 @@ button {
 }
 
 .row-input.heading {
+  padding-bottom: 2px;
   font-size: 12px;
   font-weight: 500;
 }
@@ -323,16 +381,25 @@ button {
   width: 14px;
 }
 
-/* A chat's reply in progress (orange) or unread (blue), on its tab and rolled up into its worktree and project. */
+/* A chat's reply in progress (orange) or unread (blue), on its tab and rolled up into its worktree and project. Even, so it centers on whole pixels. */
 .activity {
   flex: none;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
 }
 
-.activity.replying {
+.activity.waiting {
   background: var(--busy);
+}
+
+/* A reply in progress: a spinner in the dot's place. */
+.activity.replying {
+  display: inline-flex;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  color: var(--muted);
 }
 
 .activity.unread {
@@ -385,6 +452,8 @@ button {
 /*
  * At the right end of a worktree's row: its uncommitted line counts (clicking shows the
  * changes), or when it has none, what its pull request needs next, in the same place.
+ * A pixel over its numbers puts them half a pixel down: their middle on the name's lowercase
+ * letters' middle, their baseline on its.
  */
 .line-counts {
   display: inline-flex;
@@ -392,7 +461,7 @@ button {
   align-items: center;
   height: 22px;
   margin-right: 1px;
-  padding: 0 5px;
+  padding: 1px 5px 0;
   gap: 3px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -406,14 +475,17 @@ button {
   color: var(--removed);
 }
 
-/* Its icon in the action's color, as the suggestion over the input box has it: Create PR green, Submit review amber, Merge PR (and merging branches) purple. */
+/*
+ * Its icon in the action's color, as the suggestion over the input box has it: Create PR green, Submit review amber, Merge PR (and merging branches) purple.
+ * As big as a row's buttons, and as far apart, so the icons at a row's end are evenly spaced.
+ */
 .pr-action {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   margin-right: 1px;
   color: var(--pr-open);
 }
@@ -427,7 +499,7 @@ button {
   color: var(--pr-merged);
 }
 
-/* In a place's second line: what its chats wait on the user for (orange); its branch's pull requests, at the right. */
+/* A branch's pull requests, at its row's end. */
 .row-extra {
   display: inline-flex;
   align-items: center;
@@ -435,24 +507,13 @@ button {
   min-width: 0;
 }
 
-.row-extra.waiting {
-  flex: 0 1 auto;
-  color: var(--busy);
-}
-
-.row-extra-what {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* The one that's a button: clicking it lists the pull requests. */
+/* Clicking it lists them. A button as big as the row's others, and as far from what's next. */
 .row-extra.prs {
   flex: none;
   justify-content: center;
-  width: 20px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
+  margin-right: 1px;
   margin-left: auto;
   padding: 0;
   border: 0;
@@ -464,10 +525,6 @@ button {
 .row-extra.prs:hover,
 .row-extra.prs[aria-expanded="true"] {
   background: var(--selected);
-}
-
-.row-extra-count {
-  flex: none;
 }
 
 /* A pull request's state, as GitHub colors it. */
@@ -494,8 +551,6 @@ button {
 /* A worktree's pull requests, from its merge icon. */
 .pr-menu {
   max-width: 360px;
-  max-height: min(420px, var(--radix-dropdown-menu-content-available-height));
-  overflow-y: auto;
 }
 
 .pr-menu .menu-item {
@@ -527,6 +582,12 @@ button {
   color: var(--text);
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.16);
   font-size: 13px;
+}
+
+/* A long menu's entries, scrolling inside it (up to 420px, or the room there is), under its border and shadow, which stay put. */
+.menu-scroll {
+  max-height: calc(min(420px, var(--radix-dropdown-menu-content-available-height)) - 10px);
+  overflow-y: auto;
 }
 
 .select-menu {
@@ -587,11 +648,12 @@ button {
   padding-left: 6px;
 }
 
-/* A word on what a menu's choices do, over them. */
+/* A word on what a menu's choices do, over them. Lines of whole pixels, so the entries under it start on one. */
 .menu-note {
   padding: 6px 10px 4px;
   color: var(--muted);
   font-size: 12px;
+  line-height: 17px;
   white-space: normal;
 }
 
@@ -639,7 +701,8 @@ button {
   color: var(--danger);
 }
 
-.menu-item[data-disabled] {
+/* Radix marks a disabled entry with the attribute; cmdk marks every entry, "false" when it's not. */
+.menu-item[data-disabled]:not([data-disabled="false"]) {
   color: var(--faint);
 }
 
@@ -655,11 +718,99 @@ button {
   background: var(--border);
 }
 
+/* A whole pixel tall, so the entries under it start on one. */
 .menu-label {
   padding: 6px 10px 2px;
   color: var(--faint);
   font-size: 11px;
+  line-height: 16px;
 }
+
+/* A searched list (cmdk): its search, then its entries in groups, as a menu's. */
+.command {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.command-input {
+  height: 30px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  outline: 0;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+}
+
+.command-input::placeholder {
+  color: var(--faint);
+}
+
+.command-list {
+  max-height: min(360px, 50vh);
+  overflow-y: auto;
+}
+
+.command [cmdk-group-heading] {
+  padding: 6px 10px 2px;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.command [cmdk-item][data-selected="true"] {
+  background: var(--selected);
+}
+
+.command-empty,
+.command [cmdk-loading] {
+  padding: 8px 10px;
+  color: var(--muted);
+}
+
+/* Radio buttons and checkboxes (Radix's), in a question's options and a provider's ways of signing in. */
+.radio,
+.checkbox {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  padding: 0;
+  border: 1px solid var(--faint);
+  background: var(--input);
+}
+
+.radio {
+  border-radius: 50%;
+}
+
+.checkbox {
+  border-radius: 4px;
+  color: var(--on-accent);
+}
+
+.radio[data-state="checked"] {
+  border-color: var(--accent);
+}
+
+.checkbox[data-state="checked"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.radio-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 
 .tooltip {
   z-index: 60;
@@ -669,7 +820,7 @@ button {
   color: var(--on-tooltip);
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
   font-size: 12px;
-  line-height: 1.3;
+  line-height: 16px; /* whole pixels: 24px tall with its padding */
 }
 
 /* A keyboard shortcut after a tooltip's text. */
@@ -755,10 +906,11 @@ button {
   z-index: 50;
 }
 
+/* Centered on whole pixels, whatever the window's size and its own: a half pixel off blurs its edges and text. */
 .alert {
   position: fixed;
-  top: 50%;
-  left: 50%;
+  top: round(50%, 1px);
+  left: round(50%, 1px);
   z-index: 51;
   width: min(400px, calc(100vw - 48px));
   padding: 20px 20px 16px;
@@ -768,20 +920,22 @@ button {
   background: var(--bg);
   color: var(--text);
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.24);
-  transform: translate(-50%, -50%);
+  transform: translate(round(-50%, 1px), round(-50%, 1px));
 }
 
+/* Lines of whole pixels, so its buttons sit on whole pixels. */
 .alert-title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
+  line-height: 22px;
   overflow-wrap: anywhere;
 }
 
 .alert-description {
   margin: 6px 0 0;
   color: var(--muted);
-  line-height: 1.5;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
@@ -797,10 +951,11 @@ button {
   padding: 0 14px;
 }
 
+/* Centered on whole pixels, as an alert is. */
 .modal {
   position: fixed;
-  top: 50%;
-  left: 50%;
+  top: round(50%, 1px);
+  left: round(50%, 1px);
   z-index: 41;
   display: flex;
   flex-direction: column;
@@ -813,21 +968,26 @@ button {
   background: var(--bg);
   color: var(--text);
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.24);
-  transform: translate(-50%, -50%);
+  transform: translate(round(-50%, 1px), round(-50%, 1px));
 }
 
+/* Its title in line with its sections' names under it. */
 .modal-header {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 14px 4px 20px;
+  padding: 14px 14px 4px 22px;
 }
 
+/* A pixel up, as words beside icons are: the middle of its lowercase letters on the close button's middle. */
 .modal-title {
+  position: relative;
+  top: -1px;
   margin: 0;
   font-size: 15px;
   font-weight: 600;
+  line-height: 22px;
 }
 
 .empty {
@@ -904,15 +1064,74 @@ button {
 .new-chat {
   display: flex;
   flex: 1;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
   overflow: auto;
-  padding: 0 32px 12vh;
+  padding: 0 32px;
 }
 
-.new-chat-inner {
+/*
+ * Down to the input box's bottom: half the page (to a whole pixel, so it and what's under it are
+ * crisp), whatever the box holds or what's under it, so the box stays in one place (growing up as
+ * files are attached or lines typed) and so does what's under it.
+ */
+.new-chat-box {
+  display: flex;
+  flex: 0 0 round(50%, 1px);
+  flex-direction: column;
+  justify-content: flex-end;
   width: 100%;
   max-width: 720px;
+}
+
+.new-chat-under {
+  width: 100%;
+  max-width: 720px;
+  padding-bottom: 24px;
+}
+
+/* Under the input box: the worktree's chats from other agents, each to go on with here; their icons and heading in line with its text, as the pills under it have theirs. */
+.new-chat-agents {
+  margin-top: 14px;
+  padding: 0 8px;
+}
+
+/* As tall as five of them, however many there are; more scroll. */
+.new-chat-agents-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 158px;
+  overflow-y: auto;
+}
+
+/* A whole pixel tall, so the chats under it sit on whole pixels. */
+.new-chat-agents-head {
+  margin: 0 0 4px;
+  padding: 0 8px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.new-chat-agent {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+}
+
+.new-chat-agent:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .composer {
@@ -980,13 +1199,13 @@ button {
   background: var(--banner-merge);
 }
 
-/* One line, growing with the text; ↵ stays at the bottom right. */
+/* One line, growing with the text; ↵ stays at the bottom right, as far in from the right as from the bottom. */
 .composer-box {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
-  padding: 5px 6px 5px 15px;
+  padding: 5px 5px 5px 15px;
   background: var(--input);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -1001,12 +1220,13 @@ button {
   border-color: var(--accent);
 }
 
+/* One line's lowercase letters' middle level with ↵'s. */
 .composer textarea {
   display: block;
   flex: 1;
   min-width: 0;
   max-height: 240px;
-  padding: 5.5px 0;
+  padding: 4px 0 7px;
   overflow-y: auto;
   border: 0;
   outline: 0;
@@ -1044,6 +1264,12 @@ button {
 
 .composer-footer .pill-chevron {
   display: none;
+}
+
+/* A pixel up: the lowercase letters' middle on the icons' and the pill's, as in all of them across the bar. */
+.composer-footer .pill-label {
+  position: relative;
+  top: -1px;
 }
 
 .pill {
@@ -1237,7 +1463,10 @@ button {
   object-fit: cover;
 }
 
+/* A pixel up: its lowercase letters' middle on its icon's and its ×'s, in the chip's middle. */
 .file-chip-name {
+  position: relative;
+  top: -1px;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

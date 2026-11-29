@@ -168,7 +168,7 @@ function editTools(ctx: WorktreeContext) {
     }),
 
     write_file: tool({
-      description: "Create a file in the worktree, or replace one's contents. The user is asked first.",
+      description: "Create a file in the worktree, or replace all of one's contents (to change part of one, use edit_file). The user is asked first.",
       inputSchema: z.object({ path: z.string().describe("Relative to the worktree"), content: z.string() }),
       execute: async ({ path: file, content }, { toolCallId }) => {
         const full = inside(ctx, file);

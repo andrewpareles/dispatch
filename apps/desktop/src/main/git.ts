@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
-import type { Worktree } from "../shared/types";
+import { getSystemErrorMessage, promisify } from "node:util";
+import type { Worktree, WorktreesFolder } from "../shared/types";
 
 const exec = promisify(execFile);
 
@@ -31,6 +33,11 @@ export async function listWorktrees(repo: string): Promise<Worktree[]> {
       const branch = r.branch?.replace(/^refs\/heads\//, "") ?? null;
       return { path: r.worktree, label: branch ?? path.basename(r.worktree), branch, isMain };
     });
+}
+
+/** Whether the repository has a commit to branch from. */
+export async function hasCommit(repo: string): Promise<boolean> {
+  return exec("git", ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], { cwd: repo }).then(() => true, () => false);
 }
 
 /** The main worktree of the repository containing `dir`. */
@@ -71,11 +78,28 @@ export async function renameBranch(worktree: string, from: string, to: string): 
   }
 }
 
-/** Make a new worktree on a new branch with the copy-on-write tool from packages/cow-worktree. */
-export async function createWorktree(repo: string, branch: string, from: string = repo): Promise<Worktree> {
+/**
+ * Make a new worktree on a new branch with the copy-on-write tool from packages/cow-worktree, in
+ * <folder>/<repository's folder name>/<branch>. `repo` is the project's folder, its main worktree.
+ */
+export async function createWorktree(repo: string, branch: string, folder: WorktreesFolder, from: string = repo): Promise<Worktree> {
+  // One chosen in Settings can be on a drive that's out; the default one is made if need be.
+  if (folder.custom && !existsSync(folder.path)) throw new Error(`${folder.path} isn’t there any more.`);
+  const dir = path.join(folder.path, path.basename(repo));
+  try {
+    await mkdir(folder.path, { recursive: true });
+    // On its own, so a read-only volume says so: a recursive mkdir says the folder isn't there.
+    await mkdir(dir).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== "EEXIST") throw err;
+    });
+  } catch (err) {
+    const errno = (err as NodeJS.ErrnoException).errno;
+    throw new Error(`Couldn’t make ${dir}: ${errno ? getSystemErrorMessage(errno) : (err as Error).message}.`);
+  }
   try {
     // From `from`: a new branch off its last commit, with its ignored files (node_modules…) copied.
-    const { stdout } = await exec("python3", [COW_WORKTREE, branch], { cwd: from, maxBuffer: 16 * 1024 * 1024 });
+    // On another volume it can't clone them, so it checks the branch out as git would, without them.
+    const { stdout } = await exec("python3", [COW_WORKTREE, branch, path.join(dir, branch.replaceAll("/", "-"))], { cwd: from, maxBuffer: 16 * 1024 * 1024 });
     const dest = stdout.trim().split("\n").pop();
     if (!dest) throw new Error("cow_worktree didn't print the new worktree's path.");
     return { path: dest, label: branch, branch, isMain: false };

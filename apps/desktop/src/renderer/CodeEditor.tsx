@@ -51,16 +51,18 @@ interface CodeEditorProps {
 
 /** CodeMirror, highlighting the file's language (loaded as needed), wrapping long lines. */
 export function CodeEditor({ file, text, line, at, onChange, readOnly = false }: CodeEditorProps) {
-  const [language, setLanguage] = useState<Extension | null>(null);
+  const description = useMemo(() => LanguageDescription.matchFilename(languages, file.split("/").pop() ?? file), [file]);
+  // Once loaded (CodeMirror keeps it on its description), a language colors the files opened after from their first frame.
+  const [, setLoaded] = useState(0);
   useEffect(() => {
-    const description = LanguageDescription.matchFilename(languages, file.split("/").pop() ?? file);
+    if (!description || description.support) return;
     let current = true;
-    setLanguage(null);
-    void description?.load().then((support) => current && setLanguage(support));
+    void description.load().then(() => current && setLoaded((n) => n + 1));
     return () => {
       current = false;
     };
-  }, [file]);
+  }, [description]);
+  const language: Extension | null = description?.support ?? null;
   const extensions = useMemo(
     () => [
       syntaxHighlighting(classHighlighter),

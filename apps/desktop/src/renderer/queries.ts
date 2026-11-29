@@ -1,11 +1,32 @@
-import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef } from "react";
-import type { AgentThread, AiSettings, AppState, BrowserState, Effort, PendingComment, Suggestion, WorktreeStatus } from "../shared/types";
+import { hashKey, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from "react";
+import { flushSync } from "react-dom";
+import type { AgentThread, AiSettings, AppState, BrowserState, ChatMode, Effort, PendingComment, Suggestion, WorktreeStatus } from "../shared/types";
 import { api } from "./api";
 
 export const stateKey = ["state"] as const;
 
+/**
+ * Draws again as soon as the query's data changes, with whatever else changes at the same time (in
+ * the same click, or the same answer from the main process). The query's own notice comes a task
+ * later, so a frame could show the rest without it: a dropped row back in its old place, a renamed
+ * row's old name.
+ */
+function useDrawnWithChanges(queryKey: QueryKey) {
+  const client = useQueryClient();
+  const [, draw] = useReducer((n: number) => n + 1, 0);
+  const hash = hashKey(queryKey);
+  useLayoutEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        if (event.type === "updated" && event.action.type === "success" && event.query.queryHash === hash) draw();
+      }),
+    [client, hash],
+  );
+}
+
 export function useAppState(): AppState | undefined {
+  useDrawnWithChanges(stateKey);
   return useQuery({ queryKey: stateKey, queryFn: api.getState }).data;
 }
 
@@ -13,6 +34,7 @@ export function useAppState(): AppState | undefined {
 export const aiSettingsKey = ["ai-settings"] as const;
 
 export function useAiSettings(): AiSettings | undefined {
+  useDrawnWithChanges(aiSettingsKey);
   return useQuery({ queryKey: aiSettingsKey, queryFn: api.getAiSettings }).data;
 }
 
@@ -38,6 +60,21 @@ export function useSetEffort(): (model: string, effort: Effort) => void {
     (model: string, effort: Effort) => {
       client.setQueryData<AiSettings>(aiSettingsKey, (settings) => settings && { ...settings, efforts: { ...settings.efforts, [model]: effort } });
       api.setEffort(model, effort).then(
+        (next) => client.setQueryData(aiSettingsKey, next),
+        () => void client.invalidateQueries({ queryKey: aiSettingsKey }),
+      );
+    },
+    [client],
+  );
+}
+
+/** Legacy chats, or specs, switched right away. */
+export function useSetChatMode(): (mode: ChatMode) => void {
+  const client = useQueryClient();
+  return useCallback(
+    (mode: ChatMode) => {
+      client.setQueryData<AiSettings>(aiSettingsKey, (settings) => settings && { ...settings, mode });
+      api.setChatMode(mode).then(
         (next) => client.setQueryData(aiSettingsKey, next),
         () => void client.invalidateQueries({ queryKey: aiSettingsKey }),
       );
@@ -74,6 +111,18 @@ export function refreshWorktree(client: QueryClient, worktree: string): void {
   void client.invalidateQueries({ queryKey: ["file"], predicate: (query) => inside(query.queryKey[1]) });
 }
 
+/** A file's contents, as the Files tab's editor shows them. */
+export const fileQuery = (file: string) => queryOptions({ queryKey: ["file", file], queryFn: () => api.fileContents(file) });
+
+/**
+ * Shows a file in the Files tab (`open`) once its contents are in, drawn at once: the editor goes
+ * straight to it, with no blank frame while it's read, or while CodeMirror makes its view (in an
+ * effect, which a sync render runs before the frame).
+ */
+export function openWhenRead(client: QueryClient, file: string, open: () => void): void {
+  void client.prefetchQuery(fileQuery(file)).finally(() => flushSync(open));
+}
+
 /** Git status of a project's worktrees (none for null), refreshed every few seconds while the window is visible. */
 export function useProjectStatus(projectId: string | null): Record<string, WorktreeStatus> | undefined {
   return useQuery({
@@ -91,6 +140,18 @@ const noAgentThreads: AgentThread[] = [];
 /** Other coding agents' chats in a project's worktrees, newest first. */
 export const agentThreadsQuery = (projectId: string) =>
   queryOptions({ queryKey: ["agent-threads", projectId], queryFn: () => api.getAgentThreads(projectId) });
+
+/** A worktree's instruction files for agents (AGENTS.md, CLAUDE.md), kept once read. */
+export const instructionsQuery = (worktree: string) =>
+  queryOptions({ queryKey: ["instructions", worktree], queryFn: () => api.instructions(worktree), staleTime: 30_000, gcTime: Infinity });
+
+/** Another agent's chat as its files have it, and when it was read from, to tell when it has changed since. */
+export const agentThreadQuery = (thread: Pick<AgentThread, "agent" | "id">) =>
+  queryOptions({
+    queryKey: ["agent-thread", thread.agent, thread.id],
+    queryFn: async () => ({ readAt: Date.now(), messages: await api.readAgentThread(thread.agent, thread.id) }),
+    staleTime: Infinity,
+  });
 
 /** `agentThreadsQuery`, looked for again every few seconds. */
 export function useAgentThreads(projectId: string | null): AgentThread[] {

@@ -126,7 +126,8 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   const worktree = (label) => page.locator(".tree .row.depth-1", { has: page.locator(`.label:text-is("${label}")`) });
   const buttons = (row) => row.locator(".row-buttons button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   const alert = page.getByRole("alertdialog");
-  const tab = (title) => page.locator(".chat-tab", { has: page.locator(`.label:text-is("${title}")`) });
+  /** The sidebar row that opens the chat titled `title` (a worktree's row opens its first). */
+  const chatRow = (title) => page.locator(`.tree .row[data-title="${title}"]`);
 
   // ---- worktrees: ⋯ instead of an archive button, the same menu as right-clicking
   await worktree("storefront").waitFor();
@@ -240,23 +241,19 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   await alert.waitFor({ state: "detached" });
   check(git(FRONT, "branch", "--show-current") === "shop-front", "and leaves the branch");
 
-  // ---- tabs: the app's chats and Claude Code's, with every action
+  // ---- the worktree's row stands for its chat of the app's; Claude Code's isn't a row: a new chat there suggests going on with it
   await worktree("shop-front").locator(".row-main").click();
-  await tab("Plan the store").waitFor({ timeout: 10000 });
-  await tab("Style the cart").waitFor({ timeout: 10000 });
-  check(same(await rightClickMenu(tab("Plan the store")), ["Rename R", "Close C", "Delete… D"]), "an app chat's tab: Rename, Close, Delete…", await entries());
-  await page.keyboard.press("r");
-  await page.locator(".tab-input").waitFor();
-  await page.waitForFunction(() => document.activeElement?.matches(".tab-input"));
-  check(true, "R renames the tab in place");
-  await page.keyboard.press("Escape");
-  await page.locator(".tab-input").waitFor({ state: "detached" });
-  check(same(await rightClickMenu(tab("Style the cart")), ["Continue in Void", "Close C"]), "a Claude Code chat's tab: Continue in Void, Close", await entries());
-  await page.getByRole("menuitem", { name: "Continue in Void" }).click();
+  await chatRow("Plan the store").waitFor({ timeout: 10000 });
+  check(
+    (await chatRow("Plan the store").evaluate((el) => el.classList.contains("depth-1"))) && (await page.locator('.tree .row[data-chat*=":"]').count()) === 0,
+    "the worktree's row is its first chat's; Claude Code's chat has no row",
+  );
+  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  await page.locator(".new-chat-agent", { hasText: "Style the cart" }).click({ timeout: 10000 });
   await page.locator(".composer .file-chip").waitFor({ timeout: 10000 });
   check(
     (await page.locator(".composer .file-chip-name").textContent()) === "Style the cart.md" && ((await page.textContent('.new-chat button[aria-label="Worktree"]')) ?? "").includes("shop-front"),
-    "which starts a new chat in its worktree with it attached",
+    "picking it there starts the new chat in its worktree with it attached",
   );
 
   // ---- the new chat's pickers: icons by each project and branch

@@ -1,14 +1,16 @@
 import type { FileUIPart } from "ai";
-import { Folder, FolderPlus, GitBranch, Package, Plus, X } from "lucide-react";
+import { CornerDownRight, Folder, FolderPlus, GitBranch, Package, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { AppState, Suggestion } from "../shared/types";
+import type { AgentThread, AppState, Suggestion } from "../shared/types";
+import { AgentIcon } from "./AgentIcon";
 import { errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
+import { agentKey } from "./ChatTabs";
 import { Composer } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
-import { useSetDefaultModel } from "./queries";
+import { useAgentThreads, useSetDefaultModel } from "./queries";
 import { noProject, projectTarget, type Target } from "./target";
 
 const CHOOSE_FOLDER = "__choose_folder__";
@@ -28,6 +30,8 @@ interface NewChatProps {
   /** Files dropped anywhere on the page. */
   onAddFiles(files: FileUIPart[]): void;
   onRemoveFile(file: FileUIPart): void;
+  /** Goes on with another agent's chat suggested here: it's attached. */
+  onContinue(thread: AgentThread): void;
   onTargetChange(target: Target): void;
   /** Makes a project of the repo at `path`, or of a folder it asks for. */
   onAddProject(path?: string): Promise<void>;
@@ -46,6 +50,7 @@ export function NewChat({
   files,
   onAddFiles,
   onRemoveFile,
+  onContinue,
   onTargetChange,
   onAddProject,
   onSubmit,
@@ -81,7 +86,7 @@ export function NewChat({
 
   return (
     <div className="new-chat" {...dropProps}>
-      <div className="new-chat-inner">
+      <div className="new-chat-box">
         <Composer
           placeholder="Describe a task"
           busy={busy}
@@ -128,7 +133,13 @@ export function NewChat({
               icon={<GitBranch size={14} />}
               value={target?.worktreePath ?? NEW_WORKTREE}
               options={[
-                ...project.worktrees.filter((w) => !w.task).map((w) => ({ value: w.path, label: w.label, icon: <GitBranch size={14} /> })),
+                // Each task, with the branches it started under it.
+                ...project.worktrees
+                  .filter((w) => !w.task)
+                  .flatMap((w) => [
+                    { value: w.path, label: w.label, icon: <GitBranch size={14} /> },
+                    ...project.worktrees.filter((b) => b.task === w.path).map((b) => ({ value: b.path, label: b.label, icon: <CornerDownRight size={14} /> })),
+                  ]),
                 { value: NEW_WORKTREE, label: "New worktree", icon: <Plus size={14} /> },
               ]}
               onChange={(value) =>
@@ -137,7 +148,30 @@ export function NewChat({
             />
           )}
         </Composer>
+      </div>
+      <div className="new-chat-under">
         {error && <p className="error">{error}</p>}
+        <AgentChats target={target} onContinue={onContinue} />
+      </div>
+    </div>
+  );
+}
+
+/** The worktree's chats from other agents (Claude Code, Codex…), newest first, each to go on with in the new chat, attached. */
+function AgentChats({ target, onContinue }: { target: Target | null; onContinue(thread: AgentThread): void }) {
+  const found = useAgentThreads(target?.worktreePath ? target.projectId : null);
+  const chats = found.filter((t) => t.worktreePath === target?.worktreePath);
+  if (chats.length === 0) return null;
+  return (
+    <div className="new-chat-agents">
+      <p className="new-chat-agents-head">Or, continue these in Void</p>
+      <div className="new-chat-agents-list">
+        {chats.map((thread) => (
+          <button key={agentKey(thread)} type="button" className="new-chat-agent" onClick={() => onContinue(thread)}>
+            <AgentIcon agent={thread.agent} />
+            <span className="label">{thread.title}</span>
+          </button>
+        ))}
       </div>
     </div>
   );

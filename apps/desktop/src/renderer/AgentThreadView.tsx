@@ -2,9 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import type { FileUIPart, UIMessage } from "ai";
 import { useEffect, useMemo, type ReactNode } from "react";
 import type { AgentThread, Message } from "../shared/types";
-import { api, errorMessage } from "./api";
+import { errorMessage } from "./api";
 import { chatFile } from "./chatFile";
 import { FileLinks } from "./fileLinks";
+import { agentThreadQuery } from "./queries";
 import { MessageList, useChatScroll } from "./ThreadView";
 
 // Messages a read didn't change stay the same objects (TanStack Query keeps equal data), and
@@ -29,12 +30,7 @@ interface AgentThreadViewProps {
 
 /** Another coding agent's chat as its files have it, read again when they change; only read. */
 export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggestion }: AgentThreadViewProps) {
-  const { data, error, refetch } = useQuery({
-    queryKey: ["agent-thread", thread.agent, thread.id],
-    // When it was read from, to tell when the chat has changed since.
-    queryFn: async () => ({ readAt: Date.now(), messages: await api.readAgentThread(thread.agent, thread.id) }),
-    staleTime: Infinity,
-  });
+  const { data, error, refetch } = useQuery(agentThreadQuery(thread));
   // The sidebar looks for changes every few seconds; read again when it finds one.
   useEffect(() => {
     if (data && thread.updatedAt >= data.readAt) void refetch();
@@ -45,7 +41,7 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggest
   const { scrollRef, contentRef } = useChatScroll(data !== undefined);
 
   return (
-    <div className="thread">
+    <div className="thread" data-title={thread.title}>
       <div className="messages" ref={scrollRef}>
         <div className="messages-inner" ref={contentRef}>
           <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>

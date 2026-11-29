@@ -32,6 +32,12 @@ export interface ToolContext {
   instructions: string | null;
   /** A task's chat's branches; null in a branch's chat, and outside a project's worktree. */
   branches: BranchAccess | null;
+  /** The chat is a spec (spec mode): the user doesn't read the reply's text, only what its tools show them under each item. */
+  spec: boolean;
+  /** The reply says it's working on an item of the spec, or that it's done. */
+  onItem(item: number, status: "working" | "done"): void;
+  /** The numbers of the spec's items, as the chat has them now. */
+  items(): Promise<number[]>;
 }
 
 /** Tools a provider defines and its models are trained on. */

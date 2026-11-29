@@ -90,7 +90,7 @@ export function closeSide(panes: Panes, key: string): Panes {
   return { ...panes, side, shown: panes.shown === key ? (side[i] ?? side[i - 1]).key : panes.shown };
 }
 
-/** Whether `key` is the column's only tab, a new tab: it can't close. */
+/** Whether `key` is the column's only tab, a new tab: closing it closes the column instead. */
 export const isLoneNewTab = (panes: Panes, key: string) => panes.side.length === 1 && panes.side[0].key === key && panes.side[0].kind === "new";
 
 /** A new tab becomes one of `kind` in its place, unless that kind is open already: that one shows, and the new tab goes. */

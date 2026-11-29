@@ -101,13 +101,14 @@ const server = http.createServer((req, res) => {
   const openWork = () => page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
   // A new chat there, beside the earlier one.
   await openWork();
-  await page.locator(".chat-tab-main", { hasText: "Earlier work" }).waitFor();
-  await page.click('.chat-tabs button[aria-label="New chat"]');
+  await page.locator('.tree .row[data-title^="Earlier work"]').waitFor();
+  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
   await page.waitForSelector(".new-chat");
   let threadId = null;
 
   /** Sends `text` in the open composer and waits for the whole reply to be saved and shown. */
   async function ask(text, { answer, during } = {}) {
+    let asked = null;
     const before = threadId ? threads().find((t) => t.id === threadId).messages.length : 0;
     await page.fill(".composer textarea", text);
     await page.press(".composer textarea", "Enter");
@@ -117,6 +118,7 @@ const server = http.createServer((req, res) => {
     }
     if (answer) {
       await page.locator(".approval").last().waitFor({ timeout: 15000 });
+      asked = await page.locator(".tool-call.asking .tool-call-title").last().textContent();
       await page.locator(`.approval button:has-text("${answer}")`).last().click();
     }
     await during?.();
@@ -126,7 +128,7 @@ const server = http.createServer((req, res) => {
     }, `the reply to ${text}`);
     await page.waitForSelector('button[aria-label="Send"]', { timeout: 15000 });
     await page.waitForTimeout(200);
-    return { saved, reply: page.locator(".reply").last() };
+    return { saved, reply: page.locator(".reply").last(), asked };
   }
   const tool = (name, input) => `/tool ${name} ${JSON.stringify(input)}`;
   const replyText = (r) => r.locator(".markdown").last().textContent();
@@ -140,18 +142,27 @@ const server = http.createServer((req, res) => {
   check((await replyText(reply)).includes("hello world"), "the model gets the tool's result and replies with it", await replyText(reply));
   const part = saved.parts?.find((p) => p.type === "tool-str_replace_based_edit_tool");
   check(part?.state === "output-available" && part.output.includes("hello world"), "the tool call is saved with the reply", saved.parts);
-  await reply.locator(".tool-call-head").click();
-  check((await reply.locator(".tool-call-body").textContent()).includes("hello world"), "the line opens to show the result");
+  // Its input and output aren't shown as raw text: right-clicking it copies them.
+  await page.evaluate(() => {
+    window.copied = [];
+    navigator.clipboard.writeText = async (text) => void window.copied.push(text);
+  });
+  check((await reply.locator(".tool-call-chevron").count()) === 0 && (await reply.locator(".tool-call-body").count()) === 0, "a call with only text to show doesn't open to it");
+  await reply.locator(".tool-call-head").click({ button: "right" });
+  const callMenu = await page.locator(".menu .menu-item .label").allInnerTexts();
+  await page.locator(".menu .menu-item", { hasText: "Copy output" }).click();
+  const copiedOutput = (await page.evaluate(() => window.copied)).at(-1) ?? "";
+  check(JSON.stringify(callMenu) === JSON.stringify(["Copy input", "Copy output"]) && copiedOutput.includes("hello world"), "right-clicking it copies what it was given, or what came back", { callMenu, copiedOutput });
 
-  // ---- tool calls in a row: one quiet line saying what they did, closed until opened
+  // ---- tool calls in a row: one quiet line, Ran tools, closed until opened
   ({ reply } = await ask([view("README.md"), view("src/app.txt"), tool("glob", { pattern: "**/*.txt" })].join("\n")));
-  check((await reply.locator(".tool-group-title").textContent()) === "Read 2 files, searched the code", "calls in a row show as one line saying what they did", await reply.locator(".tool-group-title").textContent());
+  const groupHead = { title: await reply.locator(".tool-group-title").textContent(), icon: await reply.locator(".tool-group-head svg").first().getAttribute("class") };
+  check(groupHead.title === "Ran tools" && groupHead.icon.includes("lucide-wrench"), "calls in a row show as one line, Ran tools, its icon none of theirs", groupHead);
   check((await reply.locator(".tool-call").count()) === 0, "closed at first: the calls themselves don't show");
   await reply.locator(".tool-group-head").click();
   const rowTitles = await reply.locator(".tool-call-title").allTextContents();
-  check(JSON.stringify(rowTitles) === JSON.stringify(["Read README.md", "Read src/app.txt", "Find files **/*.txt"]), "opened, a line for each", rowTitles);
-  await reply.locator(".tool-call-head").nth(1).click();
-  check((await reply.locator('.tool-call-body[data-state="open"]').textContent()).includes("version = 1"), "and each of those opens to its result");
+  check(JSON.stringify(rowTitles) === JSON.stringify(["Read README.md", "Read app.txt", "Looked for **/*.txt"]), "opened, a line for each, files by their names", rowTitles);
+  check((await reply.locator(".tool-group-body .tool-call-chevron").count()) === 0 && (await reply.locator(".tool-group-body .tool-call-body").count()) === 0, "with no raw text to open to");
   const looks = await reply.locator(".tool-group-head").evaluate((el) => ({ border: getComputedStyle(el).borderTopWidth, background: getComputedStyle(el).backgroundColor }));
   check(looks.border === "0px" && looks.background === "rgba(0, 0, 0, 0)", "a plain line: no box around it", looks);
 
@@ -160,7 +171,8 @@ const server = http.createServer((req, res) => {
   const workCounts = () => page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("work")') }).locator(".line-counts").textContent().catch(() => null);
   const countsBefore = await workCounts();
   let countLag = null;
-  ({ reply } = await ask(tool("bash", { command: "echo approved > approved.txt && echo ran-it" }), {
+  let asked;
+  ({ reply, asked } = await ask(tool("bash", { command: "echo approved > approved.txt && echo ran-it" }), {
     answer: "Allow",
     during: async () => {
       const ranAt = await until(() => fs.existsSync(path.join(REPO, "approved.txt")) && Date.now(), "approved.txt", 15000);
@@ -171,6 +183,7 @@ const server = http.createServer((req, res) => {
   check(fs.readFileSync(path.join(REPO, "approved.txt"), "utf8") === "approved\n", "bash runs once allowed");
   check(countsBefore === null && countLag !== null && countLag < 1500, "and what it changed counts in the sidebar at once", { countsBefore, countLag });
   check((await replyText(reply)).includes("ran-it"), "and its output comes back", await replyText(reply));
+  check(asked === "Run echo approved > approved.txt && echo ran-it" && (await toolTitle(reply)) === "Ran echo", "asking, it shows all of the command; once run, just its program", { asked, done: await toolTitle(reply) });
   ({ reply } = await ask(tool("str_replace_based_edit_tool", { command: "create", path: "denied.txt", file_text: "no" }), { answer: "Deny" }));
   check(!fs.existsSync(path.join(REPO, "denied.txt")), "a denied write doesn't happen");
   check((await reply.locator(".tool-call.failed").count()) === 1 && (await replyText(reply)).includes("declined"), "the model hears it was declined", await replyText(reply));
@@ -222,12 +235,15 @@ const server = http.createServer((req, res) => {
   check((await replyText(reply)).includes("src/app.txt") && (await replyText(reply)).includes("approved.txt"), "glob finds files", await replyText(reply));
   ({ reply } = await ask(tool("grep", { pattern: "version" })));
   check((await replyText(reply)).includes("src/app.txt:1:version = 2"), "grep finds lines", await replyText(reply));
+  ({ reply } = await ask(tool("bash", { command: "cd src && FOO=1 cat app.txt" })));
+  check((await toolTitle(reply)) === "Ran cat", "a command shows as its program, past the cd and the variables", await toolTitle(reply));
   ({ reply } = await ask(view("../outside.txt")));
   check((await reply.locator(".tool-call.failed").count()) === 1, "files outside the worktree are refused");
 
   // ---- background tasks
   ({ reply } = await ask(tool("bash", { command: "sleep 1; echo bg-done", run_in_background: true })));
   check((await replyText(reply)).includes("task-1"), "a background task starts and gets an id", await replyText(reply));
+  check((await toolTitle(reply)) === "Started sleep", "shown as Started <its program>", await toolTitle(reply));
   ({ reply } = await ask(tool("task_output", { id: "task-1", wait_seconds: 10 })));
   const taskText = await replyText(reply);
   check(taskText.includes("bg-done") && taskText.includes('"running":false'), "task_output waits for it and shows its output", taskText);
@@ -305,7 +321,7 @@ const server = http.createServer((req, res) => {
   const second = saved.parts.find((p) => p.type === "tool-browser_open")?.output;
   await until(async () => (await sideTabs()).length === 4, "another tab");
   check(JSON.stringify(await sideTabs()) === '["New tab","Terminal","Second","Test page"]' && (await shownSide()) === "Test page", "browser_open opens another page in a new tab, in front", await sideTabs());
-  check((await reply.locator(".tool-call-title").first().textContent()) === `Open ${site}/ in a new tab`, "the call says so", await reply.locator(".tool-call-title").first().textContent());
+  check((await reply.locator(".tool-call-title").first().textContent()) === `Opened ${new URL(site).host} in a new tab`, "the call says so, with the page's site", await reply.locator(".tool-call-title").first().textContent());
   ({ saved } = await ask(tool("browser_tabs", {})));
   const listed = saved.parts.find((p) => p.type === "tool-browser_tabs")?.output?.tabs ?? [];
   check(listed.length === 2 && listed.map((t) => t.title).join() === "Second,Test page" && listed[1].tab === second?.tab, "browser_tabs lists the chat's tabs, with their ids", listed);
@@ -319,7 +335,7 @@ const server = http.createServer((req, res) => {
 
   // ---- the header, and closing each pane on its own
   const firstMessage = view("README.md");
-  check((await page.locator(".chat-tab.selected .label").textContent()) === firstMessage, "its tab in the header shows the chat's name", await page.locator(".chat-tab.selected .label").textContent());
+  check((await page.locator(".tree .row.selected .label").textContent()) === firstMessage, "its row in the sidebar shows the chat's name", await page.locator(".tree .row.selected .label").textContent());
   // Snapped to whole device pixels, so not always exactly 1px.
   const divider = await page.locator(".main-header").evaluate((el) => ({ style: getComputedStyle(el).borderBottomStyle, width: parseFloat(getComputedStyle(el).borderBottomWidth) }));
   check(divider.style === "solid" && divider.width > 0, "with a divider line under it", divider);
@@ -397,7 +413,7 @@ const server = http.createServer((req, res) => {
   await page.fill(".browser-address", `${site}/second`);
   await page.press(".browser-address", "Enter");
   await until(async () => (await shownSide()) === "Second", "the page's name");
-  const chatTabs = () => page.locator(".main-header .chat-tab").count();
+  const chatTabs = () => page.locator(".tree .row[data-chat]").count();
   const chatsBefore = await chatTabs();
   await shortcut("W", "meta");
   const closedByW = await tab("browser").waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);
@@ -434,7 +450,7 @@ const server = http.createServer((req, res) => {
   await app.close();
   ({ app, page } = await launch());
   await openWork();
-  await page.locator(".chat-tab-main", { hasText: view("README.md").slice(0, 20) }).first().click();
+  await page.locator(".tree .row[data-chat] .row-main", { hasText: view("README.md").slice(0, 20) }).first().click();
   await page.waitForSelector(".tool-call", { timeout: 15000 });
   check((await page.locator(".tool-call").count()) >= 20, "after a restart, the chat shows its tool calls", await page.locator(".tool-call").count());
   ({ reply } = await ask(view("src/app.txt")));

@@ -18,20 +18,19 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { GitMerge, PackagePlus, Plus, Settings, SquarePen, Triangle } from "lucide-react";
+import { Bot, GitBranch, GitMerge, MessageSquare, Plus, Settings, SquarePen, Triangle } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AppState, Project, PullRequestSummary, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
-import { rollUp, waitingIn, type Waiting } from "./activity";
+import { chatActivity, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
+import { placeTabs, type Tab } from "./ChatTabs";
 import { ActivityDot, LineCounts } from "./Indicators";
 import { PrActionIcon } from "./prAction";
 import { NameInput } from "./NameInput";
 import { PullRequestIcon } from "./PullRequestIcon";
-import { useMinute } from "./now";
 import { useProjectStatus } from "./queries";
 import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import type { Target } from "./target";
-import { ago } from "./time";
 import { Tip } from "./Tip";
 
 export interface SidebarActions {
@@ -39,6 +38,8 @@ export interface SidebarActions {
   openNewChat(): void;
   /** A new chat in the project: in a new worktree when it has a folder. */
   newChatIn(projectId: string): void;
+  /** The worktree's new chat: the one there is, if there's one, rather than another. */
+  openNewChatAt(projectId: string, worktreePath: string): void;
   /** Has a task's agent merge its branches into its own (the Merge branches skill). */
   mergeBranches(projectId: string, task: string): void;
   /** Takes the worktree out of the sidebar; its folder, branch and chats stay. */
@@ -50,20 +51,28 @@ export interface SidebarActions {
   openPlace(projectId: string | null, worktreePath: string | null): void;
   /** The worktree, on the tab shown there last, with the pull request at `url` beside it. */
   openPr(projectId: string, worktreePath: string, url: string): void;
-  /** Shows the chat, as a tab again if it was closed. */
+  /** Shows the chat, open again if it was closed. */
   openChat(threadId: string): void;
+  /** Shows one of a place's open chats. */
+  openTab(projectId: string | null, tab: Tab): void;
   /** Takes the project out of the app; nothing on disk changes. */
   removeProject(projectId: string): void;
   /** Deletes the worktree's folder, its branch and its chats, once confirmed. */
   deleteWorktree(projectId: string, worktreePath: string): void;
   reorder(kind: SortableKind, parent: string | null, ids: string[]): void;
   openSettings(): void;
-  /** A project with this name and no folder, with its settings open to add one. */
-  createProject(name: string): void;
+  /** A project with this name and no folder, with its settings open to add one; resolves once it's there. */
+  createProject(name: string): Promise<void>;
   openProjectSettings(projectId: string): void;
   renameProject(projectId: string, name: string): void;
-  /** Renames the worktree's branch. */
-  renameWorktree(projectId: string, worktreePath: string, name: string): void;
+  /** Renames the worktree's branch; resolves once it's renamed, or once it's said why it can't be. */
+  renameWorktree(projectId: string, worktreePath: string, name: string): Promise<void>;
+  /** Closes a chat: it's then in its place's history. */
+  close(tab: Tab): void;
+  /** `null`: cancelled, or the name didn't change. */
+  finishRename(threadId: string, title: string | null): void;
+  /** Deletes the chat, once confirmed. */
+  remove(threadId: string): void;
 }
 
 interface SidebarProps {
@@ -74,6 +83,8 @@ interface SidebarProps {
   current: Target | null;
   /** The app's chat that's shown, if one is. */
   openThreadId: string | null;
+  /** The chat that's shown, if one is: an app chat's id, or another agent's chat's key. */
+  shownKey: string | null;
   newChatShown: boolean;
   actions: SidebarActions;
 }
@@ -82,7 +93,7 @@ interface SidebarProps {
 interface Tree {
   actions: SidebarActions;
   toggle(key: string): void;
-  /** The row being renamed in place: "project:<id>" or "worktree:<path>". */
+  /** The row being renamed in place: "project:<id>", "worktree:<path>" or "chat:<id>". */
   renaming: string | null;
   setRenaming(key: string | null): void;
 }
@@ -113,7 +124,7 @@ const sameList: CollisionDetection = (args) => {
   return underPointer.length > 0 ? underPointer : closestCenter(scoped);
 };
 
-export const Sidebar = memo(function Sidebar({ state, currentProject, current, openThreadId, newChatShown, actions }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ state, currentProject, current, openThreadId, shownKey, newChatShown, actions }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   /** A new project's name is being typed, where it will show: under the projects. */
   const [naming, setNaming] = useState(false);
@@ -144,8 +155,9 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
   const replying = useMemo(() => new Set(state.replying), [state.replying]);
   // Chats in no project: a place of their own, under the projects.
   const loose = useMemo(() => state.threads.filter((t) => t.projectId === null), [state.threads]);
-  const looseActivity = useMemo(() => rollUp(loose.filter((t) => !t.archivedAt), replying, openThreadId), [loose, replying, openThreadId]);
+  const looseActivity = useMemo(() => rollUp(loose.filter((t) => !t.archivedAt), replying, openThreadId, state.requests), [loose, replying, openThreadId, state.requests]);
   const looseWaiting = useMemo(() => waitingIn(loose, state.requests), [loose, state.requests]);
+  const looseChats = useMemo(() => placeTabs(state.threads, [], { projectId: null, worktreePath: null }, shownKey).tabs, [state.threads, shownKey]);
   // A small movement threshold keeps plain clicks working on draggable rows.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
@@ -158,23 +170,27 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
     actions.reorder(from.kind, from.parent, ids);
   };
 
+  const newMenu: MenuEntry[] = [{ label: "New project", key: "n", run: () => setNaming(true) }];
+
   return (
     <TreeContext.Provider value={tree}>
       <nav className="sidebar">
         <div className="titlebar" />
         <div className="sidebar-top">
-          <Row icon={<PackagePlus size={15} />} label="New project" onClick={() => setNaming(true)} />
           <Row
-            icon={<SquarePen size={15} />}
+            icon={<SquarePen size={14} />}
             label="New chat"
             // Only when where it goes has no row: its worktree's, its project's, or Chats.
             selected={newChatShown && (current ? current.projectId === null && loose.length === 0 : currentProject === null)}
             onClick={actions.openNewChat}
+            // A new project, from its ⋯ (or right-clicking it).
+            menu={newMenu}
+            buttons={<MoreMenu entries={newMenu} />}
           />
         </div>
         <DndContext sensors={sensors} collisionDetection={sameList} modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
           {/* Right-clicking a row opens its own menu instead: the innermost menu wins. */}
-          <RightClickMenu entries={[{ label: "New project", key: "n", run: () => setNaming(true) }]}>
+          <RightClickMenu entries={newMenu}>
             <div
               className="tree"
               // Double-clicking the space under everything does what New project does.
@@ -193,6 +209,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                     // A new chat that will make a worktree in it: the project shows as selected.
                     newWorktree={newChatShown && !current && currentProject === project.id}
                     openThreadId={openThreadId}
+                    shownKey={shownKey}
                     collapsed={collapsed.has(project.id)}
                     replying={replying}
                     requests={state.requests}
@@ -207,10 +224,8 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                     rename={{
                       value: "",
                       placeholder: "Project name",
-                      onDone: (name) => {
-                        setNaming(false);
-                        if (name) actions.createProject(name);
-                      },
+                      // Its name stays until the project's row takes its place.
+                      onDone: (name) => (name ? void actions.createProject(name).finally(() => setNaming(false)) : setNaming(false)),
                     }}
                   />
                 </div>
@@ -220,18 +235,18 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                   <Row
                     heading
                     label="Chats"
-                    selected={current !== null && current.projectId === null}
-                    indicators={looseActivity && <ActivityDot {...looseActivity} />}
+                    selected={current !== null && current.projectId === null && !looseChats.some((t) => t.key === shownKey)}
+                    indicators={<Activity of={looseActivity} waiting={looseWaiting} />}
                     onClick={() => (looseWaiting[0] ? actions.openChat(looseWaiting[0].threadId) : actions.openPlace(null, null))}
-                    detail={<PlaceDetail waiting={looseWaiting} at={lastActive(loose)} />}
                   />
+                  <ChatRows tabs={looseChats} depth={1} projectId={null} shownKey={shownKey} replying={replying} requests={state.requests} />
                 </div>
               )}
             </div>
           </RightClickMenu>
         </DndContext>
         <div className="sidebar-bottom">
-          <Row icon={<Settings size={15} />} label="Settings" onClick={actions.openSettings} />
+          <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} />
         </div>
       </nav>
     </TreeContext.Provider>
@@ -243,6 +258,8 @@ interface GroupProps {
   /** The place whose chats are shown, if it's in this project. */
   current: Target | null;
   openThreadId: string | null;
+  /** The chat that's shown, if one is: an app chat's id, or another agent's chat's key. */
+  shownKey: string | null;
   /** Chats with a reply in progress. */
   replying: ReadonlySet<string>;
   /** Tool calls waiting for the user. */
@@ -268,21 +285,27 @@ const ProjectGroup = memo(function ProjectGroup({
   const { actions, toggle, renaming, setRenaming } = useContext(TreeContext);
   const statuses = useProjectStatus(project.id);
   const sortable = useSortableItem("project", null, project.id);
-  // Its tasks: its worktrees but the branches tasks started, which are tabs in their tasks.
+  // Its tasks: its worktrees but the branches tasks started, which are under their tasks.
   const tasks = useMemo(() => project.worktrees.filter((w) => !w.task), [project.worktrees]);
   const chats = useMemo(() => group.threads.filter((t) => t.projectId === project.id), [group.threads, project.id]);
   const activity = useMemo(
-    () => rollUp(chats.filter((t) => !t.archivedAt), group.replying, group.openThreadId),
-    [chats, group.replying, group.openThreadId],
+    () => rollUp(chats.filter((t) => !t.archivedAt), group.replying, group.openThreadId, group.requests),
+    [chats, group.replying, group.openThreadId, group.requests],
   );
+  const waiting = useMemo(() => waitingIn(chats, group.requests), [chats, group.requests]);
   // Chats from before the project had a folder: in a row of their own.
   const folderless = useMemo(() => chats.filter((t) => t.worktreePath === null), [chats]);
   const folderlessActivity = useMemo(
-    () => rollUp(folderless.filter((t) => !t.archivedAt), group.replying, group.openThreadId),
-    [folderless, group.replying, group.openThreadId],
+    () => rollUp(folderless.filter((t) => !t.archivedAt), group.replying, group.openThreadId, group.requests),
+    [folderless, group.replying, group.openThreadId, group.requests],
   );
   const folderlessWaiting = useMemo(() => waitingIn(folderless, group.requests), [folderless, group.requests]);
-  const shownHere = group.current !== null && group.current.worktreePath === null;
+  const folderlessChats = useMemo(
+    () => placeTabs(group.threads, [], { projectId: project.id, worktreePath: null }, group.shownKey).tabs,
+    [group.threads, project.id, group.shownKey],
+  );
+  // Shown there, and not one of its chats' rows: a new chat.
+  const shownHere = group.current !== null && group.current.worktreePath === null && !folderlessChats.some((t) => t.key === group.shownKey);
   // Without a folder, the project is one place: clicking it shows its chats.
   const place = !project.path;
   const newChat = project.path ? "New worktree" : "New chat";
@@ -304,9 +327,7 @@ const ProjectGroup = memo(function ProjectGroup({
         label={project.name}
         dragProps={sortable.dragProps}
         onClick={() => (!place ? toggle(project.id) : folderlessWaiting[0] ? actions.openChat(folderlessWaiting[0].threadId) : actions.openPlace(project.id, null))}
-        indicators={activity && <ActivityDot {...activity} />}
-        // Without a folder, the project is the place its chats wait in.
-        detail={place ? <PlaceDetail waiting={folderlessWaiting} at={lastActive(folderless)} /> : undefined}
+        indicators={<Activity of={activity} waiting={waiting} />}
         menu={menu}
         rename={
           renaming === `project:${project.id}`
@@ -331,16 +352,17 @@ const ProjectGroup = memo(function ProjectGroup({
           </>
         }
       />
+      {place && <ChatRows tabs={folderlessChats} depth={1} projectId={project.id} shownKey={group.shownKey} replying={group.replying} requests={group.requests} />}
       {!place && !collapsed && folderless.length > 0 && (
         <>
           <Row
             depth={1}
-            icon={<span className="row-dot">{folderlessActivity && <ActivityDot {...folderlessActivity} />}</span>}
+            icon={<span className="row-dot">{<Activity of={folderlessActivity} waiting={folderlessWaiting} />}</span>}
             label="No folder"
             selected={shownHere}
             onClick={() => (folderlessWaiting[0] ? actions.openChat(folderlessWaiting[0].threadId) : actions.openPlace(project.id, null))}
-            detail={<PlaceDetail waiting={folderlessWaiting} at={lastActive(folderless)} />}
           />
+          <ChatRows tabs={folderlessChats} depth={2} projectId={project.id} shownKey={group.shownKey} replying={group.replying} requests={group.requests} />
         </>
       )}
       {!place && !collapsed && (
@@ -350,12 +372,11 @@ const ProjectGroup = memo(function ProjectGroup({
               key={worktree.path}
               project={project}
               worktree={worktree}
-              status={statuses?.[worktree.path]}
-              // Its branches with work it hasn't taken in yet.
-              unmerged={project.worktrees.filter((w) => w.task === worktree.path && statuses?.[w.path]?.merge === "unmerged").length}
-              selected={worktree.path === group.current?.worktreePath}
+              statuses={statuses}
+              shown={group.current?.worktreePath ?? null}
               threads={group.threads}
               openThreadId={group.openThreadId}
+              shownKey={group.shownKey}
               replying={group.replying}
               requests={group.requests}
             />
@@ -366,127 +387,210 @@ const ProjectGroup = memo(function ProjectGroup({
   );
 });
 
-/** A task (a worktree): its chats, and its branches' chats, are the tabs over the chat while it's selected. */
+type ChatsProps = Omit<GroupProps, "current">;
+
+/**
+ * A task (a worktree), its row standing for its first chat, the one the user talks to; under it,
+ * its other chats, then the branches it started, which move with it, each with its chats: the
+ * agents working there. Chats are rows, not tabs; other agents' are in a place's history instead.
+ */
 const WorktreeRow = memo(function WorktreeRow({
   project,
   worktree,
-  status,
-  unmerged,
-  selected,
-  threads,
-  openThreadId,
-  replying,
-  requests,
-}: Omit<GroupProps, "current"> & { project: Project; worktree: Worktree; status: WorktreeStatus | undefined; unmerged: number; selected: boolean }) {
-  const { actions, renaming, setRenaming } = useContext(TreeContext);
+  statuses,
+  shown,
+  ...chats
+}: ChatsProps & { project: Project; worktree: Worktree; statuses: Record<string, WorktreeStatus> | undefined; shown: string | null }) {
   const sortable = useSortableItem("worktree", project.id, worktree.path);
+  const branches = useMemo(() => project.worktrees.filter((w) => w.task === worktree.path), [project.worktrees, worktree.path]);
+  const chatsIn = (path: string) => placeTabs(chats.threads, [], { projectId: project.id, worktreePath: path }, chats.shownKey).tabs;
+  const tabs = chatsIn(worktree.path);
+  const root = tabs[0] ?? null;
+  const others = tabs.filter((t) => t !== root);
+  return (
+    <div ref={sortable.ref} style={sortable.style} className={clsx("group", sortable.dragging && "dragging")}>
+      <PlaceRow
+        project={project}
+        worktree={worktree}
+        root={root}
+        status={statuses?.[worktree.path]}
+        // Its branches with work it hasn't taken in yet.
+        unmerged={branches.filter((w) => statuses?.[w.path]?.merge === "unmerged").length}
+        // Unless one of its other chats' rows is: what's shown is that chat.
+        selected={worktree.path === shown && !others.some((t) => t.key === chats.shownKey)}
+        dragProps={sortable.dragProps}
+        {...chats}
+      />
+      <ChatRows tabs={others} depth={2} projectId={project.id} shownKey={chats.shownKey} replying={chats.replying} requests={chats.requests} />
+      {branches.map((branch) => {
+        const agents = chatsIn(branch.path);
+        return (
+          <Fragment key={branch.path}>
+            <PlaceRow
+              branch
+              project={project}
+              worktree={branch}
+              root={null}
+              status={statuses?.[branch.path]}
+              unmerged={0}
+              selected={branch.path === shown && !agents.some((t) => t.key === chats.shownKey)}
+              {...chats}
+            />
+            <ChatRows tabs={agents} depth={3} agents projectId={project.id} shownKey={chats.shownKey} replying={chats.replying} requests={chats.requests} />
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+});
+
+interface PlaceRowProps extends ChatsProps {
+  project: Project;
+  worktree: Worktree;
+  /** A task's branch, under its task. */
+  branch?: boolean;
+  /** The chat a task's row stands for: its first of the app's own; none yet, a new one. */
+  root: Tab | null;
+  status: WorktreeStatus | undefined;
+  /** Its branches with work it hasn't taken in yet. */
+  unmerged: number;
+  selected: boolean;
+  dragProps?: object;
+}
+
+/** A worktree's row, a line: its icon, its name and its chats' state, its pull requests, its line counts and what's next. */
+function PlaceRow({ project, worktree, branch, root, status, unmerged, selected, dragProps, threads, openThreadId, replying, requests }: PlaceRowProps) {
+  const { actions, renaming, setRenaming } = useContext(TreeContext);
   const merge = () => actions.mergeBranches(project.id, worktree.path);
   const menu: MenuEntry[] = [
     ...(unmerged > 0 ? [{ label: MERGE, key: "m", run: merge }] : []),
-    // A detached HEAD has no branch to rename.
-    ...(worktree.branch ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }] : []),
-    ...(unmerged > 0 || worktree.branch ? ["separator" as const] : []),
-    // Putting it away, then for good.
+    // A detached HEAD has no branch to rename, and the repository's own checkout keeps its.
+    ...(worktree.branch && !worktree.isMain ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }] : []),
+    ...(unmerged > 0 || (worktree.branch && !worktree.isMain) ? ["separator" as const] : []),
+    // Putting it away, then for good (not the repository's own checkout: that's the project's folder).
     { label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) },
-    { label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true },
+    ...(worktree.isMain ? [] : [{ label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true }]),
   ];
-  const chats = useMemo(() => {
-    const here = new Set([worktree.path, ...project.worktrees.filter((w) => w.task === worktree.path).map((w) => w.path)]);
-    return threads.filter((t) => t.projectId === project.id && t.worktreePath !== null && here.has(t.worktreePath));
-  }, [threads, project.id, project.worktrees, worktree.path]);
-  const activity = useMemo(() => rollUp(chats.filter((t) => !t.archivedAt), replying, openThreadId), [chats, replying, openThreadId]);
+  const chats = useMemo(() => threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path), [threads, project.id, worktree.path]);
+  const activity = useMemo(() => rollUp(chats.filter((t) => !t.archivedAt), replying, openThreadId, requests), [chats, replying, openThreadId, requests]);
   const waiting = useMemo(() => waitingIn(chats, requests), [chats, requests]);
 
   return (
-    <div ref={sortable.ref} style={sortable.style} className={clsx("group", sortable.dragging && "dragging")}>
+    <Row
+      depth={branch ? 2 : 1}
+      // A task is the chat the user talks to; a branch, one it started.
+      icon={branch ? <GitBranch size={14} /> : <MessageSquare size={14} />}
+      label={worktree.label}
+      // Its chats' state: waiting on the user, a reply in progress, or unread.
+      indicators={<Activity of={activity} waiting={waiting} />}
+      selected={selected}
+      dragProps={dragProps}
+      chat={root}
+      // A task's row is its chat of the app's, always: that one, or with none yet, a new one there. A branch's goes
+      // straight to a chat that waits on the user, if one does, else to the one shown there last.
+      onClick={() =>
+        branch
+          ? waiting[0]
+            ? actions.openChat(waiting[0].threadId)
+            : actions.openPlace(project.id, worktree.path)
+          : root
+            ? actions.openChat(root.thread.id)
+            : actions.openNewChatAt(project.id, worktree.path)
+      }
+      // Its branch's pull requests (clicking lists them); then one or the other: uncommitted lines, else what its pull
+      // request needs next (a branch's work goes into its task's instead). Icons only: clicking one is clicking the row.
+      end={
+        <>
+          {status?.prs && status.prs.length > 0 && <PullRequestMenu prs={status.prs} onOpen={(url) => actions.openPr(project.id, worktree.path, url)} />}
+          <LineCounts status={status} />
+          {!branch && <PrActionIcon status={status} unmerged={unmerged} />}
+        </>
+      }
+      menu={menu}
+      rename={
+        renaming === `worktree:${worktree.path}`
+          ? {
+              value: worktree.label,
+              // Its new name stays typed until the branch has it: the row never shows the old one again.
+              onDone: (name) => (name ? void actions.renameWorktree(project.id, worktree.path, name).finally(() => setRenaming(null)) : setRenaming(null)),
+            }
+          : undefined
+      }
+      buttons={<MoreMenu entries={menu} />}
+    />
+  );
+}
+
+interface ChatRowsProps {
+  tabs: Tab[];
+  depth: 1 | 2 | 3;
+  /** A branch's: the agents working there, the app's with a bot. */
+  agents?: boolean;
+  projectId: string | null;
+  shownKey: string | null;
+  replying: ReadonlySet<string>;
+  /** Tool calls waiting for the user. */
+  requests: UserRequest[];
+}
+
+/** A place's open chats (the app's), each a row with a tab's menu that opens it. */
+function ChatRows({ tabs, depth, agents, projectId, shownKey, replying, requests }: ChatRowsProps) {
+  const { actions, renaming, setRenaming } = useContext(TreeContext);
+  return tabs.map((tab) => {
+    const open = tab.key === shownKey;
+    const chat = tab.kind === "chat" ? tab.thread : null;
+    const activity = chat && chatActivity(chat, replying, open ? chat.id : null, requests);
+    const menu: MenuEntry[] = [
+      ...(chat ? [{ label: "Rename", key: "r", run: () => setRenaming(`chat:${chat.id}`) }] : []),
+      { label: "Close", key: "c", run: () => actions.close(tab) },
+      ...(chat ? ["separator" as const, { label: "Delete…", key: "d", run: () => actions.remove(chat.id), danger: true }] : []),
+    ];
+    return (
       <Row
-        depth={1}
-        // Where an icon would be: its chats' dot, for a reply in progress or unread.
-        icon={<span className="row-dot">{activity && <ActivityDot {...activity} />}</span>}
-        label={worktree.label}
-        selected={selected}
-        dragProps={sortable.dragProps}
-        // Straight to a chat that waits on the user, if one does.
-        onClick={() => (waiting[0] ? actions.openChat(waiting[0].threadId) : actions.openPlace(project.id, worktree.path))}
-        detail={
-          <PlaceDetail
-            waiting={waiting}
-            at={Math.max(status?.activeAt ?? 0, lastActive(chats))}
-            prs={status?.prs}
-            onOpenPr={(url) => actions.openPr(project.id, worktree.path, url)}
-          />
-        }
-        // One or the other: uncommitted lines, else what its pull request needs next. Icons only: clicking one is clicking the row.
-        end={
-          <>
-            <LineCounts status={status} />
-            <PrActionIcon status={status} unmerged={unmerged} />
-          </>
-        }
+        key={tab.key}
+        depth={depth}
+        chat={tab}
+        icon={agents ? <Bot size={14} /> : <MessageSquare size={14} />}
+        label={tab.thread.title}
+        selected={open}
+        indicators={activity && <ActivityDot activity={activity} label={LABELS[activity]} tip={activity === "waiting" ? waitingTip(waitingIn([tab.thread as Thread], requests)) : undefined} />}
+        onClick={() => actions.openTab(projectId, tab)}
         menu={menu}
         rename={
-          renaming === `worktree:${worktree.path}`
+          chat && renaming === `chat:${chat.id}`
             ? {
-                value: worktree.label,
-                onDone: (name) => {
+                value: chat.title,
+                onDone: (title) => {
                   setRenaming(null);
-                  if (name) actions.renameWorktree(project.id, worktree.path, name);
+                  actions.finishRename(chat.id, title);
                 },
               }
             : undefined
         }
         buttons={<MoreMenu entries={menu} />}
       />
-    </div>
-  );
-});
-
-/** When a place's chats last changed, in ms; 0 with none. Closed ones don't count. */
-const lastActive = (chats: Thread[]) => chats.reduce((latest, t) => (t.archivedAt ? latest : Math.max(latest, t.updatedAt)), 0);
-
-interface PlaceDetailProps {
-  waiting: Waiting[];
-  /** When it last saw work, in ms; 0 for never. */
-  at: number;
-  /** Its branch's pull requests since the worktree was made, newest first. */
-  prs?: PullRequestSummary[];
-  onOpenPr?(url: string): void;
+    );
+  });
 }
 
-/**
- * A place's second line, in its row so it's selected and clicked with it: what its chats wait on
- * the user for (orange), else how long ago it last saw work, so every place's row is the same
- * height; and at the right, its branch's pull requests (clicking lists them).
- */
-function PlaceDetail({ waiting, at, prs = [], onOpenPr }: PlaceDetailProps) {
-  useMinute();
-  return (
-    <>
-      {waiting.length > 0 ? (
-        <Tip
-          side="right"
-          label={
-            <div className="tip-list">
-              {waiting.map((w, i) => (
-                <div key={i}>
-                  {w.what}
-                  <span className="tip-detail"> · {w.title}</span>
-                </div>
-              ))}
-            </div>
-          }
-        >
-          <span className="row-extra waiting">
-            <span className="row-extra-what">{waiting[0].what}</span>
-            {waiting.length > 1 && <span className="row-extra-count">· {waiting.length}</span>}
-          </span>
-        </Tip>
-      ) : (
-        <span className="row-ago">{at > 0 ? ago(at, true) : ""}</span>
-      )}
-      {prs.length > 0 && onOpenPr && <PullRequestMenu prs={prs} onOpen={onOpenPr} />}
-    </>
+const LABELS: Record<ActivityKind, string> = { waiting: "Waiting for you", replying: "In progress", unread: "Unread" };
+
+/** What chats wait on the user for, a line each, with the chat's name. */
+const waitingTip = (waiting: Waiting[]) =>
+  waiting.length === 0 ? undefined : (
+    <div className="tip-list">
+      {waiting.map((w, i) => (
+        <div key={i}>
+          {w.what}
+          <span className="tip-detail"> · {w.title}</span>
+        </div>
+      ))}
+    </div>
   );
+
+/** A place's chats' state after its name, if any: its tip says what they wait on the user for, if they do. */
+function Activity({ of, waiting }: { of: ReturnType<typeof rollUp>; waiting: Waiting[] }) {
+  return of && <ActivityDot {...of} tip={of.activity === "waiting" ? waitingTip(waiting) : undefined} />;
 }
 
 /** A green merge icon; clicking it lists the pull requests, and choosing one opens it beside the worktree's chat. */
@@ -496,19 +600,21 @@ function PullRequestMenu({ prs, onOpen }: { prs: PullRequestSummary[]; onOpen(ur
       <Tip label={prs.length === 1 ? "1 pull request" : `${prs.length} pull requests`}>
         <DropdownMenu.Trigger asChild>
           <button type="button" className="row-extra prs" aria-label="Pull requests">
-            <GitMerge size={13} />
+            <GitMerge size={12} />
           </button>
         </DropdownMenu.Trigger>
       </Tip>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu pr-menu" align="start" sideOffset={4} collisionPadding={8}>
-          {prs.map((pr) => (
-            <DropdownMenu.Item key={pr.url} className="menu-item" onSelect={() => onOpen(pr.url)}>
-              <PullRequestIcon pr={pr} />
-              <span className="label">{pr.title}</span>
-              <span className="pr-menu-number">#{pr.number}</span>
-            </DropdownMenu.Item>
-          ))}
+          <div className="menu-scroll">
+            {prs.map((pr) => (
+              <DropdownMenu.Item key={pr.url} className="menu-item" onSelect={() => onOpen(pr.url)}>
+                <PullRequestIcon pr={pr} />
+                <span className="label">{pr.title}</span>
+                <span className="pr-menu-number">#{pr.number}</span>
+              </DropdownMenu.Item>
+            ))}
+          </div>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -516,8 +622,10 @@ function PullRequestMenu({ prs, onOpen }: { prs: PullRequestSummary[]; onOpen(ur
 }
 
 interface RowProps {
-  /** 1: a worktree (or a project's chats without a folder), under its project. */
-  depth?: 0 | 1;
+  /** 1: a task (or a project's chats without a folder), under its project; 2: a task's other chat, or its branch, under it; 3: an agent working in a branch, under it. */
+  depth?: 0 | 1 | 2 | 3;
+  /** The chat it opens, for checks: its key and title. */
+  chat?: Tab | null;
   icon?: ReactNode;
   label: string;
   /** A section heading (projects, and chats in none): small, muted, with its expand caret after the name if it has one. */
@@ -532,8 +640,6 @@ interface RowProps {
   indicators?: ReactNode;
   /** Always shown at the right end, just left of the hover buttons. */
   end?: ReactNode;
-  /** A second line, under its name: a place's (what waits on the user, or how long ago it saw work). */
-  detail?: ReactNode;
   /** Shown on hover, in a box at the right edge that keeps its space while hidden, so nothing moves. */
   buttons?: ReactNode;
   /** The right-click menu. */
@@ -546,7 +652,7 @@ function Row({ menu, ...props }: RowProps) {
   return menu ? <RightClickMenu entries={menu}>{rowContent(props)}</RightClickMenu> : rowContent(props);
 }
 
-function rowContent({ depth = 0, icon, label, heading, expanded, selected, onClick, dragProps, indicators, end, buttons, rename, detail }: RowProps) {
+function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected, onClick, dragProps, indicators, end, buttons, rename }: RowProps) {
   if (rename) {
     return (
       <div className={clsx("row", `depth-${depth}`)}>
@@ -565,7 +671,9 @@ function rowContent({ depth = 0, icon, label, heading, expanded, selected, onCli
   }
   return (
     <div
-      className={clsx("row", `depth-${depth}`, selected && "selected", detail !== undefined && "has-detail")}
+      className={clsx("row", `depth-${depth}`, selected && "selected")}
+      data-chat={chat?.key}
+      data-title={chat?.thread.title}
       // Anywhere on the row, its line counts and what's next included, counts as clicking it; its buttons do their own thing.
       // So do its ⋯ menu's entries: React passes their clicks up to the row though the menu isn't in it.
       onClick={(e) => {
@@ -575,12 +683,11 @@ function rowContent({ depth = 0, icon, label, heading, expanded, selected, onCli
       <button type="button" className="row-main" aria-expanded={expanded} aria-current={selected || undefined} {...dragProps} onClick={onClick}>
         {icon}
         <span className={clsx("label", heading && "heading")}>{label}</span>
-        {expanded !== undefined && <Triangle size={7} fill="currentColor" className={clsx("caret", expanded && "open")} aria-hidden />}
+        {expanded !== undefined && <Triangle size={8} fill="currentColor" className={clsx("caret", expanded && "open")} aria-hidden />}
         {indicators}
       </button>
       {end}
       {buttons && <span className="row-buttons">{buttons}</span>}
-      {detail !== undefined && <div className="row-detail">{detail}</div>}
     </div>
   );
 }

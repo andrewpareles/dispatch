@@ -145,8 +145,8 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
     await choose(label);
   };
 
-  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("feature")') }).locator(".row-main").click();
-  await page.locator(".main-header .chat-tab", { hasText: "Where is the port" }).locator(".chat-tab-main").click();
+  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("feature")') }).locator(".row-main").first().click();
+  await page.locator('.tree .row[data-title="Where is the port"] .row-main').click();
   const reply = page.locator(".reply:visible").last();
   await reply.waitFor();
 

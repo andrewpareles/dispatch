@@ -144,16 +144,16 @@ fs.writeFileSync(
   await until(async () => JSON.stringify(await selectedRows()) === '["New chat"]');
   check(JSON.stringify(await selectedRows()) === '["New chat"]', "a new chat in no project, with no Chats row, selects New chat", await selectedRows());
 
-  // A worktree's own chats: its row; a new chat there keeps it.
+  // A worktree's first chat: its row; a new chat there keeps it.
   await page.locator(".row.depth-1 .row-main", { hasText: BRANCH.slice(0, 20) }).click();
-  await page.locator(".chat-tab.selected", { hasText: TITLE.slice(0, 20) }).waitFor();
-  check(JSON.stringify(await selectedRows()) === JSON.stringify([BRANCH]), "a chat in a worktree selects the worktree", await selectedRows());
-  await page.click('.chat-tabs button[aria-label="New chat"]');
-  await page.locator(".chat-tab.selected", { hasText: "New chat" }).waitFor();
+  await page.locator(`.tree .row.selected[data-title^="${TITLE.slice(0, 20)}"]`).waitFor();
+  check(JSON.stringify(await selectedRows()) === JSON.stringify([BRANCH]), "a worktree's first chat selects the worktree's row", await selectedRows());
+  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  await page.locator(".new-chat").waitFor();
   check(JSON.stringify(await selectedRows()) === JSON.stringify([BRANCH]), "and a new chat in that worktree keeps it selected", await selectedRows());
 
-  // ---- the worktree's waiting line: its tooltip's lines stay one line each
-  const waiting = page.locator(".row-extra.waiting");
+  // ---- the worktree's orange dot: its tooltip's lines stay one line each
+  const waiting = page.locator(".row.depth-1 .row-main .activity.waiting").first();
   await waiting.hover();
   await page.locator(".tooltip .tip-list").waitFor();
   const tipLine = await line(page.locator(".tooltip .tip-list > *").first());

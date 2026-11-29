@@ -231,8 +231,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   const feature = worktreeRow("feature");
   const fresh = worktreeRow("fresh");
   await until(async () => (await feature.locator(".row-extra.prs").count()) === 1);
-  check((await feature.locator(".row-extra.prs").count()) === 1, "a worktree whose branch has a pull request shows a merge icon on its row's second line");
-  check((await feature.locator(".row-extra.waiting").count()) === 0, "with no waiting text, as nothing waits on the user");
+  check((await feature.locator(".row-extra.prs").count()) === 1, "a worktree whose branch has a pull request shows a merge icon in its row");
   check((await fresh.locator(".row-extra.prs").count()) === 0, "a branch without pull requests has none");
   const icon = feature.locator(".row-extra.prs");
   check((await icon.evaluate((el) => getComputedStyle(el).color)) === "rgb(26, 127, 55)", "the icon is green", await icon.evaluate((el) => getComputedStyle(el).color));
@@ -240,8 +239,8 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   const labelBox = await feature.locator(".row-main .label").boundingBox();
   const rowBox = await feature.locator(".row").boundingBox();
   check(
-    iconBox && labelBox && rowBox && iconBox.y >= labelBox.y + labelBox.height - 2 && iconBox.y + iconBox.height <= rowBox.y + rowBox.height && rowBox.x + rowBox.width - (iconBox.x + iconBox.width) <= 8,
-    "on its row's second line, under its name, at the right",
+    iconBox && labelBox && rowBox && Math.abs(iconBox.y + iconBox.height / 2 - (rowBox.y + rowBox.height / 2)) <= 1 && iconBox.x >= labelBox.x + labelBox.width - 1 && rowBox.height === 28,
+    "at the end of its one-line row, after its name",
     { iconBox, labelBox, rowBox },
   );
   check((await bg(icon)) === "rgba(0, 0, 0, 0)", "no background until hovered");
@@ -258,7 +257,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
 
   // ---- choosing it opens the worktree's chat with the pull request beside it
   await page.locator(".side-tabs").waitFor();
-  check((await page.locator('.chat-tab.selected .label').first().innerText()) === "Port from env", "the worktree opens on its chat", await page.locator(".chat-tab.selected .label").first().innerText());
+  check((await page.locator(".tree .row.selected").getAttribute("data-title")) === "Port from env", "the worktree opens on its chat", await page.locator(".tree .row.selected").getAttribute("data-title"));
   check((await feature.locator(".row.selected").count()) === 1, "and its row is selected");
   check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7"]) && (await shownSideTab()) === "PR #7", "beside it, after its new tab, a tab for the pull request, in front", await sideTabs());
   await page.locator(".pr-title").waitFor();
@@ -494,7 +493,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   for (const label of ["PR #5", "PR #7", "CI Overview", "Changes"]) await closeTab(label);
   await until(async () => JSON.stringify(await sideTabs()) === '["New tab"]');
   check(JSON.stringify(await sideTabs()) === '["New tab"]' && (await page.locator(".side").count()) === 1, "closing every tab leaves the column open, on a new tab", await sideTabs());
-  check((await page.locator('.side button[aria-label="Close New tab"]').count()) === 0, "which has no ×");
+  check((await page.locator('.side button[aria-label="Close New tab"]').count()) === 1, "which has an ×");
   await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor({ state: "detached" });
   await page.click('.panel-toggles button[aria-label="Side panel"]');
@@ -526,7 +525,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
 
   // ---- Create PR: a branch with work of its own, nothing uncommitted and no pull request
   await fresh.locator(".row-main").click();
-  await until(async () => (await page.locator('.chat-tab.selected .label').first().innerText()) === "New chat");
+  await page.locator(".new-chat").waitFor({ timeout: 5000 });
   await suggestion.waitFor();
   check((await suggestion.innerText()) === "Create PR", "for it, a suggestion over its new chat's input box offers to create a pull request", await suggestion.innerText());
   check((await page.locator(".new-chat .composer-suggestion .pr-suggestion").count()) === 1, "floating over that input box", await page.locator(".pr-suggestion").count());

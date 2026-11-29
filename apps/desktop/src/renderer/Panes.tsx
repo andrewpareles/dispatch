@@ -1,14 +1,16 @@
+import { useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { FileDiff, Files, GitPullRequest, Globe, Plus, SquareTerminal, Workflow, X, type LucideIcon } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useRef, type ReactNode } from "react";
+import { isAttachment } from "./attachmentFiles";
 import { BrowserView } from "./BrowserView";
 import { CiView } from "./CiView";
 import { DiffView } from "./DiffView";
 import { FilesView } from "./FilesView";
 import { PullRequestView } from "./PullRequestView";
-import { useBrowserState } from "./queries";
-import { chooseSide, choosePullRequest, closeFile, isLoneNewTab, openFile, openSide, showFile, type Panes, type SideTab, type SingleKind } from "./sideTabs";
+import { openWhenRead, useBrowserState } from "./queries";
+import { chooseSide, choosePullRequest, closeFile, openFile, openSide, showFile, type Panes, type SideTab, type SingleKind } from "./sideTabs";
 import { TerminalView } from "./TerminalView";
 import { Tip } from "./Tip";
 
@@ -45,13 +47,14 @@ interface SidePanelProps {
 
 /** Beside the chat: tabs of changes, the terminal, the browser, pull requests, CI and files. */
 export function SidePanel({ panes, cwd, projectId, browserVisible, actions, toggles }: SidePanelProps) {
+  const client = useQueryClient();
   const tab = panes.side.find((t) => t.key === panes.shown);
   return (
     <section className="pane side" aria-label="Side panel" data-pane="side">
       <SideTabs panes={panes} actions={actions} toggles={toggles} />
       <div className="side-body">
         {tab?.kind === "changes" && cwd ? (
-          <DiffView key={cwd} cwd={cwd} onEdit={(file, line) => actions.update((p) => openFile(p, file, line))} />
+          <DiffView key={cwd} cwd={cwd} onEdit={(file, line) => openWhenRead(client, file, () => actions.update((p) => openFile(p, file, line)))} />
         ) : tab?.kind === "browser" ? (
           <BrowserView key={tab.id} id={tab.id} visible={browserVisible} />
         ) : tab?.kind === "ci" && cwd ? (
@@ -63,8 +66,8 @@ export function SidePanel({ panes, cwd, projectId, browserVisible, actions, togg
             key={cwd ?? ""}
             cwd={cwd}
             tab={{ ...tab, key: tab.key }}
-            onOpen={(file) => actions.update((p) => openFile(p, file, null))}
-            onShow={(file) => actions.update((p) => showFile(p, file))}
+            onOpen={(file) => openWhenRead(client, file, () => actions.update((p) => openFile(p, file, null)))}
+            onShow={(file) => (isAttachment(file) ? actions.update((p) => showFile(p, file)) : openWhenRead(client, file, () => actions.update((p) => showFile(p, file))))}
             onClose={(file) => actions.update((p) => closeFile(p, file))}
           />
         ) : tab?.kind === "pr" ? (
@@ -131,12 +134,14 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
         }}
       >
         {panes.side.map((tab) => (
-          <SideTabItem key={tab.key} tab={tab} selected={tab.key === panes.shown} onClose={isLoneNewTab(panes, tab.key) ? undefined : () => actions.close(tab.key)} />
+          <SideTabItem key={tab.key} tab={tab} selected={tab.key === panes.shown} onClose={() => actions.close(tab.key)} />
         ))}
       </Tabs.List>
       <Tip label="New tab">
-        <button type="button" className="tab-add" aria-label="New tab" onClick={() => actions.update((p) => openSide(p, "new"))}>
-          <Plus size={12} />
+        <button type="button" className="icon-button tab-add" aria-label="New tab" onClick={() => actions.update((p) => openSide(p, "new"))}>
+          <span className="tab-add-look">
+            <Plus size={12} />
+          </span>
         </button>
       </Tip>
       {toggles}
@@ -144,7 +149,7 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
   );
 }
 
-/** A tab in the column, with an × unless it can't close (a lone new tab). */
+/** A tab in the column, with an × (a lone new tab's closes the column). */
 function SideTabItem({ tab, selected, onClose }: { tab: SideTab; selected: boolean; onClose?(): void }) {
   const { label, icon: Icon } = useTabName(tab);
   return (

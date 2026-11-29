@@ -51,6 +51,12 @@ export function chatFor(thread: Thread): Chat<UIMessage> {
   return chat;
 }
 
+/** Whether a reply is going in the chat here: streaming, or ended but not yet closed. */
+export function replyGoing(threadId: string): boolean {
+  const status = chats.get(threadId)?.status;
+  return status === "submitted" || status === "streaming";
+}
+
 /** Replies in the chat as saved, whose last message the main process added, unless a reply's already going. */
 export function replyAsSaved(thread: Thread): void {
   const chat = chatFor(thread);

@@ -8,15 +8,19 @@ import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panel
 import type { AgentThread, AppCommand, AppState, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, Worktree, WorktreeStatus } from "../shared/types";
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
-import { agentKey, ChatTabs, NEW_TAB, placeTabs, type Tab } from "./ChatTabs";
+import { agentKey, NEW_TAB, PastChats, placeTabs, type Tab } from "./ChatTabs";
 import { useConfirm } from "./ConfirmDialog";
 import { attachmentKey, OpenAttachment } from "./attachmentFiles";
 import { textDataUrl } from "./attachments";
 import { mergeMessage } from "./merge";
 import { NewChat } from "./NewChat";
+import { ModeToggle } from "./ModeToggle";
 import { PrSuggestion } from "./prAction";
 import {
+  agentThreadQuery,
   agentThreadsQuery,
+  instructionsQuery,
+  openWhenRead,
   refreshWorktree,
   stateKey,
   useAgentThreads,
@@ -28,7 +32,7 @@ import {
 } from "./queries";
 import { SettingsModal, type SettingsSection } from "./SettingsModal";
 import { closeFileTab } from "./fileDrafts";
-import { chooseBrowser, closeFile, closeSide, noPanes, openBrowser, openFile, openSide, withFirstTab, withoutFolder, type Panes } from "./sideTabs";
+import { chooseBrowser, closeFile, closeSide, isLoneNewTab, noPanes, openBrowser, openFile, openSide, withFirstTab, withoutFolder, type Panes } from "./sideTabs";
 import { Sidebar } from "./Sidebar";
 import { isPlace, noProject, projectTarget, type Target } from "./target";
 import { Tip } from "./Tip";
@@ -50,7 +54,7 @@ const SidePanel = lazy(() => import("./Panes").then((m) => ({ default: m.SidePan
 type Toggle = "terminal" | "side";
 /** The header's button: the column beside the chat. */
 const TOGGLES: { kind: Toggle; label: string; icon: ReactNode; keys: string }[] = [
-  { kind: "side", label: "Side panel", icon: <PanelRight size={15} />, keys: api.platform === "darwin" ? "⌥⌘B" : "Ctrl+Alt+B" },
+  { kind: "side", label: "Side panel", icon: <PanelRight size={16} />, keys: api.platform === "darwin" ? "⌥⌘B" : "Ctrl+Alt+B" },
 ];
 
 /** Where whether the column beside the chat shows is remembered. */
@@ -87,9 +91,8 @@ export function App() {
   // The app's skills, for its buttons' messages; Settings keeps them up to date as they're changed.
   const skills = useQuery({ queryKey: ["skills"], queryFn: api.skills, staleTime: Infinity }).data;
   const [chosenView, setView] = useState<View | null>(null);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("keys");
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("providers");
   /** Each chat's terminal and the tabs beside it, by its tab's key; NEW_TAB: the new-chat page's (all new chats' tabs share it). */
   const [panesByTab, setPanesByTab] = useState<Record<string, Panes>>({});
   /** Each place's new chats' tabs (by placeKey), in the order they were opened, until closed or sent. */
@@ -128,13 +131,6 @@ export function App() {
     });
   const dropNewTab = (place: Target, key: string) =>
     setNewTabsByPlace((all) => ({ ...all, [placeKey(place)]: (all[placeKey(place)] ?? []).filter((k) => k !== key) }));
-  /** A key for another new chat's tab in the place: NEW_TAB for its first. */
-  const anotherNewTab = (place: Target) => {
-    const tabs = newTabsByPlace[placeKey(place)] ?? [];
-    let key = NEW_TAB;
-    while (tabs.includes(key)) key = `${NEW_TAB}:${++newTabsOpened}`;
-    return key;
-  };
   /**
    * A new chat's page, with none of its panes open yet, unless it's given `panes`: in new chat's tab
    * `tab`, else the place's first, else a first one.
@@ -147,11 +143,13 @@ export function App() {
   };
   // Where what's shown is: a chat's place, or the new chat's target.
   const at = thread ?? (view.kind === "new" ? view.target : view.kind === "agent" ? agentTarget(view) : null);
-  /** The task that's shown: where `at` is, or the task whose branch it is. Its chats and its branches' are the tabs. */
-  const place = at && state ? taskPlace(state.projects, at) : null;
+  /** The place that's shown, where `at` is: a task, or one of its branches. Its chats are the tabs. */
+  const place: Target | null = at ? { projectId: at.projectId, worktreePath: at.worktreePath } : null;
+  /** The task it's in: the place, or for a task's branch, its task. Its next step floats over the input box. */
+  const task = at && state ? taskPlace(state.projects, at) : null;
   const branches = useMemo(
-    () => (place && state ? branchesOf(state.projects, place) : []),
-    [state?.projects, place?.projectId, place?.worktreePath],
+    () => (task && state ? branchesOf(state.projects, task) : []),
+    [state?.projects, task?.projectId, task?.worktreePath],
   );
   /** What's shown is in a place with tabs: a chat, or a new one in a place, not one that will make a worktree. */
   const atPlace = view.kind !== "new" || (!!view.target && !!state && isPlace(view.target, state.projects));
@@ -206,8 +204,9 @@ export function App() {
     }
   };
   const isOpen = (kind: Toggle) => (kind === "terminal" ? sideShown && panes.side.find((t) => t.key === panes.shown)?.kind === "terminal" : sideShown);
-  /** Closes a tab beside the chat, and a browser tab's page with it. */
+  /** Closes a tab beside the chat, and a browser tab's page with it; its only tab, a new one, closes the column. */
   const closeSideTab = (key: string) => {
+    if (isLoneNewTab(panes, key)) return setSideOpen(false);
     const tab = panes.side.find((t) => t.key === key);
     if (tab?.kind === "browser") api.browserClose(tab.id);
     updatePanes((p) => closeSide(p, key));
@@ -225,13 +224,29 @@ export function App() {
       document.removeEventListener("focusin", note, true);
     };
   }, []);
-  // The place's chats (a task's, with its branches'): its tabs, and its history.
+  // Typing with nothing to type into focused (the page, or a button, like a sidebar row's) types into the chat's input box.
+  useEffect(() => {
+    const typeIntoChat = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return;
+      const focused = document.activeElement;
+      const onButton = focused instanceof HTMLButtonElement || focused instanceof HTMLAnchorElement;
+      if (focused && focused !== document.body && !onButton) return;
+      // A button takes Space as a click; menus, dialogs and lists take keys of their own.
+      if (onButton && (event.key === " " || focused.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tree"]'))) return;
+      const box = document.querySelector<HTMLTextAreaElement>(".conversation .composer textarea");
+      // Focused as the key goes down, the box gets the character.
+      if (box && !box.disabled) box.focus();
+    };
+    window.addEventListener("keydown", typeIntoChat, true);
+    return () => window.removeEventListener("keydown", typeIntoChat, true);
+  }, []);
+  // The place's chats: its tabs, and its history.
   const { tabs, closed } = useMemo(() => {
     if (!state || !place || !atPlace) return { tabs: [], closed: [] };
     // The shown agent chat stays a tab even if it's no longer found.
     const found = agentThread && !agentThreads.includes(agentThread) ? [agentThread, ...agentThreads] : agentThreads;
-    return placeTabs(state.threads, found, state.agentTabs, place, shownKey, branches);
-  }, [state?.threads, state?.agentTabs, agentThreads, agentThread, place?.projectId, place?.worktreePath, branches, atPlace, shownKey]);
+    return placeTabs(state.threads, found, place, shownKey);
+  }, [state?.threads, agentThreads, agentThread, place?.projectId, place?.worktreePath, atPlace, shownKey]);
   const replying = useMemo(() => new Set(state?.replying), [state?.replying]);
   const report = (err: unknown) => console.error(err);
 
@@ -255,10 +270,25 @@ export function App() {
     if (view.kind === "new") setView({ ...view, tab: key });
     else if (place) setView({ kind: "new", target: place, tab: key });
   };
-  /** Other agents' chats are only in worktrees, so only in projects. */
+  /** The place's new chat: the one there is, if there's one, rather than another. */
+  const showNewChat = (target: Target) => {
+    const newest = (newTabsByPlace[placeKey(target)] ?? []).at(-1);
+    if (newest) setView({ kind: "new", target, tab: newest });
+    else startNew(target);
+  };
+  /**
+   * Other agents' chats are only in worktrees, so only in projects. One shows once it's read, so it
+   * doesn't show empty first, unless something else is shown by then.
+   */
   const showTab = (projectId: string | null, tab: Tab) => {
     if (tab.kind === "chat") setView({ kind: "thread", threadId: tab.thread.id });
-    else if (projectId) setView({ kind: "agent", projectId, thread: tab.thread });
+    else if (projectId) {
+      const before = chosenView;
+      void client
+        .ensureQueryData(agentThreadQuery(tab.thread))
+        .catch(() => {})
+        .then(() => setView((current) => (current === before ? { kind: "agent", projectId, thread: tab.thread } : current)));
+    }
   };
   /** `tab` is leaving the tabs: if it's shown, show the one shown before it, else its neighbor, else a new chat. */
   const leaveTab = (tab: Tab) => {
@@ -269,11 +299,6 @@ export function App() {
     if (next) showTab(place.projectId, next);
     else startNew(place);
   };
-  const setAgentTab = (agentThread: AgentThread, open: boolean) =>
-    update(
-      () => api.setAgentTab(agentThread.agent, agentThread.id, open),
-      (s) => ({ ...s, agentTabs: { ...s.agentTabs, [agentKey(agentThread)]: open } }),
-    ).catch(report);
   const setArchived = (threadId: string, archived: boolean) =>
     update(
       () => api.archiveThread(threadId, archived),
@@ -322,7 +347,7 @@ export function App() {
     }
   };
 
-  /** Where a new chat goes: the place shown (the task, from one of its branches' chats), else the first project, else none. */
+  /** Where a new chat goes: the place shown, else the first project, else none. */
   const newChatTarget = (): Target =>
     place && view.kind !== "new"
       ? place
@@ -332,7 +357,7 @@ export function App() {
           ? projectTarget(state.projects[0].id)
           : noProject;
 
-  /** Whether `current` shows something in the project (and in the worktree, if given: in the task, or one of its branches). */
+  /** Whether `current` shows something in the project (and in the worktree, if given: it, or for a task, one of its branches, which go with it). */
   const showing = (current: View | null, projectId: string, worktreePath?: string) => {
     const at =
       current?.kind === "new"
@@ -347,24 +372,16 @@ export function App() {
   };
 
   const actions = useStableCallbacks({
-    /** + and ⌘N: another new chat's tab in the place shown, up to 8; past that, its newest. */
-    newChat: () => {
-      const target = newChatTarget();
-      const tabs = newTabsByPlace[placeKey(target)] ?? [];
-      if (tabs.length >= MAX_NEW_TABS) setView({ kind: "new", target, tab: tabs.at(-1) });
-      else startNew(target, undefined, undefined, undefined, anotherNewTab(target));
-    },
-    /** The sidebar's New chat: the new chat shown, else the place's newest new chat's tab, else a new one. */
+    /** The sidebar's New chat, and ⌘N: the new chat shown, else the place's newest new chat, else a new one. */
     openNewChat: () => {
       if (view.kind === "new") return;
-      const target = newChatTarget();
-      const newest = (newTabsByPlace[placeKey(target)] ?? []).at(-1);
-      if (newest) setView({ kind: "new", target, tab: newest });
-      else startNew(target);
+      showNewChat(newChatTarget());
     },
+    /** A worktree's row, with no chat of the app's: its new chat. */
+    openNewChatAt: (projectId: string, worktreePath: string) => showNewChat({ projectId, worktreePath }),
     newChatIn: (projectId: string) => startNew(projectTarget(projectId)),
     createProject: (name: string) =>
-      void (async () => {
+      (async () => {
         const { state: next, projectId } = await api.createProject(name);
         client.setQueryData(stateKey, next);
         startNew(projectTarget(projectId));
@@ -376,20 +393,30 @@ export function App() {
       setSettingsSection(`project:${projectId}`);
       setSettingsOpen(true);
     },
+    /** Resolves once it's renamed, or once it's said why it can't be. */
     renameWorktree: (projectId: string, worktreePath: string, name: string) =>
-      void api.renameWorktree(projectId, worktreePath, name).then(
+      api.renameWorktree(projectId, worktreePath, name).then(
         (next) => {
           client.setQueryData(stateKey, next);
           void client.invalidateQueries({ queryKey: ["status", projectId] });
         },
-        (err: unknown) => confirm({ title: "Couldn’t rename the branch", description: errorMessage(err) }),
+        (err: unknown) => void confirm({ title: "Couldn’t rename the branch", description: errorMessage(err) }),
       ),
     /** From a Claude Code chat's tab: a new chat in its worktree, with the chat attached. */
     continueInVoid: (agentThread: AgentThread) =>
       void (async () => {
         if (!at?.projectId) return;
-        const [messages, { chatFile }] = await Promise.all([api.readAgentThread(agentThread.agent, agentThread.id), import("./chatFile")]);
-        startNew({ projectId: at.projectId, worktreePath: agentThread.worktreePath }, undefined, [await chatFile(agentThread, messages)]);
+        startNew({ projectId: at.projectId, worktreePath: agentThread.worktreePath }, undefined, [await agentChatFile(agentThread)]);
+      })().catch(report),
+    /** On the new chat page: another agent's chat it suggests, attached to it (once). */
+    attachAgentChat: (agentThread: AgentThread) =>
+      void (async () => {
+        const file = await agentChatFile(agentThread);
+        setView((current) => {
+          const shown = current ?? view;
+          if (shown.kind !== "new" || shown.files?.some((f) => f.filename === file.filename)) return shown;
+          return { ...shown, files: [...(shown.files ?? []), file] };
+        });
       })().catch(report),
     renameProject: (projectId: string, name: string) =>
       update(
@@ -457,10 +484,10 @@ export function App() {
         .then((found) => {
           const current = client.getQueryData<AppState>(stateKey);
           if (click !== worktreeClicks.current || !current) return;
-          const { tabs } = placeTabs(current.threads, found, current.agentTabs, { projectId, worktreePath }, null, branchesOf(current.projects, { projectId, worktreePath }));
+          const { tabs } = placeTabs(current.threads, found, { projectId, worktreePath }, null);
           const newest = (list: Tab[]) => list.reduce<Tab | undefined>((n, t) => (n && n.thread.updatedAt >= t.thread.updatedAt ? n : t), undefined);
-          // None shown there yet: its newest chat, a task's own before its branches' (which reply after it).
-          const tab = lastShown(tabs) ?? newest(tabs.filter((t) => !t.branch)) ?? newest(tabs);
+          // None shown there yet: its newest chat.
+          const tab = lastShown(tabs) ?? newest(tabs);
           if (tab) showTab(projectId, tab);
           else startNew({ projectId, worktreePath });
           if (pane) {
@@ -490,6 +517,8 @@ export function App() {
           action: "Remove",
         });
         if (!sure) return;
+        // What's shown there goes with it, not after: the first project's new chat, as at the start.
+        setView((current) => (showing(current, projectId) ? null : current));
         await update(
           () => api.removeProject(projectId),
           (s) => ({
@@ -498,7 +527,6 @@ export function App() {
             threads: s.threads.filter((t) => t.projectId !== projectId),
           }),
         );
-        setView((current) => (showing(current, projectId) ? null : current));
       })().catch(report),
     deleteWorktree: (projectId: string, worktreePath: string) =>
       void (async () => {
@@ -519,11 +547,10 @@ export function App() {
           void client.invalidateQueries({ queryKey: ["status", projectId] });
         }
       })().catch(report),
-    open: (tab: Tab) => at && showTab(at.projectId, tab),
+    openTab: (projectId: string | null, tab: Tab) => showTab(projectId, tab),
     close: (tab: Tab) => {
       leaveTab(tab);
       if (tab.kind === "chat") setArchived(tab.thread.id, true);
-      else setAgentTab(tab.thread, false);
     },
     openNew: openNewTab,
     closeNew: (key: string) => {
@@ -545,12 +572,9 @@ export function App() {
     },
     reopen: (tab: Tab) => {
       if (tab.kind === "chat") setArchived(tab.thread.id, false);
-      else setAgentTab(tab.thread, true);
       if (at) showTab(at.projectId, tab);
     },
-    startRename: (threadId: string) => setRenamingId(threadId),
     finishRename: (threadId: string, title: string | null) => {
-      setRenamingId(null);
       if (!title) return;
       update(
         () => api.renameThread(threadId, title),
@@ -572,7 +596,7 @@ export function App() {
     openSettings: () => setSettingsOpen(true),
     /** For the prompts to add a key: Settings, on its API keys. */
     openApiKeys: () => {
-      setSettingsSection("keys");
+      setSettingsSection("providers");
       setSettingsOpen(true);
     },
     answer: (id: string, answer: RequestAnswer) => void api.answerRequest(id, answer).catch(report),
@@ -585,8 +609,12 @@ export function App() {
     },
     /** A file a reply linked: its tab beside the chat shows, at the line. */
     openFile: (file: string, line: number | null) => {
-      setSideOpen(true);
-      updatePanes((p) => openFile(p, file, line));
+      // For the chat shown now, wherever the user is once it's read.
+      const key = shownKey ?? NEW_TAB;
+      openWhenRead(client, file, () => {
+        setSideOpen(true);
+        updatePanes((p) => openFile(p, file, line), key);
+      });
     },
     /** An attachment clicked: it opens in the Files tab beside the chat, read-only. */
     openAttachment: (file: FileUIPart) => {
@@ -608,19 +636,24 @@ export function App() {
   });
   /** What the suggestion over the input box asks the shown task's agent to do. */
   const prActions = useStableCallbacks({
-    mergeBranches: () => place?.projectId && place.worktreePath && actions.mergeBranches(place.projectId, place.worktreePath),
-    createPr: () => place?.projectId && place.worktreePath && actions.createPrIn(place.projectId, place.worktreePath),
-    mergePr: (number: number) => place?.projectId && place.worktreePath && actions.mergePrIn(place.projectId, place.worktreePath, number),
+    mergeBranches: () => task?.projectId && task.worktreePath && actions.mergeBranches(task.projectId, task.worktreePath),
+    createPr: () => task?.projectId && task.worktreePath && actions.createPrIn(task.projectId, task.worktreePath),
+    mergePr: (number: number) => task?.projectId && task.worktreePath && actions.mergePrIn(task.projectId, task.worktreePath, number),
   });
-  // The task's next step, floating over the input box: not for a new chat that will make a worktree.
+  // The task's next step, floating over the input box, in its branches too (their work goes into it): not for a new chat that will make a worktree.
   const suggestion =
-    atPlace && place?.projectId && place.worktreePath ? (
-      <PrSuggestion projectId={place.projectId} task={place.worktreePath} branches={branches} actions={prActions} />
+    atPlace && task?.projectId && task.worktreePath ? (
+      <PrSuggestion projectId={task.projectId} task={task.worktreePath} branches={branches} actions={prActions} />
     ) : null;
 
   // A reply started or ended, or a tool call started or stopped waiting: fetch the state again.
   useEffect(() => api.onStateChanged(() => void client.invalidateQueries({ queryKey: stateKey })), [client]);
   useEffect(() => api.onWorktreeChanged((worktree) => refreshWorktree(client, worktree)), [client]);
+  // Each chat's folder's instruction files, read ahead: its card shows with the chat, not a moment after, pushing it down.
+  const folders = useMemo(() => [...new Set(state?.threads.flatMap((t) => (t.worktreePath ? [t.worktreePath] : [])))].join("\n"), [state?.threads]);
+  useEffect(() => {
+    for (const folder of folders.split("\n")) if (folder) void client.prefetchQuery(instructionsQuery(folder));
+  }, [client, folders]);
 
   // A chat's agent ran a command in the terminal: its tab beside that chat comes to the front, and the column shows.
   useEffect(
@@ -652,10 +685,12 @@ export function App() {
       api.onChatReply(
         (threadId) =>
           void (async () => {
-            const next = await client.fetchQuery({ queryKey: stateKey, queryFn: api.getState });
-            const chat = next.threads.find((t) => t.id === threadId);
-            if (!chat) return;
-            const { replyAsSaved } = await import("./chat");
+            const { replyAsSaved, replyGoing } = await import("./chat");
+            // The last reply may still be closing here (a spec's next one asked for as it ends, say): this one waits for it.
+            for (let waited = 0; replyGoing(threadId) && waited < 10_000; waited += 50) await new Promise((r) => setTimeout(r, 50));
+            // Read as saved now; the page's copy follows from the change it was told of.
+            const chat = (await api.getState()).threads.find((t) => t.id === threadId);
+            if (!chat || chat.messages.at(-1)?.role !== "user") return;
             replyAsSaved(chat);
           })().catch(report),
       ),
@@ -681,7 +716,7 @@ export function App() {
     run: (command: AppCommand, inBrowser: boolean) => {
       switch (command) {
         case "new-chat":
-          return actions.newChat();
+          return actions.openNewChat();
         case "next-chat":
           return openNeighbor(1);
         case "previous-chat":
@@ -769,13 +804,14 @@ export function App() {
             currentProject={at?.projectId ?? null}
             current={place && atPlace ? place : null}
             openThreadId={thread?.id ?? null}
+            shownKey={shownKey}
             newChatShown={view.kind === "new"}
             actions={actions}
           />
         </Panel>
         <Separator className="split-handle" />
         <Panel id="main" minSize="400px">
-          {/* The chat under its tabs; beside them, a column of tabs: changes, the terminal, the browser, pull requests, CI, files. */}
+          {/* The chat; beside it, a column of tabs: changes, the terminal, the browser, pull requests, CI, files. */}
           <main className="main">
             {/* An attachment clicked in the chat opens in the Files tab. */}
             <OpenAttachment.Provider value={actions.openAttachment}>
@@ -784,16 +820,9 @@ export function App() {
                   <Group orientation="vertical" className="chat-split">
                     <Panel id="conversation" minSize="160px" className="conversation">
                       <header className="main-header">
-                        <ChatTabs
-                          tabs={tabs}
-                          newTabs={newTabs}
-                          closed={closed}
-                          selected={shownKey ?? newKey ?? NEW_TAB}
-                          newClosable={tabs.length + newTabs.length > 1}
-                          renamingId={renamingId}
-                          replying={replying}
-                          actions={actions}
-                        />
+                        {/* The place's chats are rows in the sidebar; its closed ones are here. */}
+                        {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}
+                        <ModeToggle />
                         {!sideShown && toggles}
                       </header>
                       {thread ? (
@@ -807,6 +836,7 @@ export function App() {
                             onRun={cwd !== null ? actions.runCommand : undefined}
                             onOpenFile={actions.openFile}
                             onSend={(text, files) => update(() => api.sendMessage(thread.id, text, files))}
+                            onSendSpec={(text, files) => update(() => api.sendSpec(thread.id, text, files))}
                             onModelChange={(model) =>
                               update(
                                 () => api.setThreadModel(thread.id, model),
@@ -845,6 +875,7 @@ export function App() {
                               return shown.kind === "new" ? { ...shown, files: [...(shown.files ?? []), ...added] } : shown;
                             })
                           }
+                          onContinue={actions.attachAgentChat}
                           onRemoveFile={(file) =>
                             setView((current) => (current?.kind === "new" ? { ...current, files: current.files?.filter((f) => f !== file) } : current))
                           }
@@ -857,13 +888,20 @@ export function App() {
                           onAddProject={addProject}
                           onOpenSettings={actions.openApiKeys}
                           onSubmit={async (target, text) => {
-                            const { state: next, threadId } = await api.createThread({
-                              ...target,
-                              text,
-                              files,
-                              worktreeName: send?.worktreeName,
-                              model: aiSettings?.model ?? undefined,
-                            });
+                            // In spec mode, the message is the spec's first item, whose reply the main process asks for.
+                            const spec = aiSettings?.mode === "spec";
+                            // The chat's code too, so the chat shows with its first reply started, not a frame before.
+                            const [{ state: next, threadId }, { chatFor }] = await Promise.all([
+                              api.createThread({
+                                ...target,
+                                text,
+                                files,
+                                worktreeName: send?.worktreeName,
+                                model: aiSettings?.model ?? undefined,
+                                spec,
+                              }),
+                              import("./chat"),
+                            ]);
                             client.setQueryData(stateKey, next);
                             void client.invalidateQueries({ queryKey: ["status", target.projectId] });
                             // The chat keeps the panes its page had open, and takes its new chat's tab's place.
@@ -871,7 +909,7 @@ export function App() {
                             if (view.kind === "new" && view.target && newKey) dropNewTab(view.target, newKey);
                             setView({ kind: "thread", threadId });
                             const created = next.threads.find((t) => t.id === threadId);
-                            if (created) void import("./chat").then(({ chatFor }) => chatFor(created).regenerate()); // the first reply
+                            if (created && !spec) void chatFor(created).regenerate(); // the first reply
                           }}
                         />
                       )}
@@ -917,12 +955,14 @@ export function App() {
   );
 }
 
+/** Another agent's chat as a Markdown file, to go on with it in a new chat. */
+async function agentChatFile(agentThread: AgentThread): Promise<FileUIPart> {
+  const [messages, { chatFile }] = await Promise.all([api.readAgentThread(agentThread.agent, agentThread.id), import("./chatFile")]);
+  return chatFile(agentThread, messages);
+}
+
 /** A place's key, for its new chats' tabs. */
 const placeKey = (place: Target) => `${place.projectId ?? ""}\0${place.worktreePath ?? ""}`;
-/** New chats' tabs opened, to number them. */
-let newTabsOpened = 0;
-/** The most new chats' tabs a place has at a time. */
-const MAX_NEW_TABS = 8;
 
 /** The task a place is in: the place, or for a task's branch, its task. */
 function taskPlace(projects: Project[], place: Target): Target {

@@ -50,7 +50,12 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
   const commits = useQuery({ queryKey: ["commits", cwd], queryFn: () => api.branchCommits(cwd), refetchInterval: 5000, refetchOnWindowFocus: true }).data;
   const { data, error } = useQuery({
     queryKey: ["diff", cwd, scope],
-    queryFn: () => api.getDiff(cwd, scope),
+    // With its files' colors, so their lines show colored from the first frame.
+    queryFn: async () => {
+      const diff = await api.getDiff(cwd, scope);
+      await loadHighlighters(diff);
+      return diff;
+    },
     // A commit's changes stay as they are.
     refetchInterval: commit ? false : 5000,
     refetchOnWindowFocus: !commit,
@@ -273,18 +278,33 @@ function FileLines({ file, widgets, onLineClick }: Pick<ChangedFileProps, "file"
   );
 }
 
+/** Each file name's highlighter once its language has loaded (null for none): files shown after are colored from their first frame. */
+const highlighters = new Map<string, ((hunks: HunkData[]) => HunkTokens) | null>();
+
+/** Loads the highlighters of the files a diff changes, by their names, unless they're loaded. */
+async function loadHighlighters(diff: string): Promise<void> {
+  const names = new Set<string>();
+  for (const [, path] of diff.matchAll(/^(?:\+\+\+ b|--- a)\/(.+)$/gm)) names.add(path.slice(path.lastIndexOf("/") + 1));
+  const missing = [...names].filter((name) => !highlighters.has(name));
+  if (missing.length === 0) return;
+  const { highlighterFor } = await import("./diffHighlight");
+  await Promise.all(missing.map(async (name) => highlighters.set(name, await highlighterFor(name).catch(() => null))));
+}
+
 /** The file's lines colored by its language's syntax, once that's loaded; plain until then. */
 function useHighlighted(file: FileData): HunkTokens | undefined {
   const path = file.type === "delete" ? file.oldPath : file.newPath;
   const name = path.slice(path.lastIndexOf("/") + 1);
-  const [highlighter, setHighlighter] = useState<{ name: string; run: ((hunks: HunkData[]) => HunkTokens) | null }>();
+  const [, setLoaded] = useState(0);
   useEffect(() => {
+    if (highlighters.has(name)) return;
     let current = true;
     import("./diffHighlight")
       .then((m) => m.highlighterFor(name))
       .then(
         (run) => {
-          if (current) setHighlighter({ name, run });
+          highlighters.set(name, run);
+          if (current) setLoaded((n) => n + 1);
         },
         () => {},
       );
@@ -292,14 +312,15 @@ function useHighlighted(file: FileData): HunkTokens | undefined {
       current = false;
     };
   }, [name]);
+  const run = highlighters.get(name);
   return useMemo(() => {
-    if (highlighter?.name !== name || !highlighter.run) return undefined;
+    if (!run) return undefined;
     try {
-      return highlighter.run(file.hunks);
+      return run(file.hunks);
     } catch {
       return undefined;
     }
-  }, [highlighter, name, file.hunks]);
+  }, [run, file.hunks]);
 }
 
 const CODE = new Set(

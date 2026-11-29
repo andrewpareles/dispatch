@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
-import type { Thread } from "../shared/types";
+import type { FileUIPart } from "ai";
+import { parseSpec } from "../shared/spec";
+import type { Thread, WorktreesFolder } from "../shared/types";
+
+const defaultWorktreesFolder = () => path.join(homedir(), ".void", "worktrees");
 
 export interface StoredProject {
   id: string;
@@ -23,6 +28,30 @@ export interface Layout {
   archivedWorktrees: string[];
   /** Branches tasks started: each one's worktree path -> its task's. */
   branches: Record<string, string>;
+}
+
+/** An item of a chat's spec as an earlier version kept it: apart from the chat, which it joined once started. */
+interface EarlierItem {
+  id: string;
+  text: string;
+  files?: FileUIPart[];
+  createdAt: number;
+  started?: boolean;
+}
+
+/** A saved thread as this version knows it: an earlier version's spec items that hadn't started join the chat, numbered, in order. */
+function asKnown(thread: Thread | null): Thread | null {
+  const earlier = (thread as { spec?: EarlierItem[] } | null)?.spec;
+  if (!thread || !earlier) return thread;
+  delete (thread as { spec?: unknown }).spec;
+  let last = Math.max(0, ...thread.messages.flatMap((m) => (m.role === "user" && parseSpec(m.text)?.kind === "item" ? [(parseSpec(m.text) as { id: number }).id] : [])));
+  for (const item of earlier) {
+    if (item.started) continue;
+    const text = `[${++last}]${item.text ? ` ${item.text}` : ""}`;
+    const files = item.files ?? [];
+    thread.messages.push({ id: item.id, role: "user", text, parts: files.length > 0 ? [...files, { type: "text", text }] : undefined, createdAt: item.createdAt });
+  }
+  return thread;
 }
 
 /** Plain JSON on disk: `projects.json`, plus one file per thread in `threads/`. */
@@ -49,10 +78,12 @@ export class Store {
       names
         .filter((name) => name.endsWith(".json"))
         .map((name) =>
-          readJson<Thread>(this.file("threads", name)).catch((err) => {
-            console.error(`skipping unreadable thread ${name}:`, err);
-            return null;
-          }),
+          readJson<Thread>(this.file("threads", name))
+            .then(asKnown)
+            .catch((err) => {
+              console.error(`skipping unreadable thread ${name}:`, err);
+              return null;
+            }),
         ),
     );
     return threads.filter((thread): thread is Thread => thread !== null);
@@ -60,7 +91,7 @@ export class Store {
 
   async thread(id: string): Promise<Thread | null> {
     if (!/^[0-9a-f-]{36}$/.test(id)) return null;
-    return readJson<Thread>(this.file("threads", `${id}.json`));
+    return asKnown(await readJson<Thread>(this.file("threads", `${id}.json`)));
   }
 
   async saveThread(thread: Thread): Promise<void> {
@@ -86,6 +117,20 @@ export class Store {
 
   async saveLayout(layout: Layout): Promise<void> {
     await writeJson(this.file("sidebar.json"), layout);
+  }
+
+  /** Where new worktrees go: the folder chosen in Settings, else ~/.void/worktrees (in the home the app sees). */
+  async worktreesFolder(): Promise<WorktreesFolder> {
+    const saved = await readJson<{ path?: unknown }>(this.file("worktrees.json")).catch(() => null);
+    const chosen = typeof saved?.path === "string" && path.isAbsolute(saved.path) ? saved.path : null;
+    return { path: chosen ?? defaultWorktreesFolder(), custom: chosen !== null };
+  }
+
+  /** Keeps the folder chosen; null, or the default folder itself, goes back to the default. */
+  async saveWorktreesFolder(folder: string | null): Promise<WorktreesFolder> {
+    const custom = folder !== null && path.resolve(folder) !== defaultWorktreesFolder();
+    await writeJson(this.file("worktrees.json"), custom ? { path: folder } : {});
+    return this.worktreesFolder();
   }
 
   private file(...parts: string[]): string {

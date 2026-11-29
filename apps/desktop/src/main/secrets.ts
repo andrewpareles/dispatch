@@ -1,5 +1,4 @@
 import { safeStorage } from "electron";
-import type { Provider } from "../shared/types";
 import { readJson, writeJson } from "./store";
 
 /** Turns a key into bytes that are safe to keep on disk, and back. */
@@ -31,29 +30,35 @@ interface SavedKey {
   hint: string;
 }
 
-/** API keys, encrypted in a JSON file. Only the main process ever holds them in plain text. */
+/**
+ * Keys and other secrets, encrypted in a JSON file, by name: a provider's API key by its ID, its
+ * other secrets as "<provider>:<field>". Only the main process ever holds them in plain text.
+ */
 export class Secrets {
   constructor(
     private readonly file: string,
     private readonly encryptor: Encryptor,
   ) {}
 
-  async hints(): Promise<Partial<Record<Provider, string>>> {
+  async hints(): Promise<Record<string, string>> {
     return Object.fromEntries(Object.entries(await this.read()).map(([provider, saved]) => [provider, saved.hint]));
   }
 
-  async save(provider: Provider, key: string): Promise<void> {
+  async save(provider: string, key: string): Promise<void> {
     const encrypted = (await this.encryptor.encrypt(key)).toString("base64");
     await writeJson(this.file, { ...(await this.read()), [provider]: { encrypted, hint: key.slice(-4) } });
   }
 
-  async clear(provider: Provider): Promise<void> {
+  /** Clears these, and any whose name starts with one of `prefixes`. */
+  async clear(provider: string, prefixes: string[] = []): Promise<void> {
     const keys = await this.read();
-    delete keys[provider];
+    const gone = Object.keys(keys).filter((name) => name === provider || prefixes.some((p) => name.startsWith(p)));
+    if (gone.length === 0) return;
+    for (const name of gone) delete keys[name];
     await writeJson(this.file, keys);
   }
 
-  async get(provider: Provider): Promise<string | null> {
+  async get(provider: string): Promise<string | null> {
     const saved = (await this.read())[provider];
     if (!saved) return null;
     const { result, shouldReEncrypt } = await this.encryptor.decrypt(Buffer.from(saved.encrypted, "base64"));
@@ -61,7 +66,7 @@ export class Secrets {
     return result;
   }
 
-  private async read(): Promise<Partial<Record<Provider, SavedKey>>> {
-    return (await readJson<Partial<Record<Provider, SavedKey>>>(this.file)) ?? {};
+  private async read(): Promise<Record<string, SavedKey>> {
+    return (await readJson<Record<string, SavedKey>>(this.file)) ?? {};
   }
 }

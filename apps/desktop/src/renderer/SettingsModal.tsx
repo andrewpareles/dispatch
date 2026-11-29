@@ -1,21 +1,23 @@
 import { ArchiveRestore, Package, Trash2, Undo2, X } from "lucide-react";
 import { Dialog, Tabs } from "radix-ui";
 import { useState } from "react";
-import type { AppState, Provider } from "../shared/types";
-import { ApiKeySettings, ChatSettings } from "./settings/AiSettings";
+import type { AppState } from "../shared/types";
+import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { BrowserSettings } from "./settings/BrowserSettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { SkillsSettings } from "./settings/SkillsSettings";
+import { WorktreesSettings } from "./settings/WorktreesSettings";
 import { Tip, TipIf } from "./Tip";
 
 /** Settings' sections, in its sidebar's order. */
 const SECTIONS = [
-  { id: "keys", label: "API keys" },
+  { id: "providers", label: "Providers" },
   { id: "chat", label: "Chat" },
   { id: "skills", label: "Skills" },
   { id: "appearance", label: "Appearance" },
   { id: "browser", label: "Browser" },
+  { id: "worktree-folder", label: "Worktrees" },
   { id: "archived", label: "Closed chats" },
   { id: "worktrees", label: "Archived worktrees" },
 ] as const;
@@ -51,9 +53,8 @@ export function SettingsModal({
   onRenameProject,
   onSetProjectFolder,
 }: SettingsModalProps) {
-  // API keys typed but not saved: until each is saved or cancelled, Settings can't close.
-  const [drafts, setDrafts] = useState<Partial<Record<Provider, string>>>({});
-  const unsaved = Object.values(drafts).some((draft) => draft?.trim());
+  // A provider's sign-in typed but not connected: until it's connected or cancelled, Settings can't close.
+  const [unsaved, setUnsaved] = useState(false);
   const archived = state.threads
     .filter((t) => t.archivedAt)
     .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
@@ -61,16 +62,15 @@ export function SettingsModal({
   const where = (projectId: string | null, worktreeLabel: string) =>
     [state.projects.find((p) => p.id === projectId)?.name, worktreeLabel].filter(Boolean).join(" › ");
   // A project that's gone shows the first section instead.
-  const shown = section.startsWith("project:") && !state.projects.some((p) => `project:${p.id}` === section) ? "keys" : section;
+  const shown = section.startsWith("project:") && !state.projects.some((p) => `project:${p.id}` === section) ? "providers" : section;
 
   return (
     <Dialog.Root
       open={open}
       onOpenChange={(next) => {
         if (next) return onOpenChange(true);
-        // Escape, clicking outside and ✕ all end up here; with a key unsaved, it's shown instead.
-        if (unsaved) return onSectionChange("keys");
-        setDrafts({});
+        // Escape, clicking outside and ✕ all end up here; with a sign-in unsaved, it's shown instead.
+        if (unsaved) return onSectionChange("providers");
         onOpenChange(false);
       }}
     >
@@ -116,8 +116,9 @@ export function SettingsModal({
                 />
               </Tabs.Content>
             ))}
-            <Tabs.Content value="keys" className="settings-page">
-              <ApiKeySettings drafts={drafts} onDraftChange={(provider, draft) => setDrafts((current) => ({ ...current, [provider]: draft }))} />
+            {/* Kept while another section's shown, so a sign-in typed there is still there to connect or cancel. */}
+            <Tabs.Content value="providers" className="settings-page" forceMount>
+              <ProviderSettings onUnsavedChange={setUnsaved} />
             </Tabs.Content>
             <Tabs.Content value="chat" className="settings-page">
               <ChatSettings />
@@ -131,6 +132,9 @@ export function SettingsModal({
             <Tabs.Content value="browser" className="settings-page">
               <BrowserSettings />
             </Tabs.Content>
+            <Tabs.Content value="worktree-folder" className="settings-page">
+              <WorktreesSettings />
+            </Tabs.Content>
             <Tabs.Content value="archived" className="settings-page">
               {archived.length === 0 ? (
                 <p className="empty">No closed chats</p>
@@ -142,12 +146,12 @@ export function SettingsModal({
                       <span className="where">{where(t.projectId, t.worktreeLabel)}</span>
                       <Tip label="Reopen">
                         <button type="button" className="icon-button" aria-label={`Reopen ${t.title}`} onClick={() => onUnarchive(t.id)}>
-                          <Undo2 size={15} />
+                          <Undo2 size={16} />
                         </button>
                       </Tip>
                       <Tip label="Delete">
                         <button type="button" className="icon-button" aria-label={`Delete ${t.title}`} onClick={() => onDelete(t.id)}>
-                          <Trash2 size={15} />
+                          <Trash2 size={16} />
                         </button>
                       </Tip>
                     </li>
@@ -171,7 +175,7 @@ export function SettingsModal({
                           aria-label={`Restore ${worktree.label}`}
                           onClick={() => onRestoreWorktree(project.id, worktree.path)}
                         >
-                          <ArchiveRestore size={15} />
+                          <ArchiveRestore size={16} />
                         </button>
                       </Tip>
                     </li>

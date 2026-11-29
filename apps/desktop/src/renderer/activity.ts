@@ -1,8 +1,8 @@
 import type { Thread, UserRequest } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
 
-/** A chat's state on its tab and in the sidebar: a reply in progress (orange) or one not seen yet (blue). */
-export type Activity = "replying" | "unread";
+/** A chat's state in the sidebar: it waits on the user (orange), a reply is in progress (a spinner), or one came they haven't seen (blue). */
+export type Activity = "waiting" | "replying" | "unread";
 
 /** The newest message is a reply that came after the user last had the chat open. */
 export function isUnread(thread: Thread): boolean {
@@ -10,32 +10,37 @@ export function isUnread(thread: Thread): boolean {
   return last?.role === "assistant" && last.createdAt > (thread.readAt ?? 0);
 }
 
-/** The open chat is never unread: its replies are being seen. */
-export function chatActivity(thread: Thread, replying: ReadonlySet<string>, openId: string | null): Activity | null {
+/** Waiting on the user (a tool call asks them, or its reply said so) shows over in progress. The open chat is never unread: its replies are being seen. */
+export function chatActivity(thread: Thread, replying: ReadonlySet<string>, openId: string | null, requests: UserRequest[] = []): Activity | null {
+  if (requests.some((r) => r.threadId === thread.id) || (!thread.archivedAt && awaiting(thread) !== null)) return "waiting";
   if (replying.has(thread.id)) return "replying";
   return thread.id !== openId && isUnread(thread) ? "unread" : null;
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** What a worktree's or project's chats add up to; in progress shows over unread. */
+/** What a worktree's or project's chats add up to: waiting on the user shows over in progress, and that over unread. */
 export function rollUp(
   threads: Thread[],
   replying: ReadonlySet<string>,
   openId: string | null,
+  requests: UserRequest[] = [],
 ): { activity: Activity; label: string } | null {
+  let waiting = 0;
   let busy = 0;
   let unread = 0;
   for (const thread of threads) {
-    const activity = chatActivity(thread, replying, openId);
-    if (activity === "replying") busy++;
+    const activity = chatActivity(thread, replying, openId, requests);
+    if (activity === "waiting") waiting++;
+    else if (activity === "replying") busy++;
     else if (activity === "unread") unread++;
   }
-  if (busy + unread === 0) return null;
+  if (waiting + busy + unread === 0) return null;
   const parts = [];
+  if (waiting) parts.push(count(waiting, "chat waiting for you", "chats waiting for you"));
   if (busy) parts.push(count(busy, "chat in progress", "chats in progress"));
   if (unread) parts.push(count(unread, "unread chat", "unread chats"));
-  return { activity: busy ? "replying" : "unread", label: parts.join(", ") };
+  return { activity: waiting ? "waiting" : busy ? "replying" : "unread", label: parts.join(", ") };
 }
 
 /** What the chat's last reply said it waits on the user for, until they reply (the agent's wait_for_user tool). */

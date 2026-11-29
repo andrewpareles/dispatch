@@ -137,15 +137,16 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
   await page.waitForSelector(".sidebar");
   await page.emulateMedia({ colorScheme: null }); // follow the app's theme, for the dark screenshots
 
+  /** The chats' rows in the sidebar: each its agent (another agent's), its title, and * if it's shown. */
   const tabs = () =>
     page.evaluate(() =>
-      [...document.querySelectorAll(".chat-tab")].map((tab) => {
-        const key = tab.dataset.tab ?? "";
+      [...document.querySelectorAll(".tree .row[data-chat]")].map((row) => {
+        const key = row.dataset.chat ?? "";
         const agent = key.includes(":") ? `${key.split(":")[0]}: ` : "";
-        return `${agent}${tab.querySelector(".label")?.textContent}${tab.classList.contains("selected") ? " *" : ""}`;
+        return `${agent}${row.dataset.title}${row.classList.contains("selected") ? " *" : ""}`;
       }),
     );
-  const tab = (title) => page.locator(".chat-tab", { has: page.locator(`.label:text-is("${title}")`) });
+  const tab = (title) => page.locator(`.tree .row[data-title="${title}"]`);
   const continueButton = page.getByRole("button", { name: "Continue in Void" });
   const chips = () => page.locator(".composer .file-chip-name").allTextContents();
   const send = page.locator('.composer button[aria-label="Send"]');
@@ -156,10 +157,26 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
   };
 
-  // ---- a Claude Code chat: the button under it, where a chat here has its composer
+  /** Opens another agent's chat from the shown worktree's history. */
+  const openFromHistory = async (title) => {
+    await page.click('button[aria-label="Past chats"]');
+    await page.locator(".chat-history .menu-item", { hasText: title }).click();
+    await page.locator(`.thread[data-title="${title}"]`).waitFor({ timeout: 10000 });
+    await page.locator(".reply").first().waitFor({ timeout: 10000 });
+  };
+
+  // ---- a worktree with only other agents' chats: its row starts a chat of the app's, which suggests going on with theirs
   await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Refactor the API");
-  await page.locator(".reply").first().waitFor({ timeout: 10000 });
+  await page.locator(".new-chat").waitFor({ timeout: 5000 });
+  await until(async () => (await page.locator(".new-chat-agent").count()) === 2);
+  check(
+    JSON.stringify((await page.locator(".new-chat-agent .label").allTextContents()).sort()) === JSON.stringify(["Refactor the API", "Speed up the build"]),
+    "its new chat suggests going on with its Claude Code and Codex chats",
+    await page.locator(".new-chat-agent .label").allTextContents(),
+  );
+
+  // ---- a Claude Code chat, from its history: the button under it, where a chat here has its composer
+  await openFromHistory("Refactor the API");
   const view = await page.evaluate(() => ({
     users: [...document.querySelectorAll(".message")].map((m) => m.textContent),
     text: document.querySelector(".messages").textContent,
@@ -180,16 +197,14 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
   check(placed.below && placed.bottomGap >= 0 && placed.bottomGap < 30 && placed.centered, "at the bottom, under the messages, centered", placed);
   await shot("claude-chat");
 
-  await tab("Speed up the build").locator(".chat-tab-main").click();
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Speed up the build");
-  await page.locator(".reply").first().waitFor({ timeout: 10000 });
+  await openFromHistory("Speed up the build");
   check((await continueButton.count()) === 0, "not under other agents' chats (Codex)");
 
   // ---- continuing it: a new chat in its worktree, with the chat attached
-  await tab("Refactor the API").locator(".chat-tab-main").click();
+  await openFromHistory("Refactor the API");
   await continueButton.click();
   await page.locator(".composer .file-chip").waitFor();
-  check(JSON.stringify(await tabs()) === JSON.stringify(["codex: Speed up the build", "claude: Refactor the API", "New chat *"]), "a new chat's tab, beside the Claude Code chat's", await tabs());
+  check((await page.locator(".tree .row.depth-1.selected .label").textContent()) === "work", "a new chat, in the Claude Code chat's worktree, whose row is the one selected");
   check(((await page.textContent('.new-chat button[aria-label="Worktree"]')) ?? "").includes("work"), "in the chat's worktree");
   check(JSON.stringify(await chips()) === JSON.stringify(["Refactor the API.md"]), "the chat attached as a Markdown file, named after it", await chips());
   check(await page.evaluate(() => document.activeElement?.matches(".composer textarea")), "the text box has the focus");
@@ -197,7 +212,7 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
   await shot("continue-composer");
   await page.locator('.composer .file-chip button[aria-label="Remove"]').click();
   check((await page.locator(".composer .file-chip").count()) === 0 && (await send.isDisabled()), "× takes the file off; with no text, there's nothing to send");
-  await tab("Refactor the API").locator(".chat-tab-main").click();
+  await openFromHistory("Refactor the API");
   await continueButton.click();
   await page.locator(".composer .file-chip").waitFor();
   check(JSON.stringify(await chips()) === JSON.stringify(["Refactor the API.md"]), "Continue again attaches it again", await chips());
@@ -205,7 +220,7 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
   // ---- sent: the file with the message, and its text to the model
   await page.fill(".composer textarea", "finish the refactor");
   await page.press(".composer textarea", "Enter");
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "finish the refactor", null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "finish the refactor", null, { timeout: 15000 });
   await page.waitForSelector('button[aria-label="Send"]', { timeout: 20000 });
   await page.waitForFunction(() => document.querySelector(".messages-inner > .reply")?.textContent.includes("Provider"), null, { timeout: 20000 });
   const sent = await page.evaluate(() => ({
@@ -265,23 +280,25 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
     "",
   ].join("\n");
   check(markdown === expected, "the Markdown: the summary, the messages, a line per tool call (failed ones marked), no tool output", markdown);
-  check((await tabs()).includes("claude: Refactor the API"), "the Claude Code chat stays a tab", await tabs());
+  await page.click('button[aria-label="Past chats"]');
+  const kept = await page.locator(".chat-history .menu-item .label").allTextContents();
+  await page.keyboard.press("Escape");
+  check(kept.includes("Refactor the API"), "the Claude Code chat stays in the worktree's history", kept);
   await page.evaluate(() => (document.querySelector(".messages").scrollTop = 0));
   await shot("continued-chat");
   await page.evaluate(() => window.api.setTheme("dark"));
   await shot("continued-chat-dark");
-  await tab("Refactor the API").locator(".chat-tab-main").click();
+  await openFromHistory("Refactor the API");
   await continueButton.waitFor();
   await shot("claude-chat-dark");
   await page.evaluate(() => window.api.setTheme("light"));
 
-  // ---- just the file: the chat is named after it
-  await tab("Refactor the API").locator(".chat-tab-main").click();
+  // ---- just the file: the chat is named after it (the Claude Code chat's still the one shown)
   await continueButton.click();
   await page.locator(".composer .file-chip").waitFor();
   await page.press(".composer textarea", "Enter");
   await until(() => threads().length === 2);
-  await page.waitForFunction(() => document.querySelector(".chat-tab.selected .label")?.textContent === "Refactor the API" && document.querySelector(".chat-tab.selected")?.dataset.tab.indexOf(":") === -1, null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "Refactor the API" && document.querySelector(".tree .row.selected")?.dataset.chat.indexOf(":") === -1, null, { timeout: 15000 });
   await page.waitForFunction(() => document.querySelector(".messages-inner > .reply")?.textContent.includes("Provider"), null, { timeout: 20000 });
   const second = threads()[1];
   check(

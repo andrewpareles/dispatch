@@ -25,7 +25,7 @@ function chatMarkdown(thread: AgentThread, messages: Message[]): string {
       let calls: string[] = [];
       for (const part of m.parts ?? [{ type: "text", text: m.text }]) {
         if (isToolUIPart(part)) {
-          const line = describeCall(part)[1].replaceAll(inWorktree, "").replace(/\s+/g, " ").trim();
+          const line = describeCall(part, true)[1].replaceAll(inWorktree, "").replace(/\s+/g, " ").trim();
           calls.push(`- ${line.length > 300 ? `${line.slice(0, 300)}…` : line}${part.state === "output-error" ? " (failed)" : ""}`);
         } else if (part.type === "text" && part.text.trim()) {
           if (calls.length > 0) blocks.push(calls.join("\n"));

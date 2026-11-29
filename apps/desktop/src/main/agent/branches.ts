@@ -17,14 +17,14 @@ const sleep = (ms: number, signal: AbortSignal) =>
 
 /**
  * A task's branches, for its chat: each a worktree off the task's, with an agent of its own working
- * there, which the user sees (and can talk to) as a tab beside the task's chat.
+ * there, which the user sees (and can talk to) under the task in the sidebar.
  */
 export function branchTools(ctx: ToolContext) {
   const branches = ctx.branches!;
   return {
     start_branch: tool({
       description:
-        "Start a branch for a part of this task that can go on beside the others: a worktree off this branch's last commit (commit first, so it has your work), with an agent of its own working there on `prompt`. The user sees it as a tab and can talk to it there. When the branches are done, merge them into this branch.",
+        "Start a branch for a part of this task that can go on beside the others: a worktree off this branch's last commit (commit first, so it has your work), with an agent of its own working there on `prompt`. The user sees it under this task in the sidebar and can talk to it there. When the branches are done, merge them into this branch.",
       inputSchema: z.object({
         title: z.string().describe('What it\'s for, in a few words, e.g. "Add the settings page": its tab\'s name, and its branch\'s'),
         prompt: z.string().describe("Everything its agent needs to do it; it can't see this chat"),

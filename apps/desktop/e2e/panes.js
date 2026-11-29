@@ -178,7 +178,7 @@ const server = http.createServer((req, res) => {
   }));
   check(near(bars.headerRight, l.chat.right) && bars.headerBottom === bars.barBottom, "the chat's tabs are only over the chat, level with the column's", bars);
   check(bars.drag === "drag" && bars.noDrag.every((r) => r === "no-drag"), "the column's header moves the window, as the chat's does, but for its tabs and buttons", bars);
-  // + after the tabs: as big as a tab's ×, on the same gray when hovered, in both bars.
+  // + after the column's tabs: a tab's ×'s icon and gray when hovered, in a box as big as the header's other buttons.
   const looks = async (selector) => {
     const el = page.locator(selector).first();
     await el.evaluate((node) => (node.style.visibility = "visible"));
@@ -186,17 +186,34 @@ const server = http.createServer((req, res) => {
     await page.waitForTimeout(150);
     const look = await el.evaluate((node) => {
       const r = node.getBoundingClientRect();
-      const style = getComputedStyle(node);
-      return { w: r.width, h: r.height, icon: node.querySelector("svg").getBoundingClientRect().width, radius: style.borderRadius, hovered: style.backgroundColor };
+      // What shows: the button, or what's inside its padding.
+      const shown = node.querySelector(".tab-add-look") ?? node;
+      const style = getComputedStyle(shown);
+      const edge = (x, y) => node.contains(document.elementFromPoint(x, y));
+      return {
+        w: r.width,
+        h: r.height,
+        icon: node.querySelector("svg").getBoundingClientRect().width,
+        gray: shown.getBoundingClientRect().width,
+        hovered: style.backgroundColor,
+        radius: style.borderRadius,
+        // Its padding points at it too: each side's middle, 1px in.
+        edges: edge(r.left + 1, r.top + r.height / 2) && edge(r.right - 1, r.top + r.height / 2) && edge(r.left + r.width / 2, r.top + 1) && edge(r.left + r.width / 2, r.bottom - 1),
+      };
     });
     await el.evaluate((node) => (node.style.visibility = ""));
     return look;
   };
-  // (A tab's × is the same in both bars; this chat has one tab, which has none.)
   const closeLook = await looks(".side-tab-close");
-  const plusLooks = { chat: await looks('.chat-tabs button[aria-label="New chat"]'), side: await looks('.side-tabs button[aria-label="New tab"]') };
+  const plusLooks = { side: await looks('.side-tabs button[aria-label="New tab"]') };
   await page.mouse.move(700, 400);
-  check(same(plusLooks.chat, closeLook) && same(plusLooks.side, closeLook), "the + after the tabs is as big as a tab's ×, on the same gray when hovered, in both bars", { plusLooks, closeLook });
+  check(
+    [plusLooks.side].every(
+      (plus) => plus.icon === closeLook.icon && plus.hovered === closeLook.hovered && plus.gray === closeLook.gray && plus.radius === closeLook.radius && plus.w === 26 && plus.h === 26 && plus.edges,
+    ),
+    "the + after the column's tabs: a tab's ×'s icon, and its gray as big, with more room around to point at",
+    { plusLooks, closeLook },
+  );
   check(same(await pressed(), { "Side panel": "true" }), "the header has one button, the side panel's, on", await pressed());
   await page.fill(".browser-address", site);
   await page.press(".browser-address", "Enter");

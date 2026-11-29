@@ -5,6 +5,19 @@ import { tool, type ToolContext } from "./context";
 /** The tool that ends a reply: the chat then shows as waiting on the user until they reply. */
 export const WAIT_TOOL = "wait_for_user";
 
+/** In spec mode, how the agent shows the user something: they don't read its replies' text. */
+export const TELL_TOOL = "tell_user";
+
+/** In spec mode: the item of the spec a call is about, which it shows under. */
+const itemId = z.number().int().positive().describe("The number of the spec item it's about: it shows under that item");
+
+/** Unless the spec has item `id`, an error saying which it has: what's said about an item shows under it, and nowhere else. */
+async function known(ctx: ToolContext, input: object): Promise<void> {
+  if (!ctx.spec || !("id" in input) || typeof input.id !== "number") return;
+  const ids = await ctx.items();
+  if (!ids.includes(input.id)) throw new Error(`There's no item ${input.id}. The spec's items are ${ids.join(", ") || "none yet"}.`);
+}
+
 /** Asking the user things: questions to pick answers to, secrets, and saying the chat waits on them. */
 export function userTools(ctx: ToolContext) {
   return {
@@ -12,9 +25,12 @@ export function userTools(ctx: ToolContext) {
       description:
         "Show the user that this chat is waiting on them (the app marks it in its sidebar until they reply), when you can't go on without them: an answer, a review, a decision, or something only they can do. Say what you need in your reply first; calling this ends your reply.",
       inputSchema: z.object({
+        ...(ctx.spec && { id: itemId }),
         awaiting: z.string().describe('What you\'re waiting for, in 4 words or fewer, e.g. "Review the plan"'),
       }),
-      execute: async ({ awaiting }) => {
+      execute: async (input) => {
+        await known(ctx, input);
+        const { awaiting } = input;
         if (!awaiting.trim() || awaiting.trim().split(/\s+/).length > 4) throw new Error("Say what you're waiting for in 1 to 4 words.");
         ctx.notify(awaiting.trim());
         return { shown: true };
@@ -39,9 +55,11 @@ export function userTools(ctx: ToolContext) {
     }),
 
     ask_user: tool({
-      description:
-        "Ask the user 1 to 4 questions, each with 2 to 4 options to pick from; they can also type an answer of their own. Use it when a choice is theirs to make (an approach, a name, which of several things) and the answer changes what you do. Waits for their answers.",
+      description: ctx.spec
+        ? "Ask the user 1 to 4 questions, each with 2 to 4 options to pick from, under an item of their spec; they can also type an answer of their own. Use it when a choice is theirs to make and the answer changes what you do. It doesn't wait: their answers come as a [response <id>] message, and you go on with other items meanwhile."
+        : "Ask the user 1 to 4 questions, each with 2 to 4 options to pick from; they can also type an answer of their own. Use it when a choice is theirs to make (an approach, a name, which of several things) and the answer changes what you do. Waits for their answers.",
       inputSchema: z.object({
+        ...(ctx.spec && { id: itemId }),
         questions: z
           .array(
             z.object({
@@ -62,8 +80,15 @@ export function userTools(ctx: ToolContext) {
           .min(1)
           .max(4),
       }),
-      execute: async ({ questions }, { toolCallId }) => {
+      execute: async (input, { toolCallId }) => {
+        await known(ctx, input);
+        const { questions } = input;
         if (new Set(questions.map((q) => q.question)).size < questions.length) throw new Error("Each question must be different.");
+        // A spec's questions show under their item; the answers are a message of their own.
+        if (ctx.spec) {
+          ctx.notify(questions.length === 1 ? "Answer a question" : `Answer ${questions.length} questions`);
+          return { asked: true, note: "Their answers will come as a [response <id>] message." };
+        }
         const answers = await ctx.ask(toolCallId, { kind: "questions", questions });
         if (!answers || typeof answers !== "object") throw new Error("The user skipped these questions.");
         return { answers };
@@ -92,5 +117,31 @@ export function userTools(ctx: ToolContext) {
           },
         }),
       }),
+    ...(ctx.spec && {
+      [TELL_TOOL]: tool({
+        description:
+          "Show the user something they should see. They work from a spec and don't read your replies' text, only what you send with this: a question for them, a notable decision you made, a problem you hit, or something only they can do. Briefly, and not a summary of routine work.",
+        inputSchema: z.object({
+          id: itemId,
+          text: z.string().describe("Markdown, shown to the user under the item"),
+        }),
+        execute: async (input) => {
+          await known(ctx, input);
+          return "Shown to the user.";
+        },
+      }),
+      item_status: tool({
+        description: "Show the user what you're doing with an item of their spec: working on it when you start (or go back to) it, done when it's finished.",
+        inputSchema: z.object({
+          id: z.number().int().positive().describe("The item's number"),
+          status: z.enum(["working", "done"]),
+        }),
+        execute: async ({ id, status }) => {
+          await known(ctx, { id });
+          ctx.onItem(id, status);
+          return "Shown to the user.";
+        },
+      }),
+    }),
   };
 }
