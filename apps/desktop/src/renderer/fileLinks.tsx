@@ -3,7 +3,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { FoundFile } from "../shared/types";
 import { api } from "./api";
 import { useFileMenu } from "./fileMenu";
-import { RightClickMenu } from "./RightClickMenu";
+import { MenuOn } from "./RightClickMenu";
 import { Tip } from "./Tip";
 
 /** Where a chat's replies find the files they mention, and what clicking one does. */
@@ -79,7 +79,7 @@ export function useFileLinks(text: string): { target: FileLinkTarget; found: Rec
 export function FileLink({ file, line, target, children }: { file: FoundFile; line: number | null; target: FileLinkTarget; children: ReactNode }) {
   const fileMenu = useFileMenu();
   return (
-    <RightClickMenu entries={fileMenu(file.path, file.relative)}>
+    <MenuOn entries={() => fileMenu(file.path, file.relative)}>
       <span className="file-link-wrap">
         <Tip label={`Open ${file.path}`}>
           <button type="button" className="file-link" onClick={() => target.open(file.path, line)}>
@@ -87,6 +87,6 @@ export function FileLink({ file, line, target, children }: { file: FoundFile; li
           </button>
         </Tip>
       </span>
-    </RightClickMenu>
+    </MenuOn>
   );
 }

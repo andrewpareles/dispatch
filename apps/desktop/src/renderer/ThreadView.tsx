@@ -15,6 +15,7 @@ import { FileLinks } from "./fileLinks";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
+import { RightClickMenus } from "./RightClickMenu";
 import { instructionsQuery, useAiSettings, useStableCallbacks } from "./queries";
 import { SpecView } from "./SpecView";
 import { FIND_TESTS, TestsView } from "./TestsView";
@@ -79,36 +80,39 @@ export function ThreadView({ thread, tab, requests, onSend, onSendSpec, onAnswer
   return (
     <div className="thread" {...dropProps}>
       <div className="messages" ref={scrollRef}>
-        <div className="messages-inner" ref={contentRef}>
-          {thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} />}
-          {tests ? (
-            <TestsView
-              worktree={thread.worktreePath}
-              messages={messages}
-              requests={requests}
-              onAnswer={onAnswer}
-              onFind={() => void onSend(FIND_TESTS, []).catch((err) => setError(errorMessage(err)))}
-              busy={replying}
-            />
-          ) : spec ? (
-            <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-              <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
-            </FileLinks>
-          ) : (
-            <>
+        {/* One right-click menu for the chat's file links and tool calls. */}
+        <RightClickMenus>
+          <div className="messages-inner" ref={contentRef}>
+            {thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} />}
+            {tests ? (
+              <TestsView
+                worktree={thread.worktreePath}
+                messages={messages}
+                requests={requests}
+                onAnswer={onAnswer}
+                onFind={() => void onSend(FIND_TESTS, []).catch((err) => setError(errorMessage(err)))}
+                busy={replying}
+              />
+            ) : spec ? (
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                <MessageList messages={messages} waiting={waiting} onAnswer={answer} onRun={onRun} />
+                <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
               </FileLinks>
-              {requests
-                .filter((r) => !shownCalls.has(r.id))
-                .map((r) => (
-                  <RequestCard key={r.id} request={r} onAnswer={onAnswer} />
-                ))}
-              {thinking && <LoaderCircle size={16} className="spin reply-pending" />}
-            </>
-          )}
-          {replyError && <p className="error">{replyError.message}</p>}
-        </div>
+            ) : (
+              <>
+                <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
+                  <MessageList messages={messages} waiting={waiting} onAnswer={answer} onRun={onRun} />
+                </FileLinks>
+                {requests
+                  .filter((r) => !shownCalls.has(r.id))
+                  .map((r) => (
+                    <RequestCard key={r.id} request={r} onAnswer={onAnswer} />
+                  ))}
+                {thinking && <LoaderCircle size={16} className="spin reply-pending" />}
+              </>
+            )}
+            {replyError && <p className="error">{replyError.message}</p>}
+          </div>
+        </RightClickMenus>
       </div>
       <div className="thread-composer">
         <Composer

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
@@ -54,8 +54,27 @@ function asKnown(thread: Thread | null): Thread | null {
   return thread;
 }
 
+/** A thread as its file had it when it was last read or saved, with the file's size and time then. */
+interface Kept {
+  thread: Thread;
+  size: number;
+  mtimeMs: number;
+}
+
 /** Plain JSON on disk: `projects.json`, plus one file per thread in `threads/`. */
 export class Store {
+  /**
+   * Threads as last read or saved, by file name: a file is read again only once its size or time
+   * says it changed (so a change made outside the app is still read). Not to be changed in place,
+   * but by saving: `thread` reads a copy to change.
+   */
+  private kept = new Map<string, Kept>();
+  /** Each thread's version, a new one each time it's read anew or saved: what the window has needn't be sent again. */
+  private versions = new WeakMap<Thread, number>();
+  private version = 0;
+  /** Each thread file's writes, one after another, so what's kept is what's on disk. */
+  private writes = new Map<string, Promise<unknown>>();
+
   constructor(readonly dir: string) {}
 
   async projects(): Promise<StoredProject[]> {
@@ -66,41 +85,91 @@ export class Store {
     await writeJson(this.file("projects.json"), projects);
   }
 
+  /** Every thread, as kept: not to be changed in place. */
   async threads(): Promise<Thread[]> {
     let names: string[];
     try {
-      names = await readdir(this.file("threads"));
+      names = (await readdir(this.file("threads"))).filter((name) => name.endsWith(".json"));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw err;
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      names = [];
     }
+    const listed = new Set(names);
+    for (const name of this.kept.keys()) if (!listed.has(name)) this.kept.delete(name);
     const threads = await Promise.all(
-      names
-        .filter((name) => name.endsWith(".json"))
-        .map((name) =>
-          readJson<Thread>(this.file("threads", name))
-            .then(asKnown)
-            .catch((err) => {
-              console.error(`skipping unreadable thread ${name}:`, err);
-              return null;
-            }),
-        ),
+      names.map((name) =>
+        this.read(name).catch((err) => {
+          console.error(`skipping unreadable thread ${name}:`, err);
+          return null;
+        }),
+      ),
     );
     return threads.filter((thread): thread is Thread => thread !== null);
   }
 
+  /** A thread, a copy of its own to change and save. */
   async thread(id: string): Promise<Thread | null> {
     if (!/^[0-9a-f-]{36}$/.test(id)) return null;
-    return asKnown(await readJson<Thread>(this.file("threads", `${id}.json`)));
+    const thread = await this.read(`${id}.json`);
+    return thread && structuredClone(thread);
   }
 
+  /** The thread's version, as `threads` gave it. */
+  versionOf(thread: Thread): number {
+    return this.versions.get(thread) ?? 0;
+  }
+
+  /** Saves the thread, which is then kept as it is: not to be changed after. */
   async saveThread(thread: Thread): Promise<void> {
-    await writeJson(this.file("threads", `${thread.id}.json`), thread);
+    const name = `${thread.id}.json`;
+    await this.writing(name, async () => {
+      const file = this.file("threads", name);
+      await writeJson(file, thread);
+      const { size, mtimeMs } = await stat(file);
+      this.kept.set(name, { thread, size, mtimeMs });
+      this.versions.set(thread, ++this.version);
+    });
   }
 
   async deleteThread(id: string): Promise<void> {
     if (!/^[0-9a-f-]{36}$/.test(id)) return;
-    await rm(this.file("threads", `${id}.json`), { force: true });
+    const name = `${id}.json`;
+    await this.writing(name, async () => {
+      await rm(this.file("threads", name), { force: true });
+      this.kept.delete(name);
+    });
+  }
+
+  /** The thread file as kept, unless it's changed since (or isn't kept yet): then as it's read now. */
+  private async read(name: string): Promise<Thread | null> {
+    const file = this.file("threads", name);
+    const info = await stat(file).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT") return null;
+      throw err;
+    });
+    if (!info) {
+      this.kept.delete(name);
+      return null;
+    }
+    const kept = this.kept.get(name);
+    if (kept && kept.size === info.size && kept.mtimeMs === info.mtimeMs) return kept.thread;
+    const thread = asKnown(await readJson<Thread>(file));
+    if (thread) {
+      this.kept.set(name, { thread, size: info.size, mtimeMs: info.mtimeMs });
+      this.versions.set(thread, ++this.version);
+    }
+    return thread;
+  }
+
+  /** Runs `write` once the file's earlier writes are done. */
+  private writing(name: string, write: () => Promise<void>): Promise<void> {
+    const run = (this.writes.get(name) ?? Promise.resolve()).then(write, write);
+    const settled = run.catch(() => {});
+    this.writes.set(name, settled);
+    void settled.then(() => {
+      if (this.writes.get(name) === settled) this.writes.delete(name);
+    });
+    return run;
   }
 
   async layout(): Promise<Layout> {

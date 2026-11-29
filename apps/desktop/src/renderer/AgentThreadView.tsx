@@ -6,6 +6,7 @@ import { errorMessage } from "./api";
 import { chatFile } from "./chatFile";
 import { FileLinks } from "./fileLinks";
 import { agentThreadQuery } from "./queries";
+import { RightClickMenus } from "./RightClickMenu";
 import { MessageList, useChatScroll } from "./ThreadView";
 
 // Messages a read didn't change stay the same objects (TanStack Query keeps equal data), and
@@ -43,12 +44,14 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggest
   return (
     <div className="thread" data-title={thread.title}>
       <div className="messages" ref={scrollRef}>
-        <div className="messages-inner" ref={contentRef}>
-          <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-            <MessageList messages={messages} onRun={onRun} />
-          </FileLinks>
-          {error && <p className="error">{errorMessage(error)}</p>}
-        </div>
+        <RightClickMenus>
+          <div className="messages-inner" ref={contentRef}>
+            <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
+              <MessageList messages={messages} onRun={onRun} />
+            </FileLinks>
+            {error && <p className="error">{errorMessage(error)}</p>}
+          </div>
+        </RightClickMenus>
       </div>
       {(thread.agent === "claude" || suggestion) && (
         <div className="thread-composer agent-continue">

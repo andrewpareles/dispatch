@@ -227,6 +227,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
   // ---- a reply about it, typed as "[response 1] …": what the agent told the user leaves the item
   await add("[response 1] Use SQLite");
   await until(() => userTexts().includes("[response 1] Use SQLite"), 5000);
+  // Its reply started, then ended: sent, it's only asked for, which a moment can come before.
+  await until(replying, 3000);
   await until(async () => !(await replying()), 15000);
   const afterReply = await under(1);
   check(
@@ -236,6 +238,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
   );
 
   // ---- replied about, a done item's open again, until the agent says it's done again
+  // As the page has it once its reply's closed there too.
+  await until(async () => (await shownState(1)).label === null, 3000);
   const reopened = { state: await stateOf(1), shows: await shownState(1) };
   await add(`[response 1] ${tools(status(1, "done"))}`);
   await until(async () => (await stateOf(1)) === "done", 15000);
@@ -507,7 +511,10 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await resumedAsk.locator('button:has-text("Submit")').click();
   const resumedSaved = () => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${RESUMED}.json`), "utf8"));
   await until(() => resumedSaved().messages.some((m) => m.text === "[response] Remove it? Leave it"), 5000);
-  await until(async () => !(await page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), RESUMED)), 15000);
+  const resumedReplying = () => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), RESUMED);
+  await until(resumedReplying, 3000);
+  await until(async () => !(await resumedReplying()), 15000);
+  await until(async () => (await item("Gone on with").locator(".spec-ask").count()) === 0, 3000);
   check(
     (await item("Gone on with").locator(".spec-ask").count()) === 0 && resumedSaved().messages.some((m) => m.text === "[response] Remove it? Leave it"),
     "answered, it goes as [response] …, and its question leaves the item",

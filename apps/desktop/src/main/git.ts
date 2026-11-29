@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { getSystemErrorMessage, promisify } from "node:util";
 import type { Worktree, WorktreesFolder } from "../shared/types";
@@ -11,7 +11,54 @@ const exec = promisify(execFile);
 // need to ship this script and point here instead.
 const COW_WORKTREE = path.join(__dirname, "..", "..", "..", "..", "packages", "cow-worktree", "cow_worktree.py");
 
+/** A repository's worktrees as git listed them, every one it knows (`paths`, pruned ones too), and its files as they were just before. */
+interface Listing {
+  signature: string;
+  worktrees: Worktree[];
+  paths: string[];
+}
+const listings = new Map<string, Listing>();
+
+/**
+ * The repository's worktrees, as git lists them. Asked again only once what it lists them from
+ * has changed since (see `listingSignature`), so asking often, as the app does, costs no git.
+ */
 export async function listWorktrees(repo: string): Promise<Worktree[]> {
+  const gitDir = await ownGitFolder(repo);
+  if (!gitDir) return (await gitWorktreeList(repo)).worktrees;
+  const last = listings.get(repo);
+  // Taken before git is asked: any change from then on is seen next time.
+  const signature = await listingSignature(gitDir, last?.paths ?? []);
+  if (last?.signature !== signature) listings.set(repo, { signature, ...(await gitWorktreeList(repo)) });
+  // Callers change what they're given.
+  return listings.get(repo)!.worktrees.map((w) => ({ ...w }));
+}
+
+/** The repository's own git folder, `.git` in its checkout; null for anything else (a submodule's, say), which git is asked about each time. */
+async function ownGitFolder(repo: string): Promise<string | null> {
+  const dir = path.join(repo, ".git");
+  return (await stat(dir).catch(() => null))?.isDirectory() ? dir : null;
+}
+
+/**
+ * What `git worktree list` goes by, as it is now: the repository's HEAD (its branch), its
+ * worktrees' folders in .git/worktrees (each one's HEAD and gitdir, and the files in it, a lock
+ * say), and whether each worktree it knows is still there (a gone one is pruned).
+ */
+async function listingSignature(gitDir: string, paths: string[]): Promise<string> {
+  const look = (file: string) => stat(file).then((s) => `${s.mtimeMs}/${s.size}`, () => "-");
+  const admin = path.join(gitDir, "worktrees");
+  const names = (await readdir(admin).catch(() => [] as string[])).sort();
+  const looks = await Promise.all([
+    look(path.join(gitDir, "HEAD")),
+    look(admin),
+    ...names.flatMap((name) => [look(path.join(admin, name)), look(path.join(admin, name, "HEAD")), look(path.join(admin, name, "gitdir"))]),
+    ...paths.map((p) => look(path.join(p, ".git"))),
+  ]);
+  return JSON.stringify([names, paths, looks]);
+}
+
+async function gitWorktreeList(repo: string): Promise<{ worktrees: Worktree[]; paths: string[] }> {
   const { stdout } = await exec("git", ["worktree", "list", "--porcelain", "-z"], {
     cwd: repo,
     maxBuffer: 16 * 1024 * 1024,
@@ -26,14 +73,34 @@ export async function listWorktrees(repo: string): Promise<Worktree[]> {
       records[records.length - 1][space < 0 ? line : line.slice(0, space)] = space < 0 ? "" : line.slice(space + 1);
     }
   }
-  return records
+  const worktrees = records
     .map((r, i) => ({ r, isMain: i === 0 }))
     .filter(({ r }) => !("bare" in r) && !("prunable" in r))
     .map(({ r, isMain }) => {
       const branch = r.branch?.replace(/^refs\/heads\//, "") ?? null;
       return { path: r.worktree, label: branch ?? path.basename(r.worktree), branch, isMain };
     });
+  return { worktrees, paths: records.map((r) => r.worktree) };
 }
+
+/**
+ * `git symbolic-ref --short <ref>` in the repository, as git last said, until the ref's file (or
+ * the reftable it may be in instead) changes; "" when it's not there.
+ */
+export async function symbolicRef(repo: string, ref: string): Promise<string> {
+  const ask = () => exec("git", ["symbolic-ref", "--quiet", "--short", ref], { cwd: repo }).then(({ stdout }) => stdout.trim(), () => "");
+  const gitDir = await ownGitFolder(repo);
+  if (!gitDir) return ask();
+  const look = (file: string) => stat(file).then((s) => `${s.mtimeMs}/${s.size}`, () => "-");
+  const signature = (await Promise.all([look(path.join(gitDir, ref)), look(path.join(gitDir, "reftable", "tables.list"))])).join("|");
+  const key = `${repo}\0${ref}`;
+  const last = symbolicRefs.get(key);
+  if (last?.signature === signature) return last.value;
+  const value = await ask();
+  symbolicRefs.set(key, { signature, value });
+  return value;
+}
+const symbolicRefs = new Map<string, { signature: string; value: string }>();
 
 /** Whether the repository has a commit to branch from. */
 export async function hasCommit(repo: string): Promise<boolean> {

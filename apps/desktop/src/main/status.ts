@@ -4,7 +4,7 @@ import { open, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { MergeState, PullRequestSummary, Worktree, WorktreeStatus } from "../shared/types";
-import { listWorktrees } from "./git";
+import { listWorktrees, symbolicRef } from "./git";
 import { repoPullRequests } from "./github";
 
 const exec = promisify(execFile);
@@ -156,8 +156,8 @@ async function mergeState(
 
 /** The branch pull requests go into: origin's HEAD, else the branch of the repository's own checkout. */
 export async function defaultBranchOf(repo: string): Promise<string | null> {
-  const remoteHead = await git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").catch(() => "");
-  if (remoteHead.trim()) return remoteHead.trim().replace(/^origin\//, "");
+  const remoteHead = await symbolicRef(repo, "refs/remotes/origin/HEAD");
+  if (remoteHead) return remoteHead.replace(/^origin\//, "");
   // Else the branch of the repository's own checkout.
   return (await listWorktrees(repo).catch(() => [])).find((w) => w.isMain)?.branch ?? null;
 }

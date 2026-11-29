@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { ChevronRight, Ellipsis } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { cloneElement, createContext, useCallback, useContext, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
 /**
  * An action in a row's or tab's menu, maybe with an icon before it. `key`: pressed while the menu
@@ -91,6 +91,56 @@ export function RightClickMenu({ entries, disabled, children }: { entries: MenuE
       </ContextMenu.Portal>
     </ContextMenu.Root>
   );
+}
+
+/** The elements inside `RightClickMenus` with a menu, and what's in it. */
+const Shared = createContext<WeakMap<Element, () => MenuEntry[]> | null>(null);
+
+/**
+ * One right-click menu for all the elements inside with one (see `MenuOn`), rather than one each: a
+ * long chat has hundreds. Right-clicking one opens its menu, the innermost's; anywhere else, none.
+ */
+export function RightClickMenus({ children }: { children: ReactElement }) {
+  const [menus] = useState(() => new WeakMap<Element, () => MenuEntry[]>());
+  const [entries, setEntries] = useState<MenuEntry[]>([]);
+  const menu = useEntries(entries, ContextMenu);
+  return (
+    <Shared.Provider value={menus}>
+      <ContextMenu.Root>
+        <ContextMenu.Trigger
+          asChild
+          onContextMenu={(event) => {
+            for (let el: Element | null = event.target as Element; el && el !== event.currentTarget; el = el.parentElement) {
+              const of = menus.get(el);
+              if (of) return setEntries(of());
+            }
+            // Not on one with a menu: none opens.
+            event.preventDefault();
+          }}
+        >
+          {children}
+        </ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content className="menu" onKeyDown={menu.onKeyDown} onCloseAutoFocus={menu.onCloseAutoFocus}>
+            {menu.items}
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+    </Shared.Provider>
+  );
+}
+
+/**
+ * `children`'s right-click menu: in the one around it (`RightClickMenus`), if it's in one, which it
+ * finds `children` by (its element, without one of its own); else its own. Its entries are made as it opens.
+ */
+export function MenuOn({ entries, children }: { entries: () => MenuEntry[]; children: ReactElement<{ ref?: Ref<Element> }> }) {
+  const menus = useContext(Shared);
+  const latest = useRef(entries);
+  latest.current = entries;
+  const ref = useCallback((el: Element | null) => void (el && menus?.set(el, () => latest.current())), [menus]);
+  if (!menus) return <RightClickMenu entries={entries()}>{children}</RightClickMenu>;
+  return cloneElement(children, { ref });
 }
 
 /** A row's ⋯ button: the same menu as right-clicking it. No tooltip: ⋯ says what it is. */

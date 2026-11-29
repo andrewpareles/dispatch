@@ -299,6 +299,18 @@ export interface AppState {
   requests: UserRequest[];
 }
 
+/**
+ * The threads a window has, by id, at the versions the main process sent them. Given to a call that
+ * answers with the state, it answers with a `StateDelta`: what the window has isn't sent again.
+ */
+export type KnownThreads = Record<string, number>;
+
+/** The state for a window that said what threads it has: those, unchanged since, by their ids; the rest whole. With each one's version. */
+export interface StateDelta extends Omit<AppState, "threads"> {
+  threads: (Thread | string)[];
+  versions: Record<string, number>;
+}
+
 /** A coding agent whose chats the app finds on disk: Claude Code, Codex, OpenCode, Cursor, or Copilot in VS Code. */
 export type AgentKind = "claude" | "codex" | "opencode" | "cursor" | "copilot";
 
@@ -420,46 +432,49 @@ export interface AiSettings {
   mode: ChatMode;
 }
 
-/** What the preload script exposes to the page as `window.api`. */
+/**
+ * What the preload script exposes to the page as `window.api`. A call that answers with the state
+ * takes the threads the window has (`known`) last, and then answers with a `StateDelta` in its place.
+ */
 export interface Api {
   platform: string;
-  getState(): Promise<AppState>;
+  getState(known?: KnownThreads): Promise<AppState>;
   suggestProjects(): Promise<Suggestion[]>;
   /**
    * Adds the repo at `path`, or asks for a folder when there's none. `error` says why the folder
    * can't be a project, e.g. it isn't a git repository.
    */
-  addProject(path?: string): Promise<{ state: AppState; projectId: string | null; error?: string }>;
+  addProject(path?: string, known?: KnownThreads): Promise<{ state: AppState; projectId: string | null; error?: string }>;
   /** Takes the project out of the app; nothing on disk changes, and adding it again brings its chats back. */
-  removeProject(projectId: string): Promise<AppState>;
+  removeProject(projectId: string, known?: KnownThreads): Promise<AppState>;
   /** A new project with no folder, on top of the sidebar. */
-  createProject(name: string): Promise<{ state: AppState; projectId: string }>;
-  renameProject(projectId: string, name: string): Promise<AppState>;
+  createProject(name: string, known?: KnownThreads): Promise<{ state: AppState; projectId: string }>;
+  renameProject(projectId: string, name: string, known?: KnownThreads): Promise<AppState>;
   /**
    * Sets the project's folder to the repository `path` is in, asking for a folder when there's
    * no path; null takes the folder away. `error` says why a folder can't be its folder.
    */
-  setProjectFolder(projectId: string, path?: string | null): Promise<{ state: AppState; error?: string }>;
+  setProjectFolder(projectId: string, path?: string | null, known?: KnownThreads): Promise<{ state: AppState; error?: string }>;
   /**
    * Deletes the worktree's folder and branch, then its chats once the folder is gone (`deleted`);
    * the app asks first. Rejects with why, if git couldn't.
    */
-  deleteWorktree(projectId: string, worktreePath: string): Promise<{ state: AppState; deleted: boolean }>;
+  deleteWorktree(projectId: string, worktreePath: string, known?: KnownThreads): Promise<{ state: AppState; deleted: boolean }>;
   /** What deleting the worktree would delete, to ask about first. */
   worktreeDeletion(projectId: string, worktreePath: string): Promise<{ label: string; detail: string }>;
-  createThread(input: CreateThreadInput): Promise<{ state: AppState; threadId: string }>;
+  createThread(input: CreateThreadInput, known?: KnownThreads): Promise<{ state: AppState; threadId: string }>;
   /** With files (as data URLs), the text can be empty. */
-  sendMessage(threadId: string, text: string, files?: FileUIPart[]): Promise<AppState>;
-  renameThread(threadId: string, title: string): Promise<AppState>;
-  archiveThread(threadId: string, archived: boolean): Promise<AppState>;
+  sendMessage(threadId: string, text: string, files?: FileUIPart[], known?: KnownThreads): Promise<AppState>;
+  renameThread(threadId: string, title: string, known?: KnownThreads): Promise<AppState>;
+  archiveThread(threadId: string, archived: boolean, known?: KnownThreads): Promise<AppState>;
   /** Marks the chat as seen now, so its replies so far aren't unread. */
-  markRead(threadId: string): Promise<AppState>;
+  markRead(threadId: string, known?: KnownThreads): Promise<AppState>;
   /** The model the chat's replies come from from now on. */
-  setThreadModel(threadId: string, model: string): Promise<AppState>;
+  setThreadModel(threadId: string, model: string, known?: KnownThreads): Promise<AppState>;
   /** Called when the state changed without the page asking, e.g. a reply started or ended. Returns an unsubscribe function. */
   onStateChanged(listener: () => void): () => void;
   /** Deletes the chat for good; the app asks first. */
-  deleteThread(threadId: string): Promise<AppState>;
+  deleteThread(threadId: string, known?: KnownThreads): Promise<AppState>;
   /** Git state of each of a project's worktrees, keyed by worktree path. */
   getStatus(projectId: string): Promise<Record<string, WorktreeStatus>>;
   /** The worktree's uncommitted changes, untracked files included, as a unified diff. */
@@ -472,13 +487,13 @@ export interface Api {
   /** An agent chat's messages, with its tool calls as the chat view shows them. */
   readAgentThread(agent: AgentKind, id: string): Promise<Message[]>;
   /** Renames the worktree's branch (spaces become "-"); rejects with git's reason if it can't. */
-  renameWorktree(projectId: string, worktreePath: string, name: string): Promise<AppState>;
+  renameWorktree(projectId: string, worktreePath: string, name: string, known?: KnownThreads): Promise<AppState>;
   /** Takes a worktree out of the sidebar, or puts it back; its folder, branch and chats stay. */
-  archiveWorktree(projectId: string, worktreePath: string, archived: boolean): Promise<AppState>;
+  archiveWorktree(projectId: string, worktreePath: string, archived: boolean, known?: KnownThreads): Promise<AppState>;
   /** Opens an agent chat as a tab in its worktree, or closes its tab (see `AppState.agentTabs`). */
-  setAgentTab(agent: AgentKind, id: string, open: boolean): Promise<AppState>;
+  setAgentTab(agent: AgentKind, id: string, open: boolean, known?: KnownThreads): Promise<AppState>;
   /** Saves a new order for one list: all projects (parent null), or a project's worktrees (parent: project id). */
-  reorder(kind: SortableKind, parent: string | null, ids: string[]): Promise<AppState>;
+  reorder(kind: SortableKind, parent: string | null, ids: string[], known?: KnownThreads): Promise<AppState>;
   getAiSettings(): Promise<AiSettings>;
   /** The key is encrypted and kept in the main process. */
   /** Connects a provider with an API key. */
@@ -501,7 +516,7 @@ export interface Api {
   /** Legacy chats, or specs. */
   setChatMode(mode: ChatMode): Promise<AiSettings>;
   /** Spec mode: a new item of the chat's spec (numbered), or an action on one or a reply to it as typed ("[pause 3]", "[response 3] …"); the agent gets it as soon as it can. */
-  sendSpec(threadId: string, text: string, files: FileUIPart[]): Promise<AppState>;
+  sendSpec(threadId: string, text: string, files: FileUIPart[], known?: KnownThreads): Promise<AppState>;
   /**
    * Answers a tool call that's waiting (see `AppState.requests`): true or false allows or denies
    * it; or its questions' answers, or the secret it asked for; null skips it.

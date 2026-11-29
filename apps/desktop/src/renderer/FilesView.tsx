@@ -2,9 +2,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ChevronRight, FileText, Folder, FolderOpen, X } from "lucide-react";
 import { Tabs } from "radix-ui";
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { Tree, type NodeApi, type NodeRendererProps } from "react-arborist";
+import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import type { FileUIPart } from "ai";
 import type { FileContents } from "../shared/types";
@@ -19,8 +20,8 @@ import type { FilesTab } from "./sideTabs";
 import "./FilesView.css";
 import "./tokens.css";
 
-// CodeMirror and its languages load once a file's first opened.
-const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
+// CodeMirror loads once the Files tab first shows, so the first file opened draws at once; its languages, as files need them.
+const CodeEditor = lazyWithPreload(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
 
 /** A folder (with children) or a file in the explorer; `id` is its path in the worktree, `path` its absolute one. */
 interface Entry {
@@ -69,6 +70,7 @@ interface FilesViewProps {
 
 /** The Files tab: the worktree's files, beside those open (and attachments opened there), each a tab over its editor. */
 export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps) {
+  useEffect(() => void CodeEditor.preload(), []);
   const files = useQuery({ queryKey: ["files", cwd], queryFn: () => api.listFiles(cwd!), enabled: cwd !== null, refetchInterval: 10_000, refetchOnWindowFocus: true });
   const tree = useMemo(() => (cwd ? fileTree(files.data ?? [], cwd) : []), [files.data, cwd]);
   const { save, failed } = useSave(cwd);

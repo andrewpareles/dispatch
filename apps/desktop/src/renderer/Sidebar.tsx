@@ -20,7 +20,7 @@ import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
 import { Bot, GitBranch, GitMerge, MessageSquare, Plus, Settings, SquarePen, Triangle } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppState, Project, PullRequestSummary, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { chatActivity, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
 import { placeTabs, type Tab } from "./ChatTabs";
@@ -107,6 +107,14 @@ const sortId = (kind: SortableKind, parent: string | null, id: string) => `${kin
 type SortItem = SortableData & { kind: SortableKind; parent: string | null };
 
 /**
+ * A small movement threshold keeps plain clicks working on draggable rows. The same object each
+ * time, as dnd-kit's sensors are made from it: a new one would draw every row again.
+ */
+const DRAG = { activationConstraint: { distance: 5 } };
+const VERTICAL = [restrictToVerticalAxis];
+const noThreads: Thread[] = [];
+
+/**
  * Only items in the dragged item's own list count, so drags never leave it. Prefer the item
  * under the pointer: groups differ a lot in height (an expanded project vs. a collapsed
  * one), which makes plain center distance pick the wrong one. Fall back to the nearest
@@ -158,8 +166,24 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
   const looseActivity = useMemo(() => rollUp(loose.filter((t) => !t.archivedAt), replying, openThreadId, state.requests), [loose, replying, openThreadId, state.requests]);
   const looseWaiting = useMemo(() => waitingIn(loose, state.requests), [loose, state.requests]);
   const looseChats = useMemo(() => placeTabs(state.threads, [], { projectId: null, worktreePath: null }, shownKey).tabs, [state.threads, shownKey]);
-  // A small movement threshold keeps plain clicks working on draggable rows.
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const sensors = useSensors(useSensor(PointerSensor, DRAG));
+  const projectIds = useMemo(() => state.projects.map((p) => sortId("project", null, p.id)), [state.projects]);
+  // Each project's chats, the same array while they're the same chats: a project none of whose chats changed doesn't draw again.
+  const byProject = useRef(new Map<string | null, Thread[]>());
+  const threadsOf = useMemo(() => {
+    const next = new Map<string | null, Thread[]>();
+    for (const t of state.threads) {
+      const list = next.get(t.projectId);
+      if (list) list.push(t);
+      else next.set(t.projectId, [t]);
+    }
+    for (const [id, list] of next) {
+      const last = byProject.current.get(id);
+      if (last && last.length === list.length && last.every((t, i) => t === list[i])) next.set(id, last);
+    }
+    byProject.current = next;
+    return next;
+  }, [state.threads]);
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     const from = active.data.current as SortItem | undefined;
@@ -188,7 +212,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
             buttons={<MoreMenu entries={newMenu} />}
           />
         </div>
-        <DndContext sensors={sensors} collisionDetection={sameList} modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
+        <DndContext sensors={sensors} collisionDetection={sameList} modifiers={VERTICAL} onDragEnd={onDragEnd}>
           {/* Right-clicking a row opens its own menu instead: the innermost menu wins. */}
           <RightClickMenu entries={newMenu}>
             <div
@@ -199,17 +223,18 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                 if (e.target === e.currentTarget && (!last || e.clientY > last.getBoundingClientRect().bottom)) setNaming(true);
               }}
             >
-              <SortableContext items={state.projects.map((p) => sortId("project", null, p.id))} strategy={verticalListSortingStrategy}>
+              <SortableContext items={projectIds} strategy={verticalListSortingStrategy}>
                 {state.projects.map((project) => (
                   <ProjectGroup
                     key={project.id}
                     project={project}
-                    threads={state.threads}
+                    threads={threadsOf.get(project.id) ?? noThreads}
                     current={current?.projectId === project.id ? current : null}
                     // A new chat that will make a worktree in it: the project shows as selected.
                     newWorktree={newChatShown && !current && currentProject === project.id}
-                    openThreadId={openThreadId}
-                    shownKey={shownKey}
+                    // What's shown is in the project shown: the others don't draw again for it.
+                    openThreadId={currentProject === project.id ? openThreadId : null}
+                    shownKey={currentProject === project.id ? shownKey : null}
                     collapsed={collapsed.has(project.id)}
                     replying={replying}
                     requests={state.requests}
@@ -287,6 +312,7 @@ const ProjectGroup = memo(function ProjectGroup({
   const sortable = useSortableItem("project", null, project.id);
   // Its tasks: its worktrees but the branches tasks started, which are under their tasks.
   const tasks = useMemo(() => project.worktrees.filter((w) => !w.task), [project.worktrees]);
+  const taskIds = useMemo(() => tasks.map((w) => sortId("worktree", project.id, w.path)), [tasks, project.id]);
   const chats = useMemo(() => group.threads.filter((t) => t.projectId === project.id), [group.threads, project.id]);
   const activity = useMemo(
     () => rollUp(chats.filter((t) => !t.archivedAt), group.replying, group.openThreadId, group.requests),
@@ -366,21 +392,26 @@ const ProjectGroup = memo(function ProjectGroup({
         </>
       )}
       {!place && !collapsed && (
-        <SortableContext items={tasks.map((w) => sortId("worktree", project.id, w.path))} strategy={verticalListSortingStrategy}>
-          {tasks.map((worktree) => (
-            <WorktreeRow
-              key={worktree.path}
-              project={project}
-              worktree={worktree}
-              statuses={statuses}
-              shown={group.current?.worktreePath ?? null}
-              threads={group.threads}
-              openThreadId={group.openThreadId}
-              shownKey={group.shownKey}
-              replying={group.replying}
-              requests={group.requests}
-            />
-          ))}
+        <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
+          {tasks.map((worktree) => {
+            // What's shown, to the task it's in (in its worktree, or a branch's): the other tasks don't draw again for it.
+            const shown = group.current?.worktreePath ?? null;
+            const here = shown !== null && (shown === worktree.path || project.worktrees.some((b) => b.task === worktree.path && b.path === shown));
+            return (
+              <WorktreeRow
+                key={worktree.path}
+                project={project}
+                worktree={worktree}
+                statuses={statuses}
+                shown={here ? shown : null}
+                threads={group.threads}
+                openThreadId={here ? group.openThreadId : null}
+                shownKey={here ? group.shownKey : null}
+                replying={group.replying}
+                requests={group.requests}
+              />
+            );
+          })}
         </SortableContext>
       )}
     </div>

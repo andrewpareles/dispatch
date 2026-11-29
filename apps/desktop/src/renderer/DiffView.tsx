@@ -18,16 +18,27 @@ import "./tokens.css";
 /** Files with more changed lines than this start collapsed, so the pane opens quickly. */
 const LARGE = 1000;
 
+/** The diffs parsed last, by their text: one shown again has the same files, whose lines' colors are worked out already. */
+const parsed = new Map<string, FileData[]>();
+
 /**
  * A unified diff's files. parseDiff makes one nameless file of an empty diff, and calls an empty
  * file added or deleted (no ---/+++ lines) changed: its all-zero blob on one side says which.
  */
-export const diffFiles = (diff: string): FileData[] =>
-  diff.trim()
-    ? parseDiff(diff).map((file) =>
-        file.type !== "modify" ? file : /^0+$/.test(file.newRevision) ? { ...file, type: "delete" } : /^0+$/.test(file.oldRevision) ? { ...file, type: "add" } : file,
-      )
-    : [];
+export function diffFiles(diff: string): FileData[] {
+  let files = parsed.get(diff);
+  if (!files) {
+    files = diff.trim()
+      ? parseDiff(diff).map((file) =>
+          file.type !== "modify" ? file : /^0+$/.test(file.newRevision) ? { ...file, type: "delete" } : /^0+$/.test(file.oldRevision) ? { ...file, type: "add" } : file,
+        )
+      : [];
+    parsed.set(diff, files);
+    // A few: a worktree's changes, a commit's, a pull request's.
+    while (parsed.size > 8) parsed.delete(parsed.keys().next().value!);
+  }
+  return files;
+}
 
 /** A worktree's changes shown: one commit's (by its hash), rather than all of its branch's or those not committed yet. */
 const isCommit = (scope: ChangesScope) => scope !== "all" && scope !== "uncommitted";
@@ -65,6 +76,25 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
   // Files opened or closed by hand, by key; the others open unless they're long.
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const nodes = useRef(new Map<string, HTMLElement>());
+  // A file's lines are drawn once it's near the view, a view's height either way, so a long diff shows
+  // at once: to start with, those of the files in the first two window heights.
+  const scroller = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState<ReadonlySet<string>>(() => new Set());
+  const first = useMemo(() => firstFiles(files ?? []), [files]);
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return;
+    const keys = new Map<Element, string>([...nodes.current].map(([key, el]) => [el, key]));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const seen = entries.flatMap((e) => (e.isIntersecting && keys.has(e.target) ? [keys.get(e.target)!] : []));
+        if (seen.length > 0) setNear((now) => (seen.every((key) => now.has(key)) ? now : new Set([...now, ...seen])));
+      },
+      { root, rootMargin: "100% 0px" },
+    );
+    for (const el of keys.keys()) observer.observe(el);
+    return () => observer.disconnect();
+  }, [files]);
   // A commit shown that's gone since (amended, say): all the changes again.
   useEffect(() => {
     if (commit && commits && !commits.some((c) => c.hash === scope)) setScope("all");
@@ -75,6 +105,7 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
   };
   const goTo = (key: string) => {
     setOpened((current) => ({ ...current, [key]: true }));
+    setNear((now) => (now.has(key) ? now : new Set([...now, key])));
     requestAnimationFrame(() => nodes.current.get(key)?.scrollIntoView({ block: "start" }));
   };
 
@@ -98,7 +129,7 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
           ) : !files ? null : files.length === 0 ? (
             <p className="empty">{scope === "uncommitted" ? "No uncommitted changes" : "No changes"}</p>
           ) : (
-            <div className="changes">
+            <div className="changes" ref={scroller}>
               {files.map((file) => {
                 const key = keyOf(file);
                 const gone = file.type === "delete";
@@ -121,6 +152,7 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
                     >
                       <ChangedFile
                         file={file}
+                        lines={near.has(key) || first.has(key)}
                         open={opened[key] ?? startsOpen(file)}
                         onOpenChange={(open) => setOpened((current) => ({ ...current, [key]: open }))}
                         actions={
@@ -183,6 +215,30 @@ interface ChangedFileProps {
   /** Whether its lines show, when what holds it decides (told when it's clicked); otherwise they do unless they're long. */
   open?: boolean;
   onOpenChange?(open: boolean): void;
+  /** Whether its lines are drawn yet, when what holds it draws them as they near the view: until then, the room they take. */
+  lines?: boolean;
+}
+
+/** A diff line's height, and a hunk's @@ line's: undrawn, a file's lines take as much room as they would unwrapped. */
+const LINE = 18;
+const DECORATION = 22;
+/** A file's row's height. */
+const HEADER = 28;
+
+/** How tall a file's lines are at the least: as many as there are, none wrapping. */
+const linesHeight = (file: FileData) =>
+  file.hunks.reduce((height, hunk) => height + hunk.changes.length * LINE + (hunk.oldStart > 1 || hunk.newStart > 1 ? DECORATION : 0), 0);
+
+/** The files the first two window heights of the changes start with, as far as that's told before they're drawn: their lines are drawn first. */
+function firstFiles(files: FileData[]): Set<string> {
+  const keys = new Set<string>();
+  let top = 0;
+  for (const file of files) {
+    if (top > 2 * window.innerHeight) break;
+    keys.add(keyOf(file));
+    top += HEADER + (startsOpen(file) ? linesHeight(file) : 0);
+  }
+  return keys;
 }
 
 /** Whether a file's lines show at first: unless it has none, or too many to show quickly. */
@@ -232,7 +288,7 @@ function FileName({ name }: { name: string }) {
 }
 
 /** A changed file: a row with its label and buttons, over its lines, colored by their syntax. */
-export const ChangedFile = memo(function ChangedFile({ file, widgets, onLineClick, footer, actions, open, onOpenChange }: ChangedFileProps) {
+export const ChangedFile = memo(function ChangedFile({ file, widgets, onLineClick, footer, actions, open, onOpenChange, lines = true }: ChangedFileProps) {
   const { added, removed } = useMemo(() => countLines(file), [file]);
   // Nothing to show under it: an empty file added or deleted.
   const empty = file.hunks.length === 0 && !file.isBinary && !footer;
@@ -247,7 +303,11 @@ export const ChangedFile = memo(function ChangedFile({ file, widgets, onLineClic
         {actions}
       </div>
       <Collapsible.Content>
-        {file.hunks.length > 0 ? <FileLines file={file} widgets={widgets} onLineClick={onLineClick} /> : file.isBinary && <p className="changed-file-note">Binary file</p>}
+        {file.hunks.length > 0 ? (
+          lines ? <FileLines file={file} widgets={widgets} onLineClick={onLineClick} /> : <div style={{ height: linesHeight(file) }} />
+        ) : (
+          file.isBinary && <p className="changed-file-note">Binary file</p>
+        )}
         {footer}
       </Collapsible.Content>
     </Collapsible.Root>
@@ -280,6 +340,8 @@ function FileLines({ file, widgets, onLineClick }: Pick<ChangedFileProps, "file"
 
 /** Each file name's highlighter once its language has loaded (null for none): files shown after are colored from their first frame. */
 const highlighters = new Map<string, ((hunks: HunkData[]) => HunkTokens) | null>();
+/** Each file's lines' colors once worked out, by its hunks: the same while its diff is (see `diffFiles`). */
+const tokenized = new WeakMap<HunkData[], HunkTokens | undefined>();
 
 /** Loads the highlighters of the files a diff changes, by their names, unless they're loaded. */
 async function loadHighlighters(diff: string): Promise<void> {
@@ -315,11 +377,16 @@ function useHighlighted(file: FileData): HunkTokens | undefined {
   const run = highlighters.get(name);
   return useMemo(() => {
     if (!run) return undefined;
-    try {
-      return run(file.hunks);
-    } catch {
-      return undefined;
+    if (!tokenized.has(file.hunks)) {
+      let tokens: HunkTokens | undefined;
+      try {
+        tokens = run(file.hunks);
+      } catch {
+        tokens = undefined;
+      }
+      tokenized.set(file.hunks, tokens);
     }
+    return tokenized.get(file.hunks);
   }, [run, file.hunks]);
 }
 

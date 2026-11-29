@@ -31,7 +31,7 @@ import {
 import { Checkbox, Collapsible, RadioGroup } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import type { Question, RequestAnswer, UserRequest } from "../shared/types";
-import { RightClickMenu, type MenuEntry } from "./RightClickMenu";
+import { MenuOn, type MenuEntry } from "./RightClickMenu";
 import "./ToolCall.css";
 
 export type Part = ToolUIPart | DynamicToolUIPart;
@@ -275,23 +275,27 @@ export function ToolGroup({ calls, waiting, onAnswer }: ToolGroupProps) {
   const quiet = calls.filter((call) => !asks(call));
   const asking = calls.filter(asks);
   const busy = quiet.some(running);
+  const [open, setOpen] = useState(false);
   return (
     <>
       {quiet.length === 1 ? (
         <ToolCall part={quiet[0]} onAnswer={onAnswer} />
       ) : (
         quiet.length > 1 && (
-          <Collapsible.Root className="tool-group">
+          <Collapsible.Root className="tool-group" open={open} onOpenChange={setOpen}>
             <Collapsible.Trigger className="tool-group-head">
               {busy ? <LoaderCircle size={13} className="spin" /> : <Wrench size={13} />}
               <span className="tool-group-title">{busy ? "Running tools" : "Ran tools"}</span>
               <ChevronRight size={12} className="tool-call-chevron" />
             </Collapsible.Trigger>
-            <Collapsible.Content className="tool-group-body">
-              {quiet.map((call) => (
-                <ToolCall key={call.toolCallId} part={call} onAnswer={onAnswer} />
-              ))}
-            </Collapsible.Content>
+            {/* Closed, it has no body, rather than Radix's hidden one: a long chat has hundreds of groups. */}
+            {open && (
+              <Collapsible.Content className="tool-group-body">
+                {quiet.map((call) => (
+                  <ToolCall key={call.toolCallId} part={call} onAnswer={onAnswer} />
+                ))}
+              </Collapsible.Content>
+            )}
           </Collapsible.Root>
         )
       )}
@@ -320,7 +324,7 @@ export function ToolCall({ part, request, onAnswer }: ToolCallProps) {
   const shown = part.state === "output-error" ? <p className="tool-call-error">{part.errorText}</p> : part.state === "output-available" ? <Output output={part.output} /> : null;
   const opens = part.state === "output-error" || (part.state === "output-available" && readsAsItself(part.output));
   const copy = (text: string) => void navigator.clipboard.writeText(text);
-  const entries: MenuEntry[] = [
+  const entries = (): MenuEntry[] => [
     { label: "Copy input", run: () => copy(JSON.stringify(part.input ?? {}, null, 2)) },
     ...(part.state === "output-available" ? [{ label: "Copy output", run: () => copy(outputText(part.output)) }] : []),
     ...(part.state === "output-error" ? [{ label: "Copy error", run: () => copy(part.errorText ?? "") }] : []),
@@ -333,13 +337,13 @@ export function ToolCall({ part, request, onAnswer }: ToolCallProps) {
     </>
   );
   return (
-    <RightClickMenu entries={entries}>
+    <MenuOn entries={entries}>
       <Collapsible.Root className={clsx("tool-call", request && "asking", part.state === "output-error" && "failed")}>
         {opens ? <Collapsible.Trigger className="tool-call-head">{head}</Collapsible.Trigger> : <div className="tool-call-head">{head}</div>}
         {request && <Answer request={request} onAnswer={onAnswer} />}
         {opens && <Collapsible.Content className="tool-call-body">{shown}</Collapsible.Content>}
       </Collapsible.Root>
-    </RightClickMenu>
+    </MenuOn>
   );
 }
 

@@ -2,10 +2,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FileUIPart } from "ai";
 import clsx from "clsx";
 import { PanelRight } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
-import type { AgentThread, AppCommand, AppState, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, Worktree, WorktreeStatus } from "../shared/types";
+import type { AgentThread, AppCommand, AppState, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
 import { agentKey, MainTabs, NEW_TAB, PastChats, placeTabs, type MainTab, type Tab } from "./ChatTabs";
@@ -44,12 +44,13 @@ import "./panels.css";
 // loaded, and React then keeps the fallback, nothing, up for 300ms.)
 const ThreadView = lazyWithPreload(() => import("./ThreadView").then((m) => ({ default: m.ThreadView })));
 const AgentThreadView = lazyWithPreload(() => import("./AgentThreadView").then((m) => ({ default: m.AgentThreadView })));
+// The panes (xterm.js, the diff viewer) too, so the column beside the chat opens at once the first time.
+const SidePanel = lazyWithPreload(() => import("./Panes").then((m) => ({ default: m.SidePanel })));
 requestIdleCallback(() => {
   void ThreadView.preload();
   void AgentThreadView.preload();
+  void SidePanel.preload();
 });
-// The panes (xterm.js, the diff viewer) load when one is first opened.
-const SidePanel = lazy(() => import("./Panes").then((m) => ({ default: m.SidePanel })));
 
 /** What the header's button and the shortcuts toggle: the column of tabs beside the chat, or its terminal's tab (⌃` and ⌘J). */
 type Toggle = "terminal" | "side";
@@ -254,6 +255,11 @@ export function App() {
     return placeTabs(state.threads, found, place, shownKey);
   }, [state?.threads, agentThreads, agentThread, place?.projectId, place?.worktreePath, atPlace, shownKey]);
   const replying = useMemo(() => new Set(state?.replying), [state?.replying]);
+  // The shown chat's tool calls waiting for the user, the same array while they're the same: its messages don't draw again for each change elsewhere.
+  const threadRequests = useMemo(() => {
+    const mine = state?.requests.filter((r) => r.threadId === thread?.id) ?? [];
+    return mine.length > 0 ? mine : noRequests;
+  }, [state?.requests, thread?.id]);
   const report = (err: unknown) => console.error(err);
 
   /**
@@ -868,7 +874,7 @@ export function App() {
                             key={thread.id}
                             thread={thread}
                             tab={mainTab}
-                            requests={state.requests.filter((r) => r.threadId === thread.id)}
+                            requests={threadRequests}
                             onAnswer={actions.answer}
                             // A command in a reply runs in the chat's terminal, if it has a folder.
                             onRun={cwd !== null ? actions.runCommand : undefined}
@@ -1000,6 +1006,8 @@ async function agentChatFile(agentThread: AgentThread): Promise<FileUIPart> {
   const [messages, { chatFile }] = await Promise.all([api.readAgentThread(agentThread.agent, agentThread.id), import("./chatFile")]);
   return chatFile(agentThread, messages);
 }
+
+const noRequests: UserRequest[] = [];
 
 /** A place's key, for its new chats' tabs. */
 const placeKey = (place: Target) => `${place.projectId ?? ""}\0${place.worktreePath ?? ""}`;

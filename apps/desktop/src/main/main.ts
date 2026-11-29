@@ -5,6 +5,7 @@ import {
   ipcMain,
   Menu,
   shell,
+  type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from "electron";
 import { randomUUID } from "node:crypto";
@@ -13,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
 import { specText } from "../shared/spec";
-import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, Thread, Worktree } from "../shared/types";
+import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
 import { registerAppearance, windowBackground } from "./appearance";
@@ -210,13 +211,37 @@ function stateChanged(): void {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send("state:changed");
 }
 
+/** The state as a window that has the threads `known` needs it (a `StateDelta`); as it is for one that didn't say. */
+function forWindow(result: AppState | { state: AppState }, known: unknown): unknown {
+  if (!known || typeof known !== "object") return result;
+  const has = known as Record<string, unknown>;
+  const delta = (state: AppState): StateDelta => {
+    const versions: Record<string, number> = {};
+    const threads = state.threads.map((t) => {
+      const version = store.versionOf(t);
+      versions[t.id] = version;
+      return version > 0 && has[t.id] === version ? t.id : t;
+    });
+    return { ...state, threads, versions };
+  };
+  return "state" in result ? { ...result, state: delta(result.state) } : delta(result);
+}
+
+/**
+ * Handles a call that answers with the state, or with `{ state, … }`: for a window that says what
+ * threads it has (in its last argument, after `arity` others), only those that changed.
+ */
+function handleState(channel: string, arity: number, handler: (event: IpcMainInvokeEvent, ...args: any[]) => Promise<AppState | { state: AppState }>): void {
+  ipcMain.handle(channel, async (event, ...args: unknown[]) => forWindow(await handler(event, ...args.slice(0, arity)), args[arity]));
+}
+
 async function registerIpc(): Promise<void> {
   await registerAiIpc(store, stateChanged);
   registerTerminalIpc();
   await registerBrowserIpc(store.dir);
   registerEditorIpc();
 
-  ipcMain.handle("state:get", () => loadState());
+  handleState("state:get", 0, () => loadState());
 
   ipcMain.handle("project:suggest", async () =>
     suggestProjects((await store.projects()).flatMap((p) => (p.path && !p.removedAt ? [p.path] : []))),
@@ -231,7 +256,7 @@ async function registerIpc(): Promise<void> {
     return choice.canceled || choice.filePaths.length === 0 ? null : choice.filePaths[0];
   }
 
-  ipcMain.handle("project:add", async (event, dir?: unknown) => {
+  handleState("project:add", 1, async (event, dir?: unknown) => {
     const folder = await folderFor(event.sender, dir);
     if (!folder) return { state: await loadState(), projectId: null };
 
@@ -254,14 +279,14 @@ async function registerIpc(): Promise<void> {
     return { state: await loadState(), projectId: project.id };
   });
 
-  ipcMain.handle("project:create", async (_event, value: unknown) => {
+  handleState("project:create", 1, async (_event, value: unknown) => {
     const name = projectName(value);
     const project: StoredProject = { id: randomUUID(), name };
     await serialized(async () => store.saveProjects([...(await store.projects()), project]));
     return { state: await loadState(), projectId: project.id };
   });
 
-  ipcMain.handle("project:rename", async (_event, projectId: unknown, value: unknown) => {
+  handleState("project:rename", 2, async (_event, projectId: unknown, value: unknown) => {
     const name = projectName(value);
     await updateProject(projectId, (project) => {
       project.name = name;
@@ -269,7 +294,7 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  ipcMain.handle("project:folder", async (event, projectId: unknown, dir?: unknown) => {
+  handleState("project:folder", 2, async (event, projectId: unknown, dir?: unknown) => {
     if (dir === null) {
       await updateProject(projectId, (project) => {
         delete project.path;
@@ -293,7 +318,7 @@ async function registerIpc(): Promise<void> {
     return { state: await loadState() };
   });
 
-  ipcMain.handle("project:remove", async (_event, projectId: unknown) => {
+  handleState("project:remove", 1, async (_event, projectId: unknown) => {
     const projects = await store.projects();
     const project = projects.find((p) => p.id === projectId);
     if (!project) throw new Error("Project not found.");
@@ -335,7 +360,7 @@ async function registerIpc(): Promise<void> {
     return { label, detail };
   });
 
-  ipcMain.handle("worktree:delete", async (_event, projectId: unknown, worktreePath: unknown) => {
+  handleState("worktree:delete", 2, async (_event, projectId: unknown, worktreePath: unknown) => {
     const { project, worktree, chats } = await deletable(projectId, worktreePath);
     const failure = worktree && project.path ? await deleteWorktree(project.path, worktree).then(() => null, (err: Error) => err) : null;
     // The chats go with the folder; if it's still there, they stay.
@@ -354,7 +379,7 @@ async function registerIpc(): Promise<void> {
     return { state: await loadState(), deleted };
   });
 
-  ipcMain.handle("thread:create", async (_event, input: CreateThreadInput) => {
+  handleState("thread:create", 1, async (_event, input: CreateThreadInput) => {
     const files = attachedFiles(input?.files);
     // With a file, the message can be just that, and the chat is named after it.
     const text = messageText(input?.text, files);
@@ -396,7 +421,7 @@ async function registerIpc(): Promise<void> {
     return { state: await loadState(), threadId: thread.id };
   });
 
-  ipcMain.handle("thread:send", async (_event, threadId: string, value: unknown, attached: unknown) => {
+  handleState("thread:send", 3, async (_event, threadId: string, value: unknown, attached: unknown) => {
     const files = attachedFiles(attached);
     const text = messageText(value, files);
     await updateThread(threadId, (thread) => {
@@ -408,7 +433,7 @@ async function registerIpc(): Promise<void> {
   });
 
   // What the user sends in spec mode: a new item, numbered, or an action on one or a reply to it, as typed. The agent gets it as soon as it can.
-  ipcMain.handle("spec:send", async (_event, threadId: string, value: unknown, attached: unknown) => {
+  handleState("spec:send", 3, async (_event, threadId: string, value: unknown, attached: unknown) => {
     const files = attachedFiles(attached);
     const typed = messageText(value, files);
     let sent: Message | null = null;
@@ -422,7 +447,7 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  ipcMain.handle("thread:rename", async (_event, threadId: string, value: unknown) => {
+  handleState("thread:rename", 2, async (_event, threadId: string, value: unknown) => {
     const title = typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 200) : "";
     if (!title) throw new Error("Name is empty.");
     await updateThread(threadId, (thread) => {
@@ -431,7 +456,7 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  ipcMain.handle("thread:archive", async (_event, threadId: string, archived: unknown) => {
+  handleState("thread:archive", 2, async (_event, threadId: string, archived: unknown) => {
     await updateThread(threadId, (thread) => {
       if (archived) thread.archivedAt = Date.now();
       else delete thread.archivedAt;
@@ -439,7 +464,7 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  ipcMain.handle("thread:model", async (_event, threadId: string, model: unknown) => {
+  handleState("thread:model", 2, async (_event, threadId: string, model: unknown) => {
     if (!isModel(model)) throw new Error("Unknown model.");
     await updateThread(threadId, (thread) => {
       thread.model = model;
@@ -447,14 +472,14 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  ipcMain.handle("thread:read", async (_event, threadId: string) => {
+  handleState("thread:read", 1, async (_event, threadId: string) => {
     await updateThread(threadId, (thread) => {
       thread.readAt = Date.now();
     });
     return loadState();
   });
 
-  ipcMain.handle("thread:delete", async (_event, threadId: string) => {
+  handleState("thread:delete", 1, async (_event, threadId: string) => {
     const thread = await requireThread(threadId);
     await store.deleteThread(thread.id);
     return loadState();
@@ -567,7 +592,7 @@ async function registerIpc(): Promise<void> {
   ipcMain.handle("review:remove", (_event, url: unknown, id: unknown) => reviews.remove(String(url), String(id)));
   ipcMain.handle("review:submit", (_event, url: unknown) => reviews.submit(String(url)));
 
-  ipcMain.handle("layout:reorder", async (_event, kind: SortableKind, parent: string | null, ids: unknown) => {
+  handleState("layout:reorder", 3, async (_event, kind: SortableKind, parent: string | null, ids: unknown) => {
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Invalid order.");
     await serialized(async () => {
       const layout = await store.layout();
@@ -579,7 +604,7 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  ipcMain.handle("worktree:rename", async (_event, projectId: unknown, worktreePath: unknown, value: unknown) => {
+  handleState("worktree:rename", 3, async (_event, projectId: unknown, worktreePath: unknown, value: unknown) => {
     const project = (await store.projects()).find((p) => p.id === projectId && !p.removedAt);
     const worktree = project?.path ? (await listWorktrees(project.path)).find((w) => w.path === worktreePath) : undefined;
     if (!worktree?.branch || worktree.isMain) throw new Error("That worktree has no branch to rename.");
@@ -591,15 +616,13 @@ async function registerIpc(): Promise<void> {
     // Its chats keep its name, for when it's gone.
     await serialized(async () => {
       for (const thread of await store.threads()) {
-        if (thread.worktreePath !== worktree.path) continue;
-        thread.worktreeLabel = name;
-        await store.saveThread(thread);
+        if (thread.worktreePath === worktree.path) await store.saveThread({ ...thread, worktreeLabel: name });
       }
     });
     return loadState();
   });
 
-  ipcMain.handle("worktree:archive", async (_event, projectId: unknown, worktreePath: unknown, archived: unknown) => {
+  handleState("worktree:archive", 3, async (_event, projectId: unknown, worktreePath: unknown, archived: unknown) => {
     const project = (await store.projects()).find((p) => p.id === projectId);
     if (!project || typeof worktreePath !== "string" || typeof archived !== "boolean") throw new Error("No such worktree.");
     // The main worktree is the repository itself.
@@ -613,7 +636,7 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  ipcMain.handle("layout:agentTab", async (_event, agent: unknown, id: unknown, open: unknown) => {
+  handleState("layout:agentTab", 3, async (_event, agent: unknown, id: unknown, open: unknown) => {
     if (!isAgentKind(agent) || typeof id !== "string" || !/^[\w.:-]+$/.test(id) || typeof open !== "boolean") throw new Error("No such chat.");
     await serialized(async () => {
       const layout = await store.layout();

@@ -1,4 +1,4 @@
-import { hashKey, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { hashKey, queryOptions, replaceEqualDeep, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
 import type { AgentThread, AiSettings, AppState, BrowserState, ChatMode, Effort, PendingComment, Suggestion, WorktreeStatus } from "../shared/types";
@@ -27,7 +27,21 @@ function useDrawnWithChanges(queryKey: QueryKey) {
 
 export function useAppState(): AppState | undefined {
   useDrawnWithChanges(stateKey);
-  return useQuery({ queryKey: stateKey, queryFn: api.getState }).data;
+  return useQuery({ queryKey: stateKey, queryFn: () => api.getState(), structuralSharing: shareState }).data;
+}
+
+/**
+ * The state as it was where it's the same: its threads by reference (a thread that hasn't changed
+ * comes back as the same object, see api.ts), without comparing all their messages; the rest as
+ * TanStack Query compares data.
+ */
+function shareState(old: unknown, next: unknown): unknown {
+  if (!old || !next) return next;
+  const { threads: oldThreads, ...oldRest } = old as AppState;
+  const { threads, ...rest } = next as AppState;
+  const sharedRest = replaceEqualDeep(oldRest, rest);
+  const sharedThreads = threads.length === oldThreads.length && threads.every((t, i) => t === oldThreads[i]) ? oldThreads : threads;
+  return sharedRest === oldRest && sharedThreads === oldThreads ? old : { ...sharedRest, threads: sharedThreads };
 }
 
 /** Shared by Settings and the model pickers, so they always agree. */
