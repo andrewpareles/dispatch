@@ -284,9 +284,13 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await addBox.waitFor({ timeout: 3000 });
   const focused = await until(() => addBox.evaluate((el) => document.activeElement === el), 2000);
   const placeholder = await addBox.getAttribute("placeholder");
+  // One line at first, as tall as the line to reply on; taller with each line typed.
+  const tall = () => addBox.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  const heights = [await tall()];
   await addBox.pressSequentially("With a dark mode");
   await addBox.press("Shift+Enter");
   await addBox.pressSequentially("and a light one");
+  heights.push(await tall());
   await shot("add-more");
   await addBox.press("Enter");
   const added = "[add to 1] With a dark mode\nand a light one";
@@ -305,6 +309,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
     { entries, focused, placeholder, sent: userTexts().at(-1), afterAdd, shownWords: shownWords.slice(-60) },
   );
   check(afterAdd.state === "queued", "added to, a done item's back in line", afterAdd.state);
+  check(heights[0] === 28 && heights[1] === 46, "the box is one line at first, as tall as the line to reply on, and a line taller for each line typed", heights);
   await until(async () => !(await replying()), 15000);
   await item(1).locator(".spec-line").hover();
   await item(1).getByRole("button", { name: "More" }).click();

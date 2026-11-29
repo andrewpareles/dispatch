@@ -99,7 +99,10 @@ export async function createWorktree(repo: string, branch: string, folder: Workt
   try {
     // From `from`: a new branch off its last commit, with its ignored files (node_modules…) copied.
     // On another volume it can't clone them, so it checks the branch out as git would, without them.
-    const { stdout } = await exec("python3", [COW_WORKTREE, branch, path.join(dir, branch.replaceAll("/", "-"))], { cwd: from, maxBuffer: 16 * 1024 * 1024 });
+    // Not how its tests went there (.void/test-state.json): each starts out cleared in the new one,
+    // which keeps which tests there are (.void/tests.json).
+    const args = [COW_WORKTREE, branch, path.join(dir, branch.replaceAll("/", "-")), "--exclude", ".void/test-state.json"];
+    const { stdout } = await exec("python3", args, { cwd: from, maxBuffer: 16 * 1024 * 1024 });
     const dest = stdout.trim().split("\n").pop();
     if (!dest) throw new Error("cow_worktree didn't print the new worktree's path.");
     return { path: dest, label: branch, branch, isMain: false };

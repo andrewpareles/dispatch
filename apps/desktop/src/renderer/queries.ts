@@ -146,8 +146,12 @@ export const agentThreadsQuery = (projectId: string) =>
 export const instructionsQuery = (worktree: string) =>
   queryOptions({ queryKey: ["instructions", worktree], queryFn: () => api.instructions(worktree), staleTime: 30_000, gcTime: Infinity });
 
-/** A worktree's test suites and how each went when last run (tests mode), looked at again as its agents work in it. */
-export const testsQuery = (worktree: string) => queryOptions({ queryKey: ["tests", worktree], queryFn: () => api.tests(worktree) });
+/**
+ * A worktree's test suites and how each went when last run (its Tests tab): looked at again as its
+ * agents work in it, and each time they're shown, as they can change outside the app too (a new
+ * worktree's folder's, say, or edited by hand).
+ */
+export const testsQuery = (worktree: string) => queryOptions({ queryKey: ["tests", worktree], queryFn: () => api.tests(worktree), staleTime: 0 });
 
 /** Another agent's chat as its files have it, and when it was read from, to tell when it has changed since. */
 export const agentThreadQuery = (thread: Pick<AgentThread, "agent" | "id">) =>

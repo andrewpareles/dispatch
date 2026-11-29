@@ -169,7 +169,7 @@ function AddBox({ onSend, onClose }: { onSend(text: string): Promise<void>; onCl
         className="spec-add-input"
         aria-label="Add more to spec"
         placeholder="Add more to spec"
-        rows={2}
+        rows={1}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {

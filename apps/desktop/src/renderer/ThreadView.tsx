@@ -17,7 +17,7 @@ import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
 import { instructionsQuery, useAiSettings, useStableCallbacks } from "./queries";
 import { SpecView } from "./SpecView";
-import { TestsView } from "./TestsView";
+import { FIND_TESTS, TestsView } from "./TestsView";
 import { RequestCard, TODO_TOOLS, TodoList, toldText, ToolGroup, type Part } from "./ToolCall";
 
 interface ThreadViewProps {
@@ -82,7 +82,14 @@ export function ThreadView({ thread, tab, requests, onSend, onSendSpec, onAnswer
         <div className="messages-inner" ref={contentRef}>
           {thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} />}
           {tests ? (
-            <TestsView worktree={thread.worktreePath} messages={messages} requests={requests} onAnswer={onAnswer} />
+            <TestsView
+              worktree={thread.worktreePath}
+              messages={messages}
+              requests={requests}
+              onAnswer={onAnswer}
+              onFind={() => void onSend(FIND_TESTS, []).catch((err) => setError(errorMessage(err)))}
+              busy={replying}
+            />
           ) : spec ? (
             <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
               <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />

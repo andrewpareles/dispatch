@@ -9,6 +9,7 @@ import type { AgentThread, AppCommand, AppState, Project, RequestAnswer, SkillId
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
 import { agentKey, MainTabs, NEW_TAB, PastChats, placeTabs, type MainTab, type Tab } from "./ChatTabs";
+import { FIND_TESTS, TestsView } from "./TestsView";
 import { useConfirm } from "./ConfirmDialog";
 import { attachmentKey, OpenAttachment } from "./attachmentFiles";
 import { textDataUrl } from "./attachments";
@@ -123,7 +124,6 @@ export function App() {
     target: state?.projects[0] ? projectTarget(state.projects[0].id) : noProject,
   };
   const thread = view.kind === "thread" ? state?.threads.find((t) => t.id === view.threadId) : undefined;
-  const mainTab = (thread && mainTabs.get(thread.id)) ?? "chat";
   const send = view.kind === "new" ? view.send : undefined;
   const files = view.kind === "new" ? view.files : undefined;
   /** Adds a new chat's tab to the place's, unless it's there. */
@@ -165,6 +165,9 @@ export function App() {
   const shownKey = thread ? thread.id : agentThread ? agentKey(agentThread) : null;
   /** The shown new chat's tab; null on a chat. */
   const newKey = view.kind === "new" ? (view.tab ?? NEW_TAB) : null;
+  /** What's shown over the chat, the new chat's page or another agent's chat: Chat, or Tests, its own, as the user left it. */
+  const mainKey = shownKey ?? `new:${newKey ?? NEW_TAB}`;
+  const mainTab = mainTabs.get(mainKey) ?? "chat";
   /** The place's new chats' tabs, the shown one among them. */
   const newTabs = useMemo(() => {
     const tabs = place ? (newTabsByPlace[placeKey(place)] ?? []) : [];
@@ -252,6 +255,34 @@ export function App() {
   }, [state?.threads, agentThreads, agentThread, place?.projectId, place?.worktreePath, atPlace, shownKey]);
   const replying = useMemo(() => new Set(state?.replying), [state?.replying]);
   const report = (err: unknown) => console.error(err);
+
+  /**
+   * Starts a chat at `target` with its first message, and shows it, on `tab`. In spec mode, the
+   * message is the spec's first item, whose reply the main process asks for, unless it's `plain`.
+   */
+  const startChat = async (target: Target, text: string, { files, worktreeName, plain = false, tab = "chat" }: { files?: FileUIPart[]; worktreeName?: string; plain?: boolean; tab?: MainTab } = {}) => {
+    const spec = !plain && aiSettings?.mode === "spec";
+    // The chat's code too, so the chat shows with its first reply started, not a frame before.
+    const [{ state: next, threadId }, { chatFor }] = await Promise.all([
+      api.createThread({ ...target, text, files, worktreeName, model: aiSettings?.model ?? undefined, spec }),
+      import("./chat"),
+    ]);
+    client.setQueryData(stateKey, next);
+    void client.invalidateQueries({ queryKey: ["status", target.projectId] });
+    // The chat keeps the panes its page had open, and takes its new chat's tab's place.
+    setPanesByTab((all) => ({ ...all, [threadId]: all[NEW_TAB] ?? noPanes, [NEW_TAB]: noPanes }));
+    if (view.kind === "new" && view.target && newKey) dropNewTab(view.target, newKey);
+    // The chat on `tab`; the page it was started from, if a new chat's, back on Chat for the next.
+    setMainTabs((tabs) => {
+      const next = new Map(tabs);
+      if (view.kind === "new") next.delete(mainKey);
+      if (tab !== "chat") next.set(threadId, tab);
+      return next;
+    });
+    setView({ kind: "thread", threadId });
+    const created = next.threads.find((t) => t.id === threadId);
+    if (created && !spec) void chatFor(created).regenerate(); // the first reply
+  };
 
   /** Tabs' keys in the order they were shown, latest last (a new chat's too): where closing one goes back to. */
   const shownBefore = useRef<string[]>([]);
@@ -823,7 +854,7 @@ export function App() {
                   <Group orientation="vertical" className="chat-split">
                     <Panel id="conversation" minSize="160px" className="conversation">
                       <header className="main-header">
-                        {thread && <MainTabs tab={mainTab} onChange={(tab) => setMainTabs((tabs) => new Map(tabs).set(thread.id, tab))} />}
+                        <MainTabs tab={mainTab} onChange={(tab) => setMainTabs((tabs) => new Map(tabs).set(mainKey, tab))} />
                         {/* The place's chats are rows in the sidebar; its closed ones are here. */}
                         {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}
                         <span className="main-header-space" />
@@ -854,7 +885,7 @@ export function App() {
                             suggestion={suggestion}
                           />
                         </Suspense>
-                      ) : agentThread ? (
+                      ) : agentThread && mainTab === "chat" ? (
                         <Suspense fallback={null}>
                           <AgentThreadView
                             key={`${agentThread.agent}:${agentThread.id}`}
@@ -866,59 +897,61 @@ export function App() {
                           />
                         </Suspense>
                       ) : (
-                        <NewChat
-                          key={send?.id}
-                          state={state}
-                          suggestions={suggestions}
-                          suggestion={suggestion}
-                          target={view.kind === "new" ? view.target : null}
-                          initialText={send?.text}
-                          autoSubmit={send !== undefined}
-                          files={files}
-                          // Until the user picks something, the page shown is the default one.
-                          onAddFiles={(added) =>
-                            setView((current) => {
-                              const shown = current ?? view;
-                              return shown.kind === "new" ? { ...shown, files: [...(shown.files ?? []), ...added] } : shown;
-                            })
-                          }
-                          onContinue={actions.attachAgentChat}
-                          onRemoveFile={(file) =>
-                            setView((current) => (current?.kind === "new" ? { ...current, files: current.files?.filter((f) => f !== file) } : current))
-                          }
-                          // Keeps a pending send and the files, so picking another target doesn't reset the composer.
-                          onTargetChange={(target) => {
-                            if (view.kind === "new" && view.target && newKey) dropNewTab(view.target, newKey);
-                            if (newKey) addNewTab(target, newKey);
-                            setView({ kind: "new", target, send, files, tab: newKey ?? undefined });
-                          }}
-                          onAddProject={addProject}
-                          onOpenSettings={actions.openApiKeys}
-                          onSubmit={async (target, text) => {
-                            // In spec mode, the message is the spec's first item, whose reply the main process asks for.
-                            const spec = aiSettings?.mode === "spec";
-                            // The chat's code too, so the chat shows with its first reply started, not a frame before.
-                            const [{ state: next, threadId }, { chatFor }] = await Promise.all([
-                              api.createThread({
-                                ...target,
-                                text,
-                                files,
-                                worktreeName: send?.worktreeName,
-                                model: aiSettings?.model ?? undefined,
-                                spec,
-                              }),
-                              import("./chat"),
-                            ]);
-                            client.setQueryData(stateKey, next);
-                            void client.invalidateQueries({ queryKey: ["status", target.projectId] });
-                            // The chat keeps the panes its page had open, and takes its new chat's tab's place.
-                            setPanesByTab((all) => ({ ...all, [threadId]: all[NEW_TAB] ?? noPanes, [NEW_TAB]: noPanes }));
-                            if (view.kind === "new" && view.target && newKey) dropNewTab(view.target, newKey);
-                            setView({ kind: "thread", threadId });
-                            const created = next.threads.find((t) => t.id === threadId);
-                            if (created && !spec) void chatFor(created).regenerate(); // the first reply
-                          }}
-                        />
+                        <>
+                          {mainTab === "tests" && (
+                            // Before there's a chat (or for another agent's), the tests of the worktree it's in, as cached; for a
+                            // new worktree, those of the folder it's made from, each cleared, as it will have them.
+                            <div className="thread">
+                              <div className="messages">
+                                <div className="messages-inner">
+                                  <TestsView
+                                    worktree={at?.worktreePath ?? (at && state.projects.find((p) => p.id === at.projectId)?.path) ?? null}
+                                    fresh={!!at && at.worktreePath === null}
+                                    messages={[]}
+                                    requests={[]}
+                                    onAnswer={actions.answer}
+                                    onFind={() => void startChat(place ?? noProject, FIND_TESTS, { plain: true, tab: "tests" }).catch(report)}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                          {/* Kept while its Tests tab shows, so what's typed in it stays. */}
+                          {!agentThread && (
+                            <div className="new-chat-kept" hidden={mainTab === "tests"}>
+                              <NewChat
+                                key={send?.id}
+                                state={state}
+                                suggestions={suggestions}
+                                suggestion={suggestion}
+                                target={view.kind === "new" ? view.target : null}
+                                initialText={send?.text}
+                                autoSubmit={send !== undefined}
+                                files={files}
+                                // Until the user picks something, the page shown is the default one.
+                                onAddFiles={(added) =>
+                                  setView((current) => {
+                                    const shown = current ?? view;
+                                    return shown.kind === "new" ? { ...shown, files: [...(shown.files ?? []), ...added] } : shown;
+                                  })
+                                }
+                                onContinue={actions.attachAgentChat}
+                                onRemoveFile={(file) =>
+                                  setView((current) => (current?.kind === "new" ? { ...current, files: current.files?.filter((f) => f !== file) } : current))
+                                }
+                                // Keeps a pending send and the files, so picking another target doesn't reset the composer.
+                                onTargetChange={(target) => {
+                                  if (view.kind === "new" && view.target && newKey) dropNewTab(view.target, newKey);
+                                  if (newKey) addNewTab(target, newKey);
+                                  setView({ kind: "new", target, send, files, tab: newKey ?? undefined });
+                                }}
+                                onAddProject={addProject}
+                                onOpenSettings={actions.openApiKeys}
+                                onSubmit={(target, text) => startChat(target, text, { files, worktreeName: send?.worktreeName })}
+                              />
+                            </div>
+                          )}
+                        </>
                       )}
                     </Panel>
                   </Group>

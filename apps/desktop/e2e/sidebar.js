@@ -211,10 +211,17 @@ const savedThreads = () =>
     "scrolled to the top, it fades at the bottom only; between, at both; at the end, at the top only",
     fades,
   );
-  await page.locator(".tree").evaluate((el) => {
-    el.scrollTop = 0;
+  // Tall again while scrolled to its end, so nothing's past either edge: sharp at both, not keeping the fade it had at the top.
+  const fitted = await page.locator(".tree").evaluate(async (el) => {
+    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    el.scrollTop = el.scrollHeight;
+    await frames();
     el.style.flex = "";
+    await frames();
+    const style = getComputedStyle(el);
+    return { start: style.getPropertyValue("--fade-start"), end: style.getPropertyValue("--fade-end"), scrolls: el.scrollHeight > el.clientHeight };
   });
+  check(!fitted.scrolls && fitted.start === "0px" && fitted.end === "0px", "made tall enough to fit while scrolled to its end, it's sharp at both edges, its top no longer faded", fitted);
 
   // ---- flat tree of worktrees: no indent per level; projects are small headings with the caret after the name
   const left = async (loc) => Math.round((await box(loc)).left);

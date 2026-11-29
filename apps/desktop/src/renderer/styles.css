@@ -118,6 +118,9 @@ button {
 /*
  * A scrolling area fades out at an edge with more past it, rather than cutting off hard; at an end
  * it's scrolled to, it's sharp. Each fade grows in over the first 24px scrolled away from its end.
+ * The top's is the first 24px of a range far past any scroll, which it never comes to the end of:
+ * ended, Chromium would keep its value once the area no longer scrolls (got shorter, say), and its
+ * top would stay faded with nothing past it.
  */
 @property --fade-start {
   syntax: "<length>";
@@ -132,10 +135,11 @@ button {
 }
 
 @keyframes fade-start {
-  from {
+  0% {
     --fade-start: 0px;
   }
-  to {
+  0.0024%,
+  100% {
     --fade-start: 24px;
   }
 }
@@ -164,7 +168,7 @@ button {
   mask-image: linear-gradient(transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
   animation: fade-start linear both, fade-end linear both;
   animation-timeline: scroll(self), scroll(self);
-  animation-range: 0px 24px, calc(100% - 24px) 100%;
+  animation-range: 0px 1000000px, calc(100% - 24px) 100%;
 }
 
 /* With files' rows that stay at the top while their lines scroll under them: only at the end. */
@@ -1354,6 +1358,15 @@ button {
   flex: 1;
   overflow-y: auto;
   padding: 8px 32px 24px;
+}
+
+/* The new chat's page, kept while its Tests tab shows, so what's typed in it stays. */
+.new-chat-kept {
+  display: contents;
+}
+
+.new-chat-kept[hidden] {
+  display: none;
 }
 
 /* Room under the last message for a suggestion floating over the input box. */

@@ -2,10 +2,13 @@
 // its tabs, Chat and Tests, always there (no ×), each chat's own, and Legacy | Spec on Chat's only;
 // on Tests, the chat's worktree's test suites, as its .void/tests.json caches them, a line each with
 // how it went (.void/test-state.json, which git leaves out, as it does tests.json), cleared at first;
-// the agent's test_suites recording them and test_status marking each passed, failed with what
-// failed, or cleared, and what each refuses; what the agent's told; a suite's files, once its line's
-// clicked; the input sending as it does in a chat, in spec mode too; and nothing else of the
-// agent's replies. Usage: node e2e/tests-tab.js [shots-prefix]
+// with none cached, a button, as Refresh looks, that has the agent find them; the agent's
+// test_suites recording them and test_status marking each passed, failed with what failed, or
+// cleared, and what each refuses; what the agent's told; a suite's files, once its line's clicked;
+// the input sending as it does in a chat, in spec mode too; nothing else of the agent's replies;
+// and before there's a chat, on the new chat's page, the tests of the worktree it's in as cached, or
+// of the folder a new worktree's made from, each cleared, as the new one has them (not their states).
+// Usage: node e2e/tests-tab.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
@@ -78,6 +81,8 @@ const tools = (...calls) => calls.map(([name, input]) => tool(name, input)).join
 const mark = (suite, status, message) => ["test_status", { suite, status, ...(message && { message }) }];
 const suites = (...list) => ["test_suites", { suites: list.map(([name, description, ...files]) => ({ name, description, files })) }];
 /** How the last reply's calls of a tool went: "output-available", or "output-error" with the error. */
+const threads = () => fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
+const FIND = "Find this worktree's tests, and record them with test_suites.";
 const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.type === `tool-${name}`).map((p) => (p.state === "output-error" ? `error: ${p.errorText}` : p.state));
 
 (async () => {
@@ -145,18 +150,23 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     atFirst,
   );
   await tab("Tests").click();
-  await page.locator(".tests-view > .empty").waitFor({ timeout: 5000 }).catch(() => {});
+  const find = page.locator(".tests-view .tests-find");
+  await find.waitFor({ timeout: 5000 }).catch(() => {});
   const empty = {
     header: await header(),
     placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"),
-    hint: await page.locator(".tests-view > .empty").innerText().catch(() => null),
+    button: await find.evaluate((el) => ({ text: el.textContent, icon: !!el.querySelector("svg.lucide-refresh-cw"), button: el.classList.contains("button") })).catch(() => null),
   };
   check(
-    same(empty.header.tabs, ["Chat", "Tests*"]) && same(empty.header.switch, []) && settingsFile().mode === undefined && empty.placeholder === "Ask about the tests" && empty.hint === "No tests yet: ask the agent to find them.",
-    "Tests shows the worktree's tests, with no Legacy | Spec over them; with nothing cached in .void yet, it says to ask the agent to find them",
+    same(empty.header.tabs, ["Chat", "Tests*"]) && same(empty.header.switch, []) && settingsFile().mode === undefined && empty.placeholder === "Ask about the tests" && same(empty.button, { text: "Find tests", icon: true, button: true }),
+    "Tests shows the worktree's tests, with no Legacy | Spec over them; with nothing cached in .void yet, a Find tests button, as Refresh looks",
     { ...empty, settings: settingsFile() },
   );
   await shot("empty");
+  await find.click();
+  await until(() => saved().messages.some((m) => m.role === "user" && m.text === FIND), 5000);
+  await until(async () => !(await replying()), 20000);
+  check(saved().messages[0]?.text === FIND && (await find.count()) === 1, "the button sends the agent a message to find the tests and record them; with none recorded yet, it's still there", saved().messages.map((m) => m.text.slice(0, 50)));
 
   // ---- what the agent's told, with nothing cached yet
   await send("/system");
@@ -279,6 +289,68 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await toggle.getByText("Legacy", { exact: true }).click();
   await until(() => settingsFile().mode === "legacy", 3000);
   await tab("Tests").click();
+
+  // ---- before there's a chat: the new chat's page has the tabs too, and Tests shows the worktree's tests as cached
+  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  await page.waitForSelector(".new-chat");
+  const newChatTabs = (await header()).tabs;
+  await page.fill(".new-chat textarea", "Kept while Tests shows");
+  await tab("Tests").click();
+  await settle(["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]);
+  const beforeChat = await shown();
+  await tab("Chat").click();
+  const kept = await page.locator(".new-chat textarea").inputValue().catch(() => null);
+  check(
+    same(newChatTabs, ["Chat*", "Tests"]) && same(beforeChat, ["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]) && kept === "Kept while Tests shows",
+    "the new chat's page has Chat and Tests; Tests shows the worktree's tests as its .void has them, and back on Chat, what was typed is still there",
+    { newChatTabs, beforeChat, kept },
+  );
+  await page.fill(".new-chat textarea", "");
+
+  // ---- a new worktree's page: its folder's tests (none cached there yet: the button), which starts a chat to find them, on its Tests tab
+  const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
+  const newWorktree = async () => {
+    await project.hover();
+    await project.getByRole("button", { name: "New worktree", exact: true }).click();
+    await page.waitForSelector(".new-chat");
+  };
+  await newWorktree();
+  await tab("Tests").click();
+  await find.waitFor({ timeout: 5000 }).catch(() => {});
+  const before = new Set(threads().map((t) => t.id));
+  await find.click();
+  const started = await until(() => threads().find((t) => !before.has(t.id)), 15000);
+  await until(async () => same((await header()).tabs, ["Chat", "Tests*"]) && (await page.locator(".thread-composer").count()) === 1, 10000);
+  check(
+    started?.messages[0]?.text === FIND && started.worktreePath && started.worktreePath !== REPO && same((await header()).tabs, ["Chat", "Tests*"]),
+    "on a new worktree's page with none cached, the button starts a chat in a new worktree with the message to find them, shown on its Tests tab",
+    { first: started?.messages[0]?.text, worktree: started?.worktreePath, tabs: (await header()).tabs },
+  );
+
+  // ---- with the folder's tests cached: a new worktree's page shows them, each cleared; the new worktree has them, not how they went
+  fs.mkdirSync(path.join(MAIN, ".void"), { recursive: true });
+  fs.writeFileSync(path.join(MAIN, ".void", ".gitignore"), ".gitignore\ntests.json\ntest-state.json\n");
+  fs.writeFileSync(path.join(MAIN, ".void", "tests.json"), JSON.stringify({ unit: { description: "The units", files: ["README.md"] } }));
+  fs.writeFileSync(path.join(MAIN, ".void", "test-state.json"), JSON.stringify({ unit: { state: "passed" } }));
+  await newWorktree();
+  await tab("Tests").click();
+  await settle(["unit (The units): -"]);
+  const fresh = await shown();
+  await tab("Chat").click();
+  const before2 = new Set(threads().map((t) => t.id));
+  await page.fill(".new-chat textarea", "A chat in a new worktree");
+  await page.press(".new-chat textarea", "Enter");
+  const made = await until(() => threads().find((t) => !before2.has(t.id) && t.worktreePath), 15000);
+  const has = (file) => !!made && fs.existsSync(path.join(made.worktreePath, ".void", file));
+  check(
+    same(fresh, ["unit (The units): -"]) && has("tests.json") && !has("test-state.json"),
+    "a new worktree's page shows its folder's tests, each cleared; the worktree made has which tests there are, and not how they went",
+    { fresh, tests: has("tests.json"), states: has("test-state.json"), worktree: made?.worktreePath },
+  );
+
+  // Back to the first chat.
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
+  await until(async () => same((await header()).tabs, ["Chat", "Tests*"]), 3000);
 
   // ---- nothing else of the agent's replies shows; Chat, on Legacy, shows the chat as it went
   const viewText = await page.locator(".messages").innerText();

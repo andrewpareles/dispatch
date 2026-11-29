@@ -189,12 +189,12 @@
   border-color: var(--accent);
 }
 
-/* As tall as what's typed in it, from two lines, up to a point. */
+/* One line at first, as tall as the line to reply on; then as tall as what's typed in it, up to a point. */
 .spec-add-input {
   display: block;
   width: 100%;
   max-height: 160px;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   outline: 0;
@@ -204,7 +204,7 @@
   font-size: 13px;
   line-height: 18px;
   field-sizing: content;
-  min-height: 48px;
+  min-height: 28px;
   resize: none;
 }
 
