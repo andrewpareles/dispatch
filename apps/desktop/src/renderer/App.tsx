@@ -11,6 +11,7 @@ import { api, errorMessage } from "./api";
 import { agentKey, MainTabs, NEW_TAB, PastChats, placeTabs, type MainTab, type Tab } from "./ChatTabs";
 import { FIND_TESTS, TestsView } from "./TestsView";
 import { FileLinks } from "./fileLinks";
+import { KEPT_CHATS, KeptChats } from "./KeptChats";
 import { PopupBoundary } from "./popups";
 import { useConfirm, useConfirming } from "./ConfirmDialog";
 import { attachmentKey, OpenAttachment } from "./attachmentFiles";
@@ -279,6 +280,10 @@ export function App() {
     const mine = state?.requests.filter((r) => r.threadId === thread?.id) ?? [];
     return mine.length > 0 ? mine : noRequests;
   }, [state?.requests, thread?.id]);
+  // The chats shown last, the shown one first, each kept drawn (see KeptChats); while they're there.
+  const keptIds = useRef<string[]>([]);
+  if (thread && keptIds.current[0] !== thread.id) keptIds.current = [thread.id, ...keptIds.current.filter((id) => id !== thread.id)].slice(0, KEPT_CHATS);
+  const kept = keptIds.current.filter((id) => state?.threads.some((t) => t.id === id));
   const report = (err: unknown) => console.error(err);
 
   /**
@@ -897,32 +902,40 @@ export function App() {
                         </MainTabs>
                         {!sideShown && toggles}
                       </header>
-                      {thread ? (
-                        <Suspense fallback={null}>
-                          <ThreadView
-                            key={thread.id}
-                            thread={thread}
-                            tab={mainTab}
-                            onTab={(tab) => setMainTabs((tabs) => new Map(tabs).set(thread.id, tab))}
-                            requests={threadRequests}
-                            agentsRunning={agentsRunning}
-                            onAnswer={actions.answer}
-                            // A command in a reply runs in the chat's terminal, if it has a folder.
-                            onRun={cwd !== null ? actions.runCommand : undefined}
-                            onOpenFile={actions.openFile}
-                            onSend={(text, files) => update(() => api.sendMessage(thread.id, text, files))}
-                            onSendSpec={(text, files) => update(() => api.sendSpec(thread.id, text, files))}
-                            onModelChange={(model) =>
-                              update(
-                                () => api.setThreadModel(thread.id, model),
-                                (s) => ({ ...s, threads: s.threads.map((t) => (t.id === thread.id ? { ...t, model } : t)) }),
-                              ).catch(report)
-                            }
-                            onOpenSettings={actions.openApiKeys}
-                            suggestion={suggestion}
-                          />
-                        </Suspense>
-                      ) : agentThread && mainTab === "chat" ? (
+                      <KeptChats shown={thread?.id ?? null} kept={kept}>
+                        {(id) => {
+                          const kept = state.threads.find((t) => t.id === id);
+                          if (!kept) return null;
+                          // What's only the shown one's: the requests waiting and the next step, the agents running.
+                          const shown = kept.id === thread?.id;
+                          return (
+                            <Suspense fallback={null}>
+                              <ThreadView
+                                thread={kept}
+                                tab={mainTabs.get(kept.id) ?? "chat"}
+                                onTab={(tab) => setMainTabs((tabs) => new Map(tabs).set(kept.id, tab))}
+                                requests={shown ? threadRequests : noRequests}
+                                agentsRunning={shown ? agentsRunning : 0}
+                                onAnswer={actions.answer}
+                                // A command in a reply runs in the chat's terminal, if it has a folder.
+                                onRun={kept.worktreePath !== null ? actions.runCommand : undefined}
+                                onOpenFile={actions.openFile}
+                                onSend={(text, files) => update(() => api.sendMessage(kept.id, text, files))}
+                                onSendSpec={(text, files) => update(() => api.sendSpec(kept.id, text, files))}
+                                onModelChange={(model) =>
+                                  update(
+                                    () => api.setThreadModel(kept.id, model),
+                                    (s) => ({ ...s, threads: s.threads.map((t) => (t.id === kept.id ? { ...t, model } : t)) }),
+                                  ).catch(report)
+                                }
+                                onOpenSettings={actions.openApiKeys}
+                                suggestion={shown ? suggestion : undefined}
+                              />
+                            </Suspense>
+                          );
+                        }}
+                      </KeptChats>
+                      {thread ? null : agentThread && mainTab === "chat" ? (
                         <Suspense fallback={null}>
                           <AgentThreadView
                             key={`${agentThread.agent}:${agentThread.id}`}

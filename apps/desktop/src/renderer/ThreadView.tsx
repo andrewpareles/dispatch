@@ -11,6 +11,7 @@ import { api, errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
 import { chatText } from "../shared/spec";
 import { chatFor, messageText, retryReply } from "./chat";
+import { scrollQuietly } from "./scroll";
 import { Composer, FileChip } from "./Composer";
 import { FileLinks } from "./fileLinks";
 import { Markdown } from "./Markdown";
@@ -56,9 +57,13 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
   /** The chat's shown as a spec (under its tests too). The input box sends a spec's items, but on Tests. */
   const specChat = mode === "spec";
   const spec = !tests && specChat;
-  // Once it's shown, the chat's kept under its tests, hidden, as it was and where it was scrolled: back on Chat, it shows at once, not drawn again.
-  const chatShown = useRef(!tests);
-  if (!tests) chatShown.current = true;
+  // Once it's shown, the chat's kept, hidden, as it was and where it was scrolled, under its tests or its spec, and its
+  // spec under its tests or the chat: back on it, it shows at once, not drawn again.
+  const talk = !tests && !specChat;
+  const talkShown = useRef(talk);
+  if (talk) talkShown.current = true;
+  const specShown = useRef(spec);
+  if (spec) specShown.current = true;
   // The tests', each time they show, where they were scrolled when they last did.
   const testsTop = useRef(0);
   const testsScroll = useCallback((scroll: HTMLDivElement | null) => void (scroll && scrollQuietly(scroll, testsTop.current)), []);
@@ -71,7 +76,10 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
   const [files, setFiles] = useState<FileUIPart[]>([]);
   const { dropProps, dragging } = useFileDrop((added) => setFiles((current) => [...current, ...added]), setError);
   // Opens at the bottom and stays there as a reply grows, unless the user scrolls up.
-  const { scrollRef, contentRef, scrollToBottom } = useChatScroll(true, tests);
+  const talkScroll = useChatScroll(true, !talk);
+  const specScroll = useChatScroll(true, !spec);
+  // Down to the end of what's shown, as a message goes: the spec's, or the chat's.
+  const scrollToBottom = () => (spec ? specScroll : talkScroll).scrollToBottom();
   const replying = status === "submitted" || status === "streaming";
 
   // A question or a secret answered still asks until its call has the answer (which comes apart from the request's going): the card goes straight to the call's line.
@@ -103,6 +111,26 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
   };
 
   const instructions = thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} open={instructionsOpen} onOpenChange={setInstructionsOpen} />;
+  // Under the chat, or its spec: its branches' agents working, and why the reply failed, with Retry.
+  const under = (
+    <>
+      {agentsRunning > 0 && (
+        <p className="agents-running">
+          <LoaderCircle size={12} className="spin" />
+          {agentsRunning === 1 ? "1 agent running" : `${agentsRunning} agents running`}
+        </p>
+      )}
+      {replyError && (
+        <div className="reply-failed">
+          <p className="error">{replyError.message}</p>
+          <button type="button" className="button" onClick={() => retryReply(thread)}>
+            <RotateCw size={13} />
+            Retry
+          </button>
+        </div>
+      )}
+    </>
+  );
   return (
     <div className="thread" {...dropProps}>
       {tests && (
@@ -126,46 +154,36 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
           </RightClickMenus>
         </div>
       )}
-      {chatShown.current && (
-        <div className="messages" ref={scrollRef} hidden={tests}>
+      {talkShown.current && (
+        <div className="messages" ref={talkScroll.scrollRef} hidden={!talk}>
           {/* One right-click menu for the chat's file links and tool calls. */}
           <RightClickMenus>
-            <div className="messages-inner" ref={contentRef}>
-              {!specChat && <SystemPromptCard threadId={thread.id} />}
+            <div className="messages-inner" ref={talkScroll.contentRef}>
+              <SystemPromptCard threadId={thread.id} />
               {instructions}
-              {specChat ? (
-                <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                  <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
-                </FileLinks>
-              ) : (
-                <>
-                  <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                    <MessageList messages={messages} waiting={waiting} onAnswer={answer} onRun={onRun} />
-                  </FileLinks>
-                  {requests
-                    .filter((r) => !shownCalls.has(r.id))
-                    .map((r) => (
-                      <RequestCard key={r.id} request={r} onAnswer={onAnswer} />
-                    ))}
-                  {thinking && <LoaderCircle size={16} className="spin reply-pending" />}
-                </>
-              )}
-              {agentsRunning > 0 && (
-                <p className="agents-running">
-                  <LoaderCircle size={12} className="spin" />
-                  {agentsRunning === 1 ? "1 agent running" : `${agentsRunning} agents running`}
-                </p>
-              )}
-              {/* Why the reply failed, with the chat, not the tests; and to ask for it again. */}
-              {replyError && (
-                <div className="reply-failed">
-                  <p className="error">{replyError.message}</p>
-                  <button type="button" className="button" onClick={() => retryReply(thread)}>
-                    <RotateCw size={13} />
-                    Retry
-                  </button>
-                </div>
-              )}
+              <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
+                <MessageList messages={messages} waiting={waiting} onAnswer={answer} onRun={onRun} />
+              </FileLinks>
+              {requests
+                .filter((r) => !shownCalls.has(r.id))
+                .map((r) => (
+                  <RequestCard key={r.id} request={r} onAnswer={onAnswer} />
+                ))}
+              {thinking && <LoaderCircle size={16} className="spin reply-pending" />}
+              {under}
+            </div>
+          </RightClickMenus>
+        </div>
+      )}
+      {specShown.current && (
+        <div className="messages" ref={specScroll.scrollRef} hidden={!spec}>
+          <RightClickMenus>
+            <div className="messages-inner" ref={specScroll.contentRef}>
+              {instructions}
+              <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
+                <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
+              </FileLinks>
+              {under}
             </div>
           </RightClickMenus>
         </div>
@@ -281,20 +299,6 @@ export function useChatScroll(ready: boolean, hidden = false) {
     scrollQuietly(scroll, state.calculatedTargetScrollTop);
   }, [ready, scrollRef, state, hidden]);
   return { ...stick, contentRef };
-}
-
-/**
- * Scrolls without macOS's scrollbar showing, as it does for a script's scroll (and a chat keeping
- * at its bottom is one): it doesn't while the box can't scroll, so for that moment it can't. A
- * scrollbar that takes room shows anyway, and taking it away would lay the chat out again.
- */
-function scrollQuietly(scroll: HTMLElement, top: number) {
-  top = Math.max(0, top);
-  if (scroll.scrollTop === top) return;
-  const overlay = scroll.offsetWidth === scroll.clientWidth;
-  if (overlay) scroll.style.overflowY = "hidden";
-  scroll.scrollTop = top;
-  if (overlay) scroll.style.overflowY = "";
 }
 
 /** A mouse button is down: what the user selects then would change if the chat moved (as the library sees it). */

@@ -241,6 +241,7 @@ function installTimer() {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));
   let closing = false;
   page.on("crash", () => console.log("  [the window's page crashed]"));
+  app.process().on("exit", (code, signal) => closing || console.log(`  [the app's main process exited: ${code ?? signal}]`));
   page.on("close", () => closing || console.log("  [the window's page closed]"));
   const logs = [];
   page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
@@ -320,7 +321,7 @@ function installTimer() {
   const place = (label) => page.locator(".tree .row-main", { has: page.locator(`.label:text-is("${label}")`) });
   /** The chat `title` is shown, at its bottom, its last message from the user `last`. */
   const chatShown = ([title, last]) => {
-    const messages = document.querySelector(".messages");
+    const messages = document.querySelector(".messages:not([hidden])");
     return (
       !document.querySelector(".new-chat") &&
       document.querySelector(".tree .row.selected")?.dataset.title === title &&
@@ -333,7 +334,7 @@ function installTimer() {
     const messages = document.querySelector(".messages:not([hidden])");
     return (
       !document.querySelector(".new-chat") &&
-      !document.querySelector(".spec-view, .tests-view") &&
+      !document.querySelector(".messages:not([hidden]) :is(.spec-view, .tests-view)") &&
       document.querySelector(".tree .row.selected")?.dataset.title === title &&
       document.querySelectorAll(".messages:not([hidden]) .messages-inner .message").length === count &&
       [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent === last &&
@@ -491,7 +492,7 @@ function installTimer() {
   {
     // The chat mode, as the header's tabs have it: Chat (Legacy), or Spec.
     const mode = (name) => () => clickOn(page.locator(".main-header .main-tab", { hasText: name === "Legacy" ? "Chat" : name }));
-    const spec = () => !!document.querySelector(".spec-view .spec-item");
+    const spec = () => !!document.querySelector(".messages:not([hidden]) .spec-view .spec-item");
     let [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), chatWhole, whole(lightA)]]);
     within("Spec, in a short chat", a, SWITCH);
     within("Legacy, in a short chat", b, SWITCH);

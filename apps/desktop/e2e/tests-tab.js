@@ -338,7 +338,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await tab("Chat").click();
   await toggle.getByText("Spec", { exact: true }).click();
   await until(() => settingsFile().mode === "spec", 3000);
-  check((await page.locator(".messages-inner > .system-prompt-card").count()) === 0, "a spec has no System prompt line: it's the conversation's");
+  check((await page.locator(".messages:not([hidden]) > .messages-inner > .system-prompt-card").count()) === 0, "a spec has no System prompt line: it's the conversation's");
   await tab("Tests").click();
   await send(tools(mark("readme", "passed")));
   const typed = saved().messages.filter((m) => m.role === "user").at(-1).text;
@@ -473,7 +473,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await until(async () => same((await header()).tabs, ["Chat", "Spec", "Tests*"]), 3000);
 
   // ---- nothing else of the agent's replies shows; Chat shows the chat as it went
-  const viewText = await page.locator(".messages").innerText();
+  const viewText = await page.locator(".messages:not([hidden])").innerText();
   check(!viewText.includes("(mock) got:") && !viewText.includes("Tool result") && !viewText.includes("You are a coding agent"), "tests mode shows the suites, and nothing else of the agent's replies", viewText.slice(0, 300));
   await tab("Chat").click();
   await page.locator(".messages .message", { hasText: "/system" }).first().waitFor({ timeout: 5000 }).catch(() => {});

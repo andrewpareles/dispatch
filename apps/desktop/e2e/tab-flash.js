@@ -94,7 +94,7 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
     window.mark_ = (name) => window.frames_.push({ t: performance.now(), mark: name });
     let last = "";
     const digest = () => {
-      const msgs = document.querySelector(".messages");
+      const msgs = document.querySelector(".messages:not([hidden])");
       const inner = document.querySelector(".messages-inner");
       return JSON.stringify({
         selected: document.querySelector(".tree .row.selected")?.dataset.title,

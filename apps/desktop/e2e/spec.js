@@ -177,7 +177,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => (await onItem()) === "Spec", 3000);
   check((await onItem()) === "Spec" && settingsFile().mode === "spec", "Spec switches it, and is remembered", { on: await onItem(), settings: settingsFile() });
   await page.locator(".spec").waitFor({ timeout: 5000 }).catch(() => {});
-  const asSpec = { placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"), conversation: await page.locator(".messages .message, .messages .reply").count() };
+  const asSpec = { placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"), conversation: await page.locator(".messages:not([hidden]) :is(.message, .reply)").count() };
   check(asSpec.placeholder === "Add to the spec" && asSpec.conversation === 0, "the chat shows as a spec over the bar, not as a conversation", asSpec);
   check(same(await items(), ["- Plan the app [done]"]), "what was written before is an item of it, unnumbered, done (it has a reply)", await items());
 
@@ -191,7 +191,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
     "the agent's item_status marks it done; what it tells the user about it shows under it, as Markdown",
     { state: await stateOf(1), told: await told.innerText().catch(() => null) },
   );
-  const shownText = await page.locator(".messages").innerText();
+  const shownText = await page.locator(".messages:not([hidden])").innerText();
   check(!shownText.includes("Tool result") && !shownText.includes("(mock)"), "nothing else of its reply shows", shownText.slice(0, 400));
 
   // ---- gray where a click opens its words: anywhere on its line (its number, its state), not what's under it
@@ -351,7 +351,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => userTexts().includes("[resume 4]"), 5000);
   await until(async () => (await stateOf(4)) === "queued", 5000);
   check((await stateOf(4)) === "queued", "Resume sends [resume 4]: it's back in line", await stateOf(4));
-  await until(async () => !(await replying()), 15000);
+  // Its reply sleeps 8s again: room for a busy machine.
+  await until(async () => !(await replying()), 30000);
   check((await item(4).locator("svg.spec-state").count()) === 0 && (await item(4).locator(".spec-state").count()) === 1, "not done, with no reply going, its line shows no state (its room kept)");
   await item(4).locator(".spec-line").hover();
   await item(4).getByRole("button", { name: "More" }).click();
@@ -532,10 +533,10 @@ const status = (id, state) => ["item_status", { id, status: state }];
 
   // ---- Legacy again: the same chat, as the conversation it is
   await toggle.getByText("Chat", { exact: true }).click();
-  await page.locator(".messages .message").first().waitFor();
-  const conversation = await page.locator(".messages").innerText();
+  await page.locator(".messages:not([hidden]) .message").first().waitFor();
+  const conversation = await page.locator(".messages:not([hidden])").innerText();
   check(
-    (await page.locator(".spec").count()) === 0 && conversation.includes("[pause 4]") && conversation.includes("[response 1] Use SQLite") && conversation.includes("Should the app use SQLite or Postgres?"),
+    (await page.locator(".messages:not([hidden]) .spec").count()) === 0 && conversation.includes("[pause 4]") && conversation.includes("[response 1] Use SQLite") && conversation.includes("Should the app use SQLite or Postgres?"),
     "Legacy shows the same chat as a conversation: the numbered messages, the actions, and what the agent told the user",
     conversation.slice(0, 600),
   );
@@ -543,7 +544,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   // ---- questions a reply in Legacy waits on: in Spec, a card of their own under the items that answers the call itself,
   // so back in Legacy they're answered too, rather than waiting still
   await add(tool("ask_user", { questions: [{ question: "Which theme?", header: "Theme", options: [{ label: "Dark" }, { label: "Light" }] }] }));
-  await page.locator(".messages .questions").waitFor({ timeout: 15000 });
+  await page.locator(".messages:not([hidden]) .questions").waitFor({ timeout: 15000 });
   await toggle.getByText("Spec", { exact: true }).click();
   const card = page.locator(".spec-view > .tool-call .questions");
   await card.waitFor({ timeout: 5000 });
@@ -552,10 +553,10 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await card.locator('button:has-text("Submit")').click();
   await until(async () => !(await replying()), 15000);
   await toggle.getByText("Chat", { exact: true }).click();
-  await page.locator(".messages .message").first().waitFor();
+  await page.locator(".messages:not([hidden]) .message").first().waitFor();
   await sleep(300);
   const theme = saved().messages.flatMap((m) => m.parts ?? []).find((p) => p.type === "tool-ask_user" && p.input?.questions?.[0]?.question === "Which theme?");
-  const legacyAsk = { waiting: await page.locator(".messages .questions").count(), answers: theme?.output?.answers, asMessage: userTexts().some((t) => t.includes("Which theme? Dark")) };
+  const legacyAsk = { waiting: await page.locator(".messages:not([hidden]) .questions").count(), answers: theme?.output?.answers, asMessage: userTexts().some((t) => t.includes("Which theme? Dark")) };
   check(
     legacyAsk.waiting === 0 && same(legacyAsk.answers, { "Which theme?": "Dark" }) && !legacyAsk.asMessage,
     "answered there, the call has the answers: back in Legacy nothing waits, and no answer went as a message",

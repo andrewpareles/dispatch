@@ -24,8 +24,22 @@ const sessions = new Map<string, Promise<Session>>();
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function broadcast(channel: string, ...args: unknown[]): void {
-  for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, ...args);
+  for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, ...args);
 }
+
+/**
+ * Runs a shell's callback from node-pty, where an exception isn't caught but aborts the app (its
+ * callbacks come from a thread of its own): this one's is logged instead.
+ */
+const guarded =
+  <A extends unknown[]>(callback: (...args: A) => void) =>
+  (...args: A) => {
+    try {
+      callback(...args);
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
 function session(cwd: string): Promise<Session> {
   let started = sessions.get(cwd);
@@ -46,17 +60,21 @@ function session(cwd: string): Promise<Session> {
         const start = Date.now();
         while (Date.now() - start < 8000 && (s.seq === 0 || Date.now() - s.lastOutput < 500)) await sleep(100);
       })();
-      shell.onData((data) => {
-        s.lastOutput = Date.now();
-        s.seq++;
-        screen.write(data);
-        broadcast("terminal:data", cwd, data, s.seq);
-      });
-      shell.onExit(() => {
-        sessions.delete(cwd);
-        screen.dispose();
-        broadcast("terminal:exit", cwd);
-      });
+      shell.onData(
+        guarded((data: string) => {
+          s.lastOutput = Date.now();
+          s.seq++;
+          screen.write(data);
+          broadcast("terminal:data", cwd, data, s.seq);
+        }),
+      );
+      shell.onExit(
+        guarded(() => {
+          sessions.delete(cwd);
+          screen.dispose();
+          broadcast("terminal:exit", cwd);
+        }),
+      );
       return s;
     })();
     sessions.set(cwd, started);

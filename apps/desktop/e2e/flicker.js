@@ -263,7 +263,7 @@ function installRecorder() {
    */
   const scrollbar = async () => {
     const strip = await page.evaluate(() => {
-      const m = document.querySelector(".messages");
+      const m = document.querySelector(".messages:not([hidden])");
       if (!m || m.scrollHeight <= m.clientHeight || m.offsetWidth !== m.clientWidth) return null;
       const r = m.getBoundingClientRect();
       return { x: Math.round(r.right - 11), y: Math.round(r.top + 4), width: 10, height: Math.round(r.height - 8) };
@@ -343,7 +343,7 @@ function installRecorder() {
         const head = all[i < 0 ? all.length + i : i];
         head.setAttribute("data-clicked", "");
         // As the user would, but without the scrollbar showing for a while after.
-        const m = document.querySelector(".messages");
+        const m = document.querySelector(".messages:not([hidden])");
         m.style.overflowY = "hidden";
         // At its bottom, where the app keeps a chat: a pixel short of its end.
         m.scrollTop = where === "bottom" ? m.scrollHeight - m.clientHeight - 1 : where === "top" ? 0 : m.scrollTop + head.getBoundingClientRect().top - m.getBoundingClientRect().top - where;
@@ -488,7 +488,7 @@ function installRecorder() {
       await show(`${label}: ${what}`, await click(act), isShown);
     }
     await show(`${label}: ⌃Tab, to a chat of 400 messages`, () => shortcut("Tab", "control"), shown("Heavy two"));
-    const whole = () => document.querySelectorAll(".messages:not([hidden]) .messages-inner .message").length === 200 && !document.querySelector(".tests-view, .spec-view");
+    const whole = () => document.querySelectorAll(".messages:not([hidden]) .messages-inner .message").length === 200 && !document.querySelector(".messages:not([hidden]) :is(.tests-view, .spec-view)");
     for (const [what, act, isShown] of [
       ["a chat of 400 messages' Tests tab", tabButton("Tests"), testsShown(3)],
       ["back to its Chat tab", tabButton("Chat"), whole],
@@ -503,7 +503,7 @@ function installRecorder() {
     const back = await show(`${label}: back to its Chat tab, scrolled up`, await click(tabButton("Chat")), whole, { bottom: false });
     check(back.at(-1).top === up[0].top && back.at(-1).clicked === up[0].clicked, `${label}: back on its Chat tab, the chat of 400 messages is where it was scrolled`, short([up[0], back.at(-1)]));
     await pick(".messages-inner .message", -1, "bottom");
-    await show(`${label}: Spec, over a chat of 400 messages`, await click(mode("Spec")), () => !!document.querySelector(".spec-view .spec-item"));
+    await show(`${label}: Spec, over a chat of 400 messages`, await click(mode("Spec")), () => !!document.querySelector(".messages:not([hidden]) .spec-view .spec-item"));
     await show(`${label}: Legacy, over it again`, await click(mode("Legacy")), whole);
   };
 
@@ -564,8 +564,8 @@ function installRecorder() {
     await row("Spec chat").click();
     await page.waitForFunction(...shown("Spec chat"));
     await sleep(300);
-    await show(`${label}: Spec, over a chat`, await click(mode("Spec")), () => document.querySelectorAll(".messages-inner .spec-item").length === 2 && !document.querySelector(".messages-inner .message"));
-    await show(`${label}: Legacy, over it again`, await click(mode("Legacy")), () => document.querySelectorAll(".messages-inner .message").length === 2 && !document.querySelector(".spec-view"));
+    await show(`${label}: Spec, over a chat`, await click(mode("Spec")), () => document.querySelectorAll(".messages:not([hidden]) .spec-item").length === 2 && !document.querySelector(".messages:not([hidden]) .message"));
+    await show(`${label}: Legacy, over it again`, await click(mode("Legacy")), () => document.querySelectorAll(".messages:not([hidden]) .message").length === 2 && !document.querySelector(".messages:not([hidden]) .spec-view"));
 
     // Closing the chat shown (its row's ⋯, ⌘W), its new chat page (⌘W), deleting the chat shown: the chat shown before it, in the frame it goes.
     const backTo = (gone) => [(gone) => window.flicker.shows("Delta one") && !document.querySelector(`.tree .row[data-title="${gone}"]`), gone];
@@ -655,7 +655,7 @@ function installRecorder() {
 
   // ---- spec mode: a spec's row, and another chat's
   await page.locator(".main-header .main-tab", { hasText: "Spec" }).click();
-  await show("a spec's row", await click(row("Spec chat")), () => document.querySelectorAll(".spec .spec-item").length === 2);
+  await show("a spec's row", await click(row("Spec chat")), () => document.querySelectorAll(".messages:not([hidden]) .spec .spec-item").length === 2);
   await show("another chat's row, in spec mode", await click(row("Alpha one")), shown("Alpha one"));
   await page.locator(".main-header .main-tab", { hasText: "Chat" }).click();
 
