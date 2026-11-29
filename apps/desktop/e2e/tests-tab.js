@@ -120,11 +120,11 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     await until(async () => !(await replying()), 20000);
     await until(() => saved().messages.at(-1)?.role === "assistant", 5000);
   };
-  /** The suites as shown: each one's name, what it tests, and how it went, by its icon. */
+  /** The suites as shown: each one's name, what it tests, and how it went, by the word at its right ("-": not run). */
   const shown = () =>
     page
       .locator(".tests .test-suite")
-      .evaluateAll((els) => els.map((el) => `${el.querySelector(".test-name").textContent} (${el.querySelector(".test-description").textContent}): ${el.querySelector(".test-state").getAttribute("aria-label") ?? "-"}`));
+      .evaluateAll((els) => els.map((el) => `${el.querySelector(".test-name").textContent} (${el.querySelector(".test-description").textContent}): ${{ passed: "Passed", failed: "Failed" }[el.querySelector(".test-state").textContent] ?? "-"}`));
   const suite = (name) => page.locator(".tests .test-suite", { has: page.locator(`.test-name:text-is("${name}")`) });
   const settle = (want) => until(async () => same(await shown(), want) && want, 5000);
 
@@ -153,7 +153,8 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     atFirst,
   );
   await tab("Tests").click();
-  const find = page.locator(".tests-view .tests-find .button");
+  // Find tests alone, with none cached; Refresh tests at the right of how they went, with some.
+  const find = page.locator(".tests-view :is(.tests-find, .tests-summary) .button");
   const noneFound = page.locator(".tests-view .tests-find .empty");
   await find.waitFor({ timeout: 5000 }).catch(() => {});
   const empty = {
@@ -255,8 +256,25 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   });
   check(
     same(await shown(), ["math (Adding and multiplying): Passed", "strings (Trimming and padding): Failed", "app (The app opens): -"]) && failure === "trim() kept the spaces" && colors.passed !== colors.failed && colors.message === colors.failed,
-    "passed shows a check, failed a cross with what failed under it, the rest nothing",
+    "how each went, as a word at its line's right, in its color: passed, failed with what failed under it, the rest not run",
     { shown: await shown(), failure, colors },
+  );
+  // Over them, as a test run reports: how many passed, failed and haven't run, a bar of each's share, and Refresh tests at the right.
+  const summary = await page.evaluate(() => {
+    const view = document.querySelector(".tests-view");
+    const top = (s) => view.querySelector(s).getBoundingClientRect().top;
+    return {
+      counts: [...view.querySelectorAll(".tests-summary .tests-count")].map((c) => c.textContent),
+      bar: [...view.querySelectorAll(".tests-bar > span")].map((b) => `${b.dataset.state} ${b.style.flexGrow}`),
+      refresh: view.querySelector(".tests-summary .button")?.textContent,
+      order: top(".tests-summary") < top(".tests-bar") && top(".tests-bar") < top(".tests"),
+      mono: getComputedStyle(view.querySelector(".test-name")).fontFamily.includes("monospace"),
+    };
+  });
+  check(
+    same(summary, { counts: ["1 passed", "1 failed", "1 not run"], bar: ["passed 1", "failed 1", "cleared 1"], refresh: "Refresh tests", order: true, mono: true }),
+    "over the suites: 1 passed, 1 failed, 1 not run, a bar of each's share, and Refresh tests at the right; the suites' names as code",
+    summary,
   );
   check(same(read(STATES), { math: { state: "passed" }, strings: { state: "failed", message: "trim() kept the spaces" } }), ".void/test-state.json has each one marked, in the suites' order", read(STATES));
   await shot("marked");

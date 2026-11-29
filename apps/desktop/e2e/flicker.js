@@ -173,7 +173,7 @@ function installRecorder() {
       view: page ? "new chat" : (document.querySelector(".thread")?.dataset.title ?? (document.querySelector(".thread") ? "chat" : null)),
       first: inner?.querySelector(".message, .spec-text")?.textContent ?? null,
       said: said?.textContent ?? null,
-      count: inner?.querySelectorAll(".message, .reply, .spec-item, .test-suite, .tests-find").length ?? 0,
+      count: inner?.querySelectorAll(".message, .reply, .spec-item, .test-suite, .tests-find, .tests-summary").length ?? 0,
       tab: document.querySelector(".main-tab[data-state=active], .main-tab[aria-selected=true]")?.textContent ?? null,
       card: !!inner?.querySelector(".instructions"),
       open: inner?.querySelectorAll('[aria-expanded="true"]').length ?? 0,
@@ -414,7 +414,7 @@ function installRecorder() {
 
   // The chat mode, as the header's tabs have it: Chat, or Spec.
   const mode = (name) => page.locator(".main-header .main-tab", { hasText: name === "Legacy" ? "Chat" : name });
-  const testsShown = (count) => [(n) => document.querySelectorAll(".tests-view .test-suite").length === n && !!document.querySelector(".tests-view .tests-find"), count];
+  const testsShown = (count) => [(n) => document.querySelectorAll(".tests-view .test-suite").length === n && !!document.querySelector(".tests-view :is(.tests-find, .tests-summary)"), count];
 
   // What each kind of tab beside the chat shows, once it's drawn: a terminal, its shell's lines.
   const KINDS = [["changes", "Changes"], ["files", "Files"], ["terminal", "Terminal"], ["browser", "Browser"], ["pr", "PR"], ["ci", "CI"]];
@@ -537,7 +537,7 @@ function installRecorder() {
     await row("Alpha one").click();
     await page.waitForFunction(...shown("Alpha one"));
     await sleep(300);
-    const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 3 && !!document.querySelector(".tests-find");
+    const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 3 && !!document.querySelector(":is(.tests-find, .tests-summary)");
     const chat = () => document.querySelectorAll(".messages-inner .message").length > 0 && !document.querySelector(".tests-view");
     for (const [what, act, isShown] of [
       ["a chat's Tests tab", tabButton("Tests"), tests],
@@ -690,7 +690,7 @@ function installRecorder() {
   await (await click(tabButton("Tests")))();
   await page.waitForFunction(...testsShown(3));
   await sleep(300);
-  await arrive("Refresh tests, on a chat's Tests tab: its Chat tab, the message going out in it", await click(page.locator(".tests-view .tests-find .button")), going(FIND), streaming);
+  await arrive("Refresh tests, on a chat's Tests tab: its Chat tab, the message going out in it", await click(page.locator(".tests-view :is(.tests-find, .tests-summary) .button")), going(FIND), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
   // On the new chat page's Tests tab: a chat, with it going out.
   await shortcut("N", "meta");
@@ -698,7 +698,7 @@ function installRecorder() {
   await (await click(tabButton("Tests")))();
   await page.waitForFunction(...testsShown(3));
   await sleep(300);
-  await arrive("Refresh tests, on the new chat page's Tests tab: its chat, the message going out in it", await click(page.locator(".tests-view .tests-find .button")), going(FIND), streaming);
+  await arrive("Refresh tests, on the new chat page's Tests tab: its chat, the message going out in it", await click(page.locator(".tests-view :is(.tests-find, .tests-summary) .button")), going(FIND), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
 
   // A new worktree's page, from its project's +; its chat, sent: it shows with its row, its message going out.

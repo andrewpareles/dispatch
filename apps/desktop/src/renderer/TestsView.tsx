@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { UIMessage } from "ai";
 import clsx from "clsx";
-import { Check, RefreshCw, X } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { RequestAnswer, TestGroup, TestState, TestSuite, UserRequest } from "../shared/types";
 import { FileLink, useFileLinks } from "./fileLinks";
@@ -29,10 +29,11 @@ interface TestsViewProps {
 }
 
 /**
- * The Tests tab: the worktree's test suites, as its .void/tests.json caches them, a line each, as a
- * spec's items are, with how each went when the agent last ran it: passed; failed, with what failed
- * under it; or cleared, nothing. Under them, always, a button to have the agent find them again
- * (Find tests, with none cached; with none found, that there are none). Then what waits on the user.
+ * The Tests tab, as a test run reports: over the suites, how many passed, failed and haven't run,
+ * with a bar of each's share and Refresh tests at its right (with none cached, Find tests alone;
+ * with none found, that there are none); then the worktree's suites, as its .void/tests.json
+ * caches them, a line each, its name, what it tests and, at its right, how it went when the agent
+ * last ran it, with what failed under it. Then what waits on the user.
  */
 export function TestsView({ worktree, fresh, messages, requests, onAnswer, onFind, busy }: TestsViewProps) {
   const tests = useQuery({ ...testsQuery(worktree ?? ""), enabled: worktree !== null, refetchOnWindowFocus: true }).data;
@@ -40,23 +41,46 @@ export function TestsView({ worktree, fresh, messages, requests, onAnswer, onFin
   const any = !!suites && suites.length > 0;
   // A suite's state by its path (its name, or a grouped one's "group/name"); a new worktree's are all cleared.
   const stateOf = (path: string) => (fresh ? null : (tests?.states[path] ?? null));
+  // How they went, counted: each suite, a grouped one's too (a group isn't one).
+  const counts: Record<Shown, number> = { passed: 0, failed: 0, cleared: 0 };
+  for (const [name, entry] of suites ?? []) for (const path of "suites" in entry ? Object.keys(entry.suites).map((child) => `${name}/${child}`) : [name]) counts[shownOf(stateOf(path))]++;
+  const find = (
+    <button type="button" className="button" disabled={busy} onClick={onFind}>
+      <RefreshCw size={13} />
+      {any ? "Refresh tests" : "Find tests"}
+    </button>
+  );
   return (
     <div className="tests-view">
       {any && (
-        <ol className="tests">
-          {suites.map(([name, entry]) =>
-            "suites" in entry ? <GroupRow key={name} name={name} group={entry} stateOf={stateOf} /> : <SuiteRow key={name} name={name} suite={entry} state={stateOf(name)} />,
-          )}
-        </ol>
+        <>
+          {/* As a test run reports them: how many passed, failed and haven't run, and a bar of each's share; to run them again, at its right. */}
+          <div className="tests-summary">
+            {SHOWN.filter((state) => counts[state] > 0).map((state) => (
+              <span key={state} className="tests-count" data-state={state}>
+                {counts[state]} {LABELS[state]}
+              </span>
+            ))}
+            <span className="tests-summary-space" />
+            {find}
+          </div>
+          <div className="tests-bar">
+            {SHOWN.filter((state) => counts[state] > 0).map((state) => (
+              <span key={state} data-state={state} style={{ flexGrow: counts[state] }} />
+            ))}
+          </div>
+          <ol className="tests">
+            {suites.map(([name, entry]) =>
+              "suites" in entry ? <GroupRow key={name} name={name} group={entry} stateOf={stateOf} /> : <SuiteRow key={name} name={name} suite={entry} state={stateOf(name)} />,
+            )}
+          </ol>
+        </>
       )}
-      {/* Nothing while they're read. */}
-      {(worktree === null || tests !== undefined) && (
+      {/* None cached, or none found: the button to have them found. Nothing while they're read. */}
+      {!any && (worktree === null || tests !== undefined) && (
         <div className="tests-find">
           {suites?.length === 0 && <span className="empty">No tests found</span>}
-          <button type="button" className="button" disabled={busy} onClick={onFind}>
-            <RefreshCw size={13} />
-            {any ? "Refresh tests" : "Find tests"}
-          </button>
+          {find}
         </div>
       )}
       <Requests messages={messages} requests={requests} onAnswer={onAnswer} />
@@ -64,11 +88,15 @@ export function TestsView({ worktree, fresh, messages, requests, onAnswer, onFin
   );
 }
 
-/** Passed, failed, or (cleared) nothing, its room kept. */
-function StateIcon({ state }: { state: TestState | null }) {
-  if (state?.state === "passed") return <Check size={14} className="test-state" role="img" aria-label="Passed" />;
-  if (state?.state === "failed") return <X size={14} className="test-state" role="img" aria-label="Failed" />;
-  return <span className="test-state" />;
+/** How a suite went, as shown: passed, failed, or (cleared) not run since. */
+type Shown = "passed" | "failed" | "cleared";
+const SHOWN: Shown[] = ["passed", "failed", "cleared"];
+const LABELS: Record<Shown, string> = { passed: "passed", failed: "failed", cleared: "not run" };
+const shownOf = (state: TestState | null): Shown => state?.state ?? "cleared";
+
+/** How it went, as a word at the line's right, as a test run says it. */
+function StateWord({ state }: { state: TestState | null }) {
+  return <span className="test-state">{LABELS[shownOf(state)]}</span>;
 }
 
 /**
@@ -86,11 +114,11 @@ function GroupRow({ name, group, stateOf }: { name: string; group: TestGroup; st
   return (
     <li className="test-suite test-group" data-state={rolled?.state ?? "cleared"}>
       <div className="test-line">
-        <StateIcon state={rolled} />
         <button type="button" className="test-text" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="test-name">{name}</span>
           <span className="test-description">{group.description}</span>
         </button>
+        <StateWord state={rolled} />
       </div>
       {open && (
         <ol className="tests tests-grouped">
@@ -109,11 +137,11 @@ function SuiteRow({ name, suite, state }: { name: string; suite: TestSuite; stat
   return (
     <li className="test-suite" data-state={state?.state ?? "cleared"}>
       <div className="test-line">
-        <StateIcon state={state} />
         <button type="button" className={clsx("test-text", open && "expanded")} aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="test-name">{name}</span>
           <span className="test-description">{suite.description}</span>
         </button>
+        <StateWord state={state} />
       </div>
       {state?.state === "failed" && <div className="test-failure">{state.message}</div>}
       {open && <SuiteFiles files={suite.files} />}

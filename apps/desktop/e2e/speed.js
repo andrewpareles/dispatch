@@ -511,7 +511,7 @@ function installTimer() {
   {
     const tab = (name) => () => clickOn(page.locator(".main-header .main-tab", { hasText: name }));
     // The chat's kept under its tests, hidden.
-    const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 4 && !!document.querySelector(".tests-view .tests-find") && !document.querySelector(".messages:not([hidden]) .messages-inner .message");
+    const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 4 && !!document.querySelector(".tests-view :is(.tests-find, .tests-summary)") && !document.querySelector(".messages:not([hidden]) .messages-inner .message");
     // Heavy A, shown still.
     const [a, b] = await rounds(4, [[tab("Tests"), tests], [tab("Chat"), chatWhole, whole(heavyA)]]);
     within("the Tests tab, in a chat of 500 messages", a, SWITCH);
