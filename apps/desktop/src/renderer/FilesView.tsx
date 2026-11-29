@@ -10,6 +10,7 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import type { FileUIPart } from "ai";
 import type { FileContents } from "../shared/types";
 import { api, errorMessage } from "./api";
+import { ErrorNote } from "./ErrorNote";
 import { fileQuery, refreshWorktree } from "./queries";
 import { attachmentOf, attachmentText, isAttachment } from "./attachmentFiles";
 import { useConfirm } from "./ConfirmDialog";
@@ -110,7 +111,7 @@ export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps)
       <Group orientation="horizontal" className="files-split">
         <Panel id="file-tree" defaultSize="38%" minSize="120px">
           {files.error ? (
-            <p className="error">{errorMessage(files.error)}</p>
+            <ErrorNote onRetry={() => void files.refetch()}>{errorMessage(files.error)}</ErrorNote>
           ) : (
             <Explorer entries={tree} selected={tab.active ? inWorktree(tab.active) : null} onOpen={(path) => onOpen(`${cwd}/${path}`)} />
           )}
@@ -266,9 +267,9 @@ function FileTabs({ tab, name, onShow, onClose }: { tab: FilesTab; name(file: st
 
 /** The file in front: as it is on disk (read again every few seconds), or with the user's edits, which ⌘S in the tab saves. */
 function OpenFile({ file, line, at, error: saveError }: { file: string; line: number | null; at: number; error: string | null }) {
-  const { data, error } = useQuery({ ...fileQuery(file), refetchInterval: 4000, refetchOnWindowFocus: true });
+  const { data, error, refetch } = useQuery({ ...fileQuery(file), refetchInterval: 4000, refetchOnWindowFocus: true });
   const draft = useDrafts().get(file) ?? null;
-  if (error) return <p className="error">{errorMessage(error)}</p>;
+  if (error) return <ErrorNote onRetry={() => void refetch()}>{errorMessage(error)}</ErrorNote>;
   if (!data) return null;
   if (data.kind === "binary") return <p className="empty">Binary file</p>;
   if (data.kind === "too-big") return <p className="empty">Too big to show ({Math.round(data.size / 1024 / 1024)} MB)</p>;
@@ -283,7 +284,7 @@ function OpenFile({ file, line, at, error: saveError }: { file: string; line: nu
           onChange={(text) => setDraft(file, text === data.text ? null : text)}
         />
       </Suspense>
-      {saveError && <p className="error file-save-error">{saveError}</p>}
+      {saveError && <ErrorNote className="file-save-error">{saveError}</ErrorNote>}
     </div>
   );
 }

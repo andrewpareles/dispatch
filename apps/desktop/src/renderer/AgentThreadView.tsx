@@ -3,6 +3,7 @@ import type { FileUIPart, UIMessage } from "ai";
 import { useEffect, useMemo, type ReactNode } from "react";
 import type { AgentThread, Message } from "../shared/types";
 import { errorMessage } from "./api";
+import { ErrorNote } from "./ErrorNote";
 import { chatFile } from "./chatFile";
 import { FileLinks } from "./fileLinks";
 import { agentThreadQuery } from "./queries";
@@ -49,7 +50,7 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggest
             <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
               <MessageList messages={messages} onRun={onRun} />
             </FileLinks>
-            {error && <p className="error">{errorMessage(error)}</p>}
+            {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
           </div>
         </RightClickMenus>
       </div>

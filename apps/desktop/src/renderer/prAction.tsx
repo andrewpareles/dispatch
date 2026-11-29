@@ -2,6 +2,7 @@ import { GitMerge, GitPullRequestArrow, Merge, MessageSquare, type LucideIcon } 
 import { useMemo } from "react";
 import type { Worktree, WorktreeStatus } from "../shared/types";
 import { errorMessage } from "./api";
+import { ErrorNote } from "./ErrorNote";
 import { usePendingComments, useProjectStatus, useSubmitReview } from "./queries";
 
 /**
@@ -74,7 +75,7 @@ export function PrSuggestion({ projectId, task, branches, actions }: { projectId
         <Icon size={13} className={className} />
         <span className="label">{label}</span>
       </button>
-      {action.kind === "review" && submit.error && <p className="error">{errorMessage(submit.error)}</p>}
+      {action.kind === "review" && submit.error && <ErrorNote>{errorMessage(submit.error)}</ErrorNote>}
     </>
   );
 }

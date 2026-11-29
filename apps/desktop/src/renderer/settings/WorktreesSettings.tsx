@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Folder } from "lucide-react";
 import type { WorktreesFolder } from "../../shared/types";
 import { api, errorMessage } from "../api";
+import { ErrorNote } from "../ErrorNote";
 import { folderName } from "../target";
 import "./Settings.css";
 
@@ -36,7 +37,7 @@ export function WorktreesSettings() {
           </button>
         </div>
       )}
-      {error && <p className="error">{errorMessage(error)}</p>}
+      {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
     </>
   );
 }

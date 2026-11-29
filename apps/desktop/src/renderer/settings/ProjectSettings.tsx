@@ -3,6 +3,7 @@ import { Folder, KeyRound, X } from "lucide-react";
 import { useState } from "react";
 import type { Project } from "../../shared/types";
 import { api, errorMessage } from "../api";
+import { ErrorNote } from "../ErrorNote";
 import { Tip } from "../Tip";
 import { folderName } from "../target";
 import "./Settings.css";
@@ -94,7 +95,7 @@ export function ProjectSettings({ project, onRename, onSetFolder }: ProjectSetti
           </ul>
         </div>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
     </>
   );
 }

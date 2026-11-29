@@ -85,7 +85,7 @@
 }
 
 .file-editor-pane > .empty,
-.file-editor-pane > .error,
+.file-editor-pane > .error-note,
 .file-editor-pane > div > .empty {
   margin: 16px;
 }

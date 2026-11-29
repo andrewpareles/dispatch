@@ -1171,7 +1171,7 @@ textarea,
   pointer-events: auto;
 }
 
-.composer-suggestion .error {
+.composer-suggestion .error-note {
   margin: 0;
 }
 
@@ -1351,12 +1351,52 @@ textarea,
   }
 }
 
-.error {
-  margin: 10px 4px 0;
+/* What went wrong, where it did (ErrorNote): an ⚠ and the words, in a faint box of the danger color; Retry at its right. */
+.error-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 7px 8px 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
   color: var(--danger);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* On its words' first line's middle. */
+.error-note-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.error-note > .error {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   cursor: auto;
   user-select: text;
+}
+
+/* As tall as its words' line, the box around them as it is. */
+.error-note > .button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin: -3px 0;
+  padding: 0 10px;
+}
+
+/* In the input box, over what's typed: a line of its own, across it. */
+.composer-error {
+  flex-basis: 100%;
+  margin: 0 0 0 -10px;
 }
 
 /* Under a task's chat or its spec: its branches' agents working, in the background. */
@@ -1367,21 +1407,6 @@ textarea,
   margin: 10px 4px 0;
   color: var(--muted);
   font-size: 12.5px;
-}
-
-/* A reply that failed: why, then Retry under it. */
-.reply-failed {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.reply-failed > .button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 4px;
 }
 
 /* Thread */

@@ -8,6 +8,7 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import "react-diff-view/style/index.css";
 import type { ChangesScope, CommitSummary } from "../shared/types";
 import { api, errorMessage } from "./api";
+import { ErrorNote } from "./ErrorNote";
 import { useFileMenu } from "./fileMenu";
 import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { ago } from "./time";
@@ -73,7 +74,7 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
   const [scope, setScope] = useState<ChangesScope>("all");
   const commit = isCommit(scope);
   const commits = useQuery({ ...commitsQuery(cwd), refetchInterval: 5000, refetchOnWindowFocus: true }).data;
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     ...diffQuery(cwd, scope),
     // A commit's changes stay as they are.
     refetchInterval: commit ? false : 5000,
@@ -133,7 +134,7 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
         <Separator className="split-handle" />
         <Panel id="review-lines" minSize="200px" className="review-lines">
           {error ? (
-            <p className="error">{errorMessage(error)}</p>
+            <ErrorNote onRetry={() => void refetch()}>{errorMessage(error)}</ErrorNote>
           ) : !files ? null : files.length === 0 ? (
             <p className="empty">{scope === "uncommitted" ? "No uncommitted changes" : "No changes"}</p>
           ) : (

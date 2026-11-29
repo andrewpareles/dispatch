@@ -245,7 +245,7 @@
   overflow: visible;
 }
 
-.pr-files > .error {
+.pr-files > .error-note {
   margin: 10px 12px;
 }
 
@@ -383,7 +383,7 @@
 }
 
 .pr-choose-form,
-.pr-choose > .error,
+.pr-choose > .error-note,
 .pr-list {
   width: min(420px, 100%);
 }
@@ -420,7 +420,7 @@
   height: 30px;
 }
 
-.pr-choose > .error {
+.pr-choose > .error-note {
   margin: 0;
 }
 

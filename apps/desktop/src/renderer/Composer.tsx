@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useOpenAttachment } from "./attachmentFiles";
+import { ErrorNote } from "./ErrorNote";
 
 interface ComposerProps {
   placeholder: string;
@@ -26,6 +27,9 @@ interface ComposerProps {
   dropping?: boolean;
   /** Floats over the box, centered: a next step to suggest, such as the task's Create PR. */
   suggestion?: ReactNode;
+  /** Why what was sent (or dropped in) didn't go: in the box, over what's typed, until something's typed. */
+  error?: string | null;
+  onClearError?(): void;
 }
 
 const noFiles: FileUIPart[] = [];
@@ -44,6 +48,8 @@ export function Composer({
   onRemoveFile,
   dropping = false,
   suggestion,
+  error = null,
+  onClearError,
 }: ComposerProps) {
   const [text, setText] = useState(initialText);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -94,6 +100,7 @@ export function Composer({
           input.current?.focus();
         }}
       >
+        {error && <ErrorNote className="composer-error">{error}</ErrorNote>}
         {files.length > 0 && (
           <div className="composer-files">
             {files.map((file, i) => (
@@ -108,7 +115,10 @@ export function Composer({
           placeholder={placeholder}
           autoFocus
           readOnly={busy}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (error) onClearError?.();
+          }}
           onKeyDown={(e) => {
             if (e.key === "Escape" && onStop) {
               e.preventDefault();

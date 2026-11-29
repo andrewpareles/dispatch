@@ -416,6 +416,11 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await add("[pause 99]");
   await page.locator(".thread-composer .error, .error", { hasText: "There's no item 99." }).first().waitFor({ timeout: 5000 }).catch(() => {});
   check(saved().messages.length === before && (await page.locator(".error", { hasText: "There's no item 99." }).count()) > 0, "an action on an item there isn't is refused, and says so");
+  // Said in the input box, over what's typed, until something's typed.
+  const inBox = await page.locator(".thread-composer .composer-box > .error-note", { hasText: "There's no item 99." }).count();
+  await page.locator(".thread-composer textarea").press("End");
+  await page.locator(".thread-composer textarea").type(" ");
+  check(inBox === 1 && (await page.locator(".thread-composer .error-note").count()) === 0, "it's said in the input box, and goes once something's typed", inBox);
   await page.fill(".thread-composer textarea", "");
 
   // ---- what waits on the user that's about no item by its number shows under the items
@@ -438,12 +443,14 @@ const status = (id, state) => ["item_status", { id, status: state }];
 
   // ---- an item the agent finds is a question: answered under it, it's [question] from then on, its number gone
   await add(tools(["answer_question", { item: 8, answer: "With a **magic link**." }]));
-  const questions = page.locator(".spec .spec-item", { has: page.locator(".spec-question-id") });
+  const questions = page.locator(".spec .spec-item", { has: page.locator('.spec-id:text-is("Q")') });
   await questions.first().locator(".spec-answer").waitFor({ timeout: 15000 });
   await until(async () => !(await replying()), 15000);
   await until(() => saved().messages.some((m) => m.role === "user" && m.text.startsWith("[question] /tool answer_question")), 5000);
   const asked = await questions.first().evaluate((el) => ({
-    header: el.querySelector(".spec-question-id")?.textContent,
+    header: el.querySelector(".spec-id")?.textContent,
+    // Its words where an item's are.
+    lined: Math.abs(el.querySelector(".spec-text").getBoundingClientRect().left - document.querySelector(".spec .spec-item .spec-text").getBoundingClientRect().left) < 1,
     icon: !!el.querySelector(".spec-state svg"),
     under: [...el.children].slice(1).map((c) => c.classList[0]),
     answer: el.querySelector(".spec-answer .markdown")?.textContent,
@@ -452,10 +459,14 @@ const status = (id, state) => ["item_status", { id, status: state }];
     aligned: Math.abs(el.querySelector(".spec-answer").getBoundingClientRect().left - el.querySelector(".spec-text").getBoundingClientRect().left) < 1,
   }));
   check(
-    same(asked, { header: "question", icon: false, under: ["spec-answer"], answer: "With a magic link.", bold: "magic link", aligned: true }),
-    "an item that's a question: its header question, in its number's place, and the answer under it, as Markdown, with nothing to reply on",
+    same(asked, { header: "Q", lined: true, icon: false, under: ["spec-answer"], answer: "With a magic link.", bold: "magic link", aligned: true }),
+    "an item that's a question: Q in its number's place, its words where an item's are, and the answer under it, as Markdown, with nothing to reply on",
     asked,
   );
+  await questions.first().locator(".spec-id").hover();
+  const questionTip = await page.locator(".tooltip").innerText({ timeout: 3000 }).catch(() => null);
+  await page.mouse.move(0, 0);
+  check(questionTip === "Question", "its Q's tooltip says Question", questionTip);
   check(
     userTexts().some((t) => t.startsWith("[question] /tool answer_question")) && !userTexts().some((t) => t.startsWith("[8]")) && (await item(8).count()) === 0,
     "its message is [question] … from then on, not [8] …: it's out of the spec's numbers",

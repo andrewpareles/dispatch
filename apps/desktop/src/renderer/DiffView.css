@@ -20,7 +20,7 @@
 }
 
 .review-lines > .empty,
-.review-lines > .error {
+.review-lines > .error-note {
   margin: 16px;
 }
 

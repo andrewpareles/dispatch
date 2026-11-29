@@ -5,6 +5,7 @@ import { RadioGroup, Switch } from "radix-ui";
 import { useEffect, useState } from "react";
 import type { ConnectMethod, ProviderChoice, AiSettings as Settings } from "../../shared/types";
 import { api, errorMessage } from "../api";
+import { ErrorNote } from "../ErrorNote";
 import { Picker } from "../Picker";
 import { aiSettingsKey as settingsKey } from "../queries";
 import "./Settings.css";
@@ -28,7 +29,7 @@ function useAiSettingsChange() {
 export function ProviderSettings({ onUnsavedChange }: { onUnsavedChange(unsaved: boolean): void }) {
   const { settings, change, error } = useAiSettingsChange();
   const [connecting, setConnecting] = useState(false);
-  if (!settings) return error ? <p className="error">{errorMessage(error)}</p> : null;
+  if (!settings) return error ? <ErrorNote>{errorMessage(error)}</ErrorNote> : null;
   // With none yet, straight to the list.
   const listing = connecting || settings.providers.length === 0;
   const done = () => {
@@ -57,7 +58,7 @@ export function ProviderSettings({ onUnsavedChange }: { onUnsavedChange(unsaved:
           Connect a provider
         </button>
       )}
-      {error && !listing && <p className="error">{errorMessage(error)}</p>}
+      {error && !listing && <ErrorNote>{errorMessage(error)}</ErrorNote>}
     </>
   );
 }
@@ -106,7 +107,7 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange }: ConnectProvid
           )}
         </Command.List>
       </Command>
-      {choices.error && <p className="error">{errorMessage(choices.error)}</p>}
+      {choices.error && <ErrorNote>{errorMessage(choices.error)}</ErrorNote>}
       {onCancel && (
         <div className="connect-buttons">
           <button type="button" className="button" onClick={onCancel}>
@@ -209,7 +210,7 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange }: ConnectForm
           Connect
         </button>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
     </form>
   );
 }
@@ -217,7 +218,7 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange }: ConnectForm
 /** Settings › Chat: the default model, and whether to ask before commands and edits. */
 export function ChatSettings() {
   const { settings, change, error } = useAiSettingsChange();
-  if (!settings) return error ? <p className="error">{errorMessage(error)}</p> : null;
+  if (!settings) return error ? <ErrorNote>{errorMessage(error)}</ErrorNote> : null;
   return (
     <>
       {settings.models.length === 0 ? (
@@ -246,7 +247,7 @@ export function ChatSettings() {
           <Switch.Thumb className="switch-thumb" />
         </Switch.Root>
       </label>
-      {error && <p className="error">{errorMessage(error)}</p>}
+      {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
     </>
   );
 }

@@ -95,7 +95,13 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
     <li className="spec-item" data-state={item.state}>
       <div className="spec-line">
         {/* Its number, then its state: one with no number keeps the number's room, so its state and words line up with the others'. */}
-        {item.question ? <span className="spec-id spec-question-id">question</span> : <span className="spec-id">{id}</span>}
+        {item.question ? (
+          <Tip label="Question">
+            <span className="spec-id spec-q">Q</span>
+          </Tip>
+        ) : (
+          <span className="spec-id">{id}</span>
+        )}
         {Icon ? <Icon size={14} className={clsx("spec-state", Icon === LoaderCircle && "spin")} role="img" aria-label={state.label} /> : <span className="spec-state" />}
         <button type="button" className={clsx("spec-text", open && "expanded")} aria-expanded={open} onClick={() => setOpen(!open)}>
           {item.text}

@@ -354,7 +354,28 @@ async function settled(page) {
   check((await page.textContent(".messages .error")) === "The mock request failed.", "failed request: inline error");
   await shot(app, "5-error.png");
   // Retry under it, with the chat: not on the Tests tab, which is the worktree's tests.
-  check(await page.locator(".messages .reply-failed button", { hasText: "Retry" }).isVisible(), "failed request: Retry under it");
+  const note = await page.locator(".messages .reply-failed").evaluate((el) => ({
+    note: el.classList.contains("error-note"),
+    icon: !!el.querySelector(":scope > .error-note-icon"),
+    words: el.querySelector(":scope > .error")?.textContent,
+    retry: el.querySelector(":scope > .button")?.textContent,
+    boxed: getComputedStyle(el).borderTopStyle === "solid",
+  }));
+  check(
+    JSON.stringify(note) === JSON.stringify({ note: true, icon: true, words: "The mock request failed.", retry: "Retry", boxed: true }),
+    "failed request: a note of its own, boxed, an ⚠ and why, Retry at its right",
+    note,
+  );
+  // A long one, with a long word in it (an unreachable API's host): it wraps, inside the chat's column, not past it.
+  await send(page, "fail long");
+  await page.waitForFunction(() => document.querySelector(".messages .error")?.textContent.startsWith("Failed after 3 attempts."), null, { timeout: 10000 });
+  const fits = await page.evaluate(() => {
+    const note = document.querySelector(".messages .error-note").getBoundingClientRect();
+    const column = document.querySelector(".messages:not([hidden]) .messages-inner").getBoundingClientRect();
+    const scroll = document.querySelector(".messages:not([hidden])");
+    return { inside: note.left >= column.left - 0.5 && note.right <= column.right + 0.5, across: scroll.scrollWidth <= scroll.clientWidth, lines: Math.round(note.height / 18) };
+  });
+  check(fits.inside && fits.across && fits.lines > 1, "a long failure, a long word in it, wraps inside the chat's column", fits);
   await page.locator(".main-header .main-tab", { hasText: "Tests" }).click();
   await page.locator(".tests-view").waitFor();
   // The chat's kept under its tests, hidden.

@@ -1,7 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import { useQuery } from "@tanstack/react-query";
 import { getToolName, isToolUIPart, type FileUIPart, type UIMessage } from "ai";
-import { BookOpen, ChevronRight, LoaderCircle, RotateCw, ScrollText } from "lucide-react";
+import { BookOpen, ChevronRight, LoaderCircle, ScrollText } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
@@ -11,6 +11,7 @@ import { api, errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
 import { chatText } from "../shared/spec";
 import { chatFor, messageText, retryReply } from "./chat";
+import { ErrorNote } from "./ErrorNote";
 import { scrollQuietly } from "./scroll";
 import { Composer, FileChip } from "./Composer";
 import { FileLinks } from "./fileLinks";
@@ -121,13 +122,9 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
         </p>
       )}
       {replyError && (
-        <div className="reply-failed">
-          <p className="error">{replyError.message}</p>
-          <button type="button" className="button" onClick={() => retryReply(thread)}>
-            <RotateCw size={13} />
-            Retry
-          </button>
-        </div>
+        <ErrorNote className="reply-failed" onRetry={() => retryReply(thread)}>
+          {replyError.message}
+        </ErrorNote>
       )}
     </>
   );
@@ -199,6 +196,8 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
           onRemoveFile={(file) => setFiles((current) => current.filter((f) => f !== file))}
           dropping={dragging}
           suggestion={suggestion}
+          error={error}
+          onClearError={() => setError(null)}
           onSubmit={async (text) => {
             setBusy(true);
             setError(null);
@@ -224,7 +223,6 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
             </>
           }
         />
-        {error && <p className="error">{error}</p>}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { getChangeKey, type ChangeData, type FileData } from "react-diff-view";
 import type { DiffSide, PendingComment, PullRequestComment, PullRequestDetails, ReviewComment } from "../shared/types";
 import { api, errorMessage } from "./api";
+import { ErrorNote } from "./ErrorNote";
 import { ChangedFile, diffFiles } from "./DiffView";
 import { ago } from "./time";
 import { Markdown } from "./Markdown";
@@ -60,7 +61,7 @@ function ChoosePullRequest({ projectId, onChoose }: { projectId: string | null; 
           Open
         </button>
       </form>
-      {open.error && <p className="error">{errorMessage(open.error)}</p>}
+      {open.error && <ErrorNote>{errorMessage(open.error)}</ErrorNote>}
       {prs && prs.length > 0 && (
         <ul className="pr-list" aria-label="Pull requests">
           {prs.map((pr) => (
@@ -79,14 +80,14 @@ function ChoosePullRequest({ projectId, onChoose }: { projectId: string | null; 
 }
 
 function PullRequestPage({ url, projectId }: { url: string; projectId: string | null }) {
-  const { data: pr, error } = useQuery({
+  const { data: pr, error, refetch } = useQuery({
     queryKey: ["pr", url],
     queryFn: () => api.getPullRequest(url, projectId),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
   const files = useMemo(() => (pr ? diffFiles(pr.diff) : []), [pr?.diff]);
-  if (!pr) return error ? <p className="error pr-error">{errorMessage(error)}</p> : <LoaderCircle size={16} className="spin pr-loading" />;
+  if (!pr) return error ? <ErrorNote className="pr-error" onRetry={() => void refetch()}>{errorMessage(error)}</ErrorNote> : <LoaderCircle size={16} className="spin pr-loading" />;
   const state = pullRequestState(pr);
   return (
     <div className="pr">
@@ -233,8 +234,8 @@ function FilesChanged({ pr, files }: { pr: PullRequestDetails; files: FileData[]
           </button>
         </div>
       )}
-      {submit.error && <p className="error">{errorMessage(submit.error)}</p>}
-      {pr.diffError && <p className="error">{pr.diffError}</p>}
+      {submit.error && <ErrorNote>{errorMessage(submit.error)}</ErrorNote>}
+      {pr.diffError && <ErrorNote>{pr.diffError}</ErrorNote>}
       <div className="changes">
         {files.map((file) => {
           const path = file.type === "delete" ? file.oldPath : file.newPath;
@@ -367,7 +368,7 @@ function CommentEditor({ url, spot, onDone }: { url: string; spot: Spot; onDone(
           }
         }}
       />
-      {add.error && <p className="error">{errorMessage(add.error)}</p>}
+      {add.error && <ErrorNote>{errorMessage(add.error)}</ErrorNote>}
       <div className="pr-comment-editor-buttons">
         <button type="button" className="button" onClick={onDone}>
           Cancel

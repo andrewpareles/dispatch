@@ -596,6 +596,8 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       // A spec's item, more for one or a reply to one: its words, past its number.
       const spoken = said.replace(/^\[(?:response(?: \d+)?|add to \d+|question|\d+)\] ?/, "");
       if (spoken.trim() === "fail") throw new Error("The mock request failed.");
+      // "fail long": as an unreachable API's does, a long error with a host's name in it, a long word.
+      if (spoken.trim() === "fail long") throw new Error(`Failed after 3 attempts. Last error: Cannot connect to API: getaddrinfo ENOTFOUND ${"bedrock-runtime.us-east-1.amazonaws.com/".repeat(6)}`);
       // "/fail once", last: after its tool calls (if any), the request fails, as a dropped connection would; the first time only, so a retry goes on.
       const failOnce = /(?:^|\n)\/fail once\s*$/.test(spoken);
       const asked = failOnce ? spoken.replace(/(?:^|\n)\/fail once\s*$/, "") : spoken;

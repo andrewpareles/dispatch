@@ -90,6 +90,8 @@ export function NewChat({
         <Composer
           placeholder="Describe a task"
           busy={busy}
+          error={error}
+          onClearError={() => setError(null)}
           canSubmit={target !== null}
           initialText={initialText}
           autoSubmit={autoSubmit}
@@ -150,7 +152,6 @@ export function NewChat({
         </Composer>
       </div>
       <div className="new-chat-under">
-        {error && <p className="error">{error}</p>}
         <AgentChats target={target} onContinue={onContinue} />
       </div>
     </div>

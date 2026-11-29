@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Skill, SkillId } from "../../shared/types";
 import { api, errorMessage } from "../api";
+import { ErrorNote } from "../ErrorNote";
 import "./Settings.css";
 
 /**
@@ -17,7 +18,7 @@ export function SkillsSettings() {
 
   return (
     <>
-      {error && <p className="error">{errorMessage(error)}</p>}
+      {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
       {skills.data?.map((skill) => (
         <section key={skill.id} className="skill" data-skill={skill.id}>
           <div className="skill-head">

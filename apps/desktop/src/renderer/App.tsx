@@ -284,7 +284,12 @@ export function App() {
   const keptIds = useRef<string[]>([]);
   if (thread && keptIds.current[0] !== thread.id) keptIds.current = [thread.id, ...keptIds.current.filter((id) => id !== thread.id)].slice(0, KEPT_CHATS);
   const kept = keptIds.current.filter((id) => state?.threads.some((t) => t.id === id));
-  const report = (err: unknown) => console.error(err);
+  // What failed with no place of its own to say so (an action from the sidebar or a menu, say): the app's notice says it, with OK.
+  const report = (err: unknown) => {
+    console.error(err);
+    if (err instanceof Error && err.name === "AbortError") return;
+    void confirm({ title: "That didn't work", description: errorMessage(err) });
+  };
 
   /**
    * Starts a chat at `target` with its first message, and shows it, on `tab`. In spec mode, the
