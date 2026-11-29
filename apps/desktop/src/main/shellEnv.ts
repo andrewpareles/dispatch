@@ -1,7 +1,4 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
-const exec = promisify(execFile);
+import { exec } from "./children";
 
 /** The user's login shell. */
 export const userShell = process.env.SHELL || "/bin/zsh";

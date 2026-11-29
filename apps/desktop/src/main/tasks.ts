@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { signal, spawnChild } from "./children";
 import { shellEnv, userShell } from "./shellEnv";
 
 /** Keeps the start and end of long output, which is where errors and summaries are. */
@@ -20,7 +21,7 @@ interface Process {
  * too. `env` is added to the shell's environment.
  */
 async function startProcess(command: string, cwd: string, env: Record<string, string>): Promise<Process> {
-  const child = spawn(userShell, ["-c", command], { cwd, env: { ...(await shellEnv()), ...env }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawnChild(userShell, ["-c", command], { cwd, env: { ...(await shellEnv()), ...env }, stdio: ["ignore", "pipe", "pipe"] });
   const proc: Process = { child, output: "", exitCode: null, done: Promise.resolve() };
   const append = (data: Buffer) => {
     proc.output = (proc.output + data.toString()).slice(-500_000);
@@ -42,12 +43,7 @@ async function startProcess(command: string, cwd: string, env: Record<string, st
 }
 
 function kill(proc: Process): void {
-  if (proc.exitCode !== null || proc.child.pid === undefined) return;
-  try {
-    process.kill(-proc.child.pid, "SIGTERM");
-  } catch {
-    proc.child.kill("SIGTERM");
-  }
+  if (proc.exitCode === null) signal(proc.child.pid, true);
 }
 
 /** Runs a command to completion (or until it times out or is aborted). */
@@ -72,25 +68,71 @@ export async function run(
   return { exitCode: proc.exitCode, output: clip(proc.output), timedOut };
 }
 
-interface Task extends Process {
+/**
+ * What works on for a chat after the tool that started it returns, as Claude Code has it: a command
+ * (a dev server, a long test run), or a subagent; each a task its agent follows with task_output
+ * and stops with task_stop, alike. They end with their chat (deleted), and with the app.
+ */
+interface Task {
   id: string;
   threadId: string;
-  command: string;
+  kind: "command" | "subagent";
+  /** The command; or what the subagent's doing, in a few words. */
+  title: string;
+  /** What it's printed; a subagent's report (or what it's said so far). */
+  output: string;
+  /** null while it works; a command's exit code; a subagent's 0 once it's done, or 1, failed or stopped. */
+  exitCode: number | null;
+  done: Promise<void>;
+  stop(): void;
 }
 
 const tasks = new Map<string, Task>();
 let taskCount = 0;
 
+/** Told when a subagent starts or stops working: the app's state has them. */
+let changed = () => {};
+export function onTasksChange(listener: () => void): void {
+  changed = listener;
+}
+
 /** Starts a command that keeps running after the tool returns, e.g. a dev server or a long test run. */
 export async function startTask(command: string, cwd: string, threadId: string, env: Record<string, string> = {}): Promise<string> {
   const id = `task-${++taskCount}`;
+  const proc = await startProcess(command, cwd, env);
   // The same object, not a copy: its output and exit code keep updating.
-  tasks.set(id, Object.assign(await startProcess(command, cwd, env), { id, threadId, command }));
+  tasks.set(id, Object.assign(proc, { id, threadId, kind: "command" as const, title: command, stop: () => kill(proc) }));
+  return id;
+}
+
+/**
+ * Starts a subagent that keeps working after the tool returns: `work` gets the signal that stops it
+ * and hears what it says as it goes, and gives its report.
+ */
+export function startSubagentTask(title: string, threadId: string, work: (signal: AbortSignal, said: (text: string) => void) => Promise<string>): string {
+  const id = `task-${++taskCount}`;
+  const controller = new AbortController();
+  const task: Task = { id, threadId, kind: "subagent", title, output: "", exitCode: null, done: Promise.resolve(), stop: () => controller.abort() };
+  task.done = work(controller.signal, (text) => (task.output = text)).then(
+    (report) => {
+      task.output = report;
+      task.exitCode = 0;
+    },
+    (err: unknown) => {
+      task.output = controller.signal.aborted ? `${task.output}\n[Stopped.]`.trim() : `${task.output}\n[Failed: ${err instanceof Error ? err.message : String(err)}]`.trim();
+      task.exitCode = 1;
+    },
+  ).finally(() => changed());
+  tasks.set(id, task);
+  changed();
   return id;
 }
 
 export function taskStatus(task: Task) {
-  return { id: task.id, command: task.command, running: task.exitCode === null, exitCode: task.exitCode, output: clip(task.output) };
+  const running = task.exitCode === null;
+  return task.kind === "command"
+    ? { id: task.id, command: task.title, running, exitCode: task.exitCode, output: clip(task.output) }
+    : { id: task.id, subagent: task.title, running, ...(!running && task.exitCode !== 0 && { failed: true }), report: clip(task.output) };
 }
 
 /** The task's output so far; waits up to `waitMs` for it to finish first. */
@@ -104,10 +146,22 @@ export async function taskOutput(id: string, threadId: string, waitMs: number) {
 export function stopTask(id: string, threadId: string) {
   const task = tasks.get(id);
   if (!task || task.threadId !== threadId) throw new Error(`There's no task ${id} in this chat.`);
-  kill(task);
+  task.stop();
   return taskStatus(task);
 }
 
+/** A chat's tasks, stopped: it's gone. */
+export function stopTasksOf(threadId: string): void {
+  for (const task of tasks.values()) if (task.threadId === threadId && task.exitCode === null) task.stop();
+}
+
 export function stopAllTasks(): void {
-  for (const task of tasks.values()) kill(task);
+  for (const task of tasks.values()) if (task.exitCode === null) task.stop();
+}
+
+/** Subagents working in the background, by chat. */
+export function runningSubagents(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const task of tasks.values()) if (task.kind === "subagent" && task.exitCode === null) counts[task.threadId] = (counts[task.threadId] ?? 0) + 1;
+  return counts;
 }

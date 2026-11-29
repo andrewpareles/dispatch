@@ -1,10 +1,8 @@
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
+import { exec } from "../children";
 
-const exec = promisify(execFile);
 type Env = Record<string, string>;
 
 const readText = (file: string) => readFile(file, "utf8").catch(() => "");

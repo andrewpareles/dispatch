@@ -16,6 +16,7 @@ import type { FileUIPart } from "ai";
 import { chatText, specText } from "../shared/spec";
 import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
+import { startReaper, stopChildren } from "./children";
 import { isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
 import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
@@ -35,13 +36,15 @@ import { branchCommits, isCommit, reviewDiff } from "./review";
 import { defaultBranchOf, projectStatus } from "./status";
 import { Store, type Layout, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
-import { stopAllTasks } from "./tasks";
+import { onTasksChange, runningSubagents, stopAllTasks, stopTasksOf } from "./tasks";
 import { readTests } from "./tests";
 import { closeTerminals, registerTerminalIpc } from "./terminal";
 
 // `--smoke-test` loads the window without showing it, checks that the UI rendered,
 // saves a screenshot and quits (exit code 1 on failure). `--hidden` only keeps the
 // window hidden, for driving the app from automated checks.
+// First, before anything's started: what stops whatever the app starts if it's killed outright.
+startReaper();
 const smokeTest = process.argv.includes("--smoke-test");
 const hidden = smokeTest || process.argv.includes("--hidden");
 
@@ -148,6 +151,7 @@ function loadState(): Promise<AppState> {
       threads: threads.sort((a, b) => a.createdAt - b.createdAt),
       agentTabs: layout.agentTabs,
       replying: replyingThreads(),
+      subagents: runningSubagents(),
       requests: pendingRequests(),
     };
   });
@@ -238,6 +242,7 @@ function handleState(channel: string, arity: number, handler: (event: IpcMainInv
 
 async function registerIpc(): Promise<void> {
   await registerAiIpc(store, stateChanged);
+  onTasksChange(stateChanged);
   registerTerminalIpc();
   await registerBrowserIpc(store.dir);
   await registerEditorIpc(store.dir);
@@ -473,6 +478,8 @@ async function registerIpc(): Promise<void> {
   handleState("thread:delete", 1, async (_event, threadId: string) => {
     const thread = await requireThread(threadId);
     await store.deleteThread(thread.id);
+    // What it had working in the background, gone with it.
+    stopTasksOf(thread.id);
     return loadState();
   });
 
@@ -764,11 +771,15 @@ app.whenReady().then(async () => {
   });
 });
 
-// Background tasks and terminal shells end with the app.
+// Whatever the app's started ends with it (see children.ts): as it quits; as it's told to (Ctrl-C, kill, its terminal's
+// hangup), by quitting; and, killed outright or crashing, by the reaper.
 app.on("before-quit", () => {
   stopAllTasks();
   closeTerminals();
 });
+app.on("will-quit", stopChildren);
+process.on("exit", stopChildren);
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => app.quit());
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

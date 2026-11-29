@@ -1,9 +1,7 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type { ChangesScope, CommitSummary } from "../shared/types";
 import { diffSince, PATCH } from "./status";
+import { exec } from "./children";
 
-const exec = promisify(execFile);
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   const { stdout } = await exec("git", args, { cwd, maxBuffer: 64 * 1024 * 1024 });

@@ -4,6 +4,7 @@ import { BrowserWindow, ipcMain } from "electron";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { spawn, type IPty } from "node-pty";
+import { adopt, release } from "./children";
 import { shellEnv, userShell } from "./shellEnv";
 
 interface Session {
@@ -68,8 +69,11 @@ function session(cwd: string): Promise<Session> {
           broadcast("terminal:data", cwd, data, s.seq);
         }),
       );
+      // A session's leader, its process group stopped with the app, as its terminal going would: by a hangup.
+      adopt(shell.pid, true, "SIGHUP");
       shell.onExit(
         guarded(() => {
+          release(shell.pid);
           sessions.delete(cwd);
           screen.dispose();
           broadcast("terminal:exit", cwd);

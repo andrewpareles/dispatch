@@ -267,13 +267,15 @@ export function App() {
     return placeTabs(state.threads, found, place, shownKey);
   }, [state?.threads, agentThreads, agentThread, place?.projectId, place?.worktreePath, atPlace, shownKey]);
   const replying = useMemo(() => new Set(state?.replying), [state?.replying]);
-  // A task's chat: its branches' agents working, in the background, which it shows under the chat or its spec.
+  // The agents working in the background for the chat shown, which it says under it or its spec: its subagents, and a task's
+  // chat, its branches' agents.
   const agentsRunning = useMemo(
     () =>
-      thread && task && thread.worktreePath === task.worktreePath && branches.length > 0
+      (thread ? (state?.subagents[thread.id] ?? 0) : 0) +
+      (thread && task && thread.worktreePath === task.worktreePath && branches.length > 0
         ? (state?.threads.filter((t) => replying.has(t.id) && branches.some((b) => b.path === t.worktreePath)).length ?? 0)
-        : 0,
-    [thread?.worktreePath, task?.worktreePath, branches, state?.threads, replying],
+        : 0),
+    [thread?.id, thread?.worktreePath, task?.worktreePath, branches, state?.threads, state?.subagents, replying],
   );
   // The shown chat's tool calls waiting for the user, the same array while they're the same: its messages don't draw again for each change elsewhere.
   const threadRequests = useMemo(() => {

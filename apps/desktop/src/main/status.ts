@@ -1,13 +1,11 @@
 import { BrowserWindow } from "electron";
-import { execFile } from "node:child_process";
 import { open, stat } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import type { MergeState, PullRequestSummary, Worktree, WorktreeStatus } from "../shared/types";
 import { listWorktrees, symbolicRef } from "./git";
 import { repoPullRequests } from "./github";
+import { exec } from "./children";
 
-const exec = promisify(execFile);
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   const { stdout } = await exec("git", args, { cwd, maxBuffer: 64 * 1024 * 1024 });

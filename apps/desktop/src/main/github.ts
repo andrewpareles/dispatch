@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { adopt, release } from "./children";
 import { access, constants } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -33,10 +34,12 @@ export async function gh(args: string[], { cwd, input, timeout = 30_000 }: { cwd
   const env = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
   return new Promise((resolve, reject) => {
     const child = execFile(file, args, { cwd, timeout, env, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+      release(child.pid);
       if (!err) return resolve(stdout);
       const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
       reject(new Error(missing ? "The GitHub CLI (gh) isn’t installed." : stderr.trim() || err.message));
     });
+    adopt(child.pid, false);
     child.stdin?.end(input);
   });
 }

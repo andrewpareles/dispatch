@@ -8,6 +8,8 @@ import { historyTools } from "./history";
 import { branchTools } from "./branches";
 import { browserTools, terminalTools } from "./panels";
 import { shellTools } from "./shell";
+import { taskTools } from "./background";
+import { startSubagentTask } from "../tasks";
 import { testsPrompt, testTools } from "./tests";
 import { userTools } from "./user";
 import { webTools } from "./web";
@@ -23,6 +25,7 @@ export function createTools(ctx: ToolContext, store: Store, { subagent = false }
   const worktree = cwd === null ? null : { ...ctx, cwd };
   const tools = {
     ...(worktree && { ...fileTools(worktree, ctx.native), ...shellTools(worktree), ...terminalTools(worktree) }),
+    ...taskTools(ctx),
     ...webTools(ctx),
     ...browserTools(ctx),
     ...historyTools(ctx, store),
@@ -95,28 +98,46 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
   return lines.join("\n");
 }
 
-function agentTool(ctx: ToolContext, store: Store): Tool<{ description: string; prompt: string }, { report: string }> {
+function agentTool(ctx: ToolContext, store: Store): Tool<{ description: string; prompt: string; run_in_background?: boolean }, { report: string } | { task: string; note: string }> {
   return tool({
     description:
-      "Start a subagent for a self-contained piece of work: research across many files, a separate change, a review. It has your tools (but can't start subagents), works where you do, and returns only its final report. It can't see this chat, so give it a complete prompt.",
+      "Start a subagent for a self-contained piece of work: research across many files, a separate change, a review. It has your tools (but can't start subagents), works where you do, and returns only its final report. It can't see this chat, so give it a complete prompt. With run_in_background, it works on while you go on: task_output gives its report once it's done, and task_stop stops it.",
     inputSchema: z.object({
       description: z.string().describe("A few words, shown to the user"),
       prompt: z.string().describe("Everything the subagent needs to know"),
+      run_in_background: z.boolean().optional(),
     }),
-    execute: async ({ prompt }, { abortSignal }) => {
-      const { streamText, stepCountIs } = await import("ai");
-      const result = streamText({
-        model: ctx.model,
-        system: systemPrompt(ctx, true),
-        prompt,
-        tools: createTools(ctx, store, { subagent: true }),
-        stopWhen: stepCountIs(30),
-        onStepFinish: ({ toolCalls }) => {
-          if (ctx.cwd && toolCalls.length > 0) worktreeChanged(ctx.cwd);
-        },
-        abortSignal: abortSignal ?? ctx.signal,
-      });
-      return { report: await result.text };
+    execute: async ({ description, prompt, run_in_background }, { abortSignal }) => {
+      if (run_in_background) {
+        const task = startSubagentTask(description, ctx.threadId, (signal, said) => subagent(ctx, store, prompt, signal, said));
+        return { task, note: "Working in the background. task_output gives its report once it's done; task_stop stops it." };
+      }
+      return { report: await subagent(ctx, store, prompt, abortSignal ?? ctx.signal) };
     },
   });
+}
+
+/**
+ * A subagent's work, to its report. `signal` stops it, not the reply that started it, which one in
+ * the background outlives: its tools' commands too. `said` hears what it says as it goes.
+ */
+async function subagent(ctx: ToolContext, store: Store, prompt: string, signal: AbortSignal, said?: (text: string) => void): Promise<string> {
+  const { streamText, stepCountIs } = await import("ai");
+  const own: ToolContext = { ...ctx, signal };
+  const result = streamText({
+    model: ctx.model,
+    system: systemPrompt(own, true),
+    prompt,
+    tools: createTools(own, store, { subagent: true }),
+    stopWhen: stepCountIs(30),
+    onStepFinish: ({ toolCalls }) => {
+      if (ctx.cwd && toolCalls.length > 0) worktreeChanged(ctx.cwd);
+    },
+    abortSignal: signal,
+  });
+  if (said) {
+    let text = "";
+    for await (const delta of result.textStream) said((text += delta));
+  }
+  return await result.text;
 }

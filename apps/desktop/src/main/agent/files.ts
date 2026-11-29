@@ -1,15 +1,13 @@
 import type { Tool } from "ai";
-import { execFile } from "node:child_process";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { glob } from "tinyglobby";
 import { z } from "zod";
 import { clip } from "../tasks";
 import { approve, inside, tool, type NativeTools, type WorktreeContext } from "./context";
 import { isRepository } from "../git";
+import { exec } from "../children";
 
-const exec = promisify(execFile);
 
 /** Files the model reads as they are, not as text: images and PDFs, up to these sizes (what the providers take). */
 const AS_FILE: Record<string, { mediaType: string; max: number }> = {

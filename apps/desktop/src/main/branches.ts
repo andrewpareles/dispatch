@@ -1,7 +1,5 @@
 import type { BrowserWindow } from "electron";
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
 import type { Thread } from "../shared/types";
 import { createWorktree, listWorktrees } from "./git";
 import { serialized } from "./layout";
@@ -9,8 +7,8 @@ import { branchName, userMessage } from "./messages";
 import { pendingRequests } from "./requests";
 import type { Store } from "./store";
 import { clip } from "./tasks";
+import { exec } from "./children";
 
-const exec = promisify(execFile);
 
 /** A task's branch, as the task's agent sees it. */
 export interface BranchInfo {

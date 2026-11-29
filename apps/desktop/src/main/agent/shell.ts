@@ -2,7 +2,7 @@ import path from "node:path";
 import { z } from "zod";
 import { redact } from "../envVars";
 import { userShell } from "../shellEnv";
-import { run, startTask, stopTask, taskOutput } from "../tasks";
+import { run, startTask } from "../tasks";
 import { approve, tool, type WorktreeContext } from "./context";
 
 /** Shell commands, run to completion or in the background, with the project's environment variables. */
@@ -26,18 +26,6 @@ export function shellTools(ctx: WorktreeContext) {
         }
         return redact(await run(command, ctx.cwd, timeout_seconds * 1000, ctx.signal, vars), vars);
       },
-    }),
-
-    task_output: tool({
-      description: "A background task's output so far and whether it's still running. wait_seconds first waits that long for it to finish.",
-      inputSchema: z.object({ id: z.string().describe("e.g. task-1"), wait_seconds: z.number().int().min(0).max(600).optional() }),
-      execute: async ({ id, wait_seconds = 0 }) => redact(await taskOutput(id, ctx.threadId, wait_seconds * 1000), await env()),
-    }),
-
-    task_stop: tool({
-      description: "Stop a background task, and everything it started.",
-      inputSchema: z.object({ id: z.string() }),
-      execute: async ({ id }) => redact(stopTask(id, ctx.threadId), await env()),
     }),
   };
 }

@@ -1,12 +1,10 @@
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { glob } from "tinyglobby";
 import { parse } from "yaml";
 import type { CiConfig } from "../shared/types";
+import { exec } from "./children";
 
-const exec = promisify(execFile);
 
 /** Where the repository is hosted: e.g. github.com and "owner/repo" (GitLab's can have groups in it). */
 interface Remote {

@@ -1,11 +1,10 @@
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { getSystemErrorMessage, promisify } from "node:util";
+import { getSystemErrorMessage } from "node:util";
 import type { Worktree, WorktreesFolder } from "../shared/types";
+import { exec } from "./children";
 
-const exec = promisify(execFile);
 
 // Running from the monorepo (dist/main -> packages/cow-worktree). A packaged app will
 // need to ship this script and point here instead.

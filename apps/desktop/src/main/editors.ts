@@ -1,13 +1,11 @@
 import { ipcMain, nativeImage, shell } from "electron";
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import type { DefaultEditor, Editor } from "../shared/types";
 import { readJson, writeJson } from "./store";
+import { exec } from "./children";
 
-const exec = promisify(execFile);
 
 /** The editors a file can open in, by their apps' names on macOS. */
 const EDITORS = [

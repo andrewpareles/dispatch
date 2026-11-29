@@ -1,12 +1,10 @@
-import { execFile } from "node:child_process";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import { glob } from "tinyglobby";
 import type { FileContents, FoundFile } from "../shared/types";
+import { exec } from "./children";
 
-const exec = promisify(execFile);
 /** The most files a worktree's explorer lists. */
 const MAX_LISTED = 50_000;
 
