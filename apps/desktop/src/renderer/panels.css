@@ -13,11 +13,12 @@
   -webkit-app-region: drag;
 }
 
-/* At the right of the chat's header: Legacy, Spec, and after a line, Tests, each as wide as the widest. */
+/* At the right of the chat's header: Legacy or Spec, each as wide as the wider. */
 .mode-toggle {
   display: inline-grid;
   flex: none;
-  grid-template-columns: 1fr 1fr 1px 1fr;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   gap: 2px;
   margin-left: auto;
   padding: 2px;
@@ -41,15 +42,65 @@
   color: var(--text);
 }
 
-.mode-toggle-line {
-  margin: 5px 0;
-  background: var(--border);
-}
-
 .mode-toggle-item[data-state="on"] {
   background: var(--bg);
   color: var(--text);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+}
+
+/*
+ * At the chat's header's left: its tabs, Chat and Tests, which are always there (no ×), looking
+ * like the column's: as far in as its tabs are, the shown one underlined 2px past its words.
+ */
+.main-tabs {
+  display: flex;
+  align-self: stretch;
+  /* Its words' width rounded up to a whole pixel, so what's after it is on whole pixels too. */
+  width: calc-size(fit-content, round(up, size, 1px));
+  margin-left: -4px;
+  -webkit-app-region: no-drag;
+}
+
+.main-tab-list {
+  display: flex;
+}
+
+.main-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.main-tab:hover,
+.main-tab[data-state="active"] {
+  color: var(--text);
+}
+
+.main-tab[data-state="active"]::after {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: "";
+}
+
+/* A pixel up, as the column's tabs' words are. */
+.main-tab > .label {
+  position: relative;
+  top: -1px;
+}
+
+/* What's after the chat's tabs (its past chats) at the left; the switch and the buttons at the right. */
+.main-header-space {
+  flex: 1;
 }
 
 /* The column beside the chat's tabs. */

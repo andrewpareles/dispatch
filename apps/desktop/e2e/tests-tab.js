@@ -1,10 +1,11 @@
-// Tests mode, driven through the mock model (--mock-ai) in the built app, hidden: the header's switch,
-// Legacy | Spec, then after a line, Tests; the chat's worktree's test suites, as its .void/tests.json
-// caches them, a line each with how it went (.void/test-state.json, which git leaves out, as it does
-// tests.json), cleared at first; the agent's
-// test_suites recording them and test_status marking each passed, failed with what failed, or
-// cleared, and what each refuses; what the agent's told; a suite's files, once its line's clicked;
-// and nothing else of the agent's replies. Usage: node e2e/tests-mode.js [shots-prefix]
+// The Tests tab, driven through the mock model (--mock-ai) in the built app, hidden: over the chat,
+// its tabs, Chat and Tests, always there (no ×), each chat's own, and Legacy | Spec on Chat's only;
+// on Tests, the chat's worktree's test suites, as its .void/tests.json caches them, a line each with
+// how it went (.void/test-state.json, which git leaves out, as it does tests.json), cleared at first;
+// the agent's test_suites recording them and test_status marking each passed, failed with what
+// failed, or cleared, and what each refuses; what the agent's told; a suite's files, once its line's
+// clicked; the input sending as it does in a chat, in spec mode too; and nothing else of the
+// agent's replies. Usage: node e2e/tests-tab.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
@@ -16,7 +17,7 @@ const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
 const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
-const WORK = path.join(TMP, "tests-mode");
+const WORK = path.join(TMP, "tests-tab");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "demo-repo");
@@ -60,6 +61,12 @@ const at = Date.now() - 60_000;
 fs.writeFileSync(
   path.join(DATA, "threads", `${CHAT}.json`),
   JSON.stringify({ id: CHAT, projectId: "p-demo", worktreePath: REPO, worktreeLabel: "work", title: "Tests", createdAt: at, updatedAt: at, readAt: at, messages: [] }),
+);
+// Another chat in the worktree, a row under it.
+const OTHER = randomUUID();
+fs.writeFileSync(
+  path.join(DATA, "threads", `${OTHER}.json`),
+  JSON.stringify({ id: OTHER, projectId: "p-demo", worktreePath: REPO, worktreeLabel: "work", title: "Other", createdAt: at + 1, updatedAt: at + 1, readAt: at + 1, messages: [] }),
 );
 const saved = () => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${CHAT}.json`), "utf8"));
 const settingsFile = () => JSON.parse(fs.readFileSync(path.join(DATA, "chat-settings.json"), "utf8"));
@@ -114,22 +121,40 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const suite = (name) => page.locator(".tests .test-suite", { has: page.locator(`.test-name:text-is("${name}")`) });
   const settle = (want) => until(async () => same(await shown(), want) && want, 5000);
 
-  // ---- the switch: Legacy | Spec, then after a line, Tests, each as wide as the widest
+  // ---- over the chat, its tabs at the left, Chat and Tests, with no ×, as far in as the column's are; Legacy | Spec at the right
   const toggle = page.locator(".main-header .mode-toggle");
-  const parts = await toggle.evaluate((el) => [...el.children].map((c) => ({ text: c.textContent, line: c.classList.contains("mode-toggle-line"), width: Math.round(c.getBoundingClientRect().width) })));
+  const tab = (name) => page.locator(".main-header .main-tab", { hasText: name });
+  const header = () =>
+    page.evaluate(() => {
+      const tabs = [...document.querySelectorAll(".main-header .main-tab")];
+      const left = (el) => el.getBoundingClientRect().left;
+      return {
+        tabs: tabs.map((t) => `${t.textContent}${t.dataset.state === "active" ? "*" : ""}`),
+        closes: document.querySelectorAll(".main-header .main-tabs button[aria-label^='Close']").length,
+        switch: [...document.querySelectorAll(".main-header .mode-toggle-item")].map((b) => b.textContent),
+        // Their words as far in from the chat's left as the column's first tab's are from its left.
+        inset: Math.round((left(tabs[0].querySelector(".label")) - left(document.querySelector(".main-pane"))) * 2) / 2,
+        sideInset: Math.round((left(document.querySelector(".side-tabs .side-tab .label")) - left(document.querySelector(".side-tabs"))) * 2) / 2,
+        firstAtLeft: document.querySelector(".main-header").firstElementChild?.classList.contains("main-tabs"),
+      };
+    });
+  const atFirst = await header();
   check(
-    same(parts.map((p) => (p.line ? "|" : p.text)), ["Legacy", "Spec", "|", "Tests"]) && new Set(parts.filter((p) => !p.line).map((p) => p.width)).size === 1 && parts[2].width === 1,
-    "the chat's header's switch: Legacy | Spec, then after a line, Tests, each as wide as the widest",
-    parts,
+    same(atFirst.tabs, ["Chat*", "Tests"]) && atFirst.closes === 0 && same(atFirst.switch, ["Legacy", "Spec"]) && atFirst.inset === atFirst.sideInset && atFirst.firstAtLeft,
+    "over the chat, at its header's left: its tabs, Chat (shown) and Tests, with no × to close them, their words as far in as the column's tabs'; Legacy | Spec at the right",
+    atFirst,
   );
-  await toggle.getByText("Tests", { exact: true }).click();
-  await until(() => settingsFile().mode === "tests", 3000);
+  await tab("Tests").click();
   await page.locator(".tests-view > .empty").waitFor({ timeout: 5000 }).catch(() => {});
-  const empty = { placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"), hint: await page.locator(".tests-view > .empty").innerText().catch(() => null) };
+  const empty = {
+    header: await header(),
+    placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"),
+    hint: await page.locator(".tests-view > .empty").innerText().catch(() => null),
+  };
   check(
-    settingsFile().mode === "tests" && empty.placeholder === "Ask about the tests" && empty.hint === "No tests yet: ask the agent to find them.",
-    "Tests switches it, and is remembered; with nothing cached in .void yet, the chat says to ask the agent to find them",
-    { settings: settingsFile(), ...empty },
+    same(empty.header.tabs, ["Chat", "Tests*"]) && same(empty.header.switch, []) && settingsFile().mode === undefined && empty.placeholder === "Ask about the tests" && empty.hint === "No tests yet: ask the agent to find them.",
+    "Tests shows the worktree's tests, with no Legacy | Spec over them; with nothing cached in .void yet, it says to ask the agent to find them",
+    { ...empty, settings: settingsFile() },
   );
   await shot("empty");
 
@@ -137,8 +162,8 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await send("/system");
   let system = saved().messages.at(-1).text;
   check(
-    ["The user is looking at this worktree's tests", "- test_suites(suites)", "- test_status(suite, passed | failed | cleared, message)", "Nothing's cached yet: find the project's tests, and record them with test_suites"].every((line) => system.includes(line)) && !system.includes("item_status"),
-    "the agent's told the user sees the suites and what it marks them with, its two tools, and that it's to find the tests first",
+    ["The user sees this worktree's test suites in a Tests tab beside the chat", "- test_suites(suites)", "- test_status(suite, passed | failed | cleared, message)", "Nothing's cached yet: when you run tests, find them, and record them with test_suites first."].every((line) => system.includes(line)) && !system.includes("item_status"),
+    "the agent's told the user sees the suites in the Tests tab, its two tools to keep it up to date with, and to find the tests first when it runs them",
     system.slice(-900),
   );
 
@@ -233,12 +258,38 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     { files, plain, overFailure, overLine },
   );
 
-  // ---- nothing else of the agent's replies shows; Legacy shows the chat as it went
+  // ---- each chat has its own tab: another chat shows Chat; back on this one, Tests
+  await page.locator('.tree .row[data-title="Other"] .row-main').click();
+  await page.locator(".main-header .main-tab", { hasText: "Chat" }).waitFor();
+  const other = (await header()).tabs;
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
+  await until(async () => same((await header()).tabs, ["Chat", "Tests*"]), 3000);
+  check(same(other, ["Chat*", "Tests"]) && same((await header()).tabs, ["Chat", "Tests*"]) && (await page.locator(".tests .test-suite").count()) === 3, "each chat keeps the tab it shows: another shows Chat, and this one still Tests", { other, back: (await header()).tabs });
+
+  // ---- in spec mode, the input on Tests sends what's typed as it is, not as an item of the spec
+  await tab("Chat").click();
+  await toggle.getByText("Spec", { exact: true }).click();
+  await until(() => settingsFile().mode === "spec", 3000);
+  await tab("Tests").click();
+  await send(tools(mark("readme", "passed")));
+  const typed = saved().messages.filter((m) => m.role === "user").at(-1).text;
+  await settle(["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]);
+  check(typed.startsWith("/tool test_status") && same(read(STATES).readme, { state: "passed" }), "in spec mode, Tests' input sends what's typed as it is, to the agent, not as an item", typed.slice(0, 40));
+  await tab("Chat").click();
+  await toggle.getByText("Legacy", { exact: true }).click();
+  await until(() => settingsFile().mode === "legacy", 3000);
+  await tab("Tests").click();
+
+  // ---- nothing else of the agent's replies shows; Chat, on Legacy, shows the chat as it went
   const viewText = await page.locator(".messages").innerText();
   check(!viewText.includes("(mock) got:") && !viewText.includes("Tool result") && !viewText.includes("You are a coding agent"), "tests mode shows the suites, and nothing else of the agent's replies", viewText.slice(0, 300));
-  await toggle.getByText("Legacy", { exact: true }).click();
+  await tab("Chat").click();
   await page.locator(".messages .message", { hasText: "/system" }).first().waitFor({ timeout: 5000 }).catch(() => {});
-  check((await page.locator(".tests-view").count()) === 0 && (await page.locator(".messages .message").count()) > 0, "Legacy shows the chat as the conversation it is", await page.locator(".messages .message").count());
+  check(
+    (await page.locator(".tests-view").count()) === 0 && (await page.locator(".messages .message").count()) > 0 && same((await header()).switch, ["Legacy", "Spec"]),
+    "Chat shows the chat as the conversation it is, Legacy | Spec over it again",
+    await page.locator(".messages .message").count(),
+  );
 
   check(logs.length === 0, "no errors or warnings in the page", logs);
   await app.close();

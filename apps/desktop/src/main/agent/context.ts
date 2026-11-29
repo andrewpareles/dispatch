@@ -38,7 +38,7 @@ export interface ToolContext {
   onItem(item: number, status: "working" | "done"): void;
   /** The numbers of the spec's items, as the chat has them now. */
   items(): Promise<number[]>;
-  /** In tests mode, the worktree's test suites and how each went, as the reply began: the user sees them, not the reply. Else null. */
+  /** The worktree's test suites and how each went, as the reply began, which the user sees in the chat's Tests tab; null with no worktree. */
   tests: Tests | null;
 }
 

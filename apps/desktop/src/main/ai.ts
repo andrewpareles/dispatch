@@ -187,7 +187,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       model: (models.find((m) => m.id === model) ?? models[0])?.id ?? null,
       autoApprove,
       efforts: picked,
-      mode: mode === "spec" || mode === "tests" ? mode : "legacy",
+      mode: mode === "spec" ? "spec" : "legacy",
     };
   }
 
@@ -225,7 +225,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   });
 
   ipcMain.handle("ai:set-mode", async (_event, mode: unknown) => {
-    if (mode !== "legacy" && mode !== "spec" && mode !== "tests") throw new Error("Unknown mode.");
+    if (mode !== "legacy" && mode !== "spec") throw new Error("Unknown mode.");
     await save({ mode });
     return settings();
   });
@@ -295,8 +295,8 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
           }
         },
         items: async () => itemIds((await chatStore?.thread(id))?.messages ?? []),
-        // In tests mode, they see the worktree's test suites, which the reply records and marks.
-        tests: mode === "tests" && thread.worktreePath ? await readTests(thread.worktreePath) : null,
+        // Its Tests tab shows the worktree's test suites, which the reply records and marks.
+        tests: thread.worktreePath ? await readTests(thread.worktreePath) : null,
         // Read for each reply, so a change to them applies from the next one.
         instructions: thread.worktreePath ? instructionsPrompt(await instructionsIn(thread.worktreePath)) : null,
         branches: await taskOf(thread, option.id, window),

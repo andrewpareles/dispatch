@@ -6,14 +6,14 @@ import { worktreeChanged } from "../status";
 import { readTests, writeState, writeSuites } from "../tests";
 import { tool } from "./context";
 
-/** In tests mode, what the agent's told: the user sees the worktree's test suites and how each went, which it records and marks, and the suites as they are. */
+/** What the agent's told of the worktree's tests: the user sees them in the chat's Tests tab, which it keeps up to date as it runs them; and the suites as they are. */
 export function testsPrompt({ suites, states }: Tests): string[] {
   const lines = [
-    "The user is looking at this worktree's tests: its test suites, as .void/tests.json caches which there are, each with how it went when you last ran it (.void/test-state.json). They don't see your replies' text or your other tool calls, only the suites and what you mark them with:",
+    "The user sees this worktree's test suites in a Tests tab beside the chat: which there are, as .void/tests.json caches them, each with how it went when you last ran it (.void/test-state.json). When you run tests, keep it up to date:",
     "- test_suites(suites): which suites there are, each with a name, a very small description and its test files; it replaces what's cached",
     "- test_status(suite, passed | failed | cleared, message): as you run each suite, how it went: passed, or failed with a message saying briefly what failed; cleared when it hasn't run, or its result no longer holds",
   ];
-  if (!suites) return [...lines, "Nothing's cached yet: find the project's tests, and record them with test_suites before anything else."];
+  if (!suites) return [...lines, "Nothing's cached yet: when you run tests, find them, and record them with test_suites first."];
   const state = (name: string) => {
     const s = states[name];
     return !s ? "cleared" : s.state === "passed" ? "passed" : `failed: ${s.message}`;
@@ -21,7 +21,7 @@ export function testsPrompt({ suites, states }: Tests): string[] {
   return [...lines, "The suites cached now:", ...Object.entries(suites).map(([name, suite]) => `- ${name}: ${suite.description} (${suite.files.join(", ")}), ${state(name)}`)];
 }
 
-/** In tests mode: recording which test suites the worktree has, and marking each as the agent runs it. */
+/** Recording which test suites the worktree has, and marking each as the agent runs it, for the chat's Tests tab. */
 export function testTools(cwd: string) {
   return {
     test_suites: tool({

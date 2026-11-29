@@ -8,7 +8,7 @@ import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panel
 import type { AgentThread, AppCommand, AppState, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, Worktree, WorktreeStatus } from "../shared/types";
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
-import { agentKey, NEW_TAB, PastChats, placeTabs, type Tab } from "./ChatTabs";
+import { agentKey, MainTabs, NEW_TAB, PastChats, placeTabs, type MainTab, type Tab } from "./ChatTabs";
 import { useConfirm } from "./ConfirmDialog";
 import { attachmentKey, OpenAttachment } from "./attachmentFiles";
 import { textDataUrl } from "./attachments";
@@ -97,6 +97,8 @@ export function App() {
   const [panesByTab, setPanesByTab] = useState<Record<string, Panes>>({});
   /** Each place's new chats' tabs (by placeKey), in the order they were opened, until closed or sent. */
   const [newTabsByPlace, setNewTabsByPlace] = useState<Record<string, string[]>>({});
+  /** The tab each chat shows, Chat or Tests, by its ID: Chat until the user picks Tests. */
+  const [mainTabs, setMainTabs] = useState<ReadonlyMap<string, MainTab>>(() => new Map());
   /** Whether the column beside the chat shows, for every chat; it's open unless the user hid it, and stays as they left it. */
   const [sideOpen, setSideOpen] = useState(() => {
     try {
@@ -121,6 +123,7 @@ export function App() {
     target: state?.projects[0] ? projectTarget(state.projects[0].id) : noProject,
   };
   const thread = view.kind === "thread" ? state?.threads.find((t) => t.id === view.threadId) : undefined;
+  const mainTab = (thread && mainTabs.get(thread.id)) ?? "chat";
   const send = view.kind === "new" ? view.send : undefined;
   const files = view.kind === "new" ? view.files : undefined;
   /** Adds a new chat's tab to the place's, unless it's there. */
@@ -820,9 +823,12 @@ export function App() {
                   <Group orientation="vertical" className="chat-split">
                     <Panel id="conversation" minSize="160px" className="conversation">
                       <header className="main-header">
+                        {thread && <MainTabs tab={mainTab} onChange={(tab) => setMainTabs((tabs) => new Map(tabs).set(thread.id, tab))} />}
                         {/* The place's chats are rows in the sidebar; its closed ones are here. */}
                         {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}
-                        <ModeToggle />
+                        <span className="main-header-space" />
+                        {/* How the chat shows: not over its tests. */}
+                        {mainTab === "chat" && <ModeToggle />}
                         {!sideShown && toggles}
                       </header>
                       {thread ? (
@@ -830,6 +836,7 @@ export function App() {
                           <ThreadView
                             key={thread.id}
                             thread={thread}
+                            tab={mainTab}
                             requests={state.requests.filter((r) => r.threadId === thread.id)}
                             onAnswer={actions.answer}
                             // A command in a reply runs in the chat's terminal, if it has a folder.

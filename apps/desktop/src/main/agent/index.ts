@@ -76,13 +76,14 @@ export function systemPrompt(ctx: ToolContext, subagent = false): string {
         "Work on the items in order, unless they say otherwise.",
       );
     } else {
-      if (ctx.tests) lines.push(...testsPrompt(ctx.tests));
       lines.push("When a choice is the user's to make, ask with ask_user; when you can't go on without them, end with wait_for_user.");
     }
     lines.push("For work with several steps, keep a checklist with todo_write.");
   }
   lines.push("Be concise.");
   if (ctx.instructions) lines.push("", ctx.instructions);
+  // Last, as it changes the most: the worktree's tests as they are.
+  if (!subagent && ctx.tests) lines.push("", ...testsPrompt(ctx.tests));
   return lines.join("\n");
 }
 

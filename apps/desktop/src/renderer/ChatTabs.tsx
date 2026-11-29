@@ -1,5 +1,5 @@
 import { History } from "lucide-react";
-import { DropdownMenu } from "radix-ui";
+import { DropdownMenu, Tabs } from "radix-ui";
 import type { AgentThread, Thread } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
 import { Tip } from "./Tip";
@@ -40,6 +40,25 @@ export function placeTabs(
     tabs: all.filter(isTab).sort((a, b) => a.thread.createdAt - b.thread.createdAt),
     closed: all.filter((tab) => !isTab(tab)).sort((a, b) => b.thread.updatedAt - a.thread.updatedAt),
   };
+}
+
+/** What shows over a chat's input: the chat, or its worktree's tests. */
+export type MainTab = "chat" | "tests";
+
+/** At the left of the chat's header: its tabs, Chat and Tests, which are always there. */
+export function MainTabs({ tab, onChange }: { tab: MainTab; onChange(tab: MainTab): void }) {
+  return (
+    <Tabs.Root className="main-tabs" value={tab} activationMode="manual" onValueChange={(value) => onChange(value as MainTab)}>
+      <Tabs.List className="main-tab-list" aria-label="Chat or its tests">
+        <Tabs.Trigger value="chat" className="main-tab">
+          <span className="label">Chat</span>
+        </Tabs.Trigger>
+        <Tabs.Trigger value="tests" className="main-tab">
+          <span className="label">Tests</span>
+        </Tabs.Trigger>
+      </Tabs.List>
+    </Tabs.Root>
+  );
 }
 
 /** The place's closed chats, newest first; choosing one opens it again. */

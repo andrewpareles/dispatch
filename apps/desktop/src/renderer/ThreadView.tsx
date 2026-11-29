@@ -6,6 +6,7 @@ import { Collapsible } from "radix-ui";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
+import type { MainTab } from "./ChatTabs";
 import { errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
 import { chatFor, messageText } from "./chat";
@@ -21,6 +22,8 @@ import { RequestCard, TODO_TOOLS, TodoList, toldText, ToolGroup, type Part } fro
 
 interface ThreadViewProps {
   thread: Thread;
+  /** What shows over the input: the chat, or its worktree's tests. */
+  tab: MainTab;
   /** Tool calls in this chat waiting for the user. */
   requests: UserRequest[];
   /** Saves the user's message and its files; the reply is asked for after. */
@@ -39,12 +42,12 @@ interface ThreadViewProps {
   suggestion?: ReactNode;
 }
 
-export function ThreadView({ thread, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion }: ThreadViewProps) {
-  // Rather than the conversation: in spec mode, what the user asked for, with how far the agent's got with each; in
-  // tests mode, the worktree's test suites, with how each went when the agent last ran it.
+export function ThreadView({ thread, tab, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion }: ThreadViewProps) {
+  // Rather than the conversation: on the Tests tab, the worktree's test suites, with how each went when the agent last ran
+  // them; in spec mode, what the user asked for, with how far the agent's got with each.
   const mode = useAiSettings()?.mode;
-  const spec = mode === "spec";
-  const tests = mode === "tests";
+  const tests = tab === "tests";
+  const spec = !tests && mode === "spec";
   const { messages, status, error: replyError, sendMessage, stop } = useChat({ chat: chatFor(thread), throttle: 50 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,12 +81,12 @@ export function ThreadView({ thread, requests, onSend, onSendSpec, onAnswer, onR
       <div className="messages" ref={scrollRef}>
         <div className="messages-inner" ref={contentRef}>
           {thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} />}
-          {spec ? (
+          {tests ? (
+            <TestsView worktree={thread.worktreePath} messages={messages} requests={requests} onAnswer={onAnswer} />
+          ) : spec ? (
             <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
               <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
             </FileLinks>
-          ) : tests ? (
-            <TestsView worktree={thread.worktreePath} messages={messages} requests={requests} onAnswer={onAnswer} />
           ) : (
             <>
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>

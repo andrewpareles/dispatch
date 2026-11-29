@@ -170,10 +170,9 @@ export interface Message {
 /**
  * How chats show: legacy, as a conversation; spec, as the user's numbered items (each message
  * "[3] …", and "[pause 3]", "[resume 3]", "[revoke 3]", "[add to 3] …", "[response 3] …" on one),
- * each with what the agent showed them about it. The same chat, either way. Tests: the chat's
- * worktree's test suites, each with how it went when the agent last ran it.
+ * each with what the agent showed them about it. The same chat, either way.
  */
-export type ChatMode = "legacy" | "spec" | "tests";
+export type ChatMode = "legacy" | "spec";
 
 /** A test suite, as a worktree's .void/tests.json caches which tests it has: a very small description, and its test files. */
 export interface TestSuite {
