@@ -1,11 +1,13 @@
 /*
  * The Void logo's cube: it rests, then turns a third of the way round, which lands it on itself.
  * Its faces are shaded like the logo's, the top the most solid and the left the least, and each one
- * fades to the shade of the place it's turning to, so a turn ends looking just as it began.
+ * fades to the shade of the place it's turning to. A loop is three turns, all the way round, so each
+ * face ends one where and as it began: Chromium can draw the turn's restart a frame off the shades',
+ * and with a loop of one turn that frame flashed the shades a third of the way round.
  */
 .void-spinner g,
 .void-spinner path {
-  animation-duration: 1.2s;
+  animation-duration: 3.6s;
   animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
   animation-iteration-count: infinite;
 }
@@ -14,53 +16,51 @@
   animation-name: void-spinner-turn;
 }
 
-.void-spinner-top {
-  animation-name: void-spinner-top;
+.void-spinner path {
+  animation-name: void-spinner-shade;
 }
 
+/* Each face's shades start from its place's: the right's a turn on from the top's, the left's two. */
 .void-spinner-right {
   opacity: 0.7;
-  animation-name: void-spinner-right;
+  animation-delay: -1.2s;
 }
 
 .void-spinner-left {
   opacity: 0.45;
-  animation-name: void-spinner-left;
+  animation-delay: -2.4s;
 }
 
 @keyframes void-spinner-turn {
   from,
-  30% {
+  10% {
     transform: rotate(0deg);
   }
-  to {
+  33.33%,
+  43.33% {
     transform: rotate(120deg);
   }
+  66.67%,
+  76.67% {
+    transform: rotate(240deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-@keyframes void-spinner-top {
+/* The top face's, going round: its own shade, the right's, the left's, and back. */
+@keyframes void-spinner-shade {
   from,
-  30% {
+  10% {
     opacity: 1;
   }
-  to {
+  33.33%,
+  43.33% {
     opacity: 0.7;
   }
-}
-
-@keyframes void-spinner-right {
-  from,
-  30% {
-    opacity: 0.7;
-  }
-  to {
-    opacity: 0.45;
-  }
-}
-
-@keyframes void-spinner-left {
-  from,
-  30% {
+  66.67%,
+  76.67% {
     opacity: 0.45;
   }
   to {
