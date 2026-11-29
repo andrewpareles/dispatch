@@ -1,13 +1,11 @@
 import type { UIMessage } from "ai";
 import clsx from "clsx";
-import { Check, ChevronRight, CirclePause, CircleSlash, LoaderCircle, Pause, Play, type LucideIcon } from "lucide-react";
-import { Collapsible } from "radix-ui";
-import { useMemo, useState, type ReactNode } from "react";
-import { ended, isTool, logOf, shownState, specOf, type Answered, type Entry, type Item } from "../shared/specState";
+import { Check, CirclePause, CircleSlash, Info, LoaderCircle, Pause, Play, type LucideIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ended, isTool, logOf, shownState, specOf, type Item } from "../shared/specState";
 import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
 import { Markdown } from "./Markdown";
 import { MoreMenu, type MenuEntry } from "./RightClickMenu";
-import { MessageList } from "./ThreadView";
 import { Questions, RequestCard, ToolCall, type Part } from "./ToolCall";
 import { Tip } from "./Tip";
 import "./SpecView.css";
@@ -34,19 +32,18 @@ interface SpecViewProps {
 
 /**
  * Spec mode: the chat as what the user asked for, an item a line, with what's become of each, and
- * under it the latest thing the agent put to them about it, with a line to reply on, until they
- * reply. Then what waits on them that's about no item (a command to allow, say); and the chat
- * itself, one for all the items, in a line, Full response, which opens to what went on.
+ * under it the latest thing the agent put to them about it (with a line to reply on, if it waits on
+ * them), until they reply, and a box to add more to it, from its ⋯. Then what waits on them that's
+ * about no item (a command to allow, say).
  */
 export function SpecView({ thread, messages, replying, requests, onAnswer, onSend }: SpecViewProps) {
   // The reply going, or one that's just ended until the chat as saved has it: else what it did would drop out of the items for a moment.
   const last = messages.at(-1);
   const live = last?.role === "assistant" ? last : null;
   const log = useMemo(() => logOf(thread, live), [thread, live]);
-  const { items, full } = useMemo(() => specOf(log, replying), [log, replying]);
+  const items = useMemo(() => specOf(log, replying), [log, replying]);
   // The calls that wait on the user, where the chat has them (else a subagent's).
   const calls = useMemo(() => new Map(log.flatMap((m) => (m.role === "assistant" ? m.parts.filter(isTool) : [])).map((part) => [part.toolCallId, part as Part])), [log]);
-  const [open, setOpen] = useState(false);
   return (
     <div className="spec-view">
       <ol className="spec">
@@ -58,17 +55,6 @@ export function SpecView({ thread, messages, replying, requests, onAnswer, onSen
         const call = calls.get(request.id);
         return call ? <ToolCall key={request.id} part={call} request={request} onAnswer={onAnswer} /> : <RequestCard key={request.id} request={request} onAnswer={onAnswer} />;
       })}
-      {full.length > 0 && (
-        <Collapsible.Root className="spec-full" open={open} onOpenChange={setOpen}>
-          <Collapsible.Trigger className="tool-group-head">
-            <span className="tool-group-title">Full response</span>
-            <ChevronRight size={12} className="tool-call-chevron" />
-          </Collapsible.Trigger>
-          <Collapsible.Content className="spec-work">
-            <History entries={full} />
-          </Collapsible.Content>
-        </Collapsible.Root>
-      )}
     </div>
   );
 }
@@ -82,6 +68,8 @@ interface SpecRowProps {
 function SpecRow({ item, replying, onSend }: SpecRowProps) {
   // All of its words, rather than a line.
   const [open, setOpen] = useState(false);
+  // The box to add more to it in, once ⋯ Add more to spec opens it.
+  const [adding, setAdding] = useState(false);
   const look = shownState(item.state, replying);
   const state = look && ICONS[look];
   const Icon = state?.icon;
@@ -91,7 +79,10 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
   const respond = (text: string) => onSend(id === null ? `[response] ${text}` : `[response ${id}] ${text}`);
   const pausable = id !== null && (item.state === "queued" || item.state === "working" || item.state === "waiting");
   const resumable = id !== null && (item.state === "paused" || item.state === "stopped");
-  const menu: MenuEntry[] = id !== null && !ended(item) ? [{ label: "Revoke", run: () => act("revoke") }] : [];
+  const menu: MenuEntry[] =
+    id === null || item.state === "revoked"
+      ? []
+      : [{ label: "Add more to spec", run: () => setAdding(true) }, ...(ended(item) ? [] : [{ label: "Revoke", run: () => act("revoke") }])];
   return (
     <li className="spec-item" data-state={item.state}>
       <div className="spec-line">
@@ -116,9 +107,11 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
       </div>
       {shown?.kind === "note" && (
         <div key={shown.key} className="spec-told">
+          <Info size={13} className="spec-told-icon" />
           <Markdown text={shown.text} />
         </div>
       )}
+      {shown && shown.kind !== "note" && <div className="spec-followup">Followup:</div>}
       {shown?.kind === "waiting" && (
         <div key={shown.key} className="spec-waiting">
           {shown.what}
@@ -135,34 +128,10 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
           />
         </div>
       )}
-      {item.state !== "revoked" && shown && <ReplyBox onSend={respond} />}
+      {/* A line to reply on under what waits on them, not under a note: that's for them to see, not answer. */}
+      {item.state !== "revoked" && shown && shown.kind !== "note" && <ReplyBox onSend={respond} />}
+      {adding && id !== null && <AddBox onSend={(text) => onSend(`[add to ${id}] ${text}`)} onClose={() => setAdding(false)} />}
     </li>
-  );
-}
-
-/** The chat's replies and the user's messages as a chat shows them, and questions answered as the questions and answers they were. */
-function History({ entries }: { entries: Entry[] }) {
-  // Messages in a row go together, so the chat's way of showing them (its tool calls gathered into a line, say) holds across them.
-  const runs: (UIMessage[] | Answered)[] = [];
-  for (const entry of entries) {
-    const last = runs.at(-1);
-    if (!("role" in entry)) runs.push(entry);
-    else if (Array.isArray(last)) last.push(entry);
-    else runs.push([entry]);
-  }
-  return runs.map((run) =>
-    Array.isArray(run) ? (
-      <MessageList key={run[0].id} messages={run} />
-    ) : (
-      <dl key={run.key} className="spec-qa">
-        {run.pairs.map((pair, i) => (
-          <div key={i}>
-            <dt>{pair.asked}</dt>
-            <dd>{pair.answer}</dd>
-          </div>
-        ))}
-      </dl>
-    ),
   );
 }
 
@@ -174,6 +143,43 @@ function ItemButton({ label, onClick, children }: { label: string; onClick(): vo
         {children}
       </button>
     </Tip>
+  );
+}
+
+/**
+ * A box to add more to an item in, sent as "[add to n] …": Enter sends it and closes it (Shift+Enter
+ * is a new line); Escape, or leaving it empty, closes it.
+ */
+function AddBox({ onSend, onClose }: { onSend(text: string): Promise<void>; onClose(): void }) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [text, setText] = useState("");
+  // Focused a frame later: the ⋯ menu it's opened from still traps focus as it closes.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => box.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return (
+    <div className="spec-add">
+      <textarea
+        ref={box}
+        className="spec-add-input"
+        aria-label="Add more to spec"
+        placeholder="Add more to spec"
+        rows={2}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") return onClose();
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          const typed = text.trim();
+          if (!typed) return;
+          setText("");
+          void onSend(typed).then(onClose, () => setText(typed));
+        }}
+        onBlur={() => !text.trim() && onClose()}
+      />
+    </div>
   );
 }
 

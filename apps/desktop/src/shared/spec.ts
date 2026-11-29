@@ -2,15 +2,18 @@ import type { UIMessage } from "ai";
 
 /**
  * Spec mode is a chat whose user messages are a spec's items and what's done with them, each
- * numbered: "[3] Add a settings page", "[pause 3]", "[resume 3]", "[revoke 3]", and replies to
- * one, "[response 3] Use SQLite" ("[response] …" for an item from before they were numbered).
- * The chat is all there is: an item's state is read from it.
+ * numbered: "[3] Add a settings page", "[pause 3]", "[resume 3]", "[revoke 3]", more for one,
+ * "[add to 3] With a dark mode", and replies to one, "[response 3] Use SQLite" ("[response] …"
+ * for an item from before they were numbered). The chat is all there is: an item's state is read
+ * from it.
  */
 export type SpecAction = "pause" | "resume" | "revoke";
 
 export type SpecMessage =
   | { kind: "item"; id: number; text: string }
   | { kind: "action"; id: number; action: SpecAction }
+  /** More of item `id`'s words. */
+  | { kind: "add"; id: number; text: string }
   /** `id` null: about an item with no number, one written before they were numbered. */
   | { kind: "response"; id: number | null; text: string };
 
@@ -20,6 +23,8 @@ export function parseSpec(text: string): SpecMessage | null {
   if (item) return { kind: "item", id: Number(item[1]), text: item[2] ?? "" };
   const action = /^\[(pause|resume|revoke) (\d+)\]$/.exec(text.trim());
   if (action) return { kind: "action", id: Number(action[2]), action: action[1] as SpecAction };
+  const add = /^\[add to (\d+)\] ([\s\S]+)$/.exec(text);
+  if (add) return { kind: "add", id: Number(add[1]), text: add[2] };
   const response = /^\[response(?: (\d+))?\] ([\s\S]+)$/.exec(text);
   if (response) return { kind: "response", id: response[1] === undefined ? null : Number(response[1]), text: response[2] };
   return null;

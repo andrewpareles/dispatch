@@ -1,5 +1,5 @@
 // Spec mode's items' states, read from the chat (src/shared/specState.ts, as built): every way the
-// user's actions ([pause n], [resume n], [revoke n], [response n] …) and the agent's tools
+// user's actions ([pause n], [resume n], [revoke n], [add to n] …, [response n] …) and the agent's tools
 // (item_status, tell_user, ask_user, wait_for_user) can follow each other, in a saved chat and in a
 // reply going that took messages in between its steps; and what an item's line shows of its state
 // with a reply going and with none. No app: the module itself. Usage: node e2e/spec-state.js
@@ -25,7 +25,7 @@ const wait = (id, awaiting = "Review it") => call("wait_for_user", { id, awaitin
 const bash = (command = "true") => call("bash", { command }, { output: { exitCode: 0, output: "" } });
 
 /** Each item as "number:state", with what shows under it in brackets. */
-const items = (log, replying = false) => specOf(log, replying).items.map((i) => `${i.id ?? "-"}:${i.state}${i.shown ? `(${i.shown.kind})` : ""}`);
+const items = (log, replying = false) => specOf(log, replying).map((i) => `${i.id ?? "-"}:${i.state}${i.shown ? `(${i.shown.kind})` : ""}`);
 /** Checks the items after `log`, with no reply going, and (if given) with one going. */
 const expect = (what, log, idle, going) => {
   const got = items(log);
@@ -100,27 +100,37 @@ expect("asked about while paused: still paused, its questions there", [user("[1]
 expect("asked about while paused, then resumed: waiting on the user", [user("[1] a"), user("[pause 1]"), reply(wait(1)), user("[resume 1]")], ["1:waiting(waiting)"]);
 expect("answered while paused: still paused", [user("[1] a"), reply(ask(1)), user("[pause 1]"), user("[response 1] A")], ["1:paused"]);
 expect("waiting, and the agent says it's back on it: working", [user("[1] a"), reply(wait(1)), user("[response 1] ok"), reply(status(1, "working"))], ["1:stopped"], ["1:working"]);
+expect("done, then replied about: back in line, what showed under it gone", [user("[1] a"), reply(status(1, "done"), tell(1, "Used SQLite")), user("[response 1] Use Postgres")], ["1:queued"], ["1:queued"]);
+expect("done, replied about, and the agent says it's done again: done", [user("[1] a"), reply(status(1, "done")), user("[response 1] Use Postgres"), reply(status(1, "working"), status(1, "done"))], ["1:done"], ["1:done"]);
+expect("replied about, then a reply that doesn't say it's done: not done", [user("[1] a"), reply(status(1, "done")), user("[response 1] Use Postgres"), reply(status(1, "working"), bash())], ["1:stopped"], ["1:working"]);
+expect("revoked, then replied about: still revoked", [user("[1] a"), user("[revoke 1]"), user("[response 1] Do it after all")], ["1:revoked"]);
 expect("what the agent says about an item there isn't shows under none", [user("[1] a"), reply(tell(9, "x"), ask(9), status(9, "done"))], ["1:queued"]);
 
-// ---- what's shown under an item, and Full response
+// ---- more added to an item: [add to n] …
 {
-  const log = [user("[1] a"), reply(status(1, "working"), bash("npm test"), ask(1, "SQLite or Postgres?")), user("[response 1] SQLite or Postgres? SQLite"), reply(text("Using SQLite."), status(1, "done"))];
-  const { items: got, full } = specOf(log, false);
-  const qa = full.filter((e) => !("role" in e)).map((e) => e.pairs.map((p) => `${p.asked} → ${p.answer}`).join("|"));
-  const tools = full.filter((e) => "role" in e).flatMap((e) => e.parts.map((p) => p.type));
-  check(got[0].state === "done" && got[0].shown === null && same(qa, ["SQLite or Postgres? → SQLite"]), "answered, its questions are in Full response with the answer, not under the item", { got, qa });
-  check(!tools.includes("tool-item_status") && tools.includes("tool-bash") && tools.includes("text"), "Full response has what the agent did, not its item_status calls", tools);
+  const [one, two] = specOf([user("[1] Add a page"), user("[2] b"), user("[add to 1] With a dark mode"), user("[add to 1] And a light one\nfor the day")], false);
+  check(one.text === "Add a page\n\nWith a dark mode\n\nAnd a light one\nfor the day" && two.text === "b", "more added to an item: its words, then each addition after a blank line", { one: one.text, two: two.text });
 }
-{
-  const { full } = specOf([user("[1] a"), reply(ask(1, "Still open?"))], true);
-  check(!JSON.stringify(full).includes("Still open?"), "what shows under an item isn't in Full response too, until it's answered");
-}
+expect("more added to a done item: back in line", [user("[1] a"), reply(status(1, "done")), user("[add to 1] more")], ["1:queued"], ["1:queued"]);
+expect("added to, then done again: done", [user("[1] a"), reply(status(1, "done")), user("[add to 1] more"), reply(status(1, "working"), status(1, "done"))], ["1:done"]);
+expect("more added to a paused item: still paused", [user("[1] a"), user("[pause 1]"), user("[add to 1] more")], ["1:paused"]);
+expect("more added to one waiting on the user: still waiting, its questions there", [user("[1] a"), reply(ask(1)), user("[add to 1] more")], ["1:waiting(questions)"]);
+expect("more added to one being worked on: still worked on", [user("[1] a"), reply(status(1, "working"), bash()), user("[add to 1] more")], ["1:stopped"], ["1:working"]);
+expect("more added to an item there isn't: nothing", [user("[1] a"), user("[add to 2] more")], ["1:queued"]);
+
+// ---- what's shown under an item, until the user replies
+expect(
+  "asked, answered, then done: done, its questions no longer under it",
+  [user("[1] a"), reply(status(1, "working"), bash("npm test"), ask(1, "SQLite or Postgres?")), user("[response 1] SQLite or Postgres? SQLite"), reply(text("Using SQLite."), status(1, "done"))],
+  ["1:done"],
+);
 
 // ---- items with no number (messages from outside spec mode, or before)
 expect("a message from outside spec mode, not yet replied to", [user("Plan the app")], ["-:stopped"]);
 expect("replied to: done", [user("Plan the app"), reply(text("Here's a plan."))], ["-:done"]);
 expect("a reply that waits on the user: waiting, what it waits for under it", [user("Plan it"), reply(call("wait_for_user", { awaiting: "Pick a name" }, { output: { shown: true } }))], ["-:waiting(waiting)"]);
 expect("replied to with [response] …: in line", [user("Plan it"), reply(call("wait_for_user", { awaiting: "Pick a name" }, { output: { shown: true } })), user("[response] Foo")], ["-:queued"]);
+expect("and once the reply to that is read: done with it", [user("Plan it"), reply(call("wait_for_user", { awaiting: "Pick a name" }, { output: { shown: true } })), user("[response] Foo"), reply(text("Foo it is."))], ["-:done"]);
 expect(
   "questions in a chat that wait for their answers: it waits, and they show in their own card, not under it",
   [user("Plan it"), reply(call("ask_user", { questions: [{ question: "Theme?", header: "T", options: [{ label: "Dark" }, { label: "Light" }] }] }, { state: "input-available", output: undefined }))],
@@ -164,6 +174,15 @@ const thread = (...messages) => ({ messages: messages.map((m) => ({ id: m.id, ro
   check(same(items(log, true), ["1:working"]), "both taken in, and the agent back on it: working", items(log, true));
 }
 {
+  const one = user("[1] a");
+  const more = user("[response 1] More");
+  // Said done, then replied about between its steps: open again as the reply goes on, until it says it's done again.
+  const live = (...after) => ({ id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "working"), tell(1, "Done it"), status(1, "done"), { type: "steering-message", id: more.id }, bash(), ...after] });
+  const reopened = items(logOf(thread(one, more), live()), true);
+  const again = items(logOf(thread(one, more), live(status(1, "done"))), true);
+  check(same(reopened, ["1:queued"]) && same(again, ["1:done"]), "done, then replied about while the reply runs: open again, until the agent says it's done again", { reopened, again });
+}
+{
   // Saved in pieces once it ended: the chat as saved.
   const one = user("[1] a");
   const saved = thread(one, { id: "live-0", role: "assistant", parts: [status(1, "done")] });
@@ -180,7 +199,7 @@ check(
 );
 
 // ---- what's left to do, as the main process reads it
-const left = (log) => specOf(log, false).items.filter(open).map((i) => i.id);
+const left = (log) => specOf(log, false).filter(open).map((i) => i.id);
 check(
   same(left([user("[1] a"), user("[2] b"), user("[3] c"), user("[4] d"), user("[pause 2]"), user("[revoke 3]"), reply(status(1, "done"), ask(4))]), []),
   "nothing's left when every item is done, paused, revoked, or waits on the user",

@@ -96,20 +96,21 @@ const server = http.createServer((req, res) => {
   const marks = () => page.evaluate(() => document.querySelector(".terminal-view")?.dataset.mark ?? null);
   const showTab = (label) => page.locator(".side-tabs .side-tab", { hasText: label }).locator(".side-tab-main").click();
   const pageHidden = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children[0]?.getVisible() === false);
-  /** The page view's bounds next to its box in the pane. */
+  /** The page view's bounds next to its box in the pane, in the window's pixels: the app's page's times its zoom. */
   const pageFits = async () => {
     for (let i = 0; i < 30; i++) {
       const [view, box] = await Promise.all([
         app.evaluate(({ BrowserWindow }) => {
-          const v = BrowserWindow.getAllWindows()[0].contentView.children[0];
-          return v ? { ...v.getBounds(), visible: v.getVisible() } : null;
+          const win = BrowserWindow.getAllWindows()[0];
+          const v = win.contentView.children[0];
+          return v ? { ...v.getBounds(), visible: v.getVisible(), zoom: win.webContents.getZoomFactor() } : null;
         }),
         page.evaluate(() => {
           const r = document.querySelector(".browser-viewport")?.getBoundingClientRect();
-          return r ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } : null;
+          return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
         }),
       ]);
-      const ok = view?.visible && box && ["x", "y", "width", "height"].every((k) => Math.abs(view[k] - box[k]) <= 1);
+      const ok = view?.visible && box && ["x", "y", "width", "height"].every((k) => Math.abs(view[k] - box[k] * view.zoom) <= 1);
       if (ok) return { ok, view, box };
       if (i === 29) return { ok: false, view, box };
       await sleep(100);
@@ -235,6 +236,14 @@ const server = http.createServer((req, res) => {
   fit = await pageFits();
   check(fit.ok, "the page's tab puts it back in its box", fit);
   check((await page.locator(".browser-address").inputValue()) === site, "on the same page", await page.locator(".browser-address").inputValue());
+
+  // ---- the app zoomed out or in (⌘-, ⌘+, which Chromium remembers), and back: the page still sits in its box
+  const zoomed = [];
+  for (const level of [-0.5, 0.5, 0]) {
+    await app.evaluate(({ BrowserWindow }, l) => BrowserWindow.getAllWindows()[0].webContents.setZoomLevel(l), level);
+    zoomed.push({ level, ...(await pageFits()) });
+  }
+  check(zoomed.every((z) => z.ok && Math.abs(z.view.zoom - 1.2 ** z.level) < 1e-6), "the app zoomed out a step (⌘-), in (⌘+), and back: the page sits in its box each time", zoomed);
 
   // ---- the address bar searches what isn't an address, with the engine Settings picks; an address it goes to
   await app.evaluate(({ session }) => {

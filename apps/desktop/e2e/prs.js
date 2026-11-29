@@ -1,4 +1,4 @@
-// Pull requests: the sidebar's merge icon and its list, the PR review tab (conversation, files,
+// Pull requests: the sidebar's merge icon and its list, the PR tab (conversation, files,
 // line comments kept pending and submitted as one review), the suggestion floating over the input box
 // (Create PR, Submit review, Merge PR), the side column's tabs and +, and the CI tab.
 // A fake gh answers from fixtures and logs every call; nothing reaches GitHub.
@@ -393,7 +393,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await page.click('.side-tabs button[aria-label="New tab"]');
   check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "New tab"]) && (await shownSideTab()) === "New tab", "+ opens a new tab at the end, and shows it", await sideTabs());
   const options = await page.locator(".side-new-option").allInnerTexts();
-  check(JSON.stringify(options) === JSON.stringify(["Changes", "Files", "Terminal", "Browser", "PR review", "CI Overview"]), "offering changes, files, the terminal, the browser, a PR review and CI Overview", options);
+  check(JSON.stringify(options) === JSON.stringify(["Changes", "Files", "Terminal", "Browser", "PR", "CI"]), "offering changes, files, the terminal, the browser, a PR review and CI Overview", options);
   const center = await page.evaluate(() => {
     const body = document.querySelector(".side-body").getBoundingClientRect();
     const list = document.querySelector(".side-new-option").parentElement.getBoundingClientRect();
@@ -411,7 +411,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "New tab"]) && (await shownSideTab()) === "New tab", "closing it shows the one before", await sideTabs());
   await shot("light-new-tab");
   await page.click('.side-new-option:has-text("CI")');
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI Overview"]) && (await shownSideTab()) === "CI Overview", "choosing CI makes the new tab CI, in its place", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI"]) && (await shownSideTab()) === "CI", "choosing CI makes the new tab CI, in its place", await sideTabs());
 
   // ---- CI: the worktree's CI files, in the middle, linked to their runs
   await page.locator(".ci-item").first().waitFor();
@@ -441,11 +441,11 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
 
   await page.click('.side-tabs button[aria-label="New tab"]');
   await page.click('.side-new-option:has-text("CI")');
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI Overview"]) && (await shownSideTab()) === "CI Overview", "choosing a kind that's open goes to its tab, and the new tab goes", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI"]) && (await shownSideTab()) === "CI", "choosing a kind that's open goes to its tab, and the new tab goes", await sideTabs());
   await page.locator(".side-tabs .side-tab", { hasText: "New tab" }).locator(".side-tab-main").click();
   await page.click('.side-new-option:has-text("Changes")');
   check(
-    JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI Overview"]) && (await shownSideTab()) === "Changes" && (await page.locator(".side-body .review-scope.selected").innerText()) === "All changes",
+    JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI"]) && (await shownSideTab()) === "Changes" && (await page.locator(".side-body .review-scope.selected").innerText()) === "All changes",
     "clicking a tab shows it; the first new tab, chosen as Changes, shows all the worktree's changes in its place",
     await sideTabs(),
   );
@@ -465,12 +465,12 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   );
   await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor();
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI Overview"]) && (await shownSideTab()) === "Changes", "and shows it again with its tabs", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI"]) && (await shownSideTab()) === "Changes", "and shows it again with its tabs", await sideTabs());
 
-  // ---- PR review from +: by number, or from the project's newest
+  // ---- PR from +: by number, or from the project's newest
   await page.click('.side-tabs button[aria-label="New tab"]');
-  await page.click('.side-new-option:has-text("PR review")');
-  check((await shownSideTab()) === "PR review", "PR review opens a tab to choose one in");
+  await page.click('.side-new-option:has-text("PR")');
+  check((await shownSideTab()) === "PR", "PR opens a tab to choose one in");
   await page.locator(".pr-list-item").first().waitFor();
   const listed = await page.locator(".pr-list-item").allInnerTexts();
   check(listed.length === 3 && listed[0].includes("Read the port") && !listed.some((t) => t.includes("From a fork")), "it lists the project's newest pull requests, not forks'", listed);
@@ -490,7 +490,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
     await tab.hover();
     await tab.locator(".side-tab-close").click();
   };
-  for (const label of ["PR #5", "PR #7", "CI Overview", "Changes"]) await closeTab(label);
+  for (const label of ["PR #5", "PR #7", "CI", "Changes"]) await closeTab(label);
   await until(async () => JSON.stringify(await sideTabs()) === '["New tab"]');
   check(JSON.stringify(await sideTabs()) === '["New tab"]' && (await page.locator(".side").count()) === 1, "closing every tab leaves the column open, on a new tab", await sideTabs());
   check((await page.locator('.side button[aria-label="Close New tab"]').count()) === 1, "which has an ×");

@@ -94,8 +94,8 @@ const KINDS: Record<SingleKind | "browser" | "pr" | "files", { label: string; ic
   changes: { label: "Changes", icon: FileDiff },
   files: { label: "Files", icon: Files },
   browser: { label: "Browser", icon: Globe },
-  pr: { label: "PR review", icon: GitPullRequest },
-  ci: { label: "CI Overview", icon: Workflow },
+  pr: { label: "PR", icon: GitPullRequest },
+  ci: { label: "CI", icon: Workflow },
   terminal: { label: "Terminal", icon: SquareTerminal },
 };
 

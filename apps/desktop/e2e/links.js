@@ -275,8 +275,8 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "Files", "New tab"]) && (await shownSideTab()) === "New tab", "+ adds a new tab at the end", await sideTabs());
   await shot("new-tab");
   await page.click('.side-new-option:has-text("CI")');
-  await until(async () => (await shownSideTab()) === "CI Overview");
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "Files", "CI Overview"]), "which becomes what's chosen where it is", await sideTabs());
+  await until(async () => (await shownSideTab()) === "CI");
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "Files", "CI"]), "which becomes what's chosen where it is", await sideTabs());
 
   // ---- the agent is told to write files so
   await page.fill(".thread-composer textarea", "/system");

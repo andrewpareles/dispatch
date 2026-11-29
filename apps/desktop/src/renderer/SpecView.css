@@ -1,6 +1,6 @@
 /* Spec mode: what the user asked for, an item a line, with what's become of each and what the agent showed them under it. */
 
-/* Its items, what waits on the user, and Full response, each in the chat's column as if on their own. */
+/* Its items and what waits on the user, each in the chat's column as if on their own. */
 .spec-view {
   /* The items' numbers' column: room for two digits once there can be ten items, three once a hundred. */
   --spec-id: 10px;
@@ -26,6 +26,7 @@
 
 /* Its icon and its words' lowercase letters in the middle of its background (they sit low in their line, so less room over it than under); its ⋯ as far in from the right as its icon from the left. */
 .spec-line {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -33,7 +34,8 @@
   border-radius: 8px;
 }
 
-.spec-item:hover > .spec-line,
+/* Gray where a click opens or closes its words: the line itself, not what's under it. */
+.spec-line:hover,
 .spec-line:has([aria-expanded="true"].row-button) {
   background: var(--hover);
 }
@@ -103,8 +105,16 @@
   overflow-wrap: anywhere;
 }
 
-/* Its ⋯: shown while it's hovered; hanging into the room under its words' line, in the middle of its background, which they don't make taller. */
+/* The whole line is its words' button, but for the buttons on it, which are over this. */
+.spec-text::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+/* Its ⋯: shown while its line is hovered; hanging into the room under its words' line, in the middle of its background, which they don't make taller. */
 .spec-buttons {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -113,32 +123,47 @@
   visibility: hidden;
 }
 
-.spec-item:hover .spec-buttons,
+.spec-line:hover .spec-buttons,
 .spec-buttons:has([aria-expanded="true"]) {
   visibility: visible;
 }
 
-/* Under the item, lined up with its words (past its icon and number), and with its ⋯'s right edge: what the agent told the user, what waits on them, and a line to reply on. */
+/* Under the item, lined up with its words (past its icon and number), and with its ⋯'s right edge: what the agent told the user, what waits on them and a line to reply on, and a box to add more in. */
 .spec-told,
+.spec-followup,
 .spec-waiting,
 .spec-ask,
-.spec-reply {
+.spec-reply,
+.spec-add {
   margin: 2px 4px 8px calc(38px + var(--spec-id));
 }
 
-/* Full response, under all the items, a line like a run of tool calls' with its words where theirs are: opened, the chat. */
-.spec-full {
-  margin: 0 4px 0 calc(38px + var(--spec-id));
-}
-
-.spec-full[data-state="open"] > .tool-group-head > .tool-call-chevron {
-  transform: rotate(90deg);
-}
-
+/* What the agent told the user about it: for them to see, not answer, so dimmed, after an ⓘ. */
 .spec-told {
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--bubble);
+  display: flex;
+  gap: 6px;
+  color: var(--muted);
+}
+
+/* On its words' first line's lowercase letters' middle. */
+.spec-told-icon {
+  flex: none;
+  margin-top: 3.5px;
+  color: var(--faint);
+}
+
+.spec-told .markdown {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* Over what the agent waits on the user for: its questions, or what it waits for. */
+.spec-followup {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .spec-waiting {
@@ -164,40 +189,25 @@
   border-color: var(--accent);
 }
 
-/* In Full response: questions the agent asked, or what it waited for, each with the user's answer. */
-.spec-qa {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 8px 12px;
+/* As tall as what's typed in it, from two lines, up to a point. */
+.spec-add-input {
+  display: block;
+  width: 100%;
+  max-height: 160px;
+  padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  outline: 0;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  field-sizing: content;
+  min-height: 48px;
+  resize: none;
 }
 
-.spec-qa dt {
-  color: var(--muted);
-  white-space: pre-wrap;
-}
-
-.spec-qa dd {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-/* The chat, while it's open: as tall as it needs, up to a point, then it scrolls. */
-.spec-work {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-height: 360px;
-  margin-top: 6px;
-  padding: 4px 0;
-  overflow: auto;
-}
-
-.spec-work[hidden] {
-  display: none;
+.spec-add-input:focus {
+  border-color: var(--accent);
 }

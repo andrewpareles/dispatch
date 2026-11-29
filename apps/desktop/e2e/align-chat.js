@@ -269,8 +269,6 @@ const HELPERS = () => {
   await page.locator(".main-header .mode-toggle").getByText("Spec", { exact: true }).click();
   await open("Spec");
   await page.locator(".spec .spec-item").nth(10).waitFor({ timeout: 10000 });
-  await page.locator(".spec-view > .spec-full .tool-group-head").click();
-  await page.locator(".spec-qa").waitFor({ timeout: 5000 });
   await themes("spec", async (theme) => {
     const got = await page.evaluate(() => {
       const a = window.__align;
@@ -281,6 +279,8 @@ const HELPERS = () => {
         const text = q(".spec-text", item);
         const line = q(".spec-line", item);
         out.icons.push(a.off(q(".spec-state", item), text));
+        // A note's ⓘ, on its own words'.
+        if (q(".spec-told-icon", item)) out.icons.push(a.off(q(".spec-told-icon", item), q(".spec-told .markdown", item)));
         if (q(".spec-id", item)) out.numbers.push(a.round(a.words(q(".spec-id", item)).baseline - a.words(text).baseline));
         const buttons = q(".spec-buttons", item);
         buttons.style.visibility = "visible";
@@ -292,24 +292,19 @@ const HELPERS = () => {
         buttons.style.visibility = "";
         const left = a.words(text).left;
         out.texts.push(left);
-        for (const el of item.querySelectorAll(":scope > :is(.spec-told, .spec-waiting, .spec-ask, .spec-reply)")) {
+        for (const el of item.querySelectorAll(":scope > :is(.spec-told, .spec-followup, .spec-waiting, .spec-ask, .spec-reply)")) {
           const edge = el.matches(".spec-waiting") ? a.words(el).left : el.getBoundingClientRect().left;
           out.under.push(a.round(edge - left));
         }
       }
-      // Under all the items, Full response's line and the answers in it, lined up with the items' words.
-      const full = q(".spec-view > .spec-full");
-      out.under.push(a.round(a.words(q(".tool-group-title", full)).left - out.texts[2]));
-      const qa = q(".spec-qa", full);
-      if (qa) out.under.push(a.round(qa.getBoundingClientRect().left - out.texts[2]));
       out.texts = out.texts.map((t) => a.round(t - out.texts[2]));
       return out;
     });
-    check(near(got.icons) && near(got.buttons), `${theme}: each item's state icon and buttons on its words' lowercase letters' middle`, { icons: got.icons, buttons: got.buttons });
+    check(near(got.icons) && near(got.buttons), `${theme}: each item's state icon and buttons on its words' lowercase letters' middle, and a note's ⓘ on its own words'`, { icons: got.icons, buttons: got.buttons });
     check(near(got.numbers), `${theme}: each item's number on its words' baseline`, got.numbers);
     check(near(got.lines) && near(got.sides), `${theme}: an item's background with its icon and words in its middle, its ⋯ as far in from the right as its icon from the left`, { lines: got.lines, sides: got.sides });
     check(near(got.texts), `${theme}: the items' words line up down the spec, one with no number, with one digit and with two`, got.texts);
-    check(got.under.length >= 8 && near(got.under), `${theme}: what's under an item (a note, a wait, questions, the reply box), and Full response under them all with the answers in it, lined up with the items' words`, got.under);
+    check(got.under.length >= 7 && near(got.under), `${theme}: what's under an item (a note, Followup:, a wait, questions, the reply box), lined up with its words`, got.under);
   });
 
   // ---- the column beside the chat: its tabs; Files' tree and open files; Changes' list and each file's row

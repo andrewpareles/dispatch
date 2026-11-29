@@ -98,7 +98,7 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
   };
   /** Item `n`'s button `name` (Pause, Resume, More), shown as the item's hovered. */
   const button = async (n, name) => {
-    await item(n).hover();
+    await item(n).locator(".spec-line").hover();
     return item(n).getByRole("button", { name });
   };
   const sent = async (text) => until(() => userTexts().at(-1) === text, 5000);

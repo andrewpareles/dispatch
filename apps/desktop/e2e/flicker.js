@@ -1,6 +1,6 @@
 // Nothing flickers: opening or closing a chat's lines (a group of tool calls, a call's results, the
-// instructions, spec mode's Full response), in a finished reply or while one streams, and showing
-// another chat (a row in the same place, a task's or a branch's row, an agent's under a branch, a
+// instructions), in a finished reply or while one streams, and showing another chat (a spec, a row
+// in the same place, a task's or a branch's row, an agent's under a branch, a
 // project without a folder, Chats, the new chat page and back, ⌘N, ⌃Tab, Past chats) draw nothing
 // in between: each frame, once laid out, shows the panels, the chat, its content and where it's
 // scrolled as they were before or as they are after. What the user opens opens where it is: the
@@ -84,7 +84,7 @@ chat(5, "Beta short", "p-demo", BETA, 0, { messages: [{ id: "b-u", role: "user",
 chat(6, "Fix agent", "p-demo", FIX, 3);
 chat(7, "Notes chat", "p-notes", null, 1);
 chat(8, "Loose chat", null, null, 1);
-// Spec mode's: two items, and what the agent did for them under Full response.
+// Spec mode's: two items, and what the agent did for them.
 const status = (item, state) => call("item_status", { id: item, status: state }, "Shown to the user.");
 chat(9, "Spec chat", "p-demo", BETA, 0, {
   messages: [
@@ -391,14 +391,9 @@ function installRecorder() {
   }
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
 
-  // ---- spec mode: Full response, and a group of tool calls in it
+  // ---- spec mode: a spec's row, and another chat's
   await page.click('.mode-toggle-item:text-is("Spec")');
-  await show("a spec's row", await click(row("Spec chat")), () => !!document.querySelector(".spec-full"));
-  await toggle("Full response", ".spec-full > .tool-group-head", 0, 60);
-  await (await pick(".spec-full > .tool-group-head", -1, 60)).click();
-  await page.waitForFunction(() => document.querySelector(".spec-full[data-state=open]"));
-  // The first: Full response scrolls past a height, and with both items' work in it, the last is out of its view.
-  await toggle("a group of tool calls in Full response", ".spec-full .tool-group .tool-group-head", 0, "bottom");
+  await show("a spec's row", await click(row("Spec chat")), () => document.querySelectorAll(".spec .spec-item").length === 2);
   await show("another chat's row, in spec mode", await click(row("Alpha one")), shown("Alpha one"));
   await page.click('.mode-toggle-item:text-is("Legacy")');
 

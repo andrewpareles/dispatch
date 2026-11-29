@@ -111,7 +111,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   // ---- a chat's column starts on a new tab; + adds another, at the end
   check(same(await sideTabs(), ["New tab"]) && (await shownSideTab()) === "New tab", "the column beside a chat starts on a new tab", await sideTabs());
   const options = await page.locator(".side-new-option").allInnerTexts();
-  check(same(options, ["Changes", "Files", "Terminal", "Browser", "PR review", "CI Overview"]), "offering changes, files, the terminal, the browser, a PR review and CI Overview", options);
+  check(same(options, ["Changes", "Files", "Terminal", "Browser", "PR", "CI"]), "offering changes, files, the terminal, the browser, a PR review and CI Overview", options);
   await choose("Changes");
   await newTab();
   check(same(await sideTabs(), ["Changes", "New tab"]) && (await shownSideTab()) === "New tab", "+ adds a new tab at the end", await sideTabs());

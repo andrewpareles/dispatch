@@ -72,6 +72,8 @@ function askToReply(threadId: string, tries = 4): void {
 export function specSent(threadId: string, message: Message): void {
   const spec = parseSpec(message.text);
   const stops = spec?.kind === "action" && spec.action !== "resume";
+  // Replied about or added to, an item the reply said it finished is open again (see specOf).
+  if ((spec?.kind === "response" || spec?.kind === "add") && spec.id !== null) doneIn.get(threadId)?.delete(spec.id);
   const reply = replies.get(threadId);
   if (!reply) {
     if (!stops) replyTo(threadId);
@@ -99,7 +101,7 @@ async function workingItem(threadId: string, sent: string): Promise<number | nul
   if (said !== undefined) return said;
   const messages = ((await chatStore?.thread(threadId))?.messages ?? []).filter((m) => m.id !== sent);
   const done = doneIn.get(threadId);
-  return specOf(savedLog(messages), true).items.find((item) => item.id !== null && open(item) && !done?.has(item.id))?.id ?? null;
+  return specOf(savedLog(messages), true).find((item) => item.id !== null && open(item) && !done?.has(item.id))?.id ?? null;
 }
 
 /**
@@ -117,7 +119,7 @@ async function settle(threadId: string): Promise<void> {
     const spec = m.role === "user" ? parseSpec(m.text) : null;
     return !!spec && !(spec.kind === "action" && spec.action !== "resume");
   });
-  if (forAgent || (wasStopped && specOf(savedLog(messages), false).items.some(open))) replyTo(threadId);
+  if (forAgent || (wasStopped && specOf(savedLog(messages), false).some(open))) replyTo(threadId);
 }
 
 /** Chats with a reply in progress. */
@@ -480,8 +482,8 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       const turn = prompt.slice(prompt.map((m) => m.role).lastIndexOf("user"));
       const [message] = turn;
       const said = message?.role === "user" ? message.content.map((part) => (part.type === "text" ? part.text : "")).join("") : "";
-      // A spec's item or reply to one: its words, past its number.
-      const asked = said.replace(/^\[(?:response(?: \d+)?|\d+)\] ?/, "");
+      // A spec's item, more for one or a reply to one: its words, past its number.
+      const asked = said.replace(/^\[(?:response(?: \d+)?|add to \d+|\d+)\] ?/, "");
       if (asked.trim() === "fail") throw new Error("The mock request failed.");
       // "/system": the system prompt back, for checks of what the model is told.
       if (asked.trim() === "/system") {

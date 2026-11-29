@@ -348,7 +348,11 @@ export async function registerBrowserIpc(dir: string): Promise<void> {
     const b = browsers(windowOf(event.sender));
     const r = rect as Rectangle | null;
     if (r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0 && b.tabs.has(String(id))) {
-      const bounds = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
+      // The box is in the app's page's pixels, which the window's are only at 100%: zoomed (⌘+, ⌘-), they're that many
+      // times as big. Zooming resizes the page, so the box comes again then.
+      const zoom = event.sender.getZoomFactor();
+      const [left, top, right, bottom] = [r.x, r.y, r.x + r.width, r.y + r.height].map((v) => Math.round(v * zoom));
+      const bounds = { x: left, y: top, width: right - left, height: bottom - top };
       b.shown = { id: String(id), bounds };
       b.size = { width: bounds.width, height: bounds.height };
     } else if (b.shown?.id === id) {
