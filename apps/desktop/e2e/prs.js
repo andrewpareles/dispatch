@@ -1,6 +1,7 @@
-// Pull requests: the sidebar's merge icon and its list, the PR tab (conversation, files,
-// line comments kept pending and submitted as one review), the suggestion floating over the input box
-// (Create PR, Submit review, Merge PR), the side column's tabs and +, and the CI tab.
+// Pull requests: the sidebar's merge icon and its list, the PR tab (conversation, files, each drawn
+// whole in the frame its tab shows, line comments kept pending and submitted as one review), the
+// suggestion floating over the input box (Create PR, Submit review, Merge PR), the side column's
+// tabs and +, and the CI tab.
 // A fake gh answers from fixtures and logs every call; nothing reaches GitHub.
 // Usage: node e2e/prs.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
@@ -225,6 +226,36 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
     return until(async () => (await page.locator(".tooltip").count()) > 0 && (await page.locator(".tooltip").first().innerText()));
   };
   const sideTabs = () => page.locator(".side-tabs .side-tab .label").allInnerTexts();
+  /**
+   * The pull request's tab `name`, clicked: each frame, what the pull request shows (its tab, and
+   * what's under it: how many elements, its words), is as before or as after, nothing between.
+   */
+  const prTab = async (name) => {
+    await page.evaluate(() => {
+      const hash = (text) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0);
+      const sample = () => {
+        const content = document.querySelector(".pr-tab-content[data-state=active]");
+        return JSON.stringify({ tab: document.querySelector(".pr-tab[data-state=active]")?.textContent ?? null, content: content ? `${content.querySelectorAll("*").length} ${hash(content.textContent)}` : null });
+      };
+      window.prFrames = [];
+      const tick = () => {
+        if (!window.prFrames) return;
+        const now = sample();
+        if (window.prFrames.at(-1) !== now) window.prFrames.push(now);
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await sleep(150);
+    await page.locator(".pr-tab", { hasText: name }).click();
+    await sleep(700);
+    const frames = await page.evaluate(() => {
+      const frames = window.prFrames;
+      window.prFrames = null;
+      return frames.map((f) => JSON.parse(f));
+    });
+    check(frames.length === 2 && frames[1].tab.startsWith(name) && frames[1].content !== null, `the pull request's ${name} tab: drawn whole in the frame it shows, straight from the other`, frames);
+  };
   const shownSideTab = () => page.locator(".side-tabs .side-tab.selected .label").innerText();
 
   // ---- the sidebar: a merge icon in the row of the worktree whose branch has pull requests since it was made
@@ -283,13 +314,13 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check((await page.locator(".pr-outdated").innerText()).includes("An outdated note"), "one whose line is gone is listed as outdated");
   await shot("light-pr-files");
 
-  await page.locator(".pr-tab", { hasText: "Conversation" }).click();
+  await prTab("Conversation");
   const conversation = await page.locator(".pr-conversation").innerText();
   check(conversation.includes("Lets PORT set the port.") && conversation.includes("keeps 3000 as the default"), "Conversation shows its description, in Markdown", conversation);
   check(conversation.includes("Looks good overall.") && conversation.includes("approved these changes"), "then its comments and reviews", conversation);
   check(!conversation.includes("reviewed\n"), "but not a review that only commented on lines", conversation);
   await shot("light-pr-conversation");
-  await page.locator(".pr-tab", { hasText: "Files changed" }).click();
+  await prTab("Files changed");
 
   // ---- the suggestion: the branch has an open pull request, and nothing's pending
   const suggestion = page.locator(".pr-suggestion");
@@ -384,7 +415,9 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await suggestion.click();
   await page.locator(".message", { hasText: "Merge PR #7" }).waitFor({ timeout: 5000 });
   const sent = threads().find((t) => t.id === chat.id)?.messages.at(-1);
-  check(sent?.role === "user" && sent.text === "Merge PR #7", "Merge PR sends the agent a message in the chat shown", sent);
+  // A chat's message is saved as a question: "[question] " before it.
+  const said = (message) => message?.text.replace(/^\[question\] /, "");
+  check(sent?.role === "user" && said(sent) === "Merge PR #7", "Merge PR sends the agent a message in the chat shown", sent);
   check(attached(sent, "merge-pr.md") === "Merge the pull request with gh.\n", "with the Merge PR skill as a file", sent?.parts);
   await page.locator(".reply", { hasText: "(mock) got:" }).last().waitFor({ timeout: 10000 });
   check(true, "and its reply comes");
@@ -411,6 +444,8 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "New tab"]) && (await shownSideTab()) === "New tab", "closing it shows the one before", await sideTabs());
   await shot("light-new-tab");
   await page.click('.side-new-option:has-text("CI")');
+  // It shows once what it shows is read, drawn whole.
+  await until(async () => (await shownSideTab()) === "CI");
   check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI"]) && (await shownSideTab()) === "CI", "choosing CI makes the new tab CI, in its place", await sideTabs());
 
   // ---- CI: the worktree's CI files, in the middle, linked to their runs
@@ -444,6 +479,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI"]) && (await shownSideTab()) === "CI", "choosing a kind that's open goes to its tab, and the new tab goes", await sideTabs());
   await page.locator(".side-tabs .side-tab", { hasText: "New tab" }).locator(".side-tab-main").click();
   await page.click('.side-new-option:has-text("Changes")');
+  await until(async () => (await shownSideTab()) === "Changes");
   check(
     JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI"]) && (await shownSideTab()) === "Changes" && (await page.locator(".side-body .review-scope.selected").innerText()) === "All changes",
     "clicking a tab shows it; the first new tab, chosen as Changes, shows all the worktree's changes in its place",
@@ -538,7 +574,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await page.evaluate(() => window.api.setTheme("light"));
   await suggestion.click();
   const created = await until(() => threads().find((t) => t.worktreePath === FRESH));
-  check(created?.messages[0]?.text === "Create a PR", "with no chat of its own to ask in, a new chat there asks its agent", created?.messages[0]);
+  check(said(created?.messages[0]) === "Create a PR", "with no chat of its own to ask in, a new chat there asks its agent", created?.messages[0]);
   check(attached(created?.messages[0], "create-pr.md") === "Open a draft pull request for this branch with gh.\n", "with the Create PR skill as a file, as changed in Settings", created?.messages[0]?.parts);
   await page.locator(".message", { hasText: "Create a PR" }).waitFor();
   check((await page.locator(".side").count()) === 1 && (await shownSideTab()) === "New tab", "the new chat keeps the tabs that were beside it", await sideTabs());

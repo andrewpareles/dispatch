@@ -49,6 +49,12 @@ interface CodeEditorProps {
   readOnly?: boolean;
 }
 
+/** Loads the language of a file (by its name), if it has one: a file of it shows colored from its first frame. */
+export function loadLanguage(file: string): Promise<unknown> {
+  const description = LanguageDescription.matchFilename(languages, file.split("/").pop() ?? file);
+  return description && !description.support ? description.load() : Promise.resolve();
+}
+
 /** CodeMirror, highlighting the file's language (loaded as needed), wrapping long lines. */
 export function CodeEditor({ file, text, line, at, onChange, readOnly = false }: CodeEditorProps) {
   const description = useMemo(() => LanguageDescription.matchFilename(languages, file.split("/").pop() ?? file), [file]);

@@ -104,6 +104,17 @@ button {
   cursor: default;
 }
 
+/*
+ * The page shows the arrow, as an app does; where there's text to type or select, the text cursor
+ * over it (auto: an I-beam on the text, the arrow around it). Rules for text that can be selected
+ * say so too.
+ */
+input,
+textarea,
+[contenteditable] {
+  cursor: auto;
+}
+
 /* Icons keep their size, however little room their row has. */
 .lucide {
   flex-shrink: 0;
@@ -363,6 +374,7 @@ button {
   background: var(--input);
   color: var(--text);
   font: inherit;
+  cursor: auto;
   user-select: text;
 }
 
@@ -1237,6 +1249,7 @@ button {
   font-size: 14px;
   line-height: 21px;
   resize: none;
+  cursor: auto;
   user-select: text;
 }
 
@@ -1342,7 +1355,33 @@ button {
   margin: 10px 4px 0;
   color: var(--danger);
   white-space: pre-wrap;
+  cursor: auto;
   user-select: text;
+}
+
+/* Under a task's chat or its spec: its branches' agents working, in the background. */
+.agents-running {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 4px 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* A reply that failed: why, then Retry under it. */
+.reply-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.reply-failed > .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
 }
 
 /* Thread */
@@ -1374,6 +1413,18 @@ button {
   padding-bottom: 60px;
 }
 
+/*
+ * A chat kept under its Tests tab: no room taken, nothing of it seen, but its lines kept laid out
+ * (at the width they're shown at) and where it was scrolled, so it shows again at once.
+ */
+.thread .messages[hidden] {
+  display: block;
+  flex: none;
+  height: 0;
+  padding-block: 0;
+  visibility: hidden;
+}
+
 .messages-inner {
   display: flex;
   flex-direction: column;
@@ -1392,6 +1443,7 @@ button {
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  cursor: auto;
   user-select: text;
 }
 

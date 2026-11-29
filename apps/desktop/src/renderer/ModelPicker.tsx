@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronRight, Plug } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import type { Effort, ModelOption } from "../shared/types";
+import { usePopupBounds } from "./popups";
 import { useAiSettings, useSetEffort } from "./queries";
 
 const EFFORT_NAMES: Record<Effort, string> = { none: "None", low: "Low", medium: "Medium", high: "High", xhigh: "Extra", max: "Max" };
@@ -27,6 +28,7 @@ export function ModelPicker({ value, onChange, onOpenSettings }: ModelPickerProp
   const setEffort = useSetEffort();
   const [open, setOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
+  const bounds = usePopupBounds();
   const many = (settings?.models.length ?? 0) > LISTED;
   // With many, straight into the search once the menu has put the focus in itself.
   useEffect(() => {
@@ -65,7 +67,7 @@ export function ModelPicker({ value, onChange, onOpenSettings }: ModelPickerProp
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className="menu model-menu" align="end" sideOffset={6} collisionPadding={8}>
+        <DropdownMenu.Content className="menu model-menu" align="end" sideOffset={6} {...bounds}>
           {many ? (
             // Searched: keys stay in the search and its list, not the menu's own (which would jump to an entry by its first letter).
             <Command className="command" label="Models" onKeyDown={(e) => e.key !== "Escape" && e.stopPropagation()}>
@@ -112,7 +114,7 @@ export function ModelPicker({ value, onChange, onOpenSettings }: ModelPickerProp
                   <ChevronRight size={12} className="menu-sub-chevron" />
                 </DropdownMenu.SubTrigger>
                 <DropdownMenu.Portal>
-                  <DropdownMenu.SubContent className="menu effort-menu" sideOffset={2} alignOffset={-5} collisionPadding={8}>
+                  <DropdownMenu.SubContent className="menu effort-menu" sideOffset={2} alignOffset={-5} {...bounds}>
                     <DropdownMenu.Label className="menu-note">Higher effort means more thorough replies, but takes longer and uses more tokens.</DropdownMenu.Label>
                     <DropdownMenu.RadioGroup value={effort} onValueChange={(next) => setEffort(model.id, next as Effort)}>
                       {model.efforts.map((level) => (

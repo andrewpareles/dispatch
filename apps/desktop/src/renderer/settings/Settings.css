@@ -183,6 +183,7 @@
   background: var(--input);
   color: var(--text);
   font: inherit;
+  cursor: auto;
   user-select: text;
 }
 
@@ -365,5 +366,6 @@
   line-height: 1.5;
   field-sizing: content;
   resize: vertical;
+  cursor: auto;
   user-select: text;
 }

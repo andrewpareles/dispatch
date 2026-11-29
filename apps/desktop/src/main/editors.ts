@@ -4,7 +4,8 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { Editor } from "../shared/types";
+import type { DefaultEditor, Editor } from "../shared/types";
+import { readJson, writeJson } from "./store";
 
 const exec = promisify(execFile);
 
@@ -63,7 +64,25 @@ async function openIn(editor: string, file: string): Promise<void> {
   if (error) throw new Error(error);
 }
 
-export function registerEditorIpc(): void {
+/** Opened in from a file's or a worktree's menu's first entry, as Settings › Editor has it: VS Code until another's picked. */
+let chosen = "vscode";
+
+/** An editor's id, or "system": the app the system opens each with. */
+const isEditor = (id: unknown): id is string => typeof id === "string" && (id === "system" || EDITORS.some((e) => e.id === id));
+
+const defaultEditor = (): DefaultEditor => ({ id: chosen, name: EDITORS.find((e) => e.id === chosen)?.name ?? null });
+
+export async function registerEditorIpc(dir: string): Promise<void> {
+  const file = path.join(dir, "editor.json");
+  const saved = await readJson<{ editor?: unknown }>(file).catch(() => null);
+  if (isEditor(saved?.editor)) chosen = saved.editor;
+  ipcMain.handle("editor:get", () => defaultEditor());
+  ipcMain.handle("editor:set", async (_event, next: unknown) => {
+    if (!isEditor(next)) throw new Error("Unknown editor.");
+    chosen = next;
+    await writeJson(file, { editor: chosen });
+    return defaultEditor();
+  });
   ipcMain.handle("editors:list", () => installedEditors());
   ipcMain.handle("editors:open", (_event, editor: unknown, file: unknown) => {
     if (typeof editor !== "string" || typeof file !== "string" || !path.isAbsolute(file)) throw new Error("No such file.");

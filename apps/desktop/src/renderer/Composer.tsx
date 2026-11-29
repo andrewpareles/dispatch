@@ -119,7 +119,8 @@ export function Composer({
             }
           }}
         />
-        {onStop ? (
+        {/* While a reply's going, Stop; Send instead once something's typed where more can go meanwhile (a spec). */}
+        {onStop && !ready ? (
           <button type="button" className="send" aria-label="Stop" onClick={onStop}>
             <Square size={12} fill="currentColor" strokeWidth={0} />
           </button>

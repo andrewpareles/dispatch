@@ -5,6 +5,7 @@ import type { AppState } from "../shared/types";
 import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { BrowserSettings } from "./settings/BrowserSettings";
+import { EditorSettings } from "./settings/EditorSettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { SkillsSettings } from "./settings/SkillsSettings";
 import { WorktreesSettings } from "./settings/WorktreesSettings";
@@ -17,6 +18,7 @@ const SECTIONS = [
   { id: "skills", label: "Skills" },
   { id: "appearance", label: "Appearance" },
   { id: "browser", label: "Browser" },
+  { id: "editor", label: "Editor" },
   { id: "worktree-folder", label: "Worktrees" },
   { id: "archived", label: "Closed chats" },
   { id: "worktrees", label: "Archived worktrees" },
@@ -131,6 +133,9 @@ export function SettingsModal({
             </Tabs.Content>
             <Tabs.Content value="browser" className="settings-page">
               <BrowserSettings />
+            </Tabs.Content>
+            <Tabs.Content value="editor" className="settings-page">
+              <EditorSettings />
             </Tabs.Content>
             <Tabs.Content value="worktree-folder" className="settings-page">
               <WorktreesSettings />

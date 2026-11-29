@@ -13,7 +13,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
-import { specText } from "../shared/spec";
+import { chatText, specText } from "../shared/spec";
 import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
@@ -22,7 +22,7 @@ import { handleShortcuts } from "./shortcuts";
 import { registerBrowserIpc } from "./browser";
 import { registerEditorIpc } from "./editors";
 import { ciConfigs } from "./ci";
-import { createWorktree, deleteWorktree, hasCommit, listWorktrees, mainWorktreePath, renameBranch } from "./git";
+import { createWorktree, deleteWorktree, hasCommit, listWorktrees, projectRoot, renameBranch, worktreesOf } from "./git";
 import { forgetPullRequests, pullRequest, repoPullRequests } from "./github";
 import { fileContents, findFiles, listFiles, saveFile } from "./files";
 import { instructionsIn } from "./instructions";
@@ -61,14 +61,14 @@ async function dataDir(): Promise<string> {
 }
 
 /** Its folder's worktrees as git lists them, plus any a chat still points at after git forgot them (or the folder went). */
-async function projectWorktrees(project: StoredProject, threads: Thread[]): Promise<Worktree[]> {
-  const worktrees = project.path ? await listWorktrees(project.path).catch(() => [] as Worktree[]) : [];
+async function projectWorktrees(project: StoredProject, threads: Thread[]): Promise<{ git: boolean; worktrees: Worktree[] }> {
+  const { git, worktrees } = project.path ? await worktreesOf(project.path) : { git: false, worktrees: [] as Worktree[] };
   for (const t of threads) {
     if (t.projectId === project.id && t.worktreePath !== null && !worktrees.some((w) => w.path === t.worktreePath)) {
       worktrees.push({ path: t.worktreePath, label: t.worktreeLabel, branch: null, isMain: false });
     }
   }
-  return worktrees;
+  return { git, worktrees };
 }
 
 /** Whether the sidebar has a worktree: not the repository's own checkout, unless chats are in it (with no commit to branch from, they go there). */
@@ -95,7 +95,7 @@ function markBranches(worktrees: Worktree[], layout: Layout): void {
 async function shownWorktrees(project: StoredProject): Promise<Worktree[]> {
   const [threads, layout] = await Promise.all([store.threads(), store.layout()]);
   const archived = archivedWorktrees(layout);
-  const shown = (await projectWorktrees(project, threads)).filter((w) => listed(project, threads)(w) && !archived.has(w.path));
+  const shown = (await projectWorktrees(project, threads)).worktrees.filter((w) => listed(project, threads)(w) && !archived.has(w.path));
   markBranches(shown, layout);
   return shown;
 }
@@ -124,7 +124,7 @@ function loadState(): Promise<AppState> {
     const archived = archivedWorktrees(layout);
     const projects = await Promise.all(
       ordered.items.map(async (project): Promise<Project> => {
-        const [all, defaultBranch] = await Promise.all([projectWorktrees(project, threads), project.path ? defaultBranchOf(project.path) : null]);
+        const [{ git, worktrees: all }, defaultBranch] = await Promise.all([projectWorktrees(project, threads), project.path ? defaultBranchOf(project.path) : null]);
         const worktrees = all.filter(listed(project, threads));
         markBranches(worktrees, layout);
         worktrees.sort((a, b) => a.label.localeCompare(b.label));
@@ -134,6 +134,7 @@ function loadState(): Promise<AppState> {
         return {
           ...project,
           path: project.path ?? null,
+          git,
           defaultBranch,
           worktrees: arranged.items.filter((w) => !archived.has(w.path)),
           archived: arranged.items.filter((w) => archived.has(w.path)),
@@ -239,7 +240,7 @@ async function registerIpc(): Promise<void> {
   await registerAiIpc(store, stateChanged);
   registerTerminalIpc();
   await registerBrowserIpc(store.dir);
-  registerEditorIpc();
+  await registerEditorIpc(store.dir);
 
   handleState("state:get", 0, () => loadState());
 
@@ -260,13 +261,8 @@ async function registerIpc(): Promise<void> {
     const folder = await folderFor(event.sender, dir);
     if (!folder) return { state: await loadState(), projectId: null };
 
-    let root: string;
-    try {
-      root = await mainWorktreePath(folder);
-    } catch (err) {
-      // Not a repository: an answer for the app to show, not a failure.
-      return { state: await loadState(), projectId: null, error: (err as Error).message };
-    }
+    // A repository's own checkout, or a plain folder, whose chats work in it.
+    const root = await projectRoot(folder);
     const projects = await store.projects();
     let project = projects.find((p) => p.path === root);
     if (!project) {
@@ -303,13 +299,7 @@ async function registerIpc(): Promise<void> {
     }
     const folder = await folderFor(event.sender, dir);
     if (!folder) return { state: await loadState() };
-    let root: string;
-    try {
-      root = await mainWorktreePath(folder);
-    } catch (err) {
-      // Not a repository: an answer for the app to show, not a failure.
-      return { state: await loadState(), error: (err as Error).message };
-    }
+    const root = await projectRoot(folder);
     const other = (await store.projects()).find((p) => p.path === root && p.id !== projectId && !p.removedAt);
     if (other) return { state: await loadState(), error: `That folder is already ${other.name}’s.` };
     await updateProject(projectId, (project) => {
@@ -341,7 +331,7 @@ async function registerIpc(): Promise<void> {
   async function deletable(projectId: unknown, worktreePath: unknown) {
     const project = (await store.projects()).find((p) => p.id === projectId);
     if (!project) throw new Error("Project not found.");
-    const worktree = project.path ? (await listWorktrees(project.path)).find((w) => w.path === worktreePath) : undefined;
+    const worktree = project.path ? (await worktreesOf(project.path)).worktrees.find((w) => w.path === worktreePath) : undefined;
     if (worktree?.isMain) throw new Error("The main worktree can't be deleted.");
     const chats = (await store.threads()).filter((t) => t.projectId === project.id && t.worktreePath === worktreePath);
     if (!worktree && chats.length === 0) throw new Error("Worktree not found.");
@@ -392,13 +382,13 @@ async function registerIpc(): Promise<void> {
     let worktree: Worktree | null = null;
     if (project?.path && input.worktreePath === null) {
       const branch = typeof input.worktreeName === "string" && input.worktreeName.trim() ? input.worktreeName : name;
-      // With no commit to branch from, the chat works in the folder itself.
+      // With no commit to branch from (a plain folder has none), the chat works in the folder itself.
       worktree = (await hasCommit(project.path))
         ? await createWorktree(project.path, branchName(branch), await store.worktreesFolder())
-        : ((await listWorktrees(project.path)).find((w) => w.isMain) ?? null);
+        : ((await worktreesOf(project.path)).worktrees.find((w) => w.isMain) ?? null);
       if (!worktree) throw new Error("Worktree not found.");
     } else if (input.worktreePath !== null) {
-      worktree = (project?.path ? await listWorktrees(project.path) : []).find((w) => w.path === input.worktreePath) ?? null;
+      worktree = (project?.path ? (await worktreesOf(project.path)).worktrees : []).find((w) => w.path === input.worktreePath) ?? null;
       if (!worktree) throw new Error("Worktree not found.");
     }
 
@@ -412,8 +402,8 @@ async function registerIpc(): Promise<void> {
       createdAt: now,
       updatedAt: now,
       model: isModel(input.model) ? input.model : undefined,
-      // A spec's first item, numbered.
-      messages: [userMessage(input.spec ? specText(text, []) : text, files, now)],
+      // A spec's first item, numbered; a chat's first question.
+      messages: [userMessage(input.spec ? specText(text, []) : chatText(text), files, now)],
     };
     await store.saveThread(thread);
     // A spec's first reply is asked for here; a chat's, by the window that made it.
@@ -426,7 +416,8 @@ async function registerIpc(): Promise<void> {
     const text = messageText(value, files);
     await updateThread(threadId, (thread) => {
       const now = Date.now();
-      thread.messages.push(userMessage(text, files, now));
+      // A question (the page sends it as one, as it shows it).
+      thread.messages.push(userMessage(chatText(text), files, now));
       thread.updatedAt = now;
     });
     return loadState();
@@ -698,6 +689,9 @@ function createWindow(): BrowserWindow {
     minHeight: 480,
     title: "Efficient Worktrees",
     show: false,
+    // A click while another app's in front acts at once, as it would in front (a double-click is one), rather than only
+    // bringing the window to the front.
+    acceptFirstMouse: true,
     backgroundColor: windowBackground(),
     ...(process.platform === "darwin"
       ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 16 } }

@@ -1,7 +1,9 @@
 import { History } from "lucide-react";
 import { DropdownMenu, Tabs } from "radix-ui";
+import type { ReactNode } from "react";
 import type { AgentThread, Thread } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
+import { usePopupBounds } from "./popups";
 import { Tip } from "./Tip";
 
 /** One of a place's chats, open (a row in the sidebar) or closed (in Past chats): one of the app's, or another agent's, found in its worktree's files. */
@@ -45,14 +47,27 @@ export function placeTabs(
 /** What shows over a chat's input: the chat, or its worktree's tests. */
 export type MainTab = "chat" | "tests";
 
-/** At the left of the chat's header: its tabs, Chat and Tests, which are always there. */
-export function MainTabs({ tab, onChange }: { tab: MainTab; onChange(tab: MainTab): void }) {
+/** The chat's header's tabs: the chat as a conversation (Chat) or as a spec (Spec), which is the chat mode; or its tests. */
+export type MainView = "chat" | "spec" | "tests";
+
+/**
+ * Across the chat's header: Chat and Spec at its left (Spec only over a chat of the app's), Tests at
+ * its right, which are always there; between them, `children` (the place's past chats).
+ */
+export function MainTabs({ view, spec, onChange, children }: { view: MainView; spec: boolean; onChange(view: MainView): void; children?: ReactNode }) {
   return (
-    <Tabs.Root className="main-tabs" value={tab} activationMode="manual" onValueChange={(value) => onChange(value as MainTab)}>
-      <Tabs.List className="main-tab-list" aria-label="Chat or its tests">
+    <Tabs.Root className="main-tabs" value={view} activationMode="manual" onValueChange={(value) => onChange(value as MainView)}>
+      <Tabs.List className="main-tab-list" aria-label="The chat, as a conversation or a spec, or its tests">
         <Tabs.Trigger value="chat" className="main-tab">
           <span className="label">Chat</span>
         </Tabs.Trigger>
+        {spec && (
+          <Tabs.Trigger value="spec" className="main-tab">
+            <span className="label">Spec</span>
+          </Tabs.Trigger>
+        )}
+        {children}
+        <span className="main-header-space" />
         <Tabs.Trigger value="tests" className="main-tab">
           <span className="label">Tests</span>
         </Tabs.Trigger>
@@ -65,6 +80,7 @@ export function MainTabs({ tab, onChange }: { tab: MainTab; onChange(tab: MainTa
 export function PastChats({ closed, onReopen }: { closed: Tab[]; onReopen(tab: Tab): void }) {
   // The app's own chats leave a logo's space, to line up with other agents' when there are some.
   const logos = closed.some((tab) => tab.kind === "agent");
+  const bounds = usePopupBounds();
   return (
     <DropdownMenu.Root>
       <Tip label="Past chats">
@@ -75,7 +91,7 @@ export function PastChats({ closed, onReopen }: { closed: Tab[]; onReopen(tab: T
         </DropdownMenu.Trigger>
       </Tip>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className="menu chat-history" align="start" sideOffset={4} collisionPadding={8}>
+        <DropdownMenu.Content className="menu chat-history" align="start" sideOffset={4} {...bounds}>
           <div className="menu-scroll">
             {closed.map((tab) => (
               <DropdownMenu.Item key={tab.key} className="menu-item" data-tab={tab.key} onSelect={() => onReopen(tab)}>

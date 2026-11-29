@@ -126,8 +126,8 @@ export function NewChat({
             groups={suggested}
             onChange={pickProject}
           />
-          {/* Only a project with a folder has worktrees. */}
-          {project?.path && (
+          {/* Only a project whose folder is a repository has worktrees; a plain folder's chats work in it. */}
+          {project?.path && project.git && (
             <Picker
               label="Worktree"
               icon={<GitBranch size={14} />}

@@ -321,7 +321,12 @@ async function launch(providerEnv) {
   await effort.click();
   await page.locator(".effort-menu").waitFor();
   check(same(await page.locator(".effort-menu .menu-item .label").allInnerTexts(), ["Low", "Medium", "High"]), "its own levels", await page.locator(".effort-menu .menu-item .label").allInnerTexts());
-  await page.locator(".effort-menu .menu-item", { hasText: "High" }).click();
+  // Into the submenu as a hand goes, across the menu toward it (a jump straight there closes it, as Radix reads it): it's on
+  // the menu's left, kept in the chat's pane.
+  const high = page.locator(".effort-menu .menu-item", { hasText: "High" });
+  const highBox = await high.boundingBox();
+  await page.mouse.move(highBox.x + highBox.width / 2, highBox.y + highBox.height / 2, { steps: 12 });
+  await high.click();
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator('.composer button[aria-label="Model"]').innerText()).trim() === "DeepSeek V4 · High", 3000);
   const before = threads()[0].messages.length;

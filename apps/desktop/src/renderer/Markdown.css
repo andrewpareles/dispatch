@@ -4,6 +4,7 @@
   font-size: 14px;
   line-height: 1.6;
   overflow-wrap: anywhere;
+  cursor: auto;
   user-select: text;
 }
 

@@ -2,9 +2,10 @@
 // the page is recorded, and anything between the state before and the state after fails. A row dropped
 // in the sidebar goes straight to its place; a renamed row never shows its old name again; a new
 // project's name stays until its row takes its place; a closed chat's row goes with its menu; a chat
-// sent from the new chat page shows with its reply started; a reply streaming in keeps the chat at its
-// bottom in every frame; an answered question goes straight to its line; the changes and a file open
-// colored, the files' tree drawn, from their first frame; a file opened replaces the last one at once.
+// sent from the new chat page shows with its reply started, straight from the page, nothing between; a
+// reply streaming in keeps the chat at its bottom in every frame; an answered question goes straight to
+// its line; the changes and a file open colored, the files' tree drawn, from their first frame, each tab
+// straight from the one before; a file opened replaces the last one at once.
 // Usage: node e2e/flicker-sweep.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -270,6 +271,7 @@ const RECORDER = `(() => {
         const thread = document.querySelector(".thread");
         const spinner = document.querySelector(".thread .reply-pending");
         return {
+          page: !!document.querySelector(".new-chat"),
           thread: !!thread,
           stop: !!document.querySelector('.thread-composer button[aria-label="Stop"]'),
           // Its middle: it turns, so its box's edges move.
@@ -282,6 +284,13 @@ const RECORDER = `(() => {
     );
     const shown = values(log).filter((v) => v.thread);
     const spinners = [...new Set(shown.map((v) => v.spinner).filter((y) => y !== null))];
+    // The page, then the chat: never neither (nothing drawn between them), both, or the page again.
+    const at = values(log).findIndex((v) => v.thread);
+    check(
+      at > 0 && values(log).every((v, i) => (i < at ? v.page && !v.thread : v.thread && !v.page)),
+      "a chat sent from the new chat page shows straight from the page, nothing between",
+      values(log).map((v) => ({ page: v.page, thread: v.thread })),
+    );
     check(shown.length > 0 && shown[0].stop && shown[0].spinner !== null, "a chat sent from the new chat page shows with its reply started", shown.slice(0, 3));
     check(spinners.length === 1 && shown.some((v) => v.text), "its spinner stays put until the reply's text takes its place", values(log));
   }
@@ -332,6 +341,7 @@ const RECORDER = `(() => {
   const sideView = () => {
     const code = [...document.querySelectorAll(".changes .diff-code")].find((c) => c.textContent.includes("export"));
     return {
+      choices: !!document.querySelector(".side-body .side-new"),
       changes: code ? (code.querySelector("span[class*=tok-]") ? "colored" : "plain") : null,
       tree: document.querySelector(".files .file-tree") ? document.querySelectorAll(".files .file-node").length : null,
       editor: document.querySelector(".file-editor .cm-content")?.textContent.slice(0, 20) ?? null,
@@ -345,7 +355,8 @@ const RECORDER = `(() => {
       await page.click('.side-new-option:has-text("Changes")');
       await page.locator(".changes .diff-code").first().waitFor({ timeout: 15000 });
     });
-    check(values(log).every((v) => v.changes !== "plain") && values(log).at(-1).changes === "colored", "the changes show colored from their first frame", values(log));
+    // The new tab's choices, then the changes, colored: nothing between.
+    check(values(log).every((v) => v.choices || v.changes === "colored") && values(log).at(-1).changes === "colored", "the changes show colored from their first frame", values(log));
   }
   await page.click('.side-tabs button[aria-label="New tab"]');
   await page.click('.side-new-option:has-text("Files")');
@@ -353,13 +364,16 @@ const RECORDER = `(() => {
   await page.locator('.file-node[data-path="src/file1.ts"]').click();
   await page.locator(".file-editor .cm-content").waitFor();
   await sleep(500);
+  // Each tab, shown again, straight from the other: the files' tree with its file, or the changes colored; never neither, or a part.
+  const filesWhole = (v) => v.tree > 0 && v.editor !== null && v.changes === null;
+  const changesWhole = (v) => v.changes === "colored" && v.tree === null && v.editor === null;
   {
     const log = await watch(sideView, () => page.locator(".side-tab[data-side-tab=changes] .side-tab-main").click());
-    check(values(log).every((v) => v.changes !== "plain"), "the changes show colored from their first frame, shown again", values(log));
+    check(values(log).every((v) => filesWhole(v) || changesWhole(v)) && changesWhole(values(log).at(-1)), "the changes show colored from their first frame, shown again", values(log));
   }
   {
     const log = await watch(sideView, () => page.locator(".side-tab[data-side-tab=files] .side-tab-main").click());
-    check(values(log).every((v) => v.tree !== 0 && (v.tree === null || v.editor !== null)), "the Files tab shows its tree and its file from its first frame", values(log));
+    check(values(log).every((v) => filesWhole(v) || changesWhole(v)) && filesWhole(values(log).at(-1)), "the Files tab shows its tree and its file from its first frame", values(log));
   }
   for (const file of ["src/file2.ts", "README.md"]) {
     const log = await watch(sideView, async () => {

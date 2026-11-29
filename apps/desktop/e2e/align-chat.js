@@ -266,7 +266,7 @@ const HELPERS = () => {
   await page.locator(".tool-call.asking .request-buttons button", { hasText: "Skip" }).click();
 
   // ---- a spec: each item's icon, number, buttons and background; what's under it lined up with its words
-  await page.locator(".main-header .mode-toggle").getByText("Spec", { exact: true }).click();
+  await page.locator(".main-header .main-tab-list").getByText("Spec", { exact: true }).click();
   await open("Spec");
   await page.locator(".spec .spec-item").nth(10).waitFor({ timeout: 10000 });
   await themes("spec", async (theme) => {
@@ -281,14 +281,14 @@ const HELPERS = () => {
         out.icons.push(a.off(q(".spec-state", item), text));
         // A note's ⓘ, on its own words'.
         if (q(".spec-told-icon", item)) out.icons.push(a.off(q(".spec-told-icon", item), q(".spec-told .markdown", item)));
-        if (q(".spec-id", item)) out.numbers.push(a.round(a.words(q(".spec-id", item)).baseline - a.words(text).baseline));
+        if (q(".spec-id", item)?.textContent) out.numbers.push(a.round(a.words(q(".spec-id", item)).baseline - a.words(text).baseline));
         const buttons = q(".spec-buttons", item);
         buttons.style.visibility = "visible";
         for (const b of buttons.querySelectorAll(".row-button")) out.buttons.push(a.off(q("svg", b), text));
         const last = [...buttons.querySelectorAll(".row-button svg")].at(-1);
-        // Its background: its icon and words' lowercase letters in the middle, its ⋯ as far in as its icon.
+        // Its background: its icon and words' lowercase letters in the middle, its ⋯ as far in as its number's room, at its left.
         out.lines.push(a.centered(line, q(".spec-state", item)), a.round(a.words(text).xMid - a.box(line).mid));
-        if (last) out.sides.push(a.round(a.box(q(".spec-state", item)).left - a.box(line).left - (a.box(line).right - a.box(last).right)));
+        if (last) out.sides.push(a.round(a.box(q(".spec-id", item)).left - a.box(line).left - (a.box(line).right - a.box(last).right)));
         buttons.style.visibility = "";
         const left = a.words(text).left;
         out.texts.push(left);
@@ -308,7 +308,7 @@ const HELPERS = () => {
   });
 
   // ---- the column beside the chat: its tabs; Files' tree and open files; Changes' list and each file's row
-  await page.locator(".main-header .mode-toggle").getByText("Legacy", { exact: true }).click();
+  await page.locator(".main-header .main-tab-list").getByText("Chat", { exact: true }).click();
   await open("Conversation");
   await page.locator(".side").waitFor();
   const choose = async (kind) => {

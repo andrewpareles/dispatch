@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { ChevronRight, Ellipsis } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import { cloneElement, createContext, useCallback, useContext, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
+import { usePopupBounds } from "./popups";
 
 /**
  * An action in a row's or tab's menu, maybe with an icon before it. `key`: pressed while the menu
@@ -20,6 +21,7 @@ function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof Drop
   const { Item, Separator, Sub, SubTrigger, SubContent, Portal } = menu as typeof ContextMenu;
   // Once an entry is chosen, the focus stays where it put it (a rename's input, say), not on what opened the menu.
   const chosen = useRef(false);
+  const bounds = usePopupBounds();
   const items = (list: MenuEntry[]): ReactNode[] =>
     list.map((entry, i) =>
       entry === "separator" ? (
@@ -31,7 +33,7 @@ function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof Drop
             <ChevronRight size={12} className="menu-sub-chevron" />
           </SubTrigger>
           <Portal>
-            <SubContent className="menu" sideOffset={2} alignOffset={-5} collisionPadding={8}>
+            <SubContent className="menu" sideOffset={2} alignOffset={-5} {...bounds}>
               {items(entry.submenu)}
             </SubContent>
           </Portal>
@@ -59,6 +61,7 @@ function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof Drop
     );
   return {
     items: items(entries),
+    bounds,
     // An entry's key chooses it, as a click would; not from a submenu, which has none.
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return;
@@ -85,7 +88,7 @@ export function RightClickMenu({ entries, disabled, children }: { entries: MenuE
         {children}
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className="menu" onKeyDown={menu.onKeyDown} onCloseAutoFocus={menu.onCloseAutoFocus}>
+        <ContextMenu.Content className="menu" onKeyDown={menu.onKeyDown} onCloseAutoFocus={menu.onCloseAutoFocus} {...menu.bounds}>
           {menu.items}
         </ContextMenu.Content>
       </ContextMenu.Portal>
@@ -121,7 +124,7 @@ export function RightClickMenus({ children }: { children: ReactElement }) {
           {children}
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
-          <ContextMenu.Content className="menu" onKeyDown={menu.onKeyDown} onCloseAutoFocus={menu.onCloseAutoFocus}>
+          <ContextMenu.Content className="menu" onKeyDown={menu.onKeyDown} onCloseAutoFocus={menu.onCloseAutoFocus} {...menu.bounds}>
             {menu.items}
           </ContextMenu.Content>
         </ContextMenu.Portal>
@@ -158,7 +161,7 @@ export function MoreMenu({ entries }: { entries: MenuEntry[] }) {
           className="menu"
           align="start"
           sideOffset={4}
-          collisionPadding={8}
+          {...menu.bounds}
           onKeyDown={menu.onKeyDown}
           onCloseAutoFocus={menu.onCloseAutoFocus}
         >

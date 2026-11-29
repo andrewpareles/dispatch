@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ArrowUpRight, ChevronRight, Code, File, FileText, ImageIcon, type LucideIcon } from "lucide-react";
 import { Collapsible } from "radix-ui";
@@ -43,6 +43,20 @@ export function diffFiles(diff: string): FileData[] {
 /** A worktree's changes shown: one commit's (by its hash), rather than all of its branch's or those not committed yet. */
 const isCommit = (scope: ChangesScope) => scope !== "all" && scope !== "uncommitted";
 
+/** A worktree's changes, with their files' colors, so their lines show colored from the first frame. */
+export const diffQuery = (cwd: string, scope: ChangesScope) =>
+  queryOptions({
+    queryKey: ["diff", cwd, scope],
+    queryFn: async () => {
+      const diff = await api.getDiff(cwd, scope);
+      await loadHighlighters(diff);
+      return diff;
+    },
+  });
+
+/** A worktree's branch's commits, since it left its base. */
+export const commitsQuery = (cwd: string) => queryOptions({ queryKey: ["commits", cwd], queryFn: () => api.branchCommits(cwd) });
+
 const keyOf = (file: FileData) => `${file.oldPath}\0${file.newPath}`;
 
 /**
@@ -58,15 +72,9 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
   const fileMenu = useFileMenu();
   const [scope, setScope] = useState<ChangesScope>("all");
   const commit = isCommit(scope);
-  const commits = useQuery({ queryKey: ["commits", cwd], queryFn: () => api.branchCommits(cwd), refetchInterval: 5000, refetchOnWindowFocus: true }).data;
+  const commits = useQuery({ ...commitsQuery(cwd), refetchInterval: 5000, refetchOnWindowFocus: true }).data;
   const { data, error } = useQuery({
-    queryKey: ["diff", cwd, scope],
-    // With its files' colors, so their lines show colored from the first frame.
-    queryFn: async () => {
-      const diff = await api.getDiff(cwd, scope);
-      await loadHighlighters(diff);
-      return diff;
-    },
+    ...diffQuery(cwd, scope),
     // A commit's changes stay as they are.
     refetchInterval: commit ? false : 5000,
     refetchOnWindowFocus: !commit,

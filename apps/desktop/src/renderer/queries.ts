@@ -132,10 +132,12 @@ export const fileQuery = (file: string) => queryOptions({ queryKey: ["file", fil
 /**
  * Shows a file in the Files tab (`open`) once its contents are in, drawn at once: the editor goes
  * straight to it, with no blank frame while it's read, or while CodeMirror makes its view (in an
- * effect, which a sync render runs before the frame).
+ * effect, which a sync render runs before the frame). Its language too: the first file of one
+ * would show plain, then colored.
  */
 export function openWhenRead(client: QueryClient, file: string, open: () => void): void {
-  void client.prefetchQuery(fileQuery(file)).finally(() => flushSync(open));
+  const language = import("./CodeEditor").then((editor) => editor.loadLanguage(file));
+  void Promise.allSettled([client.prefetchQuery(fileQuery(file)), language]).finally(() => flushSync(open));
 }
 
 /** Git status of a project's worktrees (none for null), refreshed every few seconds while the window is visible. */
@@ -165,7 +167,8 @@ export const instructionsQuery = (worktree: string) =>
  * agents work in it, and each time they're shown, as they can change outside the app too (a new
  * worktree's folder's, say, or edited by hand).
  */
-export const testsQuery = (worktree: string) => queryOptions({ queryKey: ["tests", worktree], queryFn: () => api.tests(worktree), staleTime: 0 });
+/** A worktree's tests, kept once read (they're small), so its Tests tab draws them at once, and reads them again then. */
+export const testsQuery = (worktree: string) => queryOptions({ queryKey: ["tests", worktree], queryFn: () => api.tests(worktree), staleTime: 0, gcTime: Infinity });
 
 /** Another agent's chat as its files have it, and when it was read from, to tell when it has changed since. */
 export const agentThreadQuery = (thread: Pick<AgentThread, "agent" | "id">) =>

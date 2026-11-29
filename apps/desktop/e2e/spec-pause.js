@@ -237,7 +237,7 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
     "the chat has each action once, in the order sent",
     actions,
   );
-  const states = await page.locator(".spec .spec-item").evaluateAll((els) => els.map((el) => `${el.querySelector(".spec-id")?.textContent ?? "-"}:${el.dataset.state}`));
+  const states = await page.locator(".spec .spec-item").evaluateAll((els) => els.map((el) => `${el.querySelector(".spec-id")?.textContent || "-"}:${el.dataset.state}`));
   check(same(states.slice(1), ["1:revoked", "2:paused", "3:paused", "4:queued", "5:stopped", "6:revoked"]), "and its items' states, read from it", states);
 
   check(logs.length === 0, "no errors or warnings in the page", logs);

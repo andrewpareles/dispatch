@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ChevronRight, FileText, Folder, FolderOpen, X } from "lucide-react";
 import { Tabs } from "radix-ui";
@@ -58,6 +58,9 @@ function fileTree(paths: string[], cwd: string): Entry[] {
   return root;
 }
 
+/** A worktree's files, by their paths in it. */
+export const filesQuery = (cwd: string) => queryOptions({ queryKey: ["files", cwd], queryFn: () => api.listFiles(cwd) });
+
 interface FilesViewProps {
   /** The worktree, whose files the explorer lists; null without one: attachments only. */
   cwd: string | null;
@@ -71,7 +74,7 @@ interface FilesViewProps {
 /** The Files tab: the worktree's files, beside those open (and attachments opened there), each a tab over its editor. */
 export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps) {
   useEffect(() => void CodeEditor.preload(), []);
-  const files = useQuery({ queryKey: ["files", cwd], queryFn: () => api.listFiles(cwd!), enabled: cwd !== null, refetchInterval: 10_000, refetchOnWindowFocus: true });
+  const files = useQuery({ ...filesQuery(cwd ?? ""), enabled: cwd !== null, refetchInterval: 10_000, refetchOnWindowFocus: true });
   const tree = useMemo(() => (cwd ? fileTree(files.data ?? [], cwd) : []), [files.data, cwd]);
   const { save, failed } = useSave(cwd);
   // ⌘S saves the file in front, wherever in the tab the focus is: its editor, the tree or the tabs.

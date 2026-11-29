@@ -72,6 +72,12 @@
   inset: 0;
 }
 
+/* A group's suites, a level in: their icons under its name. */
+.tests-grouped {
+  margin-top: 2px;
+  padding-left: 22px;
+}
+
 .test-description {
   margin-left: 8px;
   color: var(--muted);
@@ -89,6 +95,7 @@
   color: var(--removed);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  cursor: auto;
   user-select: text;
 }
 
@@ -97,14 +104,24 @@
   list-style: none;
   color: var(--muted);
   overflow-wrap: anywhere;
+  cursor: auto;
   user-select: text;
 }
 
-/* With none cached: a button to have the agent find them, looking like a Refresh button, where the suites would be. */
+/* Under the suites, or where they'd be: a button to have the agent find them again, looking like a Refresh button; with none found, that, before it. */
 .tests-find {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 3px 0 0 8px;
+}
+
+.tests + .tests-find {
+  margin-top: 10px;
+}
+
+.tests-find > .button {
   display: inline-flex;
   align-items: center;
-  align-self: flex-start;
   gap: 6px;
-  margin: 3px 0 0 8px;
 }

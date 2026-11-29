@@ -24,6 +24,7 @@ import { createContext, Fragment, memo, useCallback, useContext, useEffect, useM
 import type { AppState, Project, PullRequestSummary, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { chatActivity, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
 import { placeTabs, type Tab } from "./ChatTabs";
+import { useOpenInDefault } from "./fileMenu";
 import { ActivityDot, LineCounts } from "./Indicators";
 import { PrActionIcon } from "./prAction";
 import { NameInput } from "./NameInput";
@@ -334,7 +335,8 @@ const ProjectGroup = memo(function ProjectGroup({
   const shownHere = group.current !== null && group.current.worktreePath === null && !folderlessChats.some((t) => t.key === group.shownKey);
   // Without a folder, the project is one place: clicking it shows its chats.
   const place = !project.path;
-  const newChat = project.path ? "New worktree" : "New chat";
+  // A repository's chats each get a worktree; a plain folder's work in it, as chats without a folder are just chats.
+  const newChat = project.path && project.git ? "New worktree" : "New chat";
   // Everything that can be done to it, from right-clicking it or its ⋯.
   const menu: MenuEntry[] = [
     { label: newChat, key: "n", run: () => actions.newChatIn(project.id) },
@@ -492,12 +494,17 @@ interface PlaceRowProps extends ChatsProps {
 /** A worktree's row, a line: its icon, its name and its chats' state, its pull requests, its line counts and what's next. */
 function PlaceRow({ project, worktree, branch, root, status, unmerged, selected, dragProps, threads, openThreadId, replying, requests }: PlaceRowProps) {
   const { actions, renaming, setRenaming } = useContext(TreeContext);
+  const openInDefault = useOpenInDefault();
   const merge = () => actions.mergeBranches(project.id, worktree.path);
+  // Its folder, in the default editor (Settings › Editor's).
+  const openIn = openInDefault(worktree.path);
+  // A detached HEAD has no branch to rename, and the repository's own checkout keeps its.
+  const renamable = !!worktree.branch && !worktree.isMain;
   const menu: MenuEntry[] = [
     ...(unmerged > 0 ? [{ label: MERGE, key: "m", run: merge }] : []),
-    // A detached HEAD has no branch to rename, and the repository's own checkout keeps its.
-    ...(worktree.branch && !worktree.isMain ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }] : []),
-    ...(unmerged > 0 || (worktree.branch && !worktree.isMain) ? ["separator" as const] : []),
+    ...openIn,
+    ...(unmerged > 0 || openIn.length > 0 ? ["separator" as const] : []),
+    ...(renamable ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }, "separator" as const] : []),
     // Putting it away, then for good (not the repository's own checkout: that's the project's folder).
     { label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) },
     ...(worktree.isMain ? [] : [{ label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true }]),
@@ -509,12 +516,22 @@ function PlaceRow({ project, worktree, branch, root, status, unmerged, selected,
   return (
     <Row
       depth={branch ? 2 : 1}
-      // A task is the chat the user talks to; a branch, one it started.
-      icon={branch ? <GitBranch size={14} /> : <MessageSquare size={14} />}
+      // Its chats' state, in its icon's place: waiting on the user, a reply in progress, or unread. Else what it is: a task
+      // is the chat the user talks to; a branch, one it started.
+      icon={
+        activity ? (
+          <span className="row-dot">
+            <Activity of={activity} waiting={waiting} />
+          </span>
+        ) : branch ? (
+          <GitBranch size={14} />
+        ) : (
+          <MessageSquare size={14} />
+        )
+      }
       label={worktree.label}
-      // Its chats' state: waiting on the user, a reply in progress, or unread.
-      indicators={<Activity of={activity} waiting={waiting} />}
       selected={selected}
+      onDoubleClick={renamable ? () => setRenaming(`worktree:${worktree.path}`) : undefined}
       dragProps={dragProps}
       chat={root}
       // A task's row is its chat of the app's, always: that one, or with none yet, a new one there. A branch's goes
@@ -581,11 +598,22 @@ function ChatRows({ tabs, depth, agents, projectId, shownKey, replying, requests
         key={tab.key}
         depth={depth}
         chat={tab}
-        icon={agents ? <Bot size={14} /> : <MessageSquare size={14} />}
+        // Its state, in its icon's place: waiting on the user, a reply in progress, or unread.
+        icon={
+          activity ? (
+            <span className="row-dot">
+              <ActivityDot activity={activity} label={LABELS[activity]} tip={activity === "waiting" ? waitingTip(waitingIn([tab.thread as Thread], requests)) : undefined} />
+            </span>
+          ) : agents ? (
+            <Bot size={14} />
+          ) : (
+            <MessageSquare size={14} />
+          )
+        }
         label={tab.thread.title}
         selected={open}
-        indicators={activity && <ActivityDot activity={activity} label={LABELS[activity]} tip={activity === "waiting" ? waitingTip(waitingIn([tab.thread as Thread], requests)) : undefined} />}
         onClick={() => actions.openTab(projectId, tab)}
+        onDoubleClick={chat ? () => setRenaming(`chat:${chat.id}`) : undefined}
         menu={menu}
         rename={
           chat && renaming === `chat:${chat.id}`
@@ -665,6 +693,8 @@ interface RowProps {
   expanded?: boolean;
   selected?: boolean;
   onClick?(): void;
+  /** Double-clicked: its name typed in place (a chat's, a worktree's branch's), as its menu's Rename does. */
+  onDoubleClick?(): void;
   /** Drag listeners and attributes from dnd-kit. */
   dragProps?: object;
   /** Status indicators, right after the label. */
@@ -683,7 +713,7 @@ function Row({ menu, ...props }: RowProps) {
   return menu ? <RightClickMenu entries={menu}>{rowContent(props)}</RightClickMenu> : rowContent(props);
 }
 
-function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected, onClick, dragProps, indicators, end, buttons, rename }: RowProps) {
+function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected, onClick, onDoubleClick, dragProps, indicators, end, buttons, rename }: RowProps) {
   if (rename) {
     return (
       <div className={clsx("row", `depth-${depth}`)}>
@@ -711,7 +741,7 @@ function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected,
         if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button")) onClick?.();
       }}
     >
-      <button type="button" className="row-main" aria-expanded={expanded} aria-current={selected || undefined} {...dragProps} onClick={onClick}>
+      <button type="button" className="row-main" aria-expanded={expanded} aria-current={selected || undefined} {...dragProps} onClick={onClick} onDoubleClick={onDoubleClick}>
         {icon}
         <span className={clsx("label", heading && "heading")}>{label}</span>
         {expanded !== undefined && <Triangle size={8} fill="currentColor" className={clsx("caret", expanded && "open")} aria-hidden />}

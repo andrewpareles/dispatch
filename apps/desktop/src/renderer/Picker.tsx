@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from "lucide-react";
 import { Select } from "radix-ui";
 import type { ReactNode } from "react";
+import { usePopupBounds } from "./popups";
 
 export interface Option {
   value: string;
@@ -25,6 +26,7 @@ interface PickerProps {
 /** A pill-shaped dropdown. */
 export function Picker({ label, icon, value, placeholder, options = [], groups = [], onChange, align = "start" }: PickerProps) {
   const shown = groups.filter((g) => g.options.length > 0);
+  const bounds = usePopupBounds();
   return (
     <Select.Root value={value} onValueChange={onChange}>
       <Select.Trigger className="pill" aria-label={label}>
@@ -37,7 +39,7 @@ export function Picker({ label, icon, value, placeholder, options = [], groups =
         </Select.Icon>
       </Select.Trigger>
       <Select.Portal>
-        <Select.Content className="menu select-menu" position="popper" side="bottom" align={align} sideOffset={6}>
+        <Select.Content className="menu select-menu" position="popper" side="bottom" align={align} sideOffset={6} {...bounds}>
           <Select.Viewport>
             {options.map((o) => (
               <PickerItem key={o.value} {...o} />

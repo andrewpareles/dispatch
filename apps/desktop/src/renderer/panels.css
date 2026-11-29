@@ -13,56 +13,24 @@
   -webkit-app-region: drag;
 }
 
-/* At the right of the chat's header: Legacy or Spec, each as wide as the wider. */
-.mode-toggle {
-  display: inline-grid;
-  flex: none;
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
-  gap: 2px;
-  margin-left: auto;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--bubble);
-  -webkit-app-region: no-drag;
-}
-
-.mode-toggle-item {
-  height: 22px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-}
-
-.mode-toggle-item:hover {
-  color: var(--text);
-}
-
-.mode-toggle-item[data-state="on"] {
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
-}
-
 /*
- * At the chat's header's left: its tabs, Chat and Tests, which are always there (no ×), looking
- * like the column's: as far in as its tabs are, the shown one underlined 2px past its words.
+ * Across the chat's header: its tabs, Chat and Spec at its left and Tests at its right, which are
+ * always there (no ×), looking like the column's: as far in as its tabs are, the shown one
+ * underlined 2px past its words.
  */
 .main-tabs {
   display: flex;
+  flex: 1;
   align-self: stretch;
-  /* Its words' width rounded up to a whole pixel, so what's after it is on whole pixels too. */
-  width: calc-size(fit-content, round(up, size, 1px));
+  min-width: 0;
   margin-left: -4px;
   -webkit-app-region: no-drag;
 }
 
 .main-tab-list {
   display: flex;
+  flex: 1;
+  align-items: center;
 }
 
 .main-tab {
@@ -98,9 +66,11 @@
   top: -1px;
 }
 
-/* What's after the chat's tabs (its past chats) at the left; the switch and the buttons at the right. */
+/* Between the chat's tabs at the left (and its past chats) and Tests at the right. */
 .main-header-space {
   flex: 1;
+  align-self: stretch;
+  -webkit-app-region: drag;
 }
 
 /* The column beside the chat's tabs. */
@@ -234,6 +204,7 @@
   background: var(--input);
   color: var(--text);
   font: inherit;
+  cursor: auto;
   user-select: text;
 }
 
@@ -505,6 +476,16 @@ a.ci-item:hover {
   height: 100%;
 }
 
+/* A worktree's terminal while it isn't shown: in the window, so xterm goes on drawing it, but unseen. */
+.terminal-parked {
+  position: fixed;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* xterm's stylesheet makes this black, which shows in the strip under the last whole line. */
 .terminal-view .xterm .xterm-viewport {
   background-color: var(--bg);
@@ -534,6 +515,7 @@ a.ci-item:hover {
   color: var(--text);
   font: inherit;
   font-size: 12px;
+  cursor: auto;
   user-select: text;
 }
 

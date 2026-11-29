@@ -238,6 +238,7 @@ button.tool-call-head:hover,
   color: var(--text);
   font: inherit;
   font-size: 12.5px;
+  cursor: auto;
   user-select: text;
 }
 
@@ -323,12 +324,14 @@ button.tool-call-head:hover,
 .tool-call-answers dd {
   margin: 0;
   color: var(--text);
+  cursor: auto;
   user-select: text;
 }
 
 /* A checklist an agent keeps: each step with its state; the one being done in the accent color, done ones checked and quieter. */
 .todo[data-state="open"] > .tool-call-head > .tool-call-chevron,
-.instructions[data-state="open"] > .instructions-head > .tool-call-chevron {
+.instructions[data-state="open"] > .instructions-head > .tool-call-chevron,
+.system-prompt-card[data-state="open"] > .system-prompt-head > .tool-call-chevron {
   transform: rotate(90deg);
 }
 
@@ -395,12 +398,14 @@ button.tool-call-head:hover,
   overflow-wrap: anywhere;
 }
 
-/* At the top of a chat: the instruction files its agent follows, which open to show them. */
-.instructions {
+/* At the top of a chat: the instruction files its agent follows, which open to show them; and, as a conversation, its system prompt. */
+.instructions,
+.system-prompt-card {
   align-self: stretch;
 }
 
-.instructions-head {
+.instructions-head,
+.system-prompt-head {
   display: flex;
   align-items: flex-start;
   gap: 7px;
@@ -414,17 +419,20 @@ button.tool-call-head:hover,
   line-height: 19px;
 }
 
-.instructions-head:hover {
+.instructions-head:hover,
+.system-prompt-head:hover {
   color: var(--text);
 }
 
 /* Its icon, files and chevron with their middles on its words' lowercase letters' middle. */
-.instructions-head > svg {
+.instructions-head > svg,
+.system-prompt-head > svg {
   flex: none;
   margin-top: 4px;
 }
 
-.instructions-head > .tool-call-chevron {
+.instructions-head > .tool-call-chevron,
+.system-prompt-head > .tool-call-chevron {
   margin-top: 5px;
 }
 
@@ -442,7 +450,8 @@ button.tool-call-head:hover,
   text-overflow: ellipsis;
 }
 
-.instructions-body {
+.instructions-body,
+.system-prompt-body {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -456,7 +465,8 @@ button.tool-call-head:hover,
 
 /* Radix keeps a closed collapsible's body in the page, hidden: the display rules above mustn't show it. */
 .tool-group-body[hidden],
-.instructions-body[hidden] {
+.instructions-body[hidden],
+.system-prompt-body[hidden] {
   display: none;
 }
 
@@ -469,4 +479,16 @@ button.tool-call-head:hover,
 
 .instructions-body .markdown {
   font-size: 13px;
+}
+
+/* The system prompt as the model gets it, its lines as they are. */
+.system-prompt {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 17px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: auto;
+  user-select: text;
 }

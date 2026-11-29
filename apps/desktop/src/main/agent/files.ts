@@ -7,6 +7,7 @@ import { glob } from "tinyglobby";
 import { z } from "zod";
 import { clip } from "../tasks";
 import { approve, inside, tool, type NativeTools, type WorktreeContext } from "./context";
+import { isRepository } from "../git";
 
 const exec = promisify(execFile);
 
@@ -218,14 +219,17 @@ function searchTools(ctx: WorktreeContext) {
 
     grep: tool({
       description:
-        "Search file contents in the worktree with a regular expression (git grep: tracked and untracked files, not ignored ones). Returns path:line:text matches.",
+        "Search file contents in the worktree with a regular expression (git grep: tracked and untracked files, not ignored ones; in a folder that isn't a repository, all but node_modules). Returns path:line:text matches.",
       inputSchema: z.object({
         pattern: z.string().describe("An extended regular expression"),
         path: z.string().optional().describe("A file, folder or glob to search in"),
         ignore_case: z.boolean().optional(),
       }),
       execute: async ({ pattern, path: where, ignore_case }) => {
-        const args = ["grep", "-n", "-I", "--untracked", "-E", ...(ignore_case ? ["-i"] : []), "-e", pattern, "--", ...(where ? [where] : [])];
+        // In a plain folder, which git doesn't know, its files as they are, but node_modules.
+        const plain = !(await isRepository(ctx.cwd));
+        const scope = plain ? ["--no-index"] : ["--untracked"];
+        const args = ["grep", "-n", "-I", ...scope, "-E", ...(ignore_case ? ["-i"] : []), "-e", pattern, "--", ...(where ? [where] : plain ? ["."] : []), ...(plain ? [":(exclude,glob)**/node_modules/**"] : [])];
         try {
           const { stdout } = await exec("git", args, { cwd: ctx.cwd, maxBuffer: 32 * 1024 * 1024 });
           const lines = stdout.split("\n").filter(Boolean);

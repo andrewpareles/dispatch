@@ -28,6 +28,7 @@
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
+  cursor: auto;
   user-select: text;
 }
 
@@ -330,6 +331,7 @@
   color: var(--text);
   font: inherit;
   resize: vertical;
+  cursor: auto;
   user-select: text;
 }
 
@@ -402,6 +404,7 @@
   background: var(--input);
   color: var(--text);
   font: inherit;
+  cursor: auto;
   user-select: text;
 }
 

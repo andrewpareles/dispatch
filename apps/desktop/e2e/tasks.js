@@ -73,9 +73,10 @@ const threadFiles = () => fs.readdirSync(path.join(DATA, "threads")).filter((f) 
 const savedThreads = () => threadFiles().map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
 const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.id}.json`), "utf8"));
 const layout = () => JSON.parse(fs.readFileSync(path.join(DATA, "sidebar.json"), "utf8"));
-// What the Merge branches skill says, as built in, for the task's branch and the repository's main one.
+// What the Merge branches skill says, as built in, for the task's branch and the repository's main one: sent as a chat's
+// messages are, a question.
 const MERGE_MESSAGE =
-  "for each branch you manage, merge all the PRs into the task branch and then start a subagent to review all the changes: run all tests, check for vulnerabilities, and report whether any chats left anything unaddressed. " +
+  "[question] for each branch you manage, merge all the PRs into the task branch and then start a subagent to review all the changes: run all tests, check for vulnerabilities, and report whether any chats left anything unaddressed. " +
   "if there are any problems, report them in the PR and tell the user in the chat. otherwise, create a PR of the task branch into main.";
 
 (async () => {
@@ -173,10 +174,11 @@ const MERGE_MESSAGE =
     await shownChat(),
   );
   const rows = await page.locator(".row:is(.depth-1, .depth-2, .depth-3)").evaluateAll((els) =>
-    els.map((el) => `${"  ".repeat(Number(el.className.match(/depth-(\d)/)[1]) - 1)}${el.querySelector(".row-main > svg").getAttribute("class").match(/lucide-([a-z-]+)/)[1]} ${el.querySelector(".label").textContent}`),
+    // Its icon; or, while something's going on there, what's going on, in its place.
+    els.map((el) => `${"  ".repeat(Number(el.className.match(/depth-(\d)/)[1]) - 1)}${el.querySelector(".row-main > .row-dot") ? "activity" : el.querySelector(".row-main > svg").getAttribute("class").match(/lucide-([a-z-]+)/)[1]} ${el.querySelector(".label").textContent}`),
   );
   check(
-    JSON.stringify(rows) === JSON.stringify(["message-square other", "message-square task", `  git-branch ${branch}`, "    bot Add the page"]),
+    rows.length === 4 && rows[0] === "message-square other" && rows[1] === "message-square task" && [`  git-branch ${branch}`, `  activity ${branch}`].includes(rows[2]) && ["    bot Add the page", "    activity Add the page"].includes(rows[3]),
     "the sidebar: the task's chat, its branch under it, and the agent working there under that, each with its icon",
     rows,
   );
@@ -186,9 +188,10 @@ const MERGE_MESSAGE =
       const left = (el) => Math.round(el.getBoundingClientRect().left);
       return {
         taskName: left(row(task).querySelector(".label")),
-        branchIcon: left(row(under).querySelector(".row-main > svg")),
+        // Its icon, or what's going on there in its place.
+        branchIcon: left(row(under).querySelector(".row-main > svg, .row-main > .row-dot")),
         branchName: left(row(under).querySelector(".label")),
-        agentIcon: left(row(agent).querySelector(".row-main > svg")),
+        agentIcon: left(row(agent).querySelector(".row-main > svg, .row-main > .row-dot")),
       };
     },
     ["task", branch, "Add the page"],
@@ -217,7 +220,7 @@ const MERGE_MESSAGE =
   check((await page.locator('button[aria-label="Worktree"]').innerText()).trim() === branch, "New chat from a branch: the new chat's in the branch");
   await page.fill(".new-chat textarea", "A side question");
   await page.press(".new-chat textarea", "Enter");
-  const side = await until(() => savedThreads().find((t) => t.messages[0]?.text === "A side question"));
+  const side = await until(() => savedThreads().find((t) => t.messages[0]?.text === "[question] A side question"));
   check(side?.worktreePath === BRANCH, "and saved there", side?.worktreePath);
   await until(async () => saved(side).messages.length === 2 && !(await replying(side.id)), 20000);
   // Another agent's row under the branch; closed from its menu (a tab's), so the task messages its branch's own chat.
@@ -248,8 +251,12 @@ const MERGE_MESSAGE =
     listed,
   );
 
-  // ---- message_branch, then wait_for_branches until it's done
-  message = await ask(T, `${tool("message_branch", { branch, message: "Also add a footer" })}\n${tool("wait_for_branches", { timeout_seconds: 60 })}`, 60000);
+  // ---- message_branch, then wait_for_branches until it's done; meanwhile, under the task's chat, its branch's agent running
+  const asking = ask(T, `${tool("message_branch", { branch, message: "Also add a footer" })}\n${tool("wait_for_branches", { timeout_seconds: 60 })}`, 60000);
+  const running = await page.locator(".messages .agents-running", { hasText: "1 agent running" }).waitFor({ timeout: 20000 }).then(() => true, () => false);
+  message = await asking;
+  await until(async () => (await page.locator(".messages .agents-running").count()) === 0, 3000);
+  check(running && (await page.locator(".messages .agents-running").count()) === 0, "while its branch's agent works, the task's chat says 1 agent running at its bottom; once it's done, nothing");
   check(outputOf(message, "message_branch")?.sent === true, "message_branch sends the branch's agent a message");
   let waited = outputOf(message, "wait_for_branches");
   check(

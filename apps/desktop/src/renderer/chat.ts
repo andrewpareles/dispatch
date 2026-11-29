@@ -65,6 +65,18 @@ export function replyAsSaved(thread: Thread): void {
   void chat.regenerate();
 }
 
+/**
+ * Asks again for the reply that failed, in the chat as saved: to the user's message; or, cut off
+ * partway, going on from what of it was saved (the request a message-less send makes, which goes
+ * on with the last message if it's the agent's).
+ */
+export function retryReply(thread: Thread): void {
+  const chat = chatFor(thread);
+  if (chat.status === "submitted" || chat.status === "streaming") return;
+  chat.messages = uiMessages(thread);
+  void chat.sendMessage();
+}
+
 export function messageText(message: UIMessage): string {
   return message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
 }

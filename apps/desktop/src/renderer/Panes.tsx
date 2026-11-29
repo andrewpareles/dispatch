@@ -1,13 +1,14 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { FileDiff, Files, GitPullRequest, Globe, Plus, SquareTerminal, Workflow, X, type LucideIcon } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useRef, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { isAttachment } from "./attachmentFiles";
 import { BrowserView } from "./BrowserView";
-import { CiView } from "./CiView";
-import { DiffView } from "./DiffView";
-import { FilesView } from "./FilesView";
+import { CiView, ciQuery } from "./CiView";
+import { commitsQuery, diffQuery, DiffView } from "./DiffView";
+import { FilesView, filesQuery } from "./FilesView";
 import { PullRequestView } from "./PullRequestView";
 import { openWhenRead, useBrowserState } from "./queries";
 import { chooseSide, choosePullRequest, closeFile, openFile, openSide, showFile, type Panes, type SideTab, type SingleKind } from "./sideTabs";
@@ -81,13 +82,35 @@ export function SidePanel({ panes, cwd, projectId, browserVisible, actions, togg
           tab?.kind === "new" && (
             <NewTab
               hasFolder={cwd !== null}
-              onChoose={(kind) => (kind === "browser" ? actions.openBrowser(tab.key) : actions.update((p) => chooseSide(p, tab.key, kind)))}
+              onRead={(kind) => {
+                if (cwd !== null) void readFor(client, kind, cwd)?.catch(() => {});
+              }}
+              onChoose={(kind) => {
+                if (kind === "browser") return actions.openBrowser(tab.key);
+                const choose = () => actions.update((p) => chooseSide(p, tab.key, kind));
+                const read = cwd === null ? null : readFor(client, kind, cwd);
+                if (!read) return choose();
+                // Once what it shows is read (as the pointer came to it, mostly), so it's drawn whole from its first frame; not
+                // waiting long for a slow read (a big diff), which then comes in after.
+                void Promise.race([read, new Promise((wait) => setTimeout(wait, 150))]).finally(() => flushSync(choose));
+              }}
             />
           )
         )}
       </div>
     </section>
   );
+}
+
+/**
+ * Reads what a kind of tab draws, unless it's read already: the changes' diff and their branch's
+ * commits, the worktree's files, its CI files. Null for one that reads nothing first.
+ */
+function readFor(client: QueryClient, kind: SingleKind | "browser" | "pr" | "files", cwd: string): Promise<unknown> | null {
+  if (kind === "changes") return Promise.all([client.ensureQueryData(diffQuery(cwd, "all")), client.ensureQueryData(commitsQuery(cwd))]);
+  if (kind === "files") return client.ensureQueryData(filesQuery(cwd));
+  if (kind === "ci") return client.ensureQueryData(ciQuery(cwd));
+  return null;
 }
 
 const KINDS: Record<SingleKind | "browser" | "pr" | "files", { label: string; icon: LucideIcon }> = {
@@ -180,8 +203,16 @@ const NEW_TAB_GROUPS = [
   ["pr", "ci"],
 ] as const;
 
-/** What a new tab can become, in the middle of the column; changes or CI, open already, goes to its tab. */
-function NewTab({ hasFolder, onChoose }: { hasFolder: boolean; onChoose(kind: SingleKind | "browser" | "pr" | "files"): void }) {
+/** What a new tab can become, in the middle of the column; changes or CI, open already, goes to its tab. What one shows is read as the pointer (or the focus) comes to it. */
+function NewTab({
+  hasFolder,
+  onRead,
+  onChoose,
+}: {
+  hasFolder: boolean;
+  onRead(kind: SingleKind | "browser" | "pr" | "files"): void;
+  onChoose(kind: SingleKind | "browser" | "pr" | "files"): void;
+}) {
   const groups = NEW_TAB_GROUPS.map((group) => group.filter((kind) => hasFolder || kind === "browser" || kind === "pr")).filter((group) => group.length > 0);
   return (
     <div className="side-new">
@@ -190,7 +221,7 @@ function NewTab({ hasFolder, onChoose }: { hasFolder: boolean; onChoose(kind: Si
           {group.map((kind) => {
             const { label, icon: Icon } = KINDS[kind];
             return (
-              <button key={kind} type="button" className="side-new-option" onClick={() => onChoose(kind)}>
+              <button key={kind} type="button" className="side-new-option" onPointerEnter={() => onRead(kind)} onFocus={() => onRead(kind)} onClick={() => onChoose(kind)}>
                 <Icon size={16} />
                 {label}
               </button>

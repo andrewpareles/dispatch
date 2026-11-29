@@ -139,7 +139,7 @@ const partsOf = (message) =>
   const first = await replied(1);
   const created = savedThreads().find((t) => t.title === "Plan the store");
   check(
-    !!created && same(partsOf(created.messages[0]), ["file text/plain plan.md", "text Plan the store"]),
+    !!created && same(partsOf(created.messages[0]), ["file text/plain plan.md", "text [question] Plan the store"]),
     "new chat: the chat starts with the file, as text, then the message",
     created && partsOf(created.messages[0]),
   );
@@ -195,7 +195,7 @@ const partsOf = (message) =>
   let thread = savedThreads().find((t) => t.id === created?.id);
   let message = thread?.messages.findLast((m) => m.role === "user");
   check(
-    !!message && message.text === "look at these" && same(partsOf(message), ["file text/plain total.ts", "file image/png dot.png", "text look at these"]),
+    !!message && message.text === "[question] look at these" && same(partsOf(message), ["file text/plain total.ts", "file image/png dot.png", "text [question] look at these"]),
     "chat: it's saved with its files, then its text",
     message && { text: message.text, parts: partsOf(message) },
   );

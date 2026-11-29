@@ -1,11 +1,13 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Tests, TestState, TestSuite } from "../shared/types";
+import type { TestEntry, Tests, TestState, TestSuite } from "../shared/types";
 
 /**
- * Tests mode's files, in the worktree's .void folder: tests.json caches which tests it has, by
- * suite (its name: a very small description and its test files), and test-state.json how each
- * went when the agent last ran it. A suite with no state is cleared, as each is at first.
+ * The Tests tab's files, in the worktree's .void folder: tests.json caches which tests it has, by
+ * suite (its name: a very small description and its test files), or a group of suites a level up
+ * (its name: a very small description and its suites); and test-state.json how each suite went when
+ * the agent last ran it, by its path (its name, or a grouped one's "group/name"). A suite with no
+ * state is cleared, as each is at first.
  */
 const SUITES_FILE = path.join(".void", "tests.json");
 const STATES_FILE = path.join(".void", "test-state.json");
@@ -21,20 +23,34 @@ async function readJson(file: string): Promise<unknown> {
   }
 }
 
+/** A suite as the file has it; null when it isn't one. */
+function suiteOf(value: unknown): TestSuite | null {
+  if (!isObject(value) || typeof value.description !== "string" || !Array.isArray(value.files) || !value.files.every((file) => typeof file === "string")) return null;
+  return { description: value.description, files: value.files as string[] };
+}
+
+/** Each suite's path, in order: a suite's name, or a grouped one's "group/name". */
+export function suitePaths(suites: Record<string, TestEntry>): string[] {
+  return Object.entries(suites).flatMap(([name, entry]) => ("suites" in entry ? Object.keys(entry.suites).map((suite) => `${name}/${suite}`) : [name]));
+}
+
 /** The worktree's suites and their states, as its files have them; what isn't as it should be is left out, as are states of suites it doesn't have. */
 export async function readTests(worktree: string): Promise<Tests> {
   const [suitesFile, statesFile] = await Promise.all([readJson(path.join(worktree, SUITES_FILE)), readJson(path.join(worktree, STATES_FILE))]);
   if (!isObject(suitesFile)) return { suites: null, states: {} };
   const suites = Object.fromEntries(
-    Object.entries(suitesFile).flatMap(([name, suite]): [string, TestSuite][] =>
-      isObject(suite) && typeof suite.description === "string" && Array.isArray(suite.files) && suite.files.every((file) => typeof file === "string")
-        ? [[name, { description: suite.description, files: suite.files as string[] }]]
-        : [],
-    ),
+    Object.entries(suitesFile).flatMap(([name, entry]): [string, TestEntry][] => {
+      const suite = suiteOf(entry);
+      if (suite) return [[name, suite]];
+      // A group: its suites, a level down, each with its files.
+      if (!isObject(entry) || typeof entry.description !== "string" || !isObject(entry.suites)) return [];
+      const grouped = Object.fromEntries(Object.entries(entry.suites).flatMap(([child, value]): [string, TestSuite][] => (suiteOf(value) ? [[child, suiteOf(value) as TestSuite]] : [])));
+      return Object.keys(grouped).length > 0 ? [[name, { description: entry.description, suites: grouped }]] : [];
+    }),
   );
   const saved = isObject(statesFile) ? statesFile : {};
   const states = Object.fromEntries(
-    Object.keys(suites).flatMap((name): [string, TestState][] => {
+    suitePaths(suites).flatMap((name): [string, TestState][] => {
       const state = saved[name];
       if (!isObject(state)) return [];
       if (state.state === "passed") return [[name, { state: "passed" }]];
@@ -72,21 +88,21 @@ async function writeJson(file: string, value: unknown): Promise<void> {
 }
 
 /** Caches which suites the worktree has, in place of what was there: each new one cleared, and the states of ones no longer there dropped. */
-export function writeSuites(worktree: string, suites: Record<string, TestSuite>): Promise<void> {
+export function writeSuites(worktree: string, suites: Record<string, TestEntry>): Promise<void> {
   return inTurn(worktree, async () => {
     const { states } = await readTests(worktree);
     await voidFolder(worktree);
     await writeJson(path.join(worktree, SUITES_FILE), suites);
-    await writeJson(path.join(worktree, STATES_FILE), Object.fromEntries(Object.entries(states).filter(([name]) => name in suites)));
+    await writeJson(path.join(worktree, STATES_FILE), Object.fromEntries(suitePaths(suites).flatMap((name) => (states[name] ? [[name, states[name]]] : []))));
   });
 }
 
-/** Sets how a suite went; null clears it. The states stay in the suites' order. */
+/** Sets how a suite went, by its path; null clears it. The states stay in the suites' order. */
 export function writeState(worktree: string, suite: string, state: TestState | null): Promise<void> {
   return inTurn(worktree, async () => {
     const { suites, states } = await readTests(worktree);
     await voidFolder(worktree);
     const next: Record<string, TestState | null> = { ...states, [suite]: state };
-    await writeJson(path.join(worktree, STATES_FILE), Object.fromEntries(Object.keys(suites ?? {}).flatMap((name) => (next[name] ? [[name, next[name]]] : []))));
+    await writeJson(path.join(worktree, STATES_FILE), Object.fromEntries(suitePaths(suites ?? {}).flatMap((name) => (next[name] ? [[name, next[name]]] : []))));
   });
 }

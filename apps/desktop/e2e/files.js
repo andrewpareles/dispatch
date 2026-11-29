@@ -113,6 +113,8 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   const options = await page.locator(".side-new-option").allInnerTexts();
   check(same(options, ["Changes", "Files", "Terminal", "Browser", "PR", "CI"]), "offering changes, files, the terminal, the browser, a PR review and CI Overview", options);
   await choose("Changes");
+  // It shows once what it shows is read, drawn whole.
+  await until(async () => (await shownSideTab()) === "Changes");
   await newTab();
   check(same(await sideTabs(), ["Changes", "New tab"]) && (await shownSideTab()) === "New tab", "+ adds a new tab at the end", await sideTabs());
 
@@ -146,14 +148,15 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   check((await node("src/app.ts").getAttribute("class")).includes("selected"), "and its row picked out in the tree");
   await shot("files");
 
-  // ---- a file's menu, in the tree and on its tab: Open in (an editor, or the system's app for it), Open in Finder, its path
-  const FILE_MENU = ["Open in", "Open in Finder", "Copy file path", "Copy relative path"];
+  // ---- a file's menu, in the tree and on its tab: Open in the default editor (VS Code at first); Open in (an editor, or the
+  // system's app for it); Open in Finder; its path
+  const FILE_MENU = ["Open in VS Code", "Open in", "Open in Finder", "Copy file path", "Copy relative path"];
   const menuItems = async () => {
     await page.locator(".menu").first().waitFor();
     return page.locator(".menu .menu-item .label").allInnerTexts();
   };
   await node("src/app.ts").click({ button: "right" });
-  check(same(await menuItems(), FILE_MENU), "right-clicking a file in the tree: Open in, Open in Finder, Copy file path, Copy relative path", await menuItems());
+  check(same(await menuItems(), FILE_MENU), "right-clicking a file in the tree: Open in VS Code, Open in, Open in Finder, Copy file path, Copy relative path", await menuItems());
   await page.locator(".menu .menu-item", { hasText: /^Open in$/ }).hover();
   // Into the submenu as a hand goes, across the menu toward it (a jump straight there closes it, as Radix reads it).
   const systemDefault = page.locator(".menu .menu-item", { hasText: "System default" });
@@ -169,6 +172,27 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   check(same(await menuItems(), FILE_MENU), "nor does a file's tab differ: the same menu", await menuItems());
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".menu").count()) === 0, 2000);
+
+  // ---- Settings › Editor picks what the first entry opens files in: VS Code at first, here the system's app
+  await page.locator(".sidebar-bottom .row-main").click();
+  await page.locator(".settings-nav-item", { hasText: /^Editor$/ }).click();
+  const editorPicker = page.locator('.settings-page button[aria-label="Open in"]');
+  const atFirst = await editorPicker.innerText();
+  await editorPicker.click();
+  await page.getByRole("option", { name: "System default" }).click();
+  await until(() => fs.existsSync(path.join(DATA, "editor.json")), 3000);
+  await page.keyboard.press("Escape");
+  await page.locator(".modal.settings").waitFor({ state: "detached" });
+  await node("src/app.ts").click({ button: "right" });
+  const firstEntry = (await menuItems())[0];
+  const before = opened().length;
+  await page.locator(".menu .menu-item", { hasText: /^Open in default app$/ }).click();
+  await until(() => opened().length > before, 5000);
+  check(
+    atFirst.includes("VS Code") && firstEntry === "Open in default app" && opened().at(-1) === `${FEATURE}/src/app.ts` && JSON.parse(fs.readFileSync(path.join(DATA, "editor.json"), "utf8")).editor === "system",
+    "Settings › Editor shows VS Code at first; picking System default makes a file's first entry Open in default app, which opens it there, and is kept",
+    { atFirst, firstEntry, opened: opened().at(-1) },
+  );
 
   // ---- editing: dots on its tab and in the tree until ⌘S saves it; keys go through the app's own handling of them
   const keys = (events) =>
@@ -322,7 +346,9 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   // ⋯: the file's menu, Edit file first.
   const appRow = page.locator(".changes .changed-file", { has: page.locator(".changed-file-name", { hasText: /^app\.ts$/ }) });
   await appRow.locator('button[aria-label="More"]').click();
-  check(same(await menuItems(), ["Edit file", ...FILE_MENU]), "a file's ⋯: Edit file, then Open in, Open in Finder and its path", await menuItems());
+  // Its menu's first entry now the system's app, as picked in Settings › Editor above.
+  const FILE_MENU_NOW = ["Open in default app", ...FILE_MENU.slice(1)];
+  check(same(await menuItems(), ["Edit file", ...FILE_MENU_NOW]), "a file's ⋯: Edit file, then Open in default app, Open in, Open in Finder and its path", await menuItems());
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".menu").count()) === 0, 2000);
   const gitkeepRow = page.locator(".changes .changed-file", { has: page.locator(".changed-file-name", { hasText: /^\.gitkeep$/ }) });
@@ -340,7 +366,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   // ---- right-clicking a changed line edits its file there
   await changed.click({ button: "right" });
   await page.getByRole("menu").waitFor();
-  check(same(await menuItems(), ["Edit file", ...FILE_MENU]), "right-clicking in Changes offers Edit file, and the file's menu", await menuItems());
+  check(same(await menuItems(), ["Edit file", ...FILE_MENU_NOW]), "right-clicking in Changes offers Edit file, and the file's menu", await menuItems());
   await page.getByRole("menuitem", { name: /Edit file/ }).click();
   await until(async () => (await shownSideTab()) === "Files");
   const marked = page.locator(".code-editor .cm-marked-line");

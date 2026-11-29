@@ -10,12 +10,13 @@ import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
 import { agentKey, MainTabs, NEW_TAB, PastChats, placeTabs, type MainTab, type Tab } from "./ChatTabs";
 import { FIND_TESTS, TestsView } from "./TestsView";
-import { useConfirm } from "./ConfirmDialog";
+import { FileLinks } from "./fileLinks";
+import { PopupBoundary } from "./popups";
+import { useConfirm, useConfirming } from "./ConfirmDialog";
 import { attachmentKey, OpenAttachment } from "./attachmentFiles";
 import { textDataUrl } from "./attachments";
 import { mergeMessage } from "./merge";
 import { NewChat } from "./NewChat";
-import { ModeToggle } from "./ModeToggle";
 import { PrSuggestion } from "./prAction";
 import {
   agentThreadQuery,
@@ -24,8 +25,10 @@ import {
   openWhenRead,
   refreshWorktree,
   stateKey,
+  testsQuery,
   useAgentThreads,
   useAiSettings,
+  useSetChatMode,
   useAppState,
   useStableCallbacks,
   useSuggestions,
@@ -86,10 +89,12 @@ interface Send {
 export function App() {
   const state = useAppState();
   const aiSettings = useAiSettings();
+  const setChatMode = useSetChatMode();
   const suggestions = useSuggestions();
   const update = useUpdateState();
   const client = useQueryClient();
   const confirm = useConfirm();
+  const confirming = useConfirming();
   // The app's skills, for its buttons' messages; Settings keeps them up to date as they're changed.
   const skills = useQuery({ queryKey: ["skills"], queryFn: api.skills, staleTime: Infinity }).data;
   const [chosenView, setView] = useState<View | null>(null);
@@ -169,6 +174,12 @@ export function App() {
   /** What's shown over the chat, the new chat's page or another agent's chat: Chat, or Tests, its own, as the user left it. */
   const mainKey = shownKey ?? `new:${newKey ?? NEW_TAB}`;
   const mainTab = mainTabs.get(mainKey) ?? "chat";
+  /** Whose tests the Tests tab shows before there's a chat: the worktree it's in, or a new worktree's project folder. */
+  const testsAt = at?.worktreePath ?? (at && state?.projects.find((p) => p.id === at.projectId)?.path) ?? null;
+  // Read as soon as the place shows: its Tests tab, opened, draws them in its first frame, not empty first.
+  useEffect(() => {
+    if (testsAt) void client.prefetchQuery(testsQuery(testsAt));
+  }, [testsAt]);
   /** The place's new chats' tabs, the shown one among them. */
   const newTabs = useMemo(() => {
     const tabs = place ? (newTabsByPlace[placeKey(place)] ?? []) : [];
@@ -255,6 +266,14 @@ export function App() {
     return placeTabs(state.threads, found, place, shownKey);
   }, [state?.threads, agentThreads, agentThread, place?.projectId, place?.worktreePath, atPlace, shownKey]);
   const replying = useMemo(() => new Set(state?.replying), [state?.replying]);
+  // A task's chat: its branches' agents working, in the background, which it shows under the chat or its spec.
+  const agentsRunning = useMemo(
+    () =>
+      thread && task && thread.worktreePath === task.worktreePath && branches.length > 0
+        ? (state?.threads.filter((t) => replying.has(t.id) && branches.some((b) => b.path === t.worktreePath)).length ?? 0)
+        : 0,
+    [thread?.worktreePath, task?.worktreePath, branches, state?.threads, replying],
+  );
   // The shown chat's tool calls waiting for the user, the same array while they're the same: its messages don't draw again for each change elsewhere.
   const threadRequests = useMemo(() => {
     const mine = state?.requests.filter((r) => r.threadId === thread?.id) ?? [];
@@ -273,6 +292,9 @@ export function App() {
       api.createThread({ ...target, text, files, worktreeName, model: aiSettings?.model ?? undefined, spec }),
       import("./chat"),
     ]);
+    // Its worktree's instructions too (a new worktree's, made just now), so their card shows with the chat, not a moment after, pushing it down.
+    const folder = next.threads.find((t) => t.id === threadId)?.worktreePath;
+    if (folder) await client.ensureQueryData(instructionsQuery(folder)).catch(() => {});
     client.setQueryData(stateKey, next);
     void client.invalidateQueries({ queryKey: ["status", target.projectId] });
     // The chat keeps the panes its page had open, and takes its new chat's tab's place.
@@ -856,16 +878,23 @@ export function App() {
             {/* An attachment clicked in the chat opens in the Files tab. */}
             <OpenAttachment.Provider value={actions.openAttachment}>
               <Group orientation="horizontal" className="main-split">
-                <Panel id="chat" minSize="360px" className="main-pane">
+                <ChatPane>
                   <Group orientation="vertical" className="chat-split">
                     <Panel id="conversation" minSize="160px" className="conversation">
                       <header className="main-header">
-                        <MainTabs tab={mainTab} onChange={(tab) => setMainTabs((tabs) => new Map(tabs).set(mainKey, tab))} />
-                        {/* The place's chats are rows in the sidebar; its closed ones are here. */}
-                        {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}
-                        <span className="main-header-space" />
-                        {/* How the chat shows: not over its tests. */}
-                        {mainTab === "chat" && <ModeToggle />}
+                        <MainTabs
+                          view={mainTab === "tests" ? "tests" : thread && aiSettings?.mode === "spec" ? "spec" : "chat"}
+                          // How the chat shows, as a conversation or a spec: over a chat of the app's, not a new chat's page or another agent's chat.
+                          spec={!!thread}
+                          onChange={(view) => {
+                            setMainTabs((tabs) => new Map(tabs).set(mainKey, view === "tests" ? "tests" : "chat"));
+                            const mode = view === "spec" ? "spec" : "legacy";
+                            if (thread && view !== "tests" && aiSettings && aiSettings.mode !== mode) setChatMode(mode);
+                          }}
+                        >
+                          {/* The place's chats are rows in the sidebar; its closed ones are here. */}
+                          {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}
+                        </MainTabs>
                         {!sideShown && toggles}
                       </header>
                       {thread ? (
@@ -874,7 +903,9 @@ export function App() {
                             key={thread.id}
                             thread={thread}
                             tab={mainTab}
+                            onTab={(tab) => setMainTabs((tabs) => new Map(tabs).set(thread.id, tab))}
                             requests={threadRequests}
+                            agentsRunning={agentsRunning}
                             onAnswer={actions.answer}
                             // A command in a reply runs in the chat's terminal, if it has a folder.
                             onRun={cwd !== null ? actions.runCommand : undefined}
@@ -910,14 +941,16 @@ export function App() {
                             <div className="thread">
                               <div className="messages">
                                 <div className="messages-inner">
-                                  <TestsView
-                                    worktree={at?.worktreePath ?? (at && state.projects.find((p) => p.id === at.projectId)?.path) ?? null}
-                                    fresh={!!at && at.worktreePath === null}
-                                    messages={[]}
-                                    requests={[]}
-                                    onAnswer={actions.answer}
-                                    onFind={() => void startChat(place ?? noProject, FIND_TESTS, { plain: true, tab: "tests" }).catch(report)}
-                                  />
+                                  <FileLinks worktree={testsAt} onOpen={actions.openFile}>
+                                    <TestsView
+                                      worktree={testsAt}
+                                      fresh={!!at && at.worktreePath === null}
+                                      messages={[]}
+                                      requests={[]}
+                                      onAnswer={actions.answer}
+                                      onFind={() => void startChat(place ?? noProject, FIND_TESTS, { plain: true }).catch(report)}
+                                    />
+                                  </FileLinks>
                                 </div>
                               </div>
                             </div>
@@ -961,7 +994,7 @@ export function App() {
                       )}
                     </Panel>
                   </Group>
-                </Panel>
+                </ChatPane>
                 {sideShown && (
                   <>
                     <Separator className="split-handle" />
@@ -973,7 +1006,7 @@ export function App() {
                           cwd={cwd}
                           projectId={at?.projectId ?? null}
                           // The page is a native view drawn over the app, so it hides while a dialog is open.
-                          browserVisible={!settingsOpen}
+                          browserVisible={!settingsOpen && !confirming}
                           actions={sideActions}
                         />
                       </Suspense>
@@ -1013,6 +1046,16 @@ const noRequests: UserRequest[] = [];
 const placeKey = (place: Target) => `${place.projectId ?? ""}\0${place.worktreePath ?? ""}`;
 
 /** The task a place is in: the place, or for a task's branch, its task. */
+/** The chat's pane, beside the side panel: menus and tooltips opened in it stay in it, clear of the browser there. */
+function ChatPane({ children }: { children: ReactNode }) {
+  const [pane, setPane] = useState<HTMLDivElement | null>(null);
+  return (
+    <Panel id="chat" minSize="360px" className="main-pane" elementRef={setPane}>
+      <PopupBoundary.Provider value={pane}>{children}</PopupBoundary.Provider>
+    </Panel>
+  );
+}
+
 function taskPlace(projects: Project[], place: Target): Target {
   const project = projects.find((p) => p.id === place.projectId);
   const task = place.worktreePath ? project?.worktrees.find((w) => w.path === place.worktreePath)?.task : undefined;

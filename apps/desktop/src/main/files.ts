@@ -3,6 +3,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { glob } from "tinyglobby";
 import type { FileContents, FoundFile } from "../shared/types";
 
 const exec = promisify(execFile);
@@ -41,12 +42,15 @@ export async function fileContents(file: string): Promise<FileContents> {
 
 /**
  * A worktree's files for its explorer, relative to it: what git has, and new ones it doesn't
- * ignore (so not node_modules or build output); not ones deleted since.
+ * ignore (so not node_modules or build output); not ones deleted since. A plain folder's, which
+ * git doesn't know: all of them but node_modules'.
  */
 export async function listFiles(worktree: string): Promise<string[]> {
   const git = async (...args: string[]) =>
     (await exec("git", ["ls-files", "-z", ...args], { cwd: worktree, maxBuffer: 256 * 1024 * 1024 })).stdout.split("\0").filter(Boolean);
-  const [files, deleted] = await Promise.all([git("--cached", "--others", "--exclude-standard"), git("--deleted")]);
+  const listed = await Promise.all([git("--cached", "--others", "--exclude-standard"), git("--deleted")]).catch(() => null);
+  if (!listed) return (await glob("**/*", { cwd: worktree, dot: true, ignore: ["**/node_modules/**", "**/.git/**"] })).sort().slice(0, MAX_LISTED);
+  const [files, deleted] = listed;
   const gone = new Set(deleted);
   return [...new Set(files)].filter((f) => !gone.has(f)).slice(0, MAX_LISTED);
 }

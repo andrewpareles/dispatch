@@ -4,6 +4,8 @@
 .spec-view {
   /* The items' numbers' column: room for two digits once there can be ten items, three once a hundred. */
   --spec-id: 10px;
+  /* A question's, in its number's place: its kind. */
+  --question-id: 52px;
   display: contents;
 }
 
@@ -71,10 +73,6 @@
 }
 
 /* One with no number: its words where the others' are. */
-.spec-state + .spec-text {
-  margin-left: calc(var(--spec-id) + 8px);
-}
-
 .spec-item[data-state="revoked"] .spec-text {
   color: var(--faint);
   text-decoration: line-through;
@@ -129,6 +127,17 @@
 }
 
 /* Under the item, lined up with its words (past its icon and number), and with its ⋯'s right edge: what the agent told the user, what waits on them and a line to reply on, and a box to add more in. */
+/* A question's answer, under its words. */
+.spec-answer {
+  margin: 2px 4px 8px calc(38px + var(--question-id));
+}
+
+.spec-question-id {
+  width: var(--question-id);
+  min-width: 0;
+  white-space: nowrap;
+}
+
 .spec-told,
 .spec-followup,
 .spec-waiting,
@@ -166,10 +175,17 @@
   line-height: 16px;
 }
 
-.spec-waiting {
+/* What it waits for, in a few words, then in full: what to answer or do. */
+.spec-waiting-what {
+  margin: 0;
   color: var(--busy);
   font-size: 12.5px;
   line-height: 18px;
+}
+
+.spec-waiting .markdown {
+  margin-top: 4px;
+  font-size: 13.5px;
 }
 
 .spec-reply-input {

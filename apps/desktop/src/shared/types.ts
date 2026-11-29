@@ -145,8 +145,10 @@ export interface CiConfig {
 export interface Project {
   id: string;
   name: string;
-  /** Its folder: a repository's own checkout. null: none, and its chats have no folder. */
+  /** Its folder: a repository's own checkout, or a plain folder. null: none, and its chats have no folder. */
   path: string | null;
+  /** Its folder is a git repository, where each new chat gets a worktree; a plain folder's chats work in it. */
+  git: boolean;
   /** The branch its pull requests go into; null without a folder, or when there's none to tell. */
   defaultBranch: string | null;
   /** Its folder's other worktrees: the repository's own checkout isn't one of them. */
@@ -155,6 +157,10 @@ export interface Project {
   archived: Worktree[];
 }
 
+/**
+ * A chat's message. A user's is their call to the agent (a `UserCall`, see shared/spec.ts), the
+ * other way round from a tool call, the agent's to the app; an assistant's is the reply to it.
+ */
 export interface Message {
   id: string;
   role: "user" | "assistant";
@@ -181,12 +187,24 @@ export interface TestSuite {
   files: string[];
 }
 
+/** A group of test suites, a level up from them: a very small description, and its suites by name, each with its files (no deeper). */
+export interface TestGroup {
+  description: string;
+  suites: Record<string, TestSuite>;
+}
+
+/** What .void/tests.json has by name: a suite, or a group of them. */
+export type TestEntry = TestSuite | TestGroup;
+
 /** How a test suite went when the agent last ran it, as .void/test-state.json keeps it. One with none is cleared. */
 export type TestState = { state: "passed" } | { state: "failed"; message: string };
 
-/** A worktree's test suites by name, in its .void/tests.json's order (null with none cached yet), and each one's state. */
+/**
+ * A worktree's test suites and groups of them by name, in its .void/tests.json's order (null with
+ * none cached yet), and each suite's state, by its path: its name, or a grouped one's "group/name".
+ */
 export interface Tests {
-  suites: Record<string, TestSuite> | null;
+  suites: Record<string, TestEntry> | null;
   states: Record<string, TestState>;
 }
 
@@ -254,6 +272,12 @@ export interface WorktreesFolder {
 }
 
 /** An editor installed, which files can open in, with its app's icon (a data URL). */
+/** What files and worktrees open in from their menus' first entry: an editor (`name`), or ("system", name null) the app the system opens each with. */
+export interface DefaultEditor {
+  id: string;
+  name: string | null;
+}
+
 export interface Editor {
   id: string;
   name: string;
@@ -542,6 +566,11 @@ export interface Api {
   instructions(worktreePath: string): Promise<Instructions[]>;
   /** The worktree's test suites, as its .void/tests.json caches them, and how each went when last run. */
   tests(worktreePath: string): Promise<Tests>;
+  /** The system prompt the chat's next reply would have. */
+  systemPrompt(threadId: string): Promise<string>;
+  /** What files and worktrees open in from their menus' first entry (Settings › Editor). */
+  defaultEditor(): Promise<DefaultEditor>;
+  setDefaultEditor(id: string): Promise<DefaultEditor>;
   /** The app's skills, as the user has them. */
   skills(): Promise<Skill[]>;
   /** Changes a skill; resolves to all of them. */

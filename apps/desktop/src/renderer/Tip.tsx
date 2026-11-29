@@ -1,5 +1,6 @@
 import { Tooltip } from "radix-ui";
 import { useState, type ReactElement, type ReactNode } from "react";
+import { usePopupBounds } from "./popups";
 
 interface TipProps {
   label: ReactNode;
@@ -16,12 +17,13 @@ export function TipIf({ label, ...props }: Omit<TipProps, "label"> & { label: Re
 /** A tooltip on `children`. Its portal is there only while it's open: a long chat has hundreds of tooltips. */
 export function Tip({ label, side = "top", children }: TipProps) {
   const [open, setOpen] = useState(false);
+  const bounds = usePopupBounds();
   return (
     <Tooltip.Root open={open} onOpenChange={setOpen}>
       <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
       {open && (
         <Tooltip.Portal>
-          <Tooltip.Content className="tooltip" side={side} sideOffset={6} collisionPadding={8}>
+          <Tooltip.Content className="tooltip" side={side} sideOffset={6} {...bounds}>
             {label}
           </Tooltip.Content>
         </Tooltip.Portal>

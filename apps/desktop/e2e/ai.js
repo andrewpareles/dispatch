@@ -96,7 +96,7 @@ async function settled(page) {
   await page.waitForSelector(".modal .connect-list");
   const tabs = await page.getByRole("tab").allTextContents();
   check(
-    JSON.stringify(tabs) === JSON.stringify(["Providers", "Chat", "Skills", "Appearance", "Browser", "Worktrees", "Closed chats", "Archived worktrees", "efficient-worktrees"]),
+    JSON.stringify(tabs) === JSON.stringify(["Providers", "Chat", "Skills", "Appearance", "Browser", "Editor", "Worktrees", "Closed chats", "Archived worktrees", "efficient-worktrees"]),
     "settings: a sidebar of sections, then each project's",
     tabs,
   );
@@ -353,6 +353,50 @@ async function settled(page) {
   await page.waitForSelector(".messages .error", { timeout: 10000 });
   check((await page.textContent(".messages .error")) === "The mock request failed.", "failed request: inline error");
   await shot(app, "5-error.png");
+  // Retry under it, with the chat: not on the Tests tab, which is the worktree's tests.
+  check(await page.locator(".messages .reply-failed button", { hasText: "Retry" }).isVisible(), "failed request: Retry under it");
+  await page.locator(".main-header .main-tab", { hasText: "Tests" }).click();
+  await page.locator(".tests-view").waitFor();
+  // The chat's kept under its tests, hidden.
+  check((await page.locator(".messages:not([hidden]) .error, .messages:not([hidden]) .reply-failed").count()) === 0, "failed request: not on the Tests tab");
+  await page.locator(".main-header .main-tab", { hasText: "Chat" }).click();
+  await page.locator(".messages .reply-failed").waitFor();
+  // Retry asks again: the first try's connection dropped, the second goes.
+  const savedOnce = async (holds) => {
+    for (let i = 0; i < 100 && !holds(threads()[0].messages); i++) await page.waitForTimeout(100);
+    return threads()[0].messages;
+  };
+  await send(page, "/fail once");
+  await page.waitForFunction(() => document.querySelector(".messages .error")?.textContent === "Cannot connect to API: the mock's connection dropped.", null, { timeout: 10000 });
+  await page.click(".messages .reply-failed button");
+  await settled(page);
+  msgs = await savedOnce((m) => m.at(-1).role === "assistant");
+  check(
+    (await page.locator(".messages .reply-failed").count()) === 0 && msgs.at(-1).text.includes("(mock) got") && msgs.at(-2).text === "[question] /fail once",
+    "Retry: the reply comes, once, after the message it failed on",
+    msgs.slice(-2).map((m) => `${m.role}: ${m.text.slice(0, 40)}`),
+  );
+  // Cut off partway, after a tool call: saved as far as it got; Retry goes on from there, the call not made again.
+  await send(page, '/tool glob {"pattern":"*.md"}\n/fail once');
+  await page.locator(".messages .reply-failed").waitFor({ timeout: 15000 });
+  const cutOff = await savedOnce((m) => m.at(-1).role === "assistant" && JSON.stringify(m.at(-1).parts).includes('"tool-glob"'));
+  check(cutOff.at(-1).role === "assistant" && JSON.stringify(cutOff.at(-1).parts).includes('"tool-glob"'), "cut off partway: saved as far as it got");
+  const repliesBefore = await page.locator(".messages-inner > .reply").count();
+  await page.click(".messages .reply-failed button");
+  await settled(page);
+  msgs = await savedOnce((m) => m.at(-1).text.includes("Tool result"));
+  const globs = (m) => m.parts.filter((part) => part.type === "tool-glob").length;
+  check(
+    msgs.length === cutOff.length && msgs.at(-1).id === cutOff.at(-1).id && globs(msgs.at(-1)) === 1 && msgs.at(-1).text.includes("Tool result"),
+    "Retry after a cut-off: it goes on in the same reply, its tool call not made again",
+    { before: cutOff.length, after: msgs.length, globs: globs(msgs.at(-1)), text: msgs.at(-1).text.slice(0, 60) },
+  );
+  const lastReply = page.locator(".messages-inner > .reply").last();
+  check(
+    (await page.locator(".messages .reply-failed").count()) === 0 && (await lastReply.textContent()).includes("Tool result") && (await page.locator(".messages-inner > .reply").count()) === repliesBefore,
+    "Retry after a cut-off: shown as the one reply, going on",
+    { repliesBefore, replies: await page.locator(".messages-inner > .reply").count() },
+  );
 
   // The thread now overflows; a growing reply keeps the view at the end (the list's 24px
   // bottom padding stays below it, as before).
@@ -433,11 +477,11 @@ async function settled(page) {
     (await worktreeRow.locator(".activity.replying").count()) === 1 && (await projectRow.locator(".activity.replying").getAttribute("aria-label")) === "1 chat in progress",
     "status: in progress rolls up to the worktree and the project",
   );
-  const dotAfter = await worktreeRow.evaluate((row) => {
+  const inIconsPlace = await worktreeRow.evaluate((row) => {
     const name = row.querySelector(".label").getBoundingClientRect();
-    return row.querySelector(".row-main > svg").getBoundingClientRect().right <= name.left && row.querySelector(".activity").getBoundingClientRect().left >= name.right;
+    return !row.querySelector(".row-main > svg") && row.querySelector(".row-main > .row-dot > .activity").getBoundingClientRect().right <= name.left;
   });
-  check(dotAfter, "status: the worktree's dot is after its name, its chat's icon before it");
+  check(inIconsPlace, "status: the worktree's spinner is before its name, in its chat icon's place");
   await busyChat.locator(".activity.unread").waitFor({ timeout: 20000 });
   await shot(app, "8-unread.png");
   check(
@@ -458,9 +502,9 @@ async function settled(page) {
   await page.locator(".row.depth-1 .row-main", { has: page.locator(".label", { hasText: BRANCH }) }).click();
   await page.click('.tree .row[data-title^="Hello there"] .row-main');
   await page.waitForSelector(".markdown table");
-  // Its three, and the two that told what effort they were asked for.
+  // Its three, the two that told what effort they were asked for, and the two retried.
   const savedReplies = threads()[0].messages.filter((message) => message.role === "assistant").length;
-  check(savedReplies === 5 && (await page.$$(".messages-inner > .reply")).length === savedReplies, "restart: all 5 replies shown");
+  check(savedReplies === 7 && (await page.$$(".messages-inner > .reply")).length === savedReplies, "restart: all 7 replies shown", savedReplies);
   check((await page.textContent(".markdown strong")) === "Claude Sonnet 5.5", "restart: reply content");
   await shot(app, "6-after-restart.png");
 

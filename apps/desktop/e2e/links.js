@@ -135,13 +135,15 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
     await page.locator(".menu").waitFor();
     return page.locator(".menu .menu-item .label").allInnerTexts();
   };
+  // By its label, whole: "VS Code" isn't "Open in VS Code".
+  const item = (label) => page.locator(".menu .menu-item", { has: page.locator(`.label:text-is("${label}")`) });
   const choose = async (label) => {
-    await page.locator(".menu .menu-item", { hasText: label }).click();
+    await item(label).click();
     await until(async () => (await page.locator(".menu").count()) === 0, 2000);
   };
   // Into a submenu as a hand goes, across the menu toward it (a jump straight there closes it, as Radix reads it).
   const chooseBeside = async (label) => {
-    const box = await page.locator(".menu .menu-item", { hasText: label }).boundingBox();
+    const box = await item(label).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
     await choose(label);
   };
@@ -215,8 +217,8 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   // ---- right-click: open it in an editor, show it in Finder, or copy its path
   const items = await menuOn(links.first());
   check(
-    JSON.stringify(items) === JSON.stringify(["Open in", "Open in Finder", "Copy file path", "Copy relative path"]),
-    "right-clicking one: Open in, Open in Finder, Copy file path, Copy relative path",
+    JSON.stringify(items) === JSON.stringify(["Open in VS Code", "Open in", "Open in Finder", "Copy file path", "Copy relative path"]),
+    "right-clicking one: Open in VS Code (the default editor), Open in, Open in Finder, Copy file path, Copy relative path",
     items,
   );
   await shot("menu");
@@ -285,7 +287,7 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   // The reply to this message, right after it: not the one before it, which may be saved later.
   const system = await until(() => {
     const { messages } = saved(A);
-    const asked = messages.findLastIndex((m) => m.role === "user" && m.text === "/system");
+    const asked = messages.findLastIndex((m) => m.role === "user" && m.text === "[question] /system");
     const reply = asked >= 0 ? messages[asked + 1] : undefined;
     return reply?.role === "assistant" && reply.text;
   }, 15000);

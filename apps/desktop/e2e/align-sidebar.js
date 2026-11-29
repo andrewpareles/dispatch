@@ -239,7 +239,8 @@ function sidebarRows() {
       row: box(row),
       icon: icon && !icon.matches(".row-dot") ? box(icon) : null,
       slot: icon?.matches(".row-dot") ? box(icon) : null,
-      dot: box(icon?.matches(".row-dot") ? icon.querySelector(".activity") : null),
+      // A chat's state in its icon's place: a dot, or the replying spinner (its slot's box, not the turning icon's).
+      dot: icon?.matches(".row-dot") && icon.querySelector(".activity") ? { kind: icon.querySelector(".activity").className.replace("activity ", ""), box: box(icon.querySelector(".activity")) } : null,
       label: text(main?.querySelector(":scope > .label")),
       caret: box(main?.querySelector(":scope > .caret")),
       // A spinner turns: its slot's box, not the turning icon's.
@@ -265,11 +266,9 @@ function bars() {
         svg: box(b.querySelector("svg")),
       })),
     };
-  const toggle = document.querySelector(".main-header .mode-toggle");
   return {
     header: bar(document.querySelector(".main-header")),
     side: bar(document.querySelector(".side-tabs")),
-    toggle: toggle && { box: box(toggle), items: [...toggle.querySelectorAll(".mode-toggle-item")].map((i) => ({ box: box(i), text: text(i) })) },
   };
 }
 
@@ -381,13 +380,13 @@ async function crispTop(b, scale) {
 function checkSidebar(theme, rows) {
   const at = (what) => `${theme}: ${what}`;
   const named = (r) => `"${r.name}"`;
-  const kinds = new Set(rows.flatMap((r) => [r.activity?.kind, r.caret && "caret", r.prs && "prs", r.counts && "counts", r.action && "action", r.dot && "dot in slot", `depth ${r.depth}`]));
+  const kinds = new Set(rows.flatMap((r) => [r.activity?.kind, r.dot?.kind, r.caret && "caret", r.prs && "prs", r.counts && "counts", r.action && "action", r.dot && "dot in slot", `depth ${r.depth}`]));
   const want = ["waiting", "replying", "unread", "caret", "prs", "counts", "action", "dot in slot", "depth 0", "depth 1", "depth 2", "depth 3"];
   check(want.every((k) => kinds.has(k)), at("the sidebar has every kind of row and indicator"), [...kinds]);
   const centered = offCenter(
     rows.flatMap((r) => [
       [`${named(r)} icon`, r.icon, r.label],
-      [`${named(r)} dot in its slot`, r.dot, r.label],
+      [`${named(r)} ${r.dot?.kind} in its icon's place`, r.dot?.box, r.label],
       [`${named(r)} caret`, r.caret, r.label],
       [`${named(r)} ${r.activity?.kind}`, r.activity?.box, r.label],
       [`${named(r)} pull requests`, r.prs?.svg, r.label],
@@ -402,15 +401,15 @@ function checkSidebar(theme, rows) {
     ...offBy(counts.flatMap((r) => ["added", "removed"].map((k) => [`${named(r)} ${k}'s baseline`, r.counts[k].baseline, r.label.baseline]))),
   ];
   check(countsOff.length === 0, at("line counts' digits sit on the name's lowercase letters' middle, on its baseline"), countsOff);
-  const replying = rows.filter((r) => r.activity?.kind === "replying");
-  check(replying.every((r) => r.activity.box.w === 12 && r.activity.box.h === 12), at("the replying spinner's slot is the 12px icon's size"), replying.map((r) => r.activity.box));
+  const replying = rows.flatMap((r) => [r.activity, r.dot].filter((a) => a?.kind === "replying").map((a) => a.box));
+  check(replying.length > 0 && replying.every((b) => b.w === 12 && b.h === 12), at("the replying spinner's slot is the 12px icon's size"), replying);
   const middles = offBy(rows.flatMap((r) => [[`${named(r)} icon`, r.icon?.cy, r.row.cy], ...r.buttons.map((b) => [`${named(r)} ${b.label}`, b.box.cy, r.row.cy])]), 0.01);
   check(middles.length === 0, at("icons and buttons are in the middle of their row, its background as far over them as under"), middles);
   const pixels = offPixels(
     rows.flatMap((r) => [
       [`${named(r)} row`, r.row],
       [`${named(r)} icon`, r.icon],
-      [`${named(r)} dot in its slot`, r.dot],
+      [`${named(r)} ${r.dot?.kind} in its icon's place`, r.dot?.box],
       [`${named(r)} ${r.activity?.kind}`, r.activity?.box, "ywh"],
       [`${named(r)} caret`, r.caret, "ywh"],
       // After line counts, whose width is their digits'.
@@ -442,7 +441,11 @@ function checkSidebar(theme, rows) {
   // Columns: a nested row's icon under its parent's name; names at a depth start together; New chat and Settings in line.
   const tree = rows.filter((r) => r.where === "tree");
   const depth = (d) => tree.filter((r) => r.depth === d && !r.heading);
-  const withIcon = (d) => depth(d).find((r) => r.icon);
+  // A row's icon, or the slot in its place for what's going on there: at the same left.
+  const withIcon = (d) => {
+    const r = depth(d).find((r) => r.icon ?? r.slot);
+    return r && { ...r, icon: r.icon ?? r.slot };
+  };
   const lefts = (list, pick) => [...new Set(list.map(pick).filter((v) => v !== undefined).map(r2))];
   const columns = [
     ...[1, 2, 3].flatMap((d) => [lefts(depth(d), (r) => r.label?.left), lefts(depth(d), (r) => (r.icon ?? r.slot)?.x)]).filter((l) => l.length > 1).map((l) => `not one edge: ${l}`),
@@ -460,7 +463,7 @@ function checkSidebar(theme, rows) {
 }
 
 /** The chat's header, and the column's top row beside it: buttons of one size on whole pixels, as far from its top as from its border. */
-function checkBars(theme, { header, side, toggle }, open) {
+function checkBars(theme, { header, side }, open) {
   const at = (what) => `${theme}: ${what}${open ? ", the column beside the chat open" : ""}`;
   const off = [];
   for (const bar of [header, side].filter(Boolean)) {
@@ -471,11 +474,6 @@ function checkBars(theme, { header, side, toggle }, open) {
       off.push(...offBy([[`${b.label}: room over − under`, b.box.y - top, bottom - b.box.b, 0.01], [`${b.label}'s icon off its middle`, b.svg.cy, b.box.cy, 0.01], [`${b.label}'s icon off its middle across`, b.svg.cx, b.box.cx, 0.01]]));
       if (b.box.w !== 26 || b.box.h !== 26) off.push(`${b.label}: ${b.box.w}×${b.box.h}`);
     }
-  }
-  if (toggle) {
-    off.push(...offPixels([["mode toggle", toggle.box, "yh"], ...toggle.items.map((i) => [`mode ${i.text.text}`, i.box, "yh"])]));
-    off.push(...offBy([["mode toggle: room over − under", toggle.box.y - header.box.y, header.box.b - header.border - toggle.box.b, 0.01]]));
-    if (toggle.box.h !== 26) off.push(`mode toggle: ${toggle.box.h} tall`);
   }
   if (side) off.push(...offBy([["column's top row's height − header's", side.box.h, header.box.h, 0.01]]));
   check(off.length === 0, at("the header's buttons are one size, on whole pixels, in the middle of its height over its border"), off);

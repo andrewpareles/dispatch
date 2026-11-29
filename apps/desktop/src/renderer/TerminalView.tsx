@@ -1,7 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { api } from "./api";
 
 /**
@@ -11,67 +11,103 @@ import { api } from "./api";
 export function TerminalView({ cwd }: { cwd: string }) {
   const host = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  // Before the frame: a terminal shown again (its tab, or its chat) is drawn in the first frame it shows in, at its size here.
+  useLayoutEffect(() => {
     const el = host.current!;
-    const term = new Terminal({
-      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-      fontSize: 12,
-      cursorBlink: true,
-      scrollback: 5000,
-      theme: themeFromPage(),
-    });
-    // Follows the app between light and dark.
-    const scheme = window.matchMedia("(prefers-color-scheme: dark)");
-    const recolor = () => (term.options.theme = themeFromPage());
-    scheme.addEventListener("change", recolor);
-    const fit = new FitAddon();
-    term.loadAddon(fit);
-    term.open(el);
-
-    const resize = () => {
-      if (!el.offsetParent) return; // hidden: nothing to measure
-      fit.fit();
-      api.terminalResize(cwd, term.cols, term.rows);
-    };
-
-    // Draw what the shell shows so far, then follow along; output that arrives meanwhile is
-    // held back, and anything the snapshot already has is skipped.
-    let shown: number | null = null;
-    const early: { data: string; seq: number }[] = [];
-    let closed = false;
-    const offData = api.onTerminalData((from, data, seq) => {
-      if (from !== cwd) return;
-      if (shown === null) early.push({ data, seq });
-      else if (seq > shown) term.write(data);
-    });
-    const offExit = api.onTerminalExit((from) => {
-      if (from !== cwd) return;
-      term.write("\r\n\x1b[2m[The shell exited. Type to start a new one.]\x1b[0m\r\n");
-      if (shown !== null) shown = 0; // the next shell counts its output from 1 again
-    });
-    void api.terminalOpen(cwd).then(({ screen, seq }) => {
-      if (closed) return;
-      term.write(screen);
-      for (const chunk of early) if (chunk.seq > seq) term.write(chunk.data);
-      shown = seq;
-      resize();
-    });
-
-    const input = term.onData((data) => api.terminalInput(cwd, data));
-    const observer = new ResizeObserver(resize);
+    const kept = keptTerminal(cwd, el);
+    fitTo(cwd, kept);
+    const observer = new ResizeObserver(() => fitTo(cwd, kept));
     observer.observe(el);
     return () => {
-      closed = true;
-      scheme.removeEventListener("change", recolor);
       observer.disconnect();
-      input.dispose();
-      offData();
-      offExit();
-      term.dispose();
+      park(kept);
     };
   }, [cwd]);
 
   return <div className="terminal-view" ref={host} />;
+}
+
+interface Kept {
+  term: Terminal;
+  fit: FitAddon;
+  /** Where it waits while it isn't shown. */
+  spot: HTMLDivElement;
+}
+
+/**
+ * Each worktree's terminal, once it's first shown, kept while the app runs, following its shell:
+ * shown again, it's put back as it was, rather than drawn again blank while its screen's read.
+ */
+const kept = new Map<string, Kept>();
+
+/** The worktree's terminal, in `host`: the one kept, or a new one, which reads what the shell shows so far. */
+function keptTerminal(cwd: string, host: HTMLElement): Kept {
+  const found = kept.get(cwd);
+  if (found?.term.element) {
+    host.appendChild(found.term.element);
+    return found;
+  }
+  const term = new Terminal({
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+    fontSize: 12,
+    cursorBlink: true,
+    scrollback: 5000,
+    theme: themeFromPage(),
+  });
+  // Follows the app between light and dark.
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => (term.options.theme = themeFromPage()));
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.open(host);
+  const spot = document.createElement("div");
+  spot.className = "terminal-parked";
+  const made = { term, fit, spot };
+  kept.set(cwd, made);
+
+  // Draw what the shell shows so far, then follow along; output that arrives meanwhile is
+  // held back, and anything the snapshot already has is skipped.
+  let shown: number | null = null;
+  const early: { data: string; seq: number }[] = [];
+  api.onTerminalData((from, data, seq) => {
+    if (from !== cwd) return;
+    if (shown === null) early.push({ data, seq });
+    else if (seq > shown) term.write(data);
+  });
+  api.onTerminalExit((from) => {
+    if (from !== cwd) return;
+    term.write("\r\n\x1b[2m[The shell exited. Type to start a new one.]\x1b[0m\r\n");
+    if (shown !== null) shown = 0; // the next shell counts its output from 1 again
+  });
+  void api.terminalOpen(cwd).then(({ screen, seq }) => {
+    term.write(screen);
+    for (const chunk of early) if (chunk.seq > seq) term.write(chunk.data);
+    shown = seq;
+    fitTo(cwd, made);
+  });
+  term.onData((data) => api.terminalInput(cwd, data));
+  return made;
+}
+
+/**
+ * A terminal no longer shown, out of the way where xterm still draws it: in the window, at its size,
+ * unseen. One that's out of the window's view it stops drawing, and draws a frame late once it's
+ * shown again, as it was until then.
+ */
+function park({ term, spot }: Kept) {
+  const element = term.element;
+  if (!element) return;
+  const { width, height } = element.getBoundingClientRect();
+  spot.style.width = `${width}px`;
+  spot.style.height = `${height}px`;
+  if (!spot.isConnected) document.body.appendChild(spot);
+  spot.appendChild(element);
+}
+
+/** Fits the terminal to its view, and the shell to it; not while it's hidden or put away, with nothing to measure. */
+function fitTo(cwd: string, { term, fit }: Kept) {
+  if (!term.element?.parentElement?.offsetParent) return;
+  fit.fit();
+  api.terminalResize(cwd, term.cols, term.rows);
 }
 
 /** The terminal's colors, from the page's. */

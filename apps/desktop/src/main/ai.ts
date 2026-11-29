@@ -2,11 +2,11 @@ import { BrowserWindow, ipcMain, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Experimental_Steering as Steering, UIMessage, UIMessageChunk } from "ai";
-import { itemIds, parseSpec, weave } from "../shared/spec";
+import { callText, itemIds, stopsItem, userCall, weave } from "../shared/spec";
 import { open, savedLog, specOf } from "../shared/specState";
 import type { AiSettings, ChatMode, ConnectMethod, Effort, Message, ModelOption, Thread } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
-import { createTools, systemPrompt, type NativeTools, type ToolContext } from "./agent";
+import { createTools, systemPrompt, type NativeTools, type PromptContext, type ToolContext } from "./agent";
 import { WAIT_TOOL } from "./agent/user";
 import { EnvVars } from "./envVars";
 import { instructionsIn, instructionsPrompt } from "./instructions";
@@ -16,6 +16,7 @@ import { serialized } from "./layout";
 import { allowWaiting, answerRequest, ask, requestApproval } from "./requests";
 import { worktreeChanged } from "./status";
 import { readTests } from "./tests";
+import { isRepository } from "./git";
 import { Providers, type ProviderModel } from "./providers";
 import { fakeEncryptor, safeStorageEncryptor, Secrets } from "./secrets";
 import { shellEnv } from "./shellEnv";
@@ -32,8 +33,10 @@ const MAX_STEPS = 50;
 const replies = new Map<string, AbortController>();
 /** Those that are streaming. */
 const streaming = new Set<string>();
-/** Chats whose last reply couldn't start, or ended in an error with nothing saved. */
+/** Chats whose last reply couldn't start, or ended in an error (or with nothing to save). */
 const failed = new Set<string>();
+/** Chats whose last reply ended in an error partway, saved as far as it got: the last message it saved, which a retry goes on from. */
+const cut = new Map<string, string>();
 
 /** Where chats are kept, and how the windows are told they changed: set once the IPC is. */
 let chatStore: Store | null = null;
@@ -48,6 +51,8 @@ const workingOn = new Map<string, number>();
 const doneIn = new Map<string, Set<number>>();
 /** Chats whose reply was stopped for an item the user paused or revoked. */
 const stopped = new Set<string>();
+/** Chats whose reply the user stopped: what's left waits for them to say more, rather than getting a reply of its own. */
+const halted = new Set<string>();
 
 /** Asks the windows to reply in the chat, as they're asked to in a task's branch's chat, unless a reply's going or asked for. */
 export function replyTo(threadId: string): void {
@@ -71,17 +76,16 @@ function askToReply(threadId: string, tries = 4): void {
  * then and there (see `settle` for what's next).
  */
 export function specSent(threadId: string, message: Message): void {
-  const spec = parseSpec(message.text);
-  const stops = spec?.kind === "action" && spec.action !== "resume";
+  const call = userCall(message.text);
   // Replied about or added to, an item the reply said it finished is open again (see specOf).
-  if ((spec?.kind === "response" || spec?.kind === "add") && spec.id !== null) doneIn.get(threadId)?.delete(spec.id);
+  if ((call.name === "response" || call.name === "add") && call.id !== null) doneIn.get(threadId)?.delete(call.id);
   const reply = replies.get(threadId);
   if (!reply) {
-    if (!stops) replyTo(threadId);
+    if (!stopsItem(call)) replyTo(threadId);
     return;
   }
   void (async () => {
-    if (stops && spec.id === (await workingItem(threadId, message.id))) {
+    if (stopsItem(call) && call.id === (await workingItem(threadId, message.id))) {
       stopped.add(threadId);
       return reply.abort();
     }
@@ -113,14 +117,57 @@ async function workingItem(threadId: string, sent: string): Promise<number | nul
  */
 async function settle(threadId: string): Promise<void> {
   const wasStopped = stopped.delete(threadId);
-  if (failed.has(threadId)) return;
+  if (halted.delete(threadId) || failed.has(threadId)) return;
   const messages = (await chatStore?.thread(threadId))?.messages ?? [];
   const after = messages.slice(messages.map((m) => m.role).lastIndexOf("assistant") + 1);
   const forAgent = after.some((m) => {
-    const spec = m.role === "user" ? parseSpec(m.text) : null;
-    return !!spec && !(spec.kind === "action" && spec.action !== "resume");
+    const call = m.role === "user" ? userCall(m.text) : null;
+    // A spec's call, but one taking an item out of its hands (a plain message's reply the page asks for).
+    return !!call && call.name !== "message" && !stopsItem(call);
   });
   if (forAgent || (wasStopped && specOf(savedLog(messages), false).some(open))) replyTo(threadId);
+}
+
+/**
+ * Makes item `item` of a spec chat a question, its message "[question] …" from now on; or (null)
+ * takes the newest "[question] …" message not answered yet, by a saved answer_question call or by
+ * this reply (`answered`). The ID of its message.
+ */
+async function makeQuestion(threadId: string, item: number | null, answered: Set<string>): Promise<string> {
+  const store = chatStore;
+  if (!store) throw new Error("Chat not found.");
+  const found = await serialized(async () => {
+    const thread = await store.thread(threadId);
+    if (!thread) throw new Error("Chat not found.");
+    if (item === null) {
+      const saved = thread.messages.flatMap((m) =>
+        (m.parts ?? []).flatMap((part) => {
+          const asked = part.type === "tool-answer_question" ? (part as { output?: { question?: unknown } }).output?.question : undefined;
+          return typeof asked === "string" ? [asked] : [];
+        }),
+      );
+      const question = [...thread.messages].reverse().find((m) => m.role === "user" && userCall(m.text).name === "question" && !saved.includes(m.id) && !answered.has(m.id));
+      if (!question) throw new Error("There's no [question] message left to answer: give the item's number.");
+      return question.id;
+    }
+    const message = thread.messages.find((m) => {
+      const call = m.role === "user" ? userCall(m.text) : null;
+      return call?.name === "item" && call.id === item;
+    });
+    const call = message && userCall(message.text);
+    if (!message || call?.name !== "item") throw new Error(`There's no item ${item}.`);
+    if (!call.text.trim()) throw new Error(`Item ${item} has no words to be a question.`);
+    const text = callText({ name: "question", text: call.text });
+    // Its words, and their part (one with files has parts).
+    thread.messages = thread.messages.map((m) =>
+      m.id !== message.id ? m : { ...m, text, ...(m.parts && { parts: m.parts.map((part) => (part.type === "text" && userCall(part.text).name === "item" ? { ...part, text } : part)) }) },
+    );
+    await store.saveThread(thread);
+    return message.id;
+  });
+  answered.add(found);
+  chatsChanged();
+  return found;
 }
 
 /** Chats with a reply in progress. */
@@ -128,7 +175,7 @@ export function replyingThreads(): string[] {
   return [...streaming];
 }
 
-/** Whether the chat's last reply failed: it still ends with the user's message, and nothing's replying to it. */
+/** Whether the chat's last reply failed (couldn't start, or ended in an error, saved as far as it got), and nothing's replying to it. */
 export function replyFailed(threadId: string): boolean {
   return failed.has(threadId);
 }
@@ -254,10 +301,14 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     replies.set(id, controller);
     failed.delete(id);
     starting.delete(id);
+    const wasCut = cut.get(id);
+    cut.delete(id);
     try {
       const thread = await store.thread(id);
       if (!thread) throw new Error("Chat not found.");
-      if (thread.messages.at(-1)?.role !== "user") throw new Error("There's no message to reply to.");
+      // A reply to the user's message; or (a retry) going on from one cut off partway.
+      const last = thread.messages.at(-1);
+      if (last?.role !== "user" && last?.id !== wasCut) throw new Error("There's no message to reply to.");
       const { model: defaultModel, models, efforts, mode } = await settings();
       // The chat's own model, unless its provider's key has been cleared since.
       const modelId = models.some((m) => m.id === thread.model) ? thread.model : defaultModel;
@@ -266,11 +317,11 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       const projectId = thread.projectId;
       const window = BrowserWindow.fromWebContents(event.sender);
       const notify = (what: string) => notifyWaiting(window, id, thread.title, what);
+      // The [question] messages this reply's answered.
+      const answered = new Set<string>();
       const ctx: ToolContext = {
         threadId: id,
         projectId,
-        cwd: thread.worktreePath,
-        worktreeLabel: thread.worktreeLabel,
         window,
         model: await providers.languageModel(option, efforts[option.id] ?? null, mockAi ? mockModel : undefined),
         signal: controller.signal,
@@ -285,8 +336,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         },
         native: await nativeTools(option),
         notify,
-        // In spec mode, they read only what it shows them with its tools.
-        spec: mode === "spec",
+        ...(await promptContext(thread, mode, option.id, window)),
         onItem: (item, status) => {
           if (status === "working") workingOn.set(id, item);
           else {
@@ -295,11 +345,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
           }
         },
         items: async () => itemIds((await chatStore?.thread(id))?.messages ?? []),
-        // Its Tests tab shows the worktree's test suites, which the reply records and marks.
-        tests: thread.worktreePath ? await readTests(thread.worktreePath) : null,
-        // Read for each reply, so a change to them applies from the next one.
-        instructions: thread.worktreePath ? instructionsPrompt(await instructionsIn(thread.worktreePath)) : null,
-        branches: await taskOf(thread, option.id, window),
+        question: (item) => makeQuestion(id, item, answered),
         env: projectId
           ? {
               names: () => envVars.names(projectId),
@@ -327,15 +373,48 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   });
 
   /** A task's chat's branches: a chat in a project's worktree that isn't itself a task's branch. */
+  /**
+   * What a reply's system prompt says that's the chat's, as it is now: what a reply gets, and what
+   * the chat shows as its system prompt.
+   */
+  async function promptContext(thread: Thread, mode: ChatMode, model: string, window: BrowserWindow | null): Promise<PromptContext> {
+    return {
+      cwd: thread.worktreePath,
+      worktreeLabel: thread.worktreeLabel,
+      // In spec mode, they read only what it shows them with its tools.
+      spec: mode === "spec",
+      // Its Tests tab shows the worktree's test suites, which the reply records and marks.
+      tests: thread.worktreePath ? await readTests(thread.worktreePath) : null,
+      // Read for each reply, so a change to them applies from the next one.
+      instructions: thread.worktreePath ? instructionsPrompt(await instructionsIn(thread.worktreePath)) : null,
+      branches: await taskOf(thread, model, window),
+    };
+  }
+
+  // The system prompt the chat's next reply would have, for the user to read.
+  ipcMain.handle("ai:system-prompt", async (_event, threadId: unknown) => {
+    const thread = await store.thread(String(threadId));
+    if (!thread) throw new Error("Chat not found.");
+    const { model, models, mode } = await settings();
+    const modelId = models.some((m) => m.id === thread.model) ? thread.model : model;
+    return systemPrompt(await promptContext(thread, mode, modelId ?? "", null));
+  });
+
   async function taskOf(thread: Thread, model: string, window: BrowserWindow | null) {
     if (!thread.projectId || !thread.worktreePath || (await isTaskBranch(store, thread.worktreePath))) return null;
+    // A plain folder has no branches to start.
+    if (!(await isRepository(thread.worktreePath))) return null;
     const repo = (await store.projects()).find((p) => p.id === thread.projectId)?.path;
     if (!repo) return null;
     return taskBranches({ store, repo, task: thread.worktreePath, projectId: thread.projectId, model, window, replying: replyingThreads, failed: replyFailed, onChange });
   }
 
+  // The user's Stop, in a chat or a spec: the reply ends, and none starts for what it hadn't taken in.
   ipcMain.handle("ai:stop", (_event, threadId: unknown) => {
-    replies.get(String(threadId))?.abort();
+    const reply = replies.get(String(threadId));
+    if (!reply) return;
+    halted.add(String(threadId));
+    reply.abort();
   });
 
   /** Runs the agent loop, sending the reply's UI message chunks to the page, then null once it's saved. */
@@ -351,13 +430,17 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         role: m.role,
         parts: (m.parts ?? [{ type: "text", text: m.text }]).map(fileAsText),
       }));
+      // A retry of a reply cut off partway goes on from it, the chat's last message: from its last whole step, for the model.
+      const resumed = history.at(-1)?.role === "assistant" ? history.at(-1) : undefined;
+      const sent = resumed ? [...history.slice(0, -1), ...wholeSteps(resumed)] : history;
+      let erred = false;
       // Messages the user adds while it runs reach it between its steps (spec mode's).
       const steering = experimental_createSteering();
       steerings.set(thread.id, steering);
       const result = streamText({
         model: ctx.model,
         system: systemPrompt(ctx),
-        messages: await convertToModelMessages(history, { tools, ignoreIncompleteToolCalls: true }),
+        messages: await convertToModelMessages(sent, { tools, ignoreIncompleteToolCalls: true }),
         tools,
         // A reply ends once it has said it waits on the user; in spec mode, it goes on with the other items.
         stopWhen: [stepCountIs(MAX_STEPS), ({ steps }) => !ctx.spec && !!steps.at(-1)?.toolResults.some((result) => result.toolName === WAIT_TOOL)],
@@ -378,13 +461,20 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         stream: result.stream,
         generateMessageId: randomUUID,
         sendReasoning: false,
-        onError: errorText,
-        // Where in the chat it began: messages after that were added while it ran.
-        messageMetadata: ({ part }) => (part.type === "start" ? { from: thread.messages.length } : undefined),
+        onError: (error) => {
+          erred = true;
+          return errorText(error);
+        },
+        // Going on from the reply cut off: it, and what's added to it.
+        originalMessages: resumed ? [resumed] : undefined,
+        // Where in the chat it began, messages after that added while it ran; and whether it goes on from the one before.
+        messageMetadata: ({ part }) => (part.type === "start" ? { from: thread.messages.length, ...(resumed && { resumes: true }) } : undefined),
         onEnd: async ({ responseMessage, finishReason }) => {
-          if (await saveReply(thread.id, responseMessage, thread.messages.length)) return;
+          const saved = await saveReply(thread.id, responseMessage, thread.messages.length, !!resumed);
+          if (saved && !erred) return;
           failed.add(thread.id);
-          declined = finishReason === "content-filter";
+          if (saved) cut.set(thread.id, saved);
+          declined = !saved && finishReason === "content-filter";
         },
       });
       for await (const chunk of chunks) send(chunk);
@@ -399,10 +489,11 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
 
   /**
    * Saves the reply's text and finished tool calls after the chat's first `from` messages, which
-   * it began from; false when there's nothing to save. Messages added while it ran go where it
-   * took them in, between its steps, splitting it, or after it.
+   * it began from (in place of the last of them, if it went on from it: `resumes`); the ID of the
+   * last message it's saved as, or null when there's nothing to save. Messages added while it ran
+   * go where it took them in, between its steps, splitting it, or after it.
    */
-  async function saveReply(threadId: string, reply: UIMessage, from: number): Promise<boolean> {
+  async function saveReply(threadId: string, reply: UIMessage, from: number, resumes: boolean): Promise<string | null> {
     // A tool call cut off before its result (the reply was stopped) can't be sent back to a model.
     const parts = reply.parts.filter((part) => {
       if (part.type === "text") return part.text.trim() !== "";
@@ -410,23 +501,26 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       if ("toolCallId" in part) return part.state === "output-available" || part.state === "output-error";
       return false;
     });
-    if (!parts.some((part) => part.type !== "step-start" && part.type !== "steering-message")) return false;
+    if (!parts.some((part) => part.type !== "step-start" && part.type !== "steering-message")) return null;
+    let last: string | null = null;
     // Read the thread again: it may have been renamed, archived or deleted while the reply
     // streamed. Serialized with the other writes to it, so neither overwrites the other.
     await serialized(async () => {
       const thread = await store.thread(threadId);
       if (!thread) return;
       const now = Date.now();
+      const start = resumes ? from - 1 : from;
       const woven = weave(thread.messages.slice(from), parts).map((piece, i): Message => {
         if ("user" in piece) return piece.user;
         const text = piece.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
-        return { id: i === 0 ? reply.id : `${reply.id}-${i}`, role: "assistant", text, parts: piece.parts, createdAt: now };
+        last = i === 0 ? reply.id : `${reply.id}-${i}`;
+        return { id: last, role: "assistant", text, parts: piece.parts, createdAt: now };
       });
-      thread.messages = [...thread.messages.slice(0, from), ...woven];
+      thread.messages = [...thread.messages.slice(0, start), ...woven];
       thread.updatedAt = now;
       await store.saveThread(thread);
     });
-    return true;
+    return last;
   }
 }
 
@@ -437,6 +531,17 @@ function fileAsText(part: UIMessage["parts"][number]): UIMessage["parts"][number
   const data = part.url.slice(comma + 1);
   const text = part.url.slice(0, comma).endsWith(";base64") ? Buffer.from(data, "base64").toString("utf8") : decodeURIComponent(data);
   return { type: "text", text: `<attachment filename="${part.filename ?? ""}">\n${text}\n</attachment>` };
+}
+
+/**
+ * A reply cut off partway, as the model goes on from it: up to its last whole step, one that ended
+ * in tool calls with their results (the words of one cut off, it says again); none, if it has none.
+ */
+function wholeSteps(reply: UIMessage): UIMessage[] {
+  const start = reply.parts.map((part) => part.type).lastIndexOf("step-start");
+  const whole = reply.parts.slice(start + 1).some((part) => "toolCallId" in part && (part.state === "output-available" || part.state === "output-error"));
+  const parts = whole ? reply.parts : reply.parts.slice(0, Math.max(start, 0));
+  return parts.some((part) => part.type !== "step-start") ? [{ ...reply, parts }] : [];
 }
 
 function errorText(error: unknown): string {
@@ -465,6 +570,9 @@ async function nativeTools(option: ModelOption): Promise<NativeTools> {
  * "/tool <name> <json>" calls that tool and then reports its result, so checks can drive every tool.
  * Several "/tool" lines call each in turn.
  */
+/** The mock's requests that have failed once ("/fail once"), by what they were asked. */
+const failedOnce = new Set<string>();
+
 async function mockModel(option: ModelOption): Promise<ProviderModel> {
   const [{ simulateReadableStream }, { MockLanguageModelV4 }] = await Promise.all([import("ai"), import("ai/test")]);
   const usage = {
@@ -486,8 +594,11 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       const [message] = turn;
       const said = message?.role === "user" ? message.content.map((part) => (part.type === "text" ? part.text : "")).join("") : "";
       // A spec's item, more for one or a reply to one: its words, past its number.
-      const asked = said.replace(/^\[(?:response(?: \d+)?|add to \d+|\d+)\] ?/, "");
-      if (asked.trim() === "fail") throw new Error("The mock request failed.");
+      const spoken = said.replace(/^\[(?:response(?: \d+)?|add to \d+|question|\d+)\] ?/, "");
+      if (spoken.trim() === "fail") throw new Error("The mock request failed.");
+      // "/fail once", last: after its tool calls (if any), the request fails, as a dropped connection would; the first time only, so a retry goes on.
+      const failOnce = /(?:^|\n)\/fail once\s*$/.test(spoken);
+      const asked = failOnce ? spoken.replace(/(?:^|\n)\/fail once\s*$/, "") : spoken;
       // "/system": the system prompt back, for checks of what the model is told.
       if (asked.trim() === "/system") {
         const system = prompt.flatMap((m) => (m.role === "system" ? [m.content] : [])).join("\n");
@@ -510,6 +621,10 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
             ],
           }),
         };
+      }
+      if (failOnce && !failedOnce.has(said)) {
+        failedOnce.add(said);
+        throw new Error("Cannot connect to API: the mock's connection dropped.");
       }
       const last = turn.at(-1);
       if (last?.role === "tool") {

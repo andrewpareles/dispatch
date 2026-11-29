@@ -22,10 +22,14 @@ async function known(ctx: ToolContext, input: object): Promise<void> {
 export function userTools(ctx: ToolContext) {
   return {
     [WAIT_TOOL]: tool({
-      description:
-        "Show the user that this chat is waiting on them (the app marks it in its sidebar until they reply), when you can't go on without them: an answer, a review, a decision, or something only they can do. Say what you need in your reply first; calling this ends your reply.",
+      description: ctx.spec
+        ? "Show the user that this item waits on them (the app marks the chat in its sidebar until they reply), when you can't go on with it without them: an answer, a review, a decision, or something only they can do. What you need from them goes in message, in full: it's what they see, under the item, as they don't read your replies' text. Go on with the other items."
+        : "Show the user that this chat is waiting on them (the app marks it in its sidebar until they reply), when you can't go on without them: an answer, a review, a decision, or something only they can do. Say what you need in your reply first; calling this ends your reply.",
       inputSchema: z.object({
-        ...(ctx.spec && { id: itemId }),
+        ...(ctx.spec && {
+          id: itemId,
+          message: z.string().min(1).describe("What you need from them, in full, as Markdown: your questions, or what to look at and where. It shows under the item; nothing else of your reply does"),
+        }),
         awaiting: z.string().describe('What you\'re waiting for, in 4 words or fewer, e.g. "Review the plan"'),
       }),
       execute: async (input) => {
@@ -128,6 +132,18 @@ export function userTools(ctx: ToolContext) {
         execute: async (input) => {
           await known(ctx, input);
           return "Shown to the user.";
+        },
+      }),
+      answer_question: tool({
+        description:
+          'Answer a message of the user\'s that\'s a question rather than something to do: how or why something is, or what you\'d suggest. It comes out of the spec, its header [question] in place of its number, and your answer shows under it, the one place they read it. A request put as a question ("can you add X?") is something to do: an item, not this.',
+        inputSchema: z.object({
+          item: z.number().int().positive().optional().describe("Its number, as it came; none for one that came as [question]"),
+          answer: z.string().min(1).describe("Your answer, as Markdown"),
+        }),
+        execute: async ({ item }) => {
+          if (item !== undefined) await known(ctx, { id: item });
+          return { shown: true, question: await ctx.question(item ?? null) };
         },
       }),
       item_status: tool({

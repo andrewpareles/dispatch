@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import clsx from "clsx";
 import { Check, CirclePause, CircleSlash, Info, LoaderCircle, Pause, Play, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { callText, type ItemCall } from "../shared/spec";
 import { ended, isTool, logOf, shownState, specOf, type Item } from "../shared/specState";
 import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
 import { Markdown } from "./Markdown";
@@ -74,13 +75,16 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
   const [open, setOpen] = useState(false);
   // The box to add more to it in, once ⋯ Add more to spec opens it.
   const [adding, setAdding] = useState(false);
-  const look = shownState(item.state, replying);
+  // A question answered: nothing; its answer's under it.
+  const look = item.question && item.state === "done" ? null : shownState(item.state, replying);
   const state = look && ICONS[look];
   const Icon = state?.icon;
   const { id, shown } = item;
-  const act = (action: "pause" | "resume" | "revoke") => void onSend(`[${action} ${id}]`).catch(() => {});
+  const act = (name: ItemCall["name"]) => {
+    if (id !== null) void onSend(callText({ name, id })).catch(() => {});
+  };
   // An item with no number (from before they were numbered) is answered as "[response] …".
-  const respond = (text: string) => onSend(id === null ? `[response] ${text}` : `[response ${id}] ${text}`);
+  const respond = (text: string) => onSend(callText({ name: "response", id, text }));
   const pausable = id !== null && (item.state === "queued" || item.state === "working" || item.state === "waiting");
   const resumable = id !== null && (item.state === "paused" || item.state === "stopped");
   const menu: MenuEntry[] =
@@ -90,8 +94,9 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
   return (
     <li className="spec-item" data-state={item.state}>
       <div className="spec-line">
+        {/* Its number, then its state: one with no number keeps the number's room, so its state and words line up with the others'. */}
+        {item.question ? <span className="spec-id spec-question-id">question</span> : <span className="spec-id">{id}</span>}
         {Icon ? <Icon size={14} className={clsx("spec-state", Icon === LoaderCircle && "spin")} role="img" aria-label={state.label} /> : <span className="spec-state" />}
-        {id !== null && <span className="spec-id">{id}</span>}
         <button type="button" className={clsx("spec-text", open && "expanded")} aria-expanded={open} onClick={() => setOpen(!open)}>
           {item.text}
         </button>
@@ -115,10 +120,16 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
           <Markdown text={shown.text} />
         </div>
       )}
-      {shown && shown.kind !== "note" && <div className="spec-followup">Followup:</div>}
+      {shown?.kind === "answer" && (
+        <div key={shown.key} className="spec-answer">
+          <Markdown text={shown.text} />
+        </div>
+      )}
+      {shown && shown.kind !== "note" && shown.kind !== "answer" && <div className="spec-followup">Followup:</div>}
       {shown?.kind === "waiting" && (
         <div key={shown.key} className="spec-waiting">
-          {shown.what}
+          <p className="spec-waiting-what">{shown.what}</p>
+          {shown.message && <Markdown text={shown.message} />}
         </div>
       )}
       {shown?.kind === "questions" && (
@@ -133,8 +144,8 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
         </div>
       )}
       {/* A line to reply on under what waits on them, not under a note: that's for them to see, not answer. */}
-      {item.state !== "revoked" && shown && shown.kind !== "note" && <ReplyBox onSend={respond} />}
-      {adding && id !== null && <AddBox onSend={(text) => onSend(`[add to ${id}] ${text}`)} onClose={() => setAdding(false)} />}
+      {item.state !== "revoked" && shown && shown.kind !== "note" && shown.kind !== "answer" && <ReplyBox onSend={respond} />}
+      {adding && id !== null && <AddBox onSend={(text) => onSend(callText({ name: "add", id, text }))} onClose={() => setAdding(false)} />}
     </li>
   );
 }

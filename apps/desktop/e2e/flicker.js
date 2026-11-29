@@ -2,8 +2,14 @@
 // instructions), in a finished reply or while one streams, and showing another chat (a spec, a row
 // in the same place, a task's or a branch's row, an agent's under a branch, a
 // project without a folder, Chats, the new chat page and back, ⌘N, ⌃Tab, Past chats) draw nothing
-// in between: each frame, once laid out, shows the panels, the chat, its content and where it's
-// scrolled as they were before or as they are after. What the user opens opens where it is: the
+// in between: each frame, once laid out, shows the panels, the sidebar's rows, the chat, its
+// content and where it's scrolled, and the column beside it, as they were before or as they are
+// after. So do a chat's Chat and Tests tabs (another agent's too, and Find tests, which goes to the
+// chat with its message in it), Legacy and Spec, closing or deleting the chat shown (its row's ⋯,
+// ⌘W) or its new chat page, each kind of tab beside the chat chosen, shown, and closed (its × and
+// ⌘W), a file's tab closed, chats of hundreds of messages, and what's made: a new worktree's page,
+// its chat sent and the worktree made, a worktree picked for a new chat, a project, one from its
+// folder; and archiving or deleting the worktree shown. What the user opens opens where it is: the
 // chat doesn't move for it. A chat keeping to its bottom does so in every frame, without macOS's
 // scrollbar showing, as it does for a script's scroll. In light and dark, at a few widths, with the
 // column beside the chat open and closed.
@@ -25,6 +31,9 @@ const REPO = path.join(WORK, "demo");
 const ALPHA = path.join(WORK, "demo-alpha");
 const BETA = path.join(WORK, "demo-beta");
 const FIX = path.join(WORK, "demo-alpha-fix");
+const GAMMA = path.join(WORK, "demo-gamma");
+const DELTA = path.join(WORK, "demo-delta");
+const ADDED = path.join(WORK, "added");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
 function check(ok, what, got) {
@@ -46,6 +55,25 @@ git(REPO, "commit", "-qm", "init");
 git(REPO, "worktree", "add", "-qb", "alpha", ALPHA);
 git(REPO, "worktree", "add", "-qb", "beta", BETA);
 git(REPO, "worktree", "add", "-qb", "alpha-fix", FIX);
+// Gamma's chats are long ones; delta's are closed and deleted.
+git(REPO, "worktree", "add", "-qb", "gamma", GAMMA);
+git(REPO, "worktree", "add", "-qb", "delta", DELTA);
+// Alpha's tests, as its agent recorded them, a group among them: its chats' Tests tab; and gamma's, which git leaves out of its changes.
+for (const tree of [ALPHA, GAMMA]) {
+  fs.mkdirSync(path.join(tree, ".void"));
+  if (tree === GAMMA) fs.writeFileSync(path.join(tree, ".void", ".gitignore"), ".gitignore\ntests.json\ntest-state.json\n");
+  fs.writeFileSync(
+    path.join(tree, ".void", "tests.json"),
+    JSON.stringify({ unit: { description: "Unit tests", files: ["README.md"] }, e2e: { description: "End to end", suites: { sidebar: { description: "The sidebar", files: ["AGENTS.md"] } } } }),
+  );
+  fs.writeFileSync(path.join(tree, ".void", "test-state.json"), JSON.stringify({ unit: { state: "passed" }, "e2e/sidebar": { state: "failed", message: "It broke." } }));
+}
+// A repository to add as a project, from its folder.
+fs.mkdirSync(ADDED);
+fs.writeFileSync(path.join(ADDED, "README.md"), "# Added\n");
+git(ADDED, "init", "-qb", "main");
+git(ADDED, "add", ".");
+git(ADDED, "commit", "-qm", "init");
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }, { id: "p-notes", name: "notes" }]));
 fs.writeFileSync(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: [], worktrees: {}, agentTabs: {}, archivedWorktrees: [], branches: { [FIX]: ALPHA } }));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
@@ -93,6 +121,12 @@ chat(9, "Spec chat", "p-demo", BETA, 0, {
     { id: "s-a", role: "assistant", text: "", createdAt: now + 2, parts: [status(1, "working"), ...reply(1), status(1, "done"), status(2, "working"), ...reply(2), ...reply(3), status(2, "done")] },
   ],
 });
+// Chats of 400 messages; chats to close (and open again), and one to delete in each pass.
+chat(10, "Heavy one", "p-demo", GAMMA, 200);
+chat(11, "Heavy two", "p-demo", GAMMA, 200);
+chat(12, "Delta one", "p-demo", DELTA, 2);
+chat(13, "Delta two", "p-demo", DELTA, 2);
+for (const n of [1, 2, 3]) chat(13 + n, `Doomed ${n}`, "p-demo", DELTA, 1);
 // A Claude Code chat in alpha, in its Past chats. Claude Code cuts a long folder's name at 200 characters and adds a hash.
 const key = ALPHA.replace(/[^a-zA-Z0-9]/g, "-");
 const claudeDir = path.join(HOME, ".claude", "projects", key.length > 200 ? `${key.slice(0, 200)}-1a2b3c` : key);
@@ -115,24 +149,45 @@ function installRecorder() {
     const r = el.getBoundingClientRect();
     return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 2) / 2).join(" ");
   };
+  const hash = (text) => {
+    let h = 0;
+    for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+    return h;
+  };
   const sample = () => {
-    const messages = document.querySelector(".messages");
+    // What's shown: a chat's kept under its Tests tab, hidden.
+    const messages = document.querySelector(".messages:not([hidden])");
+    const inner = messages?.querySelector(".messages-inner");
     const selected = document.querySelector(".tree .row.selected");
+    const said = inner ? [...inner.querySelectorAll(".message")].at(-1) : null;
+    // The column beside the chat: its tabs, the one in front starred, and its view: what it is, how many elements make it (colors are spans), its words.
+    const view = document.querySelector(".side-body")?.firstElementChild;
+    const page = document.querySelector(".new-chat");
     return JSON.stringify({
       sidebar: rect(document.querySelector("[data-panel]#sidebar")),
       side: rect(document.querySelector("[data-panel]#side")),
       header: rect(document.querySelector(".main-header")),
       composer: rect(document.querySelector(".composer")),
       row: selected ? (selected.dataset.title ?? selected.textContent) : null,
-      view: document.querySelector(".new-chat") ? "new chat" : (document.querySelector(".thread")?.dataset.title ?? (document.querySelector(".thread") ? "chat" : null)),
-      first: document.querySelector(".messages-inner .message, .messages-inner .spec-text")?.textContent ?? null,
-      count: document.querySelectorAll(".messages-inner .message, .messages-inner .reply, .messages-inner .spec-item").length,
-      card: !!document.querySelector(".messages-inner .instructions"),
-      open: document.querySelectorAll('.messages-inner [aria-expanded="true"]').length,
-      content: rect(document.querySelector(".messages-inner")),
+      rows: [...document.querySelectorAll(".tree .row")].map((r) => r.querySelector(".label")?.textContent ?? "…").join("|"),
+      view: page ? "new chat" : (document.querySelector(".thread")?.dataset.title ?? (document.querySelector(".thread") ? "chat" : null)),
+      first: inner?.querySelector(".message, .spec-text")?.textContent ?? null,
+      said: said?.textContent ?? null,
+      count: inner?.querySelectorAll(".message, .reply, .spec-item, .test-suite, .tests-find").length ?? 0,
+      tab: document.querySelector(".main-tab[data-state=active], .main-tab[aria-selected=true]")?.textContent ?? null,
+      card: !!inner?.querySelector(".instructions"),
+      open: inner?.querySelectorAll('[aria-expanded="true"]').length ?? 0,
+      content: rect(inner),
       clicked: rect(document.querySelector("[data-clicked]")),
       top: messages ? Math.round(messages.scrollTop) : null,
       gap: messages ? Math.round(messages.scrollHeight - messages.clientHeight - messages.scrollTop) : null,
+      tabs: [...document.querySelectorAll(".side-tab")].map((t) => `${t.querySelector(".label")?.textContent}${t.classList.contains("selected") ? "*" : ""}`).join(" "),
+      sideView: view ? `${view.className} ${view.querySelectorAll("*").length} ${hash(view.textContent)}` : null,
+      // Whether it shows no words at all; a terminal, whether it's drawn to the width it's shown at.
+      sideBlank: view ? !view.textContent.trim() : null,
+      sideFits: view?.classList.contains("terminal-view") ? view.querySelector(".xterm-screen").getBoundingClientRect().width <= view.getBoundingClientRect().width : null,
+      // The new chat page's: where it goes, what's typed, the other agents' chats it suggests.
+      page: page ? `${[...page.querySelectorAll(".pill .pill-label")].map((p) => p.textContent).join(" · ")} "${page.querySelector("textarea")?.value}" ${page.querySelectorAll(".new-chat-agent").length}` : null,
     });
   };
   const probe = document.createElement("div");
@@ -177,6 +232,11 @@ function installRecorder() {
   });
   const resize = (width, height = 800) => app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width, height]);
   const page = await app.firstWindow();
+  // What goes wrong in the main process, and the window's page crashing or closing, as they happen.
+  let closing = false;
+  app.process().stderr.on("data", (d) => /error|crash|fatal/i.test(String(d)) && process.stdout.write(`  [main:err] ${d}`));
+  page.on("crash", () => console.log("  [the window's page crashed]"));
+  page.on("close", () => closing || console.log("  [the window's page closed]"));
   await resize(1200);
   // Playwright makes the page light; the app's theme decides instead.
   await page.emulateMedia({ colorScheme: null });
@@ -226,10 +286,12 @@ function installRecorder() {
   };
 
   /**
-   * Each frame's state from before `act` until `done` holds, and a little after; and whether the
-   * scrollbar showed just after `act` or a little later.
+   * Each frame's state from before `act` until `done` holds (given `arg`, or a [done, arg] pair: the
+   * page's rules evaluate no strings), and a little after; and whether the scrollbar showed just
+   * after `act` or a little later.
    */
   const record = async (act, done, arg = null) => {
+    if (Array.isArray(done)) [done, arg] = done;
     await page.evaluate(() => window.flicker.start());
     await sleep(120);
     await act();
@@ -251,11 +313,16 @@ function installRecorder() {
     const last = JSON.stringify(frames.at(-1));
     return frames.filter((f) => JSON.stringify(f) !== first && JSON.stringify(f) !== last);
   };
-  const short = (frames) => frames.map((f) => `${f.view}/${f.row}: ${f.count} ${f.card ? "card " : ""}open ${f.open} content ${f.content} clicked ${f.clicked} top ${f.top} gap ${f.gap} side ${f.side}`);
+  const short = (frames) =>
+    frames.map(
+      (f) =>
+        `${f.view}/${f.row} ${f.tab}: ${f.count} ${f.card ? "card " : ""}open ${f.open} said ${f.said?.slice(0, 24)} content ${f.content} clicked ${f.clicked} top ${f.top} gap ${f.gap} side ${f.side} [${f.tabs}] ${f.sideView}${f.sideBlank ? " (blank)" : ""}${f.sideFits === false ? " (too wide)" : ""}${f.page ? ` page ${f.page}` : ""} rows …${f.rows.slice(-60)}`,
+    );
   const noBar = (bars) => bars.every((b) => !b);
 
-  /** Clicks the mouse in the middle of `locator`, after a moment there (so hovering changes nothing). */
+  /** Clicks the mouse in the middle of `locator` (scrolled into view, as a tab in a row of them may need), after a moment there (so hovering changes nothing). */
   const click = async (locator) => {
+    await locator.scrollIntoViewIfNeeded();
     const box = await locator.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await sleep(200);
@@ -306,23 +373,144 @@ function installRecorder() {
     }
   };
 
-  /** Shows another chat by `act`, checking each frame, until `isShown` holds. */
-  const show = async (what, act, isShown) => {
+  /** Shows another chat by `act`, checking each frame, until `isShown` holds; at its bottom, unless the chat's to stay where it's scrolled. */
+  const show = async (what, act, isShown, { bottom = true } = {}) => {
     const { frames, bars } = await record(act, isShown);
     const odd = between(frames);
     const last = frames.at(-1);
     check(odd.length === 0 && frames.length > 4, `${what}: no frame in between`, short(odd.length ? [frames[0], ...odd, last] : frames.slice(-1)));
-    check(last.gap === null || last.gap <= 1 || last.view === "new chat", `${what}: at its bottom`, short([last]));
+    if (bottom) check(last.gap === null || last.gap <= 1 || last.view === "new chat", `${what}: at its bottom`, short([last]));
+    check(noBar(bars), `${what}: no scrollbar shows`, bars);
+    return frames;
+  };
+  /**
+   * As `show`, for what goes on arriving once it's shown (a shell's first lines, a reply streaming
+   * in): each frame is as before, or, from the first that isn't, as after but for `changing`; and
+   * a chat, from then on, at its bottom in every frame.
+   */
+  const arrive = async (what, act, isShown, changing) => {
+    const { frames, bars } = await record(act, isShown);
+    const strip = (f) => JSON.stringify({ ...f, ...Object.fromEntries(changing.map((k) => [k, null])) });
+    const first = JSON.stringify(frames[0]);
+    const at = frames.findIndex((f) => JSON.stringify(f) !== first);
+    const after = at > 0 ? frames.slice(at) : [];
+    const odd = after.filter((f) => strip(f) !== strip(frames.at(-1)));
+    check(after.length > 0 && odd.length === 0, `${what}: no frame in between`, short(odd.length ? [frames[0], ...odd, frames.at(-1)] : frames.slice(-1)));
+    check(after.every((f) => f.gap === null || f.gap <= 1), `${what}: at its bottom in every frame`, short(after.filter((f) => f.gap > 1)));
     check(noBar(bars), `${what}: no scrollbar shows`, bars);
   };
+  /** Opens the ⋯ menu of the row of the chat `title`. */
+  const more = async (title) => {
+    const chatRow = page.locator(`.tree .row[data-title="${title}"]`);
+    await chatRow.hover();
+    await chatRow.locator('button[aria-label="More"]').click();
+    await page.locator("[role=menu]").waitFor();
+  };
+  const menuItem = (name) => page.locator("[role=menu] [role=menuitem]", { hasText: name });
   const row = (title) => page.locator(`.tree .row[data-title="${title}"] .row-main`);
   const place = (label) => page.locator(".tree .row-main", { has: page.locator(`.label:text-is("${label}")`) });
-  const shown = (title) => `window.flicker.shows(${JSON.stringify(title)})`;
+  const shown = (title) => [(t) => window.flicker.shows(t), title];
+  const tabButton = (name) => page.locator(".main-header .main-tab", { hasText: name });
+
+  // The chat mode, as the header's tabs have it: Chat, or Spec.
+  const mode = (name) => page.locator(".main-header .main-tab", { hasText: name === "Legacy" ? "Chat" : name });
+  const testsShown = (count) => [(n) => document.querySelectorAll(".tests-view .test-suite").length === n && !!document.querySelector(".tests-view .tests-find"), count];
+
+  // What each kind of tab beside the chat shows, once it's drawn: a terminal, its shell's lines.
+  const KINDS = [["changes", "Changes"], ["files", "Files"], ["terminal", "Terminal"], ["browser", "Browser"], ["pr", "PR"], ["ci", "CI"]];
+  const VIEWS = { changes: ".review .review-lines > *", files: ".files .file-tree .file-node", terminal: ".terminal-view .xterm-rows", browser: ".browser-view .browser-viewport .empty", pr: ".pr-choose .pr-choose-input", ci: ".ci, .ci-empty" };
+  const front = (kind) => [
+    ([kind, view]) =>
+      document.querySelector(".side-tab.selected")?.dataset.sideTab === kind &&
+      view.split(", ").some((v) => document.querySelector(`.side-body ${v}`)) &&
+      (kind !== "terminal" || document.querySelector(".side-body .xterm-rows").textContent.trim().length > 0),
+    [kind, VIEWS[kind]],
+  ];
+  const sideTab = (kind) => page.locator(`.side-tab[data-side-tab="${kind}"] .side-tab-main`);
+
+  /**
+   * The column beside a chat: each kind of tab chosen in a new tab (a shell starting the first
+   * time: its lines come as it prints them), each shown again, files opened from the tree and their
+   * tabs closed, each tab closed, the last leaving a new tab.
+   */
+  const sideTabs = async (label, firstTime) => {
+    await row("Alpha two").click();
+    await page.waitForFunction(...shown("Alpha two"));
+    await sleep(300);
+    for (const [i, [kind, name]] of KINDS.entries()) {
+      // The first in the chat's lone new tab; the others each in one added after it.
+      if (i > 0) {
+        await show(
+          `${label}: a new tab beside the chat (+)`,
+          await click(page.locator('.side-tabs button[aria-label="New tab"]')),
+          [(n) => document.querySelectorAll(".side-tab").length === n && !!document.querySelector(".side-tab.selected[data-side-tab=new]") && !!document.querySelector(".side-body .side-new"), i + 1],
+        );
+      }
+      const choose = await click(page.locator(`.side-new-option:has-text("${name}")`));
+      // A shell starting prints its lines as it can. One shown at a width it wasn't at redraws its line for it: drawn there whole from the first frame, then the shell's.
+      if (kind === "terminal") await arrive(`${label}: a new tab's Terminal, ${firstTime ? "its shell starting" : "at a width it wasn't at"}`, choose, front(kind), firstTime ? ["sideView", "sideBlank"] : ["sideView"]);
+      else await show(`${label}: a new tab's ${name}`, choose, front(kind));
+    }
+    for (const [kind, name] of KINDS) await show(`${label}: the ${name} tab beside the chat`, await click(sideTab(kind)), front(kind));
+    // Files: two opened from the tree; the one in front closed by its ×, the other then by ⌘W (the column has the focus).
+    await (await click(sideTab("files")))();
+    await page.waitForFunction(...front("files"));
+    const editing = (file) => [(file) => document.querySelector(".file-tab.selected .label")?.textContent === file && !!document.querySelector(".file-editor .cm-content .cm-line"), file];
+    for (const file of ["README.md", "AGENTS.md"]) await show(`${label}: ${file}, opened from the tree beside the chat`, await click(page.locator(`.file-node[data-path="${file}"]`)), editing(file));
+    const closed = (file) => !document.querySelector('[aria-label="Close AGENTS.md"]') && document.querySelector(".file-tab.selected .label")?.textContent === file && !!document.querySelector(".file-editor .cm-content .cm-line");
+    await show(`${label}: the file in front's ×, the one before it in front`, await click(page.locator('.file-tab button[aria-label="Close AGENTS.md"]')), [closed, "README.md"]);
+    await show(`${label}: ⌘W, on the file in front`, () => shortcut("W", "meta"), () => !document.querySelector(".file-tab") && !!document.querySelector(".file-editor-pane .empty"));
+    // Each tab closed while it's in front: its × (the browser's, ⌘W), the one after it in front; the last, a new tab in its place.
+    await (await click(sideTab("changes")))();
+    await page.waitForFunction(...front("changes"));
+    for (const [i, [kind, name]] of KINDS.entries()) {
+      const next = KINDS[i + 1]?.[0];
+      const shownNext = next ? front(next) : () => document.querySelectorAll(".side-tab").length === 1 && !!document.querySelector(".side-tab.selected[data-side-tab=new]") && !!document.querySelector(".side-body .side-new");
+      const what = next ? `the one after it in front` : `a new tab in its place`;
+      if (kind === "browser") await show(`${label}: ⌘W, on the ${name} tab in front beside the chat: ${what}`, () => shortcut("W", "meta"), shownNext);
+      else await show(`${label}: the ${name} tab's ×: ${what}`, await click(page.locator(`.side-tab[data-side-tab="${kind}"] .side-tab-close`)), shownNext);
+    }
+  };
+
+  /** Chats of 400 messages: shown from others, from the new chat page and from one another, their Chat and Tests tabs (scrolled up too), Legacy and Spec. */
+  const heavy = async (label) => {
+    await row("Alpha one").click();
+    await page.waitForFunction(...shown("Alpha one"));
+    await sleep(300);
+    for (const [what, act, isShown] of [
+      ["a task's row, its chat of 400 messages", place("gamma"), shown("Heavy one")],
+      ["another chat of 400 messages' row, in the same place", row("Heavy two"), shown("Heavy two")],
+      ["a short chat's row, from a chat of 400 messages", row("Alpha two"), shown("Alpha two")],
+      ["a chat of 400 messages' row, from a short one", row("Heavy one"), shown("Heavy one")],
+      ["New chat, from a chat of 400 messages", page.locator(".sidebar-top .row-main"), () => !!document.querySelector(".new-chat")],
+      ["a chat of 400 messages' row, from the new chat page", row("Heavy one"), shown("Heavy one")],
+    ]) {
+      await show(`${label}: ${what}`, await click(act), isShown);
+    }
+    await show(`${label}: ⌃Tab, to a chat of 400 messages`, () => shortcut("Tab", "control"), shown("Heavy two"));
+    const whole = () => document.querySelectorAll(".messages:not([hidden]) .messages-inner .message").length === 200 && !document.querySelector(".tests-view, .spec-view");
+    for (const [what, act, isShown] of [
+      ["a chat of 400 messages' Tests tab", tabButton("Tests"), testsShown(3)],
+      ["back to its Chat tab", tabButton("Chat"), whole],
+      ["its Tests tab again", tabButton("Tests"), testsShown(3)],
+      ["its Chat tab again", tabButton("Chat"), whole],
+    ]) {
+      await show(`${label}: ${what}`, await click(act), isShown);
+    }
+    // Scrolled up: its Tests tab, and back on Chat, where it was.
+    await pick(".messages-inner .message", 100, 120);
+    const up = await show(`${label}: a chat of 400 messages' Tests tab, scrolled up`, await click(tabButton("Tests")), testsShown(3), { bottom: false });
+    const back = await show(`${label}: back to its Chat tab, scrolled up`, await click(tabButton("Chat")), whole, { bottom: false });
+    check(back.at(-1).top === up[0].top && back.at(-1).clicked === up[0].clicked, `${label}: back on its Chat tab, the chat of 400 messages is where it was scrolled`, short([up[0], back.at(-1)]));
+    await pick(".messages-inner .message", -1, "bottom");
+    await show(`${label}: Spec, over a chat of 400 messages`, await click(mode("Spec")), () => !!document.querySelector(".spec-view .spec-item"));
+    await show(`${label}: Legacy, over it again`, await click(mode("Legacy")), whole);
+  };
 
   /** The chats' lines at their bottom, scrolled up and at the top; showing other chats. */
-  const pass = async (label) => {
+  const pass = async (label, n) => {
     await row("Alpha one").click();
-    await page.waitForFunction(shown("Alpha one"));
+    await page.waitForFunction(...shown("Alpha one"));
     await sleep(600);
     await toggle(`${label}: a group of tool calls, at the chat's bottom`, ".tool-group-head", -1, "bottom");
     await toggle(`${label}: a tool call's results, at the chat's bottom`, "button.tool-call-head", -1, "bottom");
@@ -345,14 +533,81 @@ function installRecorder() {
     }
     await show(`${label}: ⌘N`, () => shortcut("N", "meta"), () => !!document.querySelector(".new-chat"));
     await show(`${label}: ⌃Tab from the new chat page`, () => shortcut("Tab", "control"), () => !document.querySelector(".new-chat"));
+    // A chat's Tests tab and back, and the new chat page's, each drawn whole in the frame it shows.
+    await row("Alpha one").click();
+    await page.waitForFunction(...shown("Alpha one"));
+    await sleep(300);
+    const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 3 && !!document.querySelector(".tests-find");
+    const chat = () => document.querySelectorAll(".messages-inner .message").length > 0 && !document.querySelector(".tests-view");
+    for (const [what, act, isShown] of [
+      ["a chat's Tests tab", tabButton("Tests"), tests],
+      ["back to its Chat tab", tabButton("Chat"), chat],
+      ["its Tests tab again", tabButton("Tests"), tests],
+      // Each chat's own, as the user left it.
+      ["another chat's row, from the Tests tab", row("Alpha two"), () => window.flicker.shows("Alpha two") && !document.querySelector(".tests-view")],
+      ["the row of the chat left on its Tests tab", row("Alpha one"), () => window.flicker.shows("Alpha one") && document.querySelectorAll(".tests-view .test-suite").length === 3],
+      ["its Chat tab", tabButton("Chat"), chat],
+    ]) {
+      await show(`${label}: ${what}`, await click(act), isShown);
+    }
+    // The chat first shown on its Tests tab, then on Chat: what's opened in it opens where it is, as in any.
+    await toggle(`${label}: a group of tool calls, in a chat first shown on its Tests tab`, ".tool-group-head", -1, "bottom");
+    await show(`${label}: New chat, for Alpha`, () => shortcut("N", "meta"), () => !!document.querySelector(".new-chat"));
+    for (const [what, act, isShown] of [
+      ["the new chat page's Tests tab", tabButton("Tests"), () => document.querySelectorAll(".tests-view .test-suite").length === 3],
+      ["the new chat page's Chat tab", tabButton("Chat"), () => !!document.querySelector(".new-chat") && !document.querySelector(".tests-view")],
+    ]) {
+      await show(`${label}: ${what}`, await click(act), isShown);
+    }
+
+    // Legacy and Spec, over a chat, each drawn whole in the frame it shows.
+    await row("Spec chat").click();
+    await page.waitForFunction(...shown("Spec chat"));
+    await sleep(300);
+    await show(`${label}: Spec, over a chat`, await click(mode("Spec")), () => document.querySelectorAll(".messages-inner .spec-item").length === 2 && !document.querySelector(".messages-inner .message"));
+    await show(`${label}: Legacy, over it again`, await click(mode("Legacy")), () => document.querySelectorAll(".messages-inner .message").length === 2 && !document.querySelector(".spec-view"));
+
+    // Closing the chat shown (its row's ⋯, ⌘W), its new chat page (⌘W), deleting the chat shown: the chat shown before it, in the frame it goes.
+    const backTo = (gone) => [(gone) => window.flicker.shows("Delta one") && !document.querySelector(`.tree .row[data-title="${gone}"]`), gone];
+    const pastChat = async (n) => {
+      await page.click('.main-header [aria-label="Past chats"]');
+      const item = page.locator(`.chat-history .menu-item[data-tab="${id(n)}"]`);
+      await item.waitFor();
+      return item;
+    };
+    await row("Delta one").click();
+    await page.waitForFunction(...shown("Delta one"));
+    await show(`${label}: a chat's row, after another's`, await click(row("Delta two")), shown("Delta two"));
+    await more("Delta two");
+    await show(`${label}: its row's ⋯ Close, on the chat shown`, await click(menuItem("Close")), backTo("Delta two"));
+    await show(`${label}: the chat closed, from Past chats`, await click(await pastChat(13)), shown("Delta two"));
+    await show(`${label}: ⌘W, on the chat shown`, () => shortcut("W", "meta"), backTo("Delta two"));
+    await (await click(await pastChat(13)))();
+    await page.waitForFunction(...shown("Delta two"));
+    await row("Delta one").click();
+    await page.waitForFunction(...shown("Delta one"));
+    await shortcut("N", "meta");
+    await page.waitForSelector(".new-chat");
+    await sleep(300);
+    await show(`${label}: ⌘W, on the new chat page`, () => shortcut("W", "meta"), shown("Delta one"));
+    await row(`Doomed ${n}`).click();
+    await page.waitForFunction(...shown(`Doomed ${n}`));
+    await more(`Doomed ${n}`);
+    await menuItem("Delete").click();
+    const sure = page.locator('.alert button:has-text("Delete")');
+    await sure.waitFor();
+    await show(`${label}: its row's ⋯ Delete…, on the chat shown`, await click(sure), backTo(`Doomed ${n}`));
+
+    if ((await page.locator(".side").count()) > 0) await sideTabs(label, n === 1);
   };
 
   // ---- 1200 wide, light, the column beside the chat open
-  await pass("1200, light");
+  await pass("1200, light", 1);
+  await heavy("1200, light");
 
   // ---- Past chats: a closed chat, and a Claude Code chat (which shows once it's read, not empty first)
   await row("Alpha one").click();
-  await page.waitForFunction(shown("Alpha one"));
+  await page.waitForFunction(...shown("Alpha one"));
   for (const [what, item, isShown] of [
     ["a closed chat from Past chats", `.chat-history .menu-item[data-tab="${id(3)}"]`, shown("Alpha old")],
     ["a Claude Code chat from Past chats", '.chat-history .menu-item[data-tab^="claude:"]', () => document.querySelector(".thread")?.dataset.title === "Style the cart" && document.querySelectorAll(".messages-inner .message").length === 6],
@@ -361,11 +616,18 @@ function installRecorder() {
     await page.locator(item).waitFor();
     await show(what, await click(page.locator(item)), isShown);
   }
+  // Its worktree's tests, and back: the Claude Code chat drawn again, at its bottom.
+  for (const [what, act, isShown] of [
+    ["a Claude Code chat's Tests tab", tabButton("Tests"), testsShown(3)],
+    ["back to the Claude Code chat's Chat tab", tabButton("Chat"), () => document.querySelector(".thread")?.dataset.title === "Style the cart" && document.querySelectorAll(".messages-inner .message").length === 6 && !document.querySelector(".tests-view")],
+  ]) {
+    await show(what, await click(act), isShown);
+  }
   await show("a chat's row from a Claude Code chat", await click(row("Alpha one")), shown("Alpha one"));
 
   // ---- while a reply streams: what's opened stays where it is, and the chat keeps to its bottom otherwise
   await row("Alpha two").click();
-  await page.waitForFunction(shown("Alpha two"));
+  await page.waitForFunction(...shown("Alpha two"));
   const words = Array.from({ length: 300 }, (_, i) => `w${i}`).join(" ");
   await page.fill(".composer textarea", [`/tool bash {"command":"echo one"}`, `/tool bash {"command":"echo two"}`, `/tool bash {"command":"echo ${words}"}`].join("\n"));
   await page.press(".composer textarea", "Enter");
@@ -392,23 +654,111 @@ function installRecorder() {
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
 
   // ---- spec mode: a spec's row, and another chat's
-  await page.click('.mode-toggle-item:text-is("Spec")');
+  await page.locator(".main-header .main-tab", { hasText: "Spec" }).click();
   await show("a spec's row", await click(row("Spec chat")), () => document.querySelectorAll(".spec .spec-item").length === 2);
   await show("another chat's row, in spec mode", await click(row("Alpha one")), shown("Alpha one"));
-  await page.click('.mode-toggle-item:text-is("Legacy")');
+  await page.locator(".main-header .main-tab", { hasText: "Chat" }).click();
 
   // ---- 900 wide, dark, the column beside the chat open; then 1600 wide, light, closed
   await resize(900);
   await theme("dark");
   await sleep(400);
-  await pass("900, dark");
+  await pass("900, dark", 2);
   await resize(1600);
   await theme("light");
   await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor({ state: "detached" });
   await sleep(400);
-  await pass("1600, light, no side column");
+  await pass("1600, light, no side column", 3);
+  await heavy("1600, light, no side column");
 
+  // ---- the column beside the chat open again: Refresh tests, what's made, the worktree shown archived and deleted
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
+  await page.locator(".side").waitFor();
+  await sleep(400);
+  const FIND = "Find this worktree's tests, and record them with test_suites (none, if it has none).";
+  /** The chat shows, the last message from the user in it `text`, as a question ("[question] " before it); from a new chat page, none's left. */
+  const going = (text) => [
+    (text) => !document.querySelector(".tests-view, .new-chat") && [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent.replace(/^\[question\] /, "") === text,
+    text,
+  ];
+  // What changes as a reply streams in.
+  const streaming = ["count", "content", "top", "gap", "open"];
+  // Refresh tests, on a chat's Tests tab: its Chat tab shows, with the message going out at its bottom, its reply after.
+  await row("Alpha one").click();
+  await page.waitForFunction(...shown("Alpha one"));
+  await (await click(tabButton("Tests")))();
+  await page.waitForFunction(...testsShown(3));
+  await sleep(300);
+  await arrive("Refresh tests, on a chat's Tests tab: its Chat tab, the message going out in it", await click(page.locator(".tests-view .tests-find .button")), going(FIND), streaming);
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
+  // On the new chat page's Tests tab: a chat, with it going out.
+  await shortcut("N", "meta");
+  await page.waitForSelector(".new-chat");
+  await (await click(tabButton("Tests")))();
+  await page.waitForFunction(...testsShown(3));
+  await sleep(300);
+  await arrive("Refresh tests, on the new chat page's Tests tab: its chat, the message going out in it", await click(page.locator(".tests-view .tests-find .button")), going(FIND), streaming);
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
+
+  // A new worktree's page, from its project's +; its chat, sent: it shows with its row, its message going out.
+  const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
+  /** The new chat page shows, its pickers settled: on `worktree`, if given; in `project`, if given, whose row's there. */
+  const newPage = (worktree, project) => [
+    ([worktree, project]) =>
+      !!document.querySelector(".new-chat") &&
+      !document.querySelector(".select-menu") &&
+      (worktree === null || document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent === worktree) &&
+      (project === null || (document.querySelector('.new-chat button[aria-label="Project"]')?.textContent === project && [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === project))),
+    [worktree, project],
+  ];
+  await project.hover();
+  await show("a project's + (New worktree)", await click(project.locator('button[aria-label="New worktree"]')), newPage("New worktree", null));
+  await page.fill(".new-chat .composer textarea", "Make the first page");
+  await sleep(300);
+  await arrive("a new worktree's chat, sent: made, with its row, the message going out in it", () => page.press(".new-chat .composer textarea", "Enter"), going("Make the first page"), streaming);
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
+  // A worktree picked for a new chat: one with another agent's chats to go on with, then one without.
+  await (await click(page.locator(".sidebar-top .row-main")))();
+  await page.waitForSelector(".new-chat");
+  for (const tree of ["alpha", "beta"]) {
+    await page.click('.new-chat button[aria-label="Worktree"]');
+    await page.locator(".select-menu [role=option]").first().waitFor();
+    await sleep(200);
+    await show(`${tree}, picked for the new chat`, await click(page.locator(".select-menu [role=option]", { hasText: new RegExp(`^${tree}$`) })), newPage(tree, null));
+  }
+  // A new project, named in the sidebar: its row, its new chat page and its settings.
+  const top = page.locator(".sidebar-top .row");
+  await top.hover();
+  await top.locator('button[aria-label="More"]').click();
+  await menuItem("New project").click();
+  await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
+  await page.keyboard.type("fresh");
+  await show("a new project, named", () => page.keyboard.press("Enter"), () => document.querySelector('.new-chat button[aria-label="Project"]')?.textContent === "fresh" && [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === "fresh") && !!document.querySelector(".modal.settings"));
+  await page.keyboard.press("Escape");
+  await page.locator(".modal.settings").waitFor({ state: "detached" });
+  // A project from its folder: the new chat page's project picker, Choose folder…, the folder picked (the dialog stands in).
+  await app.evaluate(({ dialog }, dir) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+  }, ADDED);
+  await page.click('.new-chat button[aria-label="Project"]');
+  await page.locator(".select-menu [role=option]").first().waitFor();
+  await sleep(200);
+  await show("a project added from its folder", await click(page.locator(".select-menu [role=option]", { hasText: "Choose folder" })), newPage(null, "added"));
+
+  // The worktree shown, archived (from its row's ⋯), and another deleted: a new worktree's page in its project, in the frame its row goes.
+  await row("Heavy one").click();
+  await page.waitForFunction(...shown("Heavy one"));
+  await more("Heavy one");
+  await show("the worktree shown, archived: its project's new worktree page", await click(menuItem("Archive")), () => !!document.querySelector(".new-chat") && document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent === "New worktree" && !document.querySelector('.tree .row[data-title="Heavy one"]'));
+  await row("Delta one").click();
+  await page.waitForFunction(...shown("Delta one"));
+  await more("Delta one");
+  await menuItem("Delete").click();
+  await page.locator('.alert button:has-text("Delete")').waitFor();
+  await show("the worktree shown, deleted: its project's new worktree page", await click(page.locator('.alert button:has-text("Delete")')), () => !!document.querySelector(".new-chat") && document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent === "New worktree" && !document.querySelector('.tree .row[data-title="Delta one"]'));
+
+  closing = true;
   await app.close();
   console.log(failures ? `\n${failures} failed` : "\nall passed");
   process.exit(failures ? 1 : 0);

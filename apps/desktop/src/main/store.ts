@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { homedir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
-import { parseSpec } from "../shared/spec";
+import { itemIds } from "../shared/spec";
 import type { Thread, WorktreesFolder } from "../shared/types";
 
 const defaultWorktreesFolder = () => path.join(homedir(), ".void", "worktrees");
@@ -44,7 +44,7 @@ function asKnown(thread: Thread | null): Thread | null {
   const earlier = (thread as { spec?: EarlierItem[] } | null)?.spec;
   if (!thread || !earlier) return thread;
   delete (thread as { spec?: unknown }).spec;
-  let last = Math.max(0, ...thread.messages.flatMap((m) => (m.role === "user" && parseSpec(m.text)?.kind === "item" ? [(parseSpec(m.text) as { id: number }).id] : [])));
+  let last = Math.max(0, ...itemIds(thread.messages));
   for (const item of earlier) {
     if (item.started) continue;
     const text = `[${++last}]${item.text ? ` ${item.text}` : ""}`;

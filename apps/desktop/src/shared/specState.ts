@@ -1,5 +1,5 @@
 import type { DynamicToolUIPart, ToolUIPart, UIMessage } from "ai";
-import { parseSpec, weave } from "./spec";
+import { userCall, weave } from "./spec";
 import type { Question, Thread } from "./types";
 
 /**
@@ -17,17 +17,21 @@ import type { Question, Thread } from "./types";
  */
 export type ItemState = "queued" | "working" | "waiting" | "paused" | "stopped" | "done" | "revoked";
 
-/** What the agent put to the user about an item: something it told them, questions, or what it waits on them for. */
+/** What the agent put to the user about an item: something it told them, questions, what it waits on them for, or (a question's) its answer. */
 export type Shown =
   | { kind: "note"; key: string; text: string }
+  | { kind: "answer"; key: string; text: string }
   | { kind: "questions"; key: string; questions: Question[] }
-  | { kind: "waiting"; key: string; what: string };
+  /** `what`: in a few words; `message`: in full, what to answer or do (none from before a wait had one). */
+  | { kind: "waiting"; key: string; what: string; message?: string };
 
 /** An item as the spec shows it, read from the chat. */
 export interface Item {
   key: string;
-  /** Its number; null for a message written outside spec mode. */
+  /** Its number; null for a message written outside spec mode, or a question. */
   id: number | null;
+  /** A question ("[question] …"), not something to do: answered (done) once its answer's under it. */
+  question?: true;
   text: string;
   state: ItemState;
   /** Under it: the latest thing the agent put to the user about it by its number (questions or a wait over what it told them after), until they reply about it. */
@@ -75,11 +79,13 @@ export function savedLog(messages: Thread["messages"]): UIMessage[] {
 /** The chat as saved, with the reply going or just ended (`live`) if it isn't saved yet, which took in the messages added as it ran where it did (see `weave`). */
 export function logOf(thread: Thread, live: UIMessage | null): UIMessage[] {
   const saved = savedLog(thread.messages);
-  const from = (live?.metadata as { from?: number } | undefined)?.from;
+  // Where it began; and whether it goes on from the message before, a reply cut off partway (a retry), which it's that and more.
+  const { from, resumes } = (live?.metadata ?? {}) as { from?: number; resumes?: boolean };
+  const start = from !== undefined && resumes ? from - 1 : from;
   // Saved already (in pieces, if it took messages in): as saved.
-  if (!live || from === undefined || saved.some((m) => m.id === live.id || m.id.startsWith(`${live.id}-`))) return saved;
+  if (!live || from === undefined || start === undefined || saved.some((m, i) => (m.id === live.id && !(resumes && i === start)) || m.id.startsWith(`${live.id}-`))) return saved;
   const woven = weave(saved.slice(from), live.parts).map((piece, i): UIMessage => ("user" in piece ? piece.user : { id: `${live.id}-${i}`, role: "assistant", parts: piece.parts }));
-  return [...saved.slice(0, from), ...woven];
+  return [...saved.slice(0, start), ...woven];
 }
 
 /**
@@ -98,61 +104,80 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
   for (const m of log) {
     if (m.role === "user") {
       const text = textOf(m);
-      const spec = parseSpec(text);
-      if (!spec) {
-        // Written outside spec mode: the replies after it are to it. The chat went on past those
-        // before it: none waits on the user any more.
+      const call = userCall(text);
+      if (call.name === "message" || call.name === "question") {
+        // Written outside spec mode (a chat's, a question), or a question in it: the replies after it are to it. The chat went
+        // on past those before it: none waits on the user any more.
         for (const item of items) {
           if (item.id !== null || item.state !== "waiting") continue;
           item.state = "done";
           if (item.shown?.kind !== "note") item.shown = null;
         }
         // An earlier version going on with an item: that item.
-        const resumed = text.startsWith(RESUMED) ? items.filter((i) => i.id === null && i.text === text.slice(RESUMED.length)).at(-1) : undefined;
+        const resumed = call.name === "message" && text.startsWith(RESUMED) ? items.filter((i) => i.id === null && i.text === text.slice(RESUMED.length)).at(-1) : undefined;
         if (resumed) {
           resumed.state = "stopped";
           resumed.shown = null;
-        } else items.push({ key: m.id, id: null, text, state: "stopped", shown: null });
+        } else items.push({ key: m.id, id: null, text: call.text, state: "stopped", shown: null, ...(call.name === "question" && { question: true as const }) });
         answering = unnumbered = resumed ?? (items.at(-1) as Item);
         continue;
       }
       answering = null;
-      if (spec.kind === "item") {
-        const item: Item = { key: m.id, id: spec.id, text: spec.text, state: "queued", shown: null };
+      if (call.name === "item") {
+        const item: Item = { key: m.id, id: call.id, text: call.text, state: "queued", shown: null };
         items.push(item);
-        byId.set(spec.id, item);
+        byId.set(call.id, item);
         continue;
       }
-      const item = spec.id === null ? unnumbered : byId.get(spec.id);
+      const item = call.id === null ? unnumbered : byId.get(call.id);
       if (!item) continue;
-      if (spec.kind === "add") {
+      if (call.name === "add") {
         // More of its words, after a blank line; and more to do, though it was done.
-        item.text += `\n\n${spec.text}`;
+        item.text += `\n\n${call.text}`;
         if (item.state === "done") item.state = "queued";
         continue;
       }
-      if (spec.kind === "response") {
+      if (call.name === "response") {
         // Replied to: what showed under it is answered, or seen.
         item.shown = null;
         // Back in line, though it was done: there's more to it now. Done again once the agent says so (one with no number,
         // once the reply after this is read, as for the message itself).
         if (item.state === "waiting" || item.state === "done") item.state = "queued";
-        if (spec.id === null) answering = item;
-      } else if (spec.action === "resume") {
+        if (call.id === null) answering = item;
+      } else if (call.name === "resume") {
         // Back to where it was: waiting on the user, if what it asked them is still unanswered; else in line (one it was
         // on when its reply ended too: the agent says when it's back on it).
         if (item.state === "paused" || item.state === "stopped" || item.state === "working") item.state = item.shown && item.shown.kind !== "note" ? "waiting" : "queued";
       } else if (!ended(item)) {
-        item.state = spec.action === "pause" ? "paused" : "revoked";
+        item.state = call.name === "pause" ? "paused" : "revoked";
         // Dropped: nothing about it waits on the user any more.
-        if (spec.action === "revoke") item.shown = null;
+        if (call.name === "revoke") item.shown = null;
       }
       continue;
     }
     for (const part of m.parts) {
       if (isTool(part)) {
         const name = toolName(part);
-        const input = (part.input ?? {}) as { id?: unknown; status?: unknown; questions?: unknown; awaiting?: unknown };
+        const input = (part.input ?? {}) as { id?: unknown; status?: unknown; questions?: unknown; awaiting?: unknown; message?: unknown; item?: unknown; answer?: unknown };
+        if (name === "answer_question") {
+          const answer = typeof input.answer === "string" && input.answer.trim() ? input.answer : null;
+          if (!answer || part.state === "input-streaming" || part.state === "output-error") continue;
+          // The one it answered, by its message (the call's result); or, as it's being made a question, the item by its
+          // number, or with none, the newest unanswered question.
+          const asked = part.state === "output-available" ? (part.output as { question?: unknown } | undefined)?.question : undefined;
+          const question =
+            typeof asked === "string"
+              ? items.find((i) => i.key === asked)
+              : typeof input.item === "number"
+                ? byId.get(input.item)
+                : [...items].reverse().find((i) => i.question && !i.shown);
+          if (!question) continue;
+          question.question = true;
+          question.id = null;
+          question.state = "done";
+          question.shown = { kind: "answer", key: part.toolCallId, text: answer };
+          continue;
+        }
         // The item it's about, by its number: what it says about one shows under it, and nothing else does. Said with
         // none in a reply to a message with no number, it's about that message.
         const item = typeof input.id === "number" ? byId.get(input.id) : (answering ?? undefined);
@@ -177,7 +202,10 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
           const pending = name === "ask_user" && typeof input.id !== "number" && part.state === "input-available";
           if (item && !ended(item)) {
             if (name === "ask_user" && Array.isArray(input.questions) && !pending) item.shown = { kind: "questions", key: part.toolCallId, questions: input.questions as Question[] };
-            if (name === "wait_for_user" && typeof input.awaiting === "string") item.shown = { kind: "waiting", key: part.toolCallId, what: input.awaiting };
+            if (name === "wait_for_user" && typeof input.awaiting === "string") {
+              const message = typeof input.message === "string" && input.message.trim() ? input.message : undefined;
+              item.shown = { kind: "waiting", key: part.toolCallId, what: input.awaiting, ...(message && { message }) };
+            }
             // Paused, it stays so; its question waits for when it's resumed.
             if (item.state !== "paused") item.state = "waiting";
           }

@@ -1,5 +1,6 @@
-// Switching between things and making things is fast, as the user feels it: from the click or the
-// key to the first frame drawn showing what they asked for, timed in the page. With heavy data: 150
+// Switching between things, closing them and making things is fast, as the user feels it: from the
+// click or the key to the first frame drawn showing what they asked for (a chat's Chat and Tests tabs
+// too; closed, deleted, what was shown before), timed in the page. With heavy data: 150
 // chats in 8 projects of 6 worktrees each, chats of 500 messages with code, file links and tool
 // calls with long outputs, a Claude Code chat of 400 messages, a 6000-line file and a 6000-line diff.
 // Each interaction is timed a few times; its median and its slowest are under limits, with room for
@@ -133,6 +134,14 @@ fs.writeFileSync(path.join(P0.tasks[1], "src", "extra.ts"), `${code(50)}\n`);
 git(P0.tasks[1], "add", ".");
 git(P0.tasks[1], "commit", "-qm", "Add extra");
 for (let f = 0; f < 30; f++) fs.writeFileSync(path.join(P0.tasks[1], "src", `file${f}.ts`), `${code(200)}\n`);
+// task0's tests, as its agent recorded them, a group among them: its chats' Tests tab, and its new chat page's.
+fs.mkdirSync(path.join(P0.tasks[0], ".void"));
+fs.writeFileSync(path.join(P0.tasks[0], ".void", ".gitignore"), ".gitignore\ntests.json\ntest-state.json\n");
+fs.writeFileSync(
+  path.join(P0.tasks[0], ".void", "tests.json"),
+  JSON.stringify({ unit: { description: "Unit tests", files: ["src/app.ts"] }, e2e: { description: "End to end", suites: { sidebar: { description: "The sidebar", files: ["src/file1.ts"] }, chat: { description: "The chat", files: ["src/file2.ts"] } } } }),
+);
+fs.writeFileSync(path.join(P0.tasks[0], ".void", "test-state.json"), JSON.stringify({ unit: { state: "passed" }, "e2e/sidebar": { state: "failed", message: "It broke." } }));
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([...projects.map(({ id, name, path }) => ({ id, name, path })), { id: "p-notes", name: "notes" }]));
 fs.writeFileSync(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: [], worktrees: {}, agentTabs: {}, archivedWorktrees: [], branches: { [FIX]: P0.tasks[0] } }));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
@@ -154,6 +163,8 @@ for (const project of projects) {
     for (let c = have; c < 3; c++) chat(`${project.name} t${t} c${c}`, project.id, tree, 30);
   }
 }
+// Chats to delete, in proj0's task2, after its own.
+const doomed = [0, 1, 2].map((i) => chat(`Doomed ${i}`, "p0", P0.tasks[2], 3));
 const notes = chat("Notes one", "p-notes", null, 30);
 const loose = chat("Loose one", null, null, 30);
 const named = (title) => threads.find((t) => t.title === title);
@@ -317,6 +328,19 @@ function installTimer() {
       messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1
     );
   };
+  /** The same, drawn whole: each of its `count` messages from the user there. */
+  const chatWhole = ([title, last, count]) => {
+    const messages = document.querySelector(".messages:not([hidden])");
+    return (
+      !document.querySelector(".new-chat") &&
+      !document.querySelector(".spec-view, .tests-view") &&
+      document.querySelector(".tree .row.selected")?.dataset.title === title &&
+      document.querySelectorAll(".messages:not([hidden]) .messages-inner .message").length === count &&
+      [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent === last &&
+      messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1
+    );
+  };
+  const whole = (thread) => [thread.title, lastSaid(thread), thread.messages.filter((m) => m.role === "user").length];
   const opening = (thread, target = row(thread.title)) => [() => clickOn(target), chatShown, [thread.title, lastSaid(thread)]];
   /** The chat, shown from its row (or `target`): how long it took. */
   const show = async (thread, target) => {
@@ -403,16 +427,76 @@ function installTimer() {
     within("a Claude Code chat of 400 messages, from Past chats", agent, SWITCH);
   }
 
-  // ---- in a chat: Spec and Legacy, a group of tool calls
+  // ---- closing the chat shown (its row's ⋯ Close), deleting it (⋯ Delete…), closing the new chat page (⌘W): the one shown before it shows
   {
-    const mode = (name) => () => clickOn(page.locator(`.mode-toggle-item:text-is("${name}")`));
+    /** As `chatShown`, the chat `gone`'s row no longer there. */
+    const shownFor = ([title, last, gone]) => {
+      const messages = document.querySelector(".messages:not([hidden])");
+      return (
+        !document.querySelector(".new-chat") &&
+        !document.querySelector(`.tree .row[data-title="${gone}"]`) &&
+        document.querySelector(".tree .row.selected")?.dataset.title === title &&
+        [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent === last &&
+        messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1
+      );
+    };
+    /** The ⋯ menu of the chat `title`'s row, open. */
+    const more = async (title) => {
+      const chatRow = page.locator(`.tree .row[data-title="${title}"]`);
+      await chatRow.scrollIntoViewIfNeeded();
+      await chatRow.hover();
+      await click(chatRow.locator('button[aria-label="More"]'));
+      await page.locator("[role=menu] [role=menuitem]").first().waitFor();
+    };
+    const item = (name) => page.locator("[role=menu] [role=menuitem]", { hasText: name });
+    // Light A shown, then Light B, closed: Light A again. Light B then opened again, from Past chats.
+    const closed = [];
+    for (let i = 0; i < 3; i++) {
+      await show(lightB);
+      await more(lightB.title);
+      closed.push(await timed(await clickOn(item("Close")), shownFor, [lightA.title, lastSaid(lightA), lightB.title]));
+      await idle();
+      await click(page.locator('.main-header [aria-label="Past chats"]'));
+      await click(page.locator(`.chat-history .menu-item[data-tab="${lightB.id}"]`));
+      await page.waitForFunction(chatShown, [lightB.title, lastSaid(lightB)]);
+      await idle();
+      await show(lightA);
+    }
+    within("a chat's ⋯ Close, on the chat shown: the one shown before it", closed, SWITCH);
+    const base = named("proj0 t2 c0");
+    await show(base);
+    const deleted = [];
+    for (const gone of doomed) {
+      await show(gone);
+      await more(gone.title);
+      await click(item("Delete"));
+      const sure = page.locator('.alert button:has-text("Delete")');
+      await sure.waitFor();
+      deleted.push(await timed(await clickOn(sure), shownFor, [base.title, lastSaid(base), gone.title]));
+      await idle();
+    }
+    within("a chat's ⋯ Delete…, on the chat shown: the one shown before it", deleted, SWITCH);
+    await show(lightA);
+    const back = [];
+    for (let i = 0; i < 3; i++) {
+      await timed(shortcut("N", "meta"), newChatShown);
+      await idle();
+      back.push(await timed(shortcut("W", "meta"), chatShown, [lightA.title, lastSaid(lightA)]));
+      await idle();
+    }
+    within("⌘W, on the new chat page: the chat shown before it", back, SWITCH);
+  }
+
+  // ---- in a chat: Spec and Legacy (the chat drawn whole again, at its bottom), a group of tool calls
+  {
+    // The chat mode, as the header's tabs have it: Chat (Legacy), or Spec.
+    const mode = (name) => () => clickOn(page.locator(".main-header .main-tab", { hasText: name === "Legacy" ? "Chat" : name }));
     const spec = () => !!document.querySelector(".spec-view .spec-item");
-    const legacy = () => !document.querySelector(".spec-view") && !!document.querySelector(".messages-inner .message");
-    let [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), legacy]]);
+    let [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), chatWhole, whole(lightA)]]);
     within("Spec, in a short chat", a, SWITCH);
     within("Legacy, in a short chat", b, SWITCH);
     await show(heavyA);
-    [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), legacy]]);
+    [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), chatWhole, whole(heavyA)]]);
     within("Spec, in a chat of 500 messages", a, SWITCH);
     within("Legacy, in a chat of 500 messages", b, LONG);
     const head = page.locator(".messages-inner .tool-group-head").last();
@@ -420,6 +504,24 @@ function installTimer() {
     const [c, d] = await rounds(4, [[() => clickOn(head), state, "open"], [() => clickOn(head), state, "closed"]]);
     within("a group of tool calls, opened", c, SWITCH);
     within("a group of tool calls, closed", d, SWITCH);
+  }
+
+  // ---- the Chat and Tests tabs: in a chat of 500 messages (back on Chat, the chat whole at its bottom), and on the new chat page
+  {
+    const tab = (name) => () => clickOn(page.locator(".main-header .main-tab", { hasText: name }));
+    // The chat's kept under its tests, hidden.
+    const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 4 && !!document.querySelector(".tests-view .tests-find") && !document.querySelector(".messages:not([hidden]) .messages-inner .message");
+    // Heavy A, shown still.
+    const [a, b] = await rounds(4, [[tab("Tests"), tests], [tab("Chat"), chatWhole, whole(heavyA)]]);
+    within("the Tests tab, in a chat of 500 messages", a, SWITCH);
+    within("the Chat tab, from the Tests tab, its 500 messages whole at its bottom", b, SWITCH);
+    await timed(shortcut("N", "meta"), newChatShown);
+    await idle();
+    const newTests = () => document.querySelectorAll(".tests-view .test-suite").length === 4 && !!document.querySelector(".new-chat-kept[hidden]");
+    const newChat = () => !document.querySelector(".tests-view") && !!document.querySelector(".new-chat-kept:not([hidden]) .new-chat .composer textarea");
+    const [c, d] = await rounds(4, [[tab("Tests"), newTests], [tab("Chat"), newChat]]);
+    within("the new chat page's Tests tab", c, SWITCH);
+    within("the new chat page's Chat tab, from its Tests tab", d, SWITCH);
   }
 
   // ---- the column beside the chat: a new tab, each kind of tab, switching between them
@@ -492,6 +594,33 @@ function installTimer() {
     const link = (name) => page.locator(".messages-inner .reply").last().locator(".file-link", { hasText: name }).first();
     const [c, d] = await rounds(3, [[() => clickOn(link("file9.ts")), fileShown, "file9.ts"], [() => clickOn(link("app.ts")), fileShown, "app.ts"]]);
     within("a file a reply links, opened beside the chat", [...c, ...d], SWITCH);
+    // A file's tab closed (its ×) while it's in front: the one after it (or before) in front. The last opened again from the tree first; then app.ts in front, as it was.
+    const closedFiles = [];
+    for (const name of ["file1.ts", "file2.ts", "file1.ts"]) {
+      await click((await tabOf(name).count()) ? tabOf(name) : node(`src/${name}`));
+      await page.waitForFunction(fileShown, name);
+      const tabs = await page.locator(".file-tab .label").allInnerTexts();
+      const i = tabs.indexOf(name);
+      closedFiles.push(await timed(await clickOn(page.locator(`.file-tab button[aria-label="Close ${name}"]`)), fileShown, tabs[i + 1] ?? tabs[i - 1]));
+      await idle();
+    }
+    within("an open file's tab, closed (its ×): the one next to it in front", closedFiles, SWITCH);
+    await click(tabOf("app.ts"));
+    await page.waitForFunction(fileShown, "app.ts");
+  }
+  // ---- a tab beside the chat closed (its ×) while it's in front: the one before it in front; then Files in front, as it was
+  {
+    const closedTabs = [];
+    for (const [kind, before] of [["browser", "pr"], ["pr", "ci"], ["ci", "terminal"]]) {
+      await click(sideTab(kind));
+      await page.waitForFunction(sideShown, kind);
+      await idle();
+      closedTabs.push(await timed(await clickOn(page.locator(`.side-tab[data-side-tab="${kind}"] .side-tab-close`)), sideDrawn, before));
+      await idle();
+    }
+    within("a tab beside the chat, closed (its ×): the one next to it in front", closedTabs, SWITCH);
+    await click(sideTab("files"));
+    await page.waitForFunction(sideShown, "files");
   }
   // ---- the column hidden and shown, beside the chat of 500 messages, which lays out again at its new width; ⌘J
   {
@@ -551,7 +680,8 @@ function installTimer() {
 
   // ---- making things: a message, a new chat, a new worktree's chat, a project, a chat's new name
   {
-    const sent = (text) => [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent === text;
+    // A chat's message shows as a question: "[question] " before it.
+    const sent = (text) => [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent.replace(/^\[question\] /, "") === text;
     const send = async (n) => {
       const times = [];
       for (let i = 0; i < n; i++) {
@@ -576,7 +706,7 @@ function installTimer() {
       const text = `/tool bash {"command":"echo new ${i}"}`;
       await page.fill(".new-chat .composer textarea", text);
       await sleep(100);
-      created.push(await timed(key("Enter"), ([title, text]) => document.querySelector(".tree .row.selected")?.dataset.title === title && [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent === text, [text, text]));
+      created.push(await timed(key("Enter"), ([title, text]) => document.querySelector(".tree .row.selected")?.dataset.title === title && [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent.replace(/^\[question\] /, "") === text, [text, text]));
       await quiet();
       await idle();
     }

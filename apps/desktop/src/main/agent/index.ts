@@ -32,7 +32,10 @@ export function createTools(ctx: ToolContext, store: Store, { subagent = false }
     : { ...tools, ...userTools(ctx), ...(ctx.branches && branchTools(ctx)), ...(ctx.tests && worktree && testTools(worktree.cwd)), agent: agentTool(ctx, store) };
 }
 
-export function systemPrompt(ctx: ToolContext, subagent = false): string {
+/** What the system prompt says that's the chat's: its place, how it shows, its task, its instructions and its tests. */
+export type PromptContext = Pick<ToolContext, "cwd" | "worktreeLabel" | "spec" | "branches" | "instructions" | "tests">;
+
+export function systemPrompt(ctx: PromptContext, subagent = false): string {
   const lines = subagent
     ? ["You are a subagent doing one task for an agent. When you're done, reply with a concise report of what you found or changed; it's all the agent will see."]
     : [];
@@ -67,16 +70,21 @@ export function systemPrompt(ctx: ToolContext, subagent = false): string {
         "- [revoke 3]: drop item 3",
         "- [add to 3] With a dark mode: more of item 3, part of it from then on",
         "- [response 3] Use SQLite: their reply about item 3 ([response] alone: about an item with no number, from before)",
+        "- [question] How does sign-in work?: a question, not an item",
         "Messages can come in while you work: you get them between your steps.",
         "They see the spec, with what these tools show under each item, by its number, and not your replies' text or your other tool calls:",
         "- item_status(3, working | done): when you start on item 3 or go back to it (after [resume 3] or [response 3], say), and each time it's finished: only then does it show as done, and a [response 3] or [add to 3] opens it again",
         "- tell_user(3, text): only to raise very important follow-up information: a decision they'd want to know of, a problem, something only they can do. It shows dimmed, to see, not answer: never a question. Briefly; a newer one replaces it",
         "- ask_user(3, questions): questions to pick answers to; the answers come as [response 3]",
-        "- wait_for_user(3, what): you can't go on with item 3 without them; go on with the others",
+        "- wait_for_user(3, what, message): you can't go on with item 3 without them: message is what you need from them, in full, as they see nothing else; go on with the others",
+        "- answer_question(3, answer): item 3 is a question, not something to do (how or why something is, what you'd suggest): it becomes [question], out of the spec, with your answer under it. A [question] message, answer with no number. A request put as a question (\"can you add X?\") is an item",
         "Work on the items in order, unless they say otherwise.",
       );
     } else {
-      lines.push("When a choice is the user's to make, ask with ask_user; when you can't go on without them, end with wait_for_user.");
+      lines.push(
+        "A message of the user's that starts with [question] is what they say to you, whether they ask you something or ask you to do something.",
+        "When a choice is the user's to make, ask with ask_user; when you can't go on without them, end with wait_for_user.",
+      );
     }
     lines.push("For work with several steps, keep a checklist with todo_write.");
   }

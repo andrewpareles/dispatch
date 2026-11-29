@@ -18,6 +18,11 @@ const ConfirmContext = createContext<Confirm>(async () => false);
 
 export const useConfirm = () => useContext(ConfirmContext);
 
+const ConfirmingContext = createContext(false);
+
+/** Whether the dialog's open: the browser, a view of its own drawn over the app, hides meanwhile, or it would hide the dialog. */
+export const useConfirming = () => useContext(ConfirmingContext);
+
 /** Asks (or tells) the user something in the app's own dialog, one question at a time. */
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [question, setQuestion] = useState<Confirmation | null>(null);
@@ -40,7 +45,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
   return (
     <ConfirmContext.Provider value={confirm}>
-      {children}
+      <ConfirmingContext.Provider value={question !== null}>{children}</ConfirmingContext.Provider>
       {/* Escape and Cancel both answer no; clicking outside does nothing. */}
       <AlertDialog.Root open={question !== null} onOpenChange={(open) => !open && answer(false)}>
         <AlertDialog.Portal>

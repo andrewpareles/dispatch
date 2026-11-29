@@ -107,6 +107,28 @@ export async function hasCommit(repo: string): Promise<boolean> {
   return exec("git", ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], { cwd: repo }).then(() => true, () => false);
 }
 
+/** Whether `dir` is in a git repository. */
+export async function isRepository(dir: string): Promise<boolean> {
+  return exec("git", ["rev-parse", "--git-dir"], { cwd: dir }).then(() => true, () => false);
+}
+
+/**
+ * The worktrees of the repository at `dir`, and whether it is one. A plain folder, which isn't,
+ * is its own one worktree: its chats work in it, as a repository's with no commit to branch from do.
+ */
+export async function worktreesOf(dir: string): Promise<{ git: boolean; worktrees: Worktree[] }> {
+  try {
+    return { git: true, worktrees: await listWorktrees(dir) };
+  } catch {
+    return { git: false, worktrees: [{ path: dir, label: path.basename(dir), branch: null, isMain: true }] };
+  }
+}
+
+/** A project's folder for `dir`: its repository's own checkout, or the folder itself, a plain one. */
+export async function projectRoot(dir: string): Promise<string> {
+  return mainWorktreePath(dir).catch(() => dir);
+}
+
 /** The main worktree of the repository containing `dir`. */
 export async function mainWorktreePath(dir: string): Promise<string> {
   let worktrees: Worktree[];

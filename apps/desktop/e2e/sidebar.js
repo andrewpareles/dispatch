@@ -486,8 +486,10 @@ const savedThreads = () =>
   await renameInput.press("Enter");
   await tab("Pick the theme").waitFor();
   check(JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).title === "Pick the theme", "Enter saves the new name");
-  await tab("Pick the theme").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Rename" }).click();
+  // A double-click on its row renames it too.
+  await tab("Pick the theme").locator(".row-main").dblclick();
+  await renameInput.waitFor({ timeout: 3000 });
+  check(await renameInput.evaluate((el) => el === document.activeElement && el.value === "Pick the theme"), "a double-click on a chat's row puts its name in place of the row's, with the focus");
   await renameInput.fill("Pick a theme");
   await renameInput.press("Enter");
   await tab("Pick a theme").waitFor();
@@ -667,7 +669,7 @@ const savedThreads = () =>
   const dbRow = worktreeRow(/^db-refactor$/);
   await dbRow.click({ button: "right" });
   await page.getByRole("menu").waitFor();
-  check(JSON.stringify(await menuItems()) === JSON.stringify(["Rename R", "Archive A", "Delete… D"]), "a worktree's menu: Rename, Archive, Delete…", await menuItems());
+  check(JSON.stringify(await menuItems()) === JSON.stringify(["Open in VS Code", "Rename R", "Archive A", "Delete… D"]), "a worktree's menu: Open in VS Code (the default editor), Rename, Archive, Delete…", await menuItems());
   const worktreeLook = await dbRow.evaluate((el) => ({ background: getComputedStyle(el).backgroundColor, buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility }));
   check(worktreeLook.background !== "rgba(0, 0, 0, 0)" && worktreeLook.buttons === "visible", "the worktree keeps its hover look while its menu is open", worktreeLook);
   check(JSON.stringify(await highlighted()) === JSON.stringify(["db-refactor"]), "and it's the only row that does", await highlighted());
@@ -854,21 +856,30 @@ const savedThreads = () =>
   await page.keyboard.press("Escape");
   await page.locator(".modal.settings").waitFor({ state: "detached" });
   check(((await page.textContent('.new-chat button[aria-label="Project"]')) ?? "").includes("newproj"), "and the new-chat page opens on it");
-  // Choose folder… in the project picker makes a project of a repository, but not of any folder.
+  // Choose folder… in the project picker makes a project of a plain folder too, not only a repository's: its chats work in it.
   await pickFolder(plain);
   await page.click('.new-chat button[aria-label="Project"]');
   await page.getByRole("option", { name: "Choose folder…" }).click();
-  await alert.waitFor({ timeout: 5000 });
-  const refused = await alertText();
+  await projectRow("plain").waitFor({ timeout: 5000 });
+  await shot("plain-folder.png", { x: 0, y: 0, width: 1200, height: 780 });
+  const plainPage = {
+    project: (await page.textContent('.new-chat button[aria-label="Project"]')) ?? "",
+    worktreePicker: await page.locator('.new-chat button[aria-label="Worktree"]').count(),
+    alerts: await alert.count(),
+  };
+  await projectRow("plain").hover();
+  const plainNew = await projectRow("plain").locator(".row-button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
   check(
-    refused.title === "Couldn’t add that folder" && refused.detail === "plain isn’t a git repository." && JSON.stringify(refused.buttons) === JSON.stringify(["OK"]),
-    "a folder that isn't a git repository gets the app's own notice, with OK",
-    refused,
+    plainPage.project.includes("plain") && plainPage.worktreePicker === 0 && plainPage.alerts === 0 && plainNew.includes("New chat") && !plainNew.includes("New worktree"),
+    "a plain folder, not a git repository, is a project too: no worktrees to pick for a new chat there, and its + is New chat",
+    { ...plainPage, plainNew },
   );
-  await shot("cant-add.png", { x: 0, y: 0, width: 1200, height: 780 });
-  await alert.getByRole("button", { name: "OK" }).click();
-  await alert.waitFor({ state: "detached" });
-  check((await projectRow("plain").count()) === 0, "and isn't added");
+  const beforePlain = new Set(savedThreads().map((t) => t.id));
+  await page.fill(".new-chat textarea", "In a plain folder");
+  await page.press(".new-chat textarea", "Enter");
+  let inPlain;
+  for (const end = Date.now() + 10000; !inPlain && Date.now() < end; await new Promise((r) => setTimeout(r, 100))) inPlain = savedThreads().find((t) => !beforePlain.has(t.id));
+  check(inPlain?.worktreePath === fs.realpathSync(plain), "a chat there works in the folder itself", inPlain && { worktreePath: inPlain.worktreePath, label: inPlain.worktreeLabel });
   check((await app.evaluate(() => globalThis.nativeBoxes)) === 0, "no native message boxes along the way");
 
   // ---- no focus rings, even from the keyboard
