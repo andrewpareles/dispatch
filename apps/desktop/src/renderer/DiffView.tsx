@@ -323,28 +323,64 @@ export const ChangedFile = memo(function ChangedFile({ file, widgets, onLineClic
   );
 });
 
+/** At most this many lines a table: a longer file's lines are several, each laid out and drawn only near the view, so a resize, say, lays out only those. */
+const CHUNK = 200;
+/** A piece of a hunk cut to fit a table: its key, and whether it's the hunk's first (under its @@ line). */
+const pieces = new WeakMap<HunkData, { key: string; first: boolean }>();
+const chunked = new WeakMap<HunkData[], { hunks: HunkData[]; height: number }[]>();
+
+/** A long file's hunks as tables of at most CHUNK lines, a long hunk cut across several; each with its height, unwrapped. */
+function chunksOf(hunks: HunkData[]): { hunks: HunkData[]; height: number }[] {
+  const known = chunked.get(hunks);
+  if (known) return known;
+  const chunks: { hunks: HunkData[]; height: number }[] = [];
+  let chunk = { hunks: [] as HunkData[], height: 0 };
+  let lines = 0;
+  for (const hunk of hunks) {
+    for (let from = 0; from < hunk.changes.length; ) {
+      if (lines === CHUNK) {
+        chunks.push(chunk);
+        chunk = { hunks: [], height: 0 };
+        lines = 0;
+      }
+      const take = Math.min(CHUNK - lines, hunk.changes.length - from);
+      const piece = take === hunk.changes.length ? hunk : { ...hunk, changes: hunk.changes.slice(from, from + take) };
+      pieces.set(piece, { key: `${hunk.content}:${from}`, first: from === 0 });
+      chunk.hunks.push(piece);
+      chunk.height += take * LINE + (from === 0 && (hunk.oldStart > 1 || hunk.newStart > 1) ? DECORATION : 0);
+      lines += take;
+      from += take;
+    }
+  }
+  if (chunk.hunks.length > 0) chunks.push(chunk);
+  chunked.set(hunks, chunks);
+  return chunks;
+}
+
 /** A file's changed lines, only while they're shown; each hunk after the file's top under its @@ line. */
 function FileLines({ file, widgets, onLineClick }: Pick<ChangedFileProps, "file" | "widgets" | "onLineClick">) {
   const tokens = useHighlighted(file);
   const gutterEvents = useMemo(() => onLineClick && { onClick: ({ change }: { change: ChangeData | null }) => change && onLineClick(change) }, [onLineClick]);
-  return (
-    <Diff
-      viewType="unified"
-      diffType={file.type}
-      hunks={file.hunks}
-      tokens={tokens}
-      widgets={widgets}
-      gutterEvents={gutterEvents}
-      className={onLineClick ? "commentable" : undefined}
-    >
-      {(hunks) =>
-        hunks.flatMap((hunk) => [
-          ...(hunk.oldStart > 1 || hunk.newStart > 1 ? [<Decoration key={`@${hunk.content}`}>{hunk.content}</Decoration>] : []),
-          <Hunk key={hunk.content} hunk={hunk} />,
-        ])
+  const table = (hunks: HunkData[]) => (
+    <Diff viewType="unified" diffType={file.type} hunks={hunks} tokens={tokens} widgets={widgets} gutterEvents={gutterEvents} className={onLineClick ? "commentable" : undefined}>
+      {(shown) =>
+        shown.flatMap((hunk) => {
+          const piece = pieces.get(hunk);
+          return [
+            ...((piece?.first ?? true) && (hunk.oldStart > 1 || hunk.newStart > 1) ? [<Decoration key={`@${hunk.content}`}>{hunk.content}</Decoration>] : []),
+            <Hunk key={piece?.key ?? hunk.content} hunk={hunk} />,
+          ];
+        })
       }
     </Diff>
   );
+  if (file.hunks.reduce((n, hunk) => n + hunk.changes.length, 0) <= CHUNK) return table(file.hunks);
+  // The tables' columns are as wide in each (fixed), so they line up as one.
+  return chunksOf(file.hunks).map((chunk, i) => (
+    <div key={i} className="diff-chunk" style={{ containIntrinsicSize: `auto ${chunk.height}px` }}>
+      {table(chunk.hunks)}
+    </div>
+  ));
 }
 
 /** Each file name's highlighter once its language has loaded (null for none): files shown after are colored from their first frame. */

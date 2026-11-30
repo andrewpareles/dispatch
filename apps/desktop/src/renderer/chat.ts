@@ -38,7 +38,8 @@ const transport: ChatTransport<UIMessage> = {
 
 const chats = new Map<string, Chat<UIMessage>>();
 
-const uiMessages = (thread: Thread): UIMessage[] =>
+/** A chat's messages as saved, as the AI SDK's. */
+export const uiMessages = (thread: Thread): UIMessage[] =>
   thread.messages.map((m) => ({ id: m.id, role: m.role, parts: m.parts ?? [{ type: "text", text: m.text }] }));
 
 /** One Chat per thread for the session, so a reply keeps streaming while another chat is open. */

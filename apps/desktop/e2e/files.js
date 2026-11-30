@@ -399,6 +399,17 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
     3000,
   );
   check(placed, "picking one in the list goes to it, at the top, and opens it");
+  // Its 300 lines, past 200, in two tables of them, each laid out only near the view: read as one, in order, their columns lined up.
+  const pieces = await bigRow.evaluate((el) => {
+    const tables = [...el.querySelectorAll(".diff-chunk > table.diff")];
+    const lefts = tables.map((table) => [...table.querySelector("tr.diff-line").children].map((td) => Math.round(td.getBoundingClientRect().left)));
+    return { tables: tables.length, codes: [...el.querySelectorAll("tr.diff-line td.diff-code")].map((td) => td.textContent), lefts, decorations: el.querySelectorAll(".diff-decoration").length };
+  });
+  check(
+    pieces.tables === 2 && same(pieces.codes, Array.from({ length: 300 }, (_, i) => `line ${i + 1}`)) && same(pieces.lefts[0], pieces.lefts[1]) && pieces.decorations === 0,
+    "a long file's lines, in tables of 200, read as one: in order, their columns lined up, no @@ line between them",
+    { ...pieces, codes: pieces.codes.length },
+  );
   await shot("changes-list");
   // A commit: listed; all the changes still since main; those not committed, only what's left.
   git(FEATURE, "add", "src/app.ts", ".gitkeep");

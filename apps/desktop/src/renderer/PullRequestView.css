@@ -320,9 +320,14 @@
   font-size: 13px;
 }
 
+/* As tall as its text (three lines at least, 240px at most, then it scrolls), however wide it is. */
 .pr-comment-editor textarea {
   width: 100%;
   min-height: 64px;
+  max-height: 240px;
+  field-sizing: content;
+  /* The scrollbar's room kept, shown or not, as the chat's input box keeps it. */
+  scrollbar-gutter: stable;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;

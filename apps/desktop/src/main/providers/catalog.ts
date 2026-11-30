@@ -14,6 +14,8 @@ export interface CatalogModel {
   api?: string;
   /** The most tokens it writes in a reply. */
   output?: number;
+  /** The most tokens a request to it can be: its input limit, as far as its context limit (OpenCode's reading); unknown, none. */
+  window?: number;
 }
 
 /** A provider as models.dev lists it (https://models.dev, MIT; the catalog OpenCode uses). */
@@ -35,7 +37,7 @@ const SOURCE = "https://models.dev/api.json";
 /** How long a fetched catalog is used before it's fetched again, in the background. */
 const FRESH_MS = 60 * 60_000;
 /** The shape it's kept in; one kept in another is fetched again, in the background. */
-const VERSION = 2;
+const VERSION = 3;
 /** After a fetch fails, how long until the next try. */
 const RETRY_MS = 5 * 60_000;
 
@@ -49,12 +51,20 @@ interface RawModel {
   type?: unknown;
   status?: unknown;
   modalities?: { output?: unknown };
-  limit?: { output?: unknown };
+  limit?: { output?: unknown; context?: unknown; input?: unknown };
   reasoning_options?: unknown;
   provider?: { npm?: unknown; api?: unknown };
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+const positive = (value: unknown) => (typeof value === "number" && value > 0 ? value : undefined);
+
+/** A model's window: its input limit, capped at its context limit; with one of them, that one. */
+function windowOf(limit: RawModel["limit"]): { window?: number } {
+  const [input, context] = [positive(limit?.input), positive(limit?.context)];
+  const window = input !== undefined && context !== undefined ? Math.min(input, context) : (input ?? context);
+  return window === undefined ? {} : { window };
+}
 
 /** Only what the app uses: the providers it has a package for, with their chat models that call tools. */
 export function trim(raw: unknown, packages: ReadonlySet<string>): Catalog {
@@ -80,6 +90,7 @@ export function trim(raw: unknown, packages: ReadonlySet<string>): Catalog {
         ...(own && { npm: own }),
         ...(text(m.provider?.api) && { api: text(m.provider?.api) }),
         ...(typeof m.limit?.output === "number" && m.limit.output > 0 && { output: m.limit.output }),
+        ...windowOf(m.limit),
       };
     }
     if (Object.keys(models).length === 0) continue;

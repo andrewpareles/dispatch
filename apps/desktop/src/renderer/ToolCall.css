@@ -330,6 +330,7 @@ button.tool-call-head:hover,
 
 /* A checklist an agent keeps: each step with its state; the one being done in the accent color, done ones checked and quieter. */
 .todo[data-state="open"] > .tool-call-head > .tool-call-chevron,
+.compacted[data-state="open"] > .tool-call-head > .tool-call-chevron,
 .instructions[data-state="open"] > .instructions-head > .tool-call-chevron,
 .system-prompt-card[data-state="open"] > .system-prompt-head > .tool-call-chevron {
   transform: rotate(90deg);
@@ -491,4 +492,29 @@ button.tool-call-head:hover,
   overflow-wrap: anywhere;
   cursor: auto;
   user-select: text;
+}
+
+/* The plan pinned under the chat, over its input box: in the chat's column, its steps scrolling past a point. */
+.pinned-plan {
+  flex: none;
+  padding: 0 32px 6px;
+}
+
+.pinned-plan > .todo {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.pinned-plan .todo-list {
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+/* The summary a compaction made, under its line: what the agent went on from. */
+.compacted-summary {
+  margin: 6px 0 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
 }

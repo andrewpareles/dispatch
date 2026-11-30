@@ -13,9 +13,10 @@ import type { Question, Thread } from "./types";
  * - paused: the user paused it
  * - stopped: the agent was on it, and no reply is going
  * - done: the agent said so (item_status), and the user hasn't replied about it or added to it since
+ * - irrelevant: the agent said it no longer needs doing (item_status), as done is, until the user replies about it or adds to it
  * - revoked: the user dropped it
  */
-export type ItemState = "queued" | "working" | "waiting" | "paused" | "stopped" | "done" | "revoked";
+export type ItemState = "queued" | "working" | "waiting" | "paused" | "stopped" | "done" | "irrelevant" | "revoked";
 
 /** What the agent put to the user about an item: something it told them, questions, what it waits on them for, or (a question's) its answer. */
 export type Shown =
@@ -30,7 +31,7 @@ export interface Item {
   key: string;
   /** Its number; null for a message written outside spec mode, or a question. */
   id: number | null;
-  /** A question ("[question] …"), not something to do: answered (done) once its answer's under it. */
+  /** A question ("[question] …", or a message with no header, from before they had one), not something to do: answered (done) once it's replied to, or its answer's under it. */
   question?: true;
   text: string;
   state: ItemState;
@@ -54,14 +55,14 @@ export function toldText(part: ToolPart): string | null {
   return typeof text === "string" && text.trim() ? text : null;
 }
 
-/** What an item's line shows of its state: done, paused or revoked as such; the rest as being worked on while a reply's going, and as nothing while none is. */
-export function shownState(state: ItemState, replying: boolean): "done" | "paused" | "revoked" | "working" | null {
-  if (state === "done" || state === "paused" || state === "revoked") return state;
+/** What an item's line shows of its state: done, irrelevant, paused or revoked as such; the rest as being worked on while a reply's going, and as nothing while none is. */
+export function shownState(state: ItemState, replying: boolean): "done" | "irrelevant" | "paused" | "revoked" | "working" | null {
+  if (state === "done" || state === "irrelevant" || state === "paused" || state === "revoked") return state;
   return replying ? "working" : null;
 }
 
-/** Not to be worked on: done, or dropped. */
-export const ended = (item: Item) => item.state === "done" || item.state === "revoked";
+/** Not to be worked on: done, no longer needed, or dropped. */
+export const ended = (item: Item) => item.state === "done" || item.state === "irrelevant" || item.state === "revoked";
 
 /** Work left for the agent: not done, dropped, paused, or waiting on the user. */
 export const open = (item: Item) => item.state === "queued" || item.state === "working" || item.state === "stopped";
@@ -93,9 +94,9 @@ export function logOf(thread: Thread, live: UIMessage | null): UIMessage[] {
  * the user did with it ("[pause n]", "[resume n]", "[revoke n]", "[add to n] …", "[response n] …")
  * and what the agent's tools said about it by its number (item_status, tell_user, ask_user,
  * wait_for_user). `replying`: whether a reply's going, which an item it said it's on is still being
- * worked on in.
+ * worked on in. `notesDone`: what the agent told the user (tell_user's calls) that they marked as done, which no longer shows.
  */
-export function specOf(log: UIMessage[], replying: boolean): Item[] {
+export function specOf(log: UIMessage[], replying: boolean, notesDone: readonly string[] = []): Item[] {
   const items: Item[] = [];
   const byId = new Map<number, Item>();
   // The newest item with no number: what "[response] …" is about. And while the agent replies to it, that one.
@@ -118,7 +119,7 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
         if (resumed) {
           resumed.state = "stopped";
           resumed.shown = null;
-        } else items.push({ key: m.id, id: null, text: call.text, state: "stopped", shown: null, ...(call.name === "question" && { question: true as const }) });
+        } else items.push({ key: m.id, id: null, text: call.text, state: "stopped", shown: null, question: true });
         answering = unnumbered = resumed ?? (items.at(-1) as Item);
         continue;
       }
@@ -132,9 +133,9 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
       const item = call.id === null ? unnumbered : byId.get(call.id);
       if (!item) continue;
       if (call.name === "add") {
-        // More of its words, after a blank line; and more to do, though it was done.
+        // More of its words, after a blank line; and more to do, though it was done (or no longer needed).
         item.text += `\n\n${call.text}`;
-        if (item.state === "done") item.state = "queued";
+        if (item.state === "done" || item.state === "irrelevant") item.state = "queued";
         continue;
       }
       if (call.name === "response") {
@@ -142,7 +143,7 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
         item.shown = null;
         // Back in line, though it was done: there's more to it now. Done again once the agent says so (one with no number,
         // once the reply after this is read, as for the message itself).
-        if (item.state === "waiting" || item.state === "done") item.state = "queued";
+        if (item.state === "waiting" || item.state === "done" || item.state === "irrelevant") item.state = "queued";
         if (call.id === null) answering = item;
       } else if (call.name === "resume") {
         // Back to where it was: waiting on the user, if what it asked them is still unanswered; else in line (one it was
@@ -185,7 +186,7 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
           if (!item || item.state === "revoked" || part.state === "input-streaming") continue;
           // Working on one the user paused doesn't take it out of their hands: only resuming it does. Finishing it does.
           if (input.status === "working" && item.state !== "paused") item.state = "working";
-          else if (input.status === "done") item.state = "done";
+          else if (input.status === "done" || input.status === "irrelevant") item.state = input.status;
           continue;
         }
         // Answered in its own card (asked in a chat, not a spec): nothing waits on the user for it.
@@ -194,8 +195,8 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
         if (name === "tell_user" && item && item.state !== "revoked") {
           const text = toldText(part);
           if (!text) continue;
-          // Shown, unless questions or a wait are: those are what they're to answer.
-          if (item.shown?.kind !== "questions" && item.shown?.kind !== "waiting") item.shown = { kind: "note", key: part.toolCallId, text };
+          // Shown, unless questions or a wait are: those are what they're to answer. Marked as done, it's not, nor what it replaced.
+          if (item.shown?.kind !== "questions" && item.shown?.kind !== "waiting") item.shown = notesDone.includes(part.toolCallId) ? null : { kind: "note", key: part.toolCallId, text };
         } else if ((name === "ask_user" || name === "wait_for_user") && part.state !== "input-streaming") {
           // Questions asked in a chat, not a spec, wait for their answers in a card of their own, below the items: answering
           // them there answers the call itself, as the chat does.

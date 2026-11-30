@@ -17,7 +17,7 @@ import { chatText, specText } from "../shared/spec";
 import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { startReaper, stopChildren } from "./children";
-import { isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
+import { defaultChatMode, isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
 import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
 import { registerBrowserIpc } from "./browser";
@@ -407,6 +407,7 @@ async function registerIpc(): Promise<void> {
       createdAt: now,
       updatedAt: now,
       model: isModel(input.model) ? input.model : undefined,
+      mode: input.spec ? "spec" : "legacy",
       // A spec's first item, numbered; a chat's first question.
       messages: [userMessage(input.spec ? specText(text, []) : chatText(text), files, now)],
     };
@@ -428,7 +429,8 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  // What the user sends in spec mode: a new item, numbered, or an action on one or a reply to it, as typed. The agent gets it as soon as it can.
+  // What the user sends in spec mode: a new item, numbered, or an action on one or a reply to it, as typed; or in a chat while its
+  // reply goes, a question. The agent gets it as soon as it can: between the reply's steps, or in a reply of its own.
   handleState("spec:send", 3, async (_event, threadId: string, value: unknown, attached: unknown) => {
     const files = attachedFiles(attached);
     const typed = messageText(value, files);
@@ -456,6 +458,35 @@ async function registerIpc(): Promise<void> {
     await updateThread(threadId, (thread) => {
       if (archived) thread.archivedAt = Date.now();
       else delete thread.archivedAt;
+    });
+    return loadState();
+  });
+
+  // A chat's mode, its own from now on. Those that went by the app's (from before chats had their own) keep showing as they did,
+  // now theirs; the app's, new chats start in, the page sets apart (setChatMode), once this is done.
+  handleState("thread:mode", 2, async (_event, threadId: string, mode: unknown) => {
+    if (mode !== "legacy" && mode !== "spec") throw new Error("Unknown mode.");
+    // The app's mode becomes this one, which new chats start in: the chats with none of their own (from before chats had
+    // their own) keep how they show.
+    const was = await defaultChatMode();
+    if (mode !== was) {
+      for (const thread of await store.threads()) {
+        if (thread.mode || thread.id === threadId) continue;
+        await updateThread(thread.id, (t) => {
+          t.mode = was;
+        });
+      }
+    }
+    await updateThread(threadId, (thread) => {
+      thread.mode = mode;
+    });
+    return loadState();
+  });
+
+  handleState("thread:note-done", 2, async (_event, threadId: string, note: unknown) => {
+    if (typeof note !== "string" || !note) throw new Error("Unknown note.");
+    await updateThread(threadId, (thread) => {
+      if (!thread.notesDone?.includes(note)) thread.notesDone = [...(thread.notesDone ?? []), note];
     });
     return loadState();
   });
@@ -771,11 +802,20 @@ app.whenReady().then(async () => {
   });
 });
 
-// Whatever the app's started ends with it (see children.ts): as it quits; as it's told to (Ctrl-C, kill, its terminal's
-// hangup), by quitting; and, killed outright or crashing, by the reaper.
-app.on("before-quit", () => {
+// Whatever the app's started ends with it (see children.ts): as it quits (its terminals' shells first, waited for, so
+// node-pty's last calls come while it can take them); as it's told to (Ctrl-C, kill, its terminal's hangup), by quitting;
+// and, killed outright or crashing, by the reaper.
+let terminalsClosed: Promise<void> | null = null;
+let quitNow = false;
+app.on("before-quit", (event) => {
+  if (quitNow) return;
+  event.preventDefault();
+  if (terminalsClosed) return;
   stopAllTasks();
-  closeTerminals();
+  terminalsClosed = closeTerminals().finally(() => {
+    quitNow = true;
+    app.quit();
+  });
 });
 app.on("will-quit", stopChildren);
 process.on("exit", stopChildren);

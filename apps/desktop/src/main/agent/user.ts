@@ -124,7 +124,7 @@ export function userTools(ctx: ToolContext) {
     ...(ctx.spec && {
       [TELL_TOOL]: tool({
         description:
-          "Raise very important follow-up information about an item, for the user to see: a decision they'd want to know of, a problem you hit, or something only they can do. They work from a spec and don't read your replies' text; this shows dimmed under the item, to see, not answer. Never a question: ask with ask_user, or use wait_for_user when you can't go on without them. Briefly, and never a summary of routine work.",
+          "Raise very important follow-up information about an item, for the user to see: a decision they'd want to know of, a problem you hit, or something only they can do. They work from a spec and don't read your replies' text; this shows under the item, where they reply to it ([response <id>]) or mark it done. Never a question: ask with ask_user, or use wait_for_user when you can't go on without them. Briefly, and never a summary of routine work.",
         inputSchema: z.object({
           id: itemId,
           text: z.string().describe("Markdown, shown to the user under the item"),
@@ -148,10 +148,10 @@ export function userTools(ctx: ToolContext) {
       }),
       item_status: tool({
         description:
-          "Show the user what you're doing with an item of their spec: working on it when you start on it or go back to it (after [resume <id>] or [response <id>], say), done each time it's finished. It shows as done only once you say so, and their reply about it or more for it ([response <id>], [add to <id>]) opens it again.",
+          "Show the user what you're doing with an item of their spec: working on it when you start on it or go back to it (after [resume <id>] or [response <id>], say), done each time it's finished, irrelevant when it no longer needs doing (what came after it replaced or undid it, say) or was never something to do (a question to answer is answer_question's). It shows as done or irrelevant only once you say so, and their reply about it or more for it ([response <id>], [add to <id>]) opens it again.",
         inputSchema: z.object({
           id: z.number().int().positive().describe("The item's number"),
-          status: z.enum(["working", "done"]),
+          status: z.enum(["working", "done", "irrelevant"]),
         }),
         execute: async ({ id, status }) => {
           await known(ctx, { id });

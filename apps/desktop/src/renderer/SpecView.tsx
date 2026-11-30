@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import clsx from "clsx";
-import { Check, CirclePause, CircleSlash, Info, LoaderCircle, Pause, Play, type LucideIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, CirclePause, CircleSlash, Info, LoaderCircle, Minus, Pause, Play, type LucideIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { callText, type ItemCall } from "../shared/spec";
 import { ended, isTool, logOf, shownState, specOf, type Item } from "../shared/specState";
 import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
@@ -14,6 +14,7 @@ import "./SpecView.css";
 /** The icon for what an item's line shows of its state (see `shownState`). */
 const ICONS: Record<NonNullable<ReturnType<typeof shownState>>, { icon: LucideIcon; label: string }> = {
   done: { icon: Check, label: "Done" },
+  irrelevant: { icon: Minus, label: "Irrelevant" },
   paused: { icon: CirclePause, label: "Paused" },
   revoked: { icon: CircleSlash, label: "Revoked" },
   working: { icon: LoaderCircle, label: "Working on it" },
@@ -29,25 +30,27 @@ interface SpecViewProps {
   onAnswer(id: string, answer: RequestAnswer): void;
   /** Sends a message of the spec: an action on an item, or a reply to one. */
   onSend(text: string): Promise<void>;
+  /** Marks what the agent told the user about an item (its tell_user call, by ID) as done: it no longer shows. */
+  onNoteDone(note: string): void;
 }
 
 /**
  * Spec mode: the chat as what the user asked for, an item a line, with what's become of each, and
- * under it the latest thing the agent put to them about it (with a line to reply on, if it waits on
- * them), until they reply, and a box to add more to it, from its ⋯. Then what waits on them that's
- * about no item (a command to allow, say).
+ * under it the latest thing the agent put to them about it (with a line to reply on; a note, Mark as
+ * Done beside it too), until they reply, and a box to add more to it, from its ⋯. Then what waits on
+ * them that's about no item (a command to allow, say).
  */
-export function SpecView({ thread, messages, replying, requests, onAnswer, onSend }: SpecViewProps) {
+export function SpecView({ thread, messages, replying, requests, onAnswer, onSend, onNoteDone }: SpecViewProps) {
   // The reply going, or one that's just ended until the chat as saved has it: else what it did would drop out of the items for a moment.
   const last = messages.at(-1);
   const live = last?.role === "assistant" ? last : null;
   const log = useMemo(() => logOf(thread, live), [thread, live]);
-  const items = useMemo(() => specOf(log, replying), [log, replying]);
+  const items = useMemo(() => specOf(log, replying, thread.notesDone), [log, replying, thread.notesDone]);
   return (
     <div className="spec-view">
       <ol className="spec">
         {items.map((item) => (
-          <SpecRow key={item.key} item={item} replying={replying} onSend={onSend} />
+          <SpecRow key={item.key} item={item} replying={replying} onSend={onSend} onNoteDone={onNoteDone} />
         ))}
       </ol>
       <Requests messages={log} requests={requests} onAnswer={onAnswer} />
@@ -68,12 +71,13 @@ interface SpecRowProps {
   item: Item;
   replying: boolean;
   onSend(text: string): Promise<void>;
+  onNoteDone(note: string): void;
 }
 
-function SpecRow({ item, replying, onSend }: SpecRowProps) {
+function SpecRow({ item, replying, onSend, onNoteDone }: SpecRowProps) {
   // All of its words, rather than a line.
   const [open, setOpen] = useState(false);
-  // The box to add more to it in, once ⋯ Add more to spec opens it.
+  // The box to add more to it in, once ⋯ Add more opens it.
   const [adding, setAdding] = useState(false);
   // A question answered: nothing; its answer's under it.
   const look = item.question && item.state === "done" ? null : shownState(item.state, replying);
@@ -90,22 +94,42 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
   const menu: MenuEntry[] =
     id === null || item.state === "revoked"
       ? []
-      : [{ label: "Add more to spec", run: () => setAdding(true) }, ...(ended(item) ? [] : [{ label: "Revoke", run: () => act("revoke") }])];
+      : [{ label: "Add more", run: () => setAdding(true) }, ...(ended(item) ? [] : [{ label: "Revoke", run: () => act("revoke") }])];
+  // A click on its line opens or closes its words: not one that ends selecting some of them (its words can be selected), nor
+  // one on its buttons or in its menu (whose clicks come here too). A double-click selects a word: what its first click did, undone.
+  const toggle = (event: MouseEvent<HTMLDivElement>) => {
+    const line = event.currentTarget;
+    if (!line.contains(event.target as Node) || (event.target as Element).closest(".spec-buttons")) return;
+    if (event.detail === 2) return setOpen((was) => !was);
+    const selection = window.getSelection();
+    if (event.detail > 2 || (selection && !selection.isCollapsed && line.contains(selection.anchorNode))) return;
+    setOpen((was) => !was);
+  };
   return (
     <li className="spec-item" data-state={item.state}>
-      <div className="spec-line">
+      <div className="spec-line" onClick={toggle}>
         {/* Its number, then its state: one with no number keeps the number's room, so its state and words line up with the others'. */}
         {item.question ? (
           <Tip label="Question">
-            <span className="spec-id spec-q">Q</span>
+            <span className="spec-id spec-q">-</span>
           </Tip>
         ) : (
           <span className="spec-id">{id}</span>
         )}
         {Icon ? <Icon size={14} className={clsx("spec-state", Icon === LoaderCircle && "spin")} role="img" aria-label={state.label} /> : <span className="spec-state" />}
-        <button type="button" className={clsx("spec-text", open && "expanded")} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <div
+          className={clsx("spec-text", open && "expanded")}
+          role="button"
+          tabIndex={0}
+          aria-expanded={open}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            setOpen(!open);
+          }}
+        >
           {item.text}
-        </button>
+        </div>
         <span className="spec-buttons">
           {pausable && (
             <ItemButton label="Pause" onClick={() => act("pause")}>
@@ -149,8 +173,8 @@ function SpecRow({ item, replying, onSend }: SpecRowProps) {
           />
         </div>
       )}
-      {/* A line to reply on under what waits on them, not under a note: that's for them to see, not answer. */}
-      {item.state !== "revoked" && shown && shown.kind !== "note" && shown.kind !== "answer" && <ReplyBox onSend={respond} />}
+      {/* A line to reply on under what the agent put to them; under a note, Mark as Done beside it, as they may have nothing to say. */}
+      {item.state !== "revoked" && shown && shown.kind !== "answer" && <ReplyBox onSend={respond} onDone={shown.kind === "note" ? () => onNoteDone(shown.key) : undefined} />}
       {adding && id !== null && <AddBox onSend={(text) => onSend(callText({ name: "add", id, text }))} onClose={() => setAdding(false)} />}
     </li>
   );
@@ -184,8 +208,8 @@ function AddBox({ onSend, onClose }: { onSend(text: string): Promise<void>; onCl
       <textarea
         ref={box}
         className="spec-add-input"
-        aria-label="Add more to spec"
-        placeholder="Add more to spec"
+        aria-label="Add more"
+        placeholder="Add more"
         rows={1}
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -204,8 +228,8 @@ function AddBox({ onSend, onClose }: { onSend(text: string): Promise<void>; onCl
   );
 }
 
-/** A line to reply to an item with, sent as "[response n] …" ("[response] …" for one with no number). */
-function ReplyBox({ onSend }: { onSend(text: string): Promise<void> }) {
+/** A line to reply to an item with, sent as "[response n] …" ("[response] …" for one with no number); and Mark as Done after it, for a note. */
+function ReplyBox({ onSend, onDone }: { onSend(text: string): Promise<void>; onDone?(): void }) {
   const [text, setText] = useState("");
   return (
     <form
@@ -219,6 +243,11 @@ function ReplyBox({ onSend }: { onSend(text: string): Promise<void> }) {
       }}
     >
       <input className="spec-reply-input" aria-label="Reply to this item" placeholder="Reply" value={text} onChange={(e) => setText(e.target.value)} />
+      {onDone && (
+        <button type="button" className="button" onClick={onDone}>
+          Mark as Done
+        </button>
+      )}
     </form>
   );
 }

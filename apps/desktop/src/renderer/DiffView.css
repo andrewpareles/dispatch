@@ -304,3 +304,8 @@
   background: var(--bubble);
   color: var(--muted);
 }
+
+/* A piece of a long file's lines (a table of them): laid out and drawn only near the view; until then, as tall as it'd be unwrapped. */
+.diff-chunk {
+  content-visibility: auto;
+}

@@ -9,7 +9,9 @@
 // the side panel shown or hidden beside the chat) at 250ms and 500ms (the chat lays out 9000
 // elements), and the chat the first time, its text parsed, at 350ms and 600ms; making something at
 // 150ms and 400ms; and what waits on git (a new worktree) has its click answered within a switch's
-// limits, then its chat within 3s and 8s.
+// limits, then its chat within 3s and 8s. And resizing, the window or a panel's edge dragged a step a
+// frame beside a chat of 500 messages and the 6000-line file or the changes' diffs: each frame at
+// 34ms and 200ms.
 // Usage: node e2e/speed.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -37,6 +39,8 @@ const SWITCH = { median: 100, worst: 300 };
 const LONG = { median: 250, worst: 500 };
 const LONG_FIRST = { median: 350, worst: 600 };
 const MAKE = { median: 150, worst: 400 };
+/** A frame while the window or a panel's edge is dragged: smooth at the median (two frames at 60 a second), a hitch at the slowest. */
+const FRAME = { median: 34, worst: 200 };
 /** What waits on git: a new worktree's chat. */
 const GIT = { median: 3000, worst: 8000 };
 
@@ -642,6 +646,64 @@ function installTimer() {
     const [a, b] = await rounds(3, [opening(lightA), opening(heavyC)]);
     within("a short chat's row, from one with a file open beside it", a, SWITCH);
     within("a chat of 500 messages' row, with a file of 6000 lines open beside it", b, LONG);
+  }
+
+  // ---- resizing, beside the chat of 500 messages: the window made narrower and wider, the sidebar's edge and the side
+  // panel's dragged out and back, a step a frame; with the file of 6000 lines beside it, then the changes' diffs. Each frame.
+  {
+    /** In the page: the time between frames, from `start` until `stop`. */
+    const start = () =>
+      page.evaluate(() => {
+        window.drawn = { times: [], on: true };
+        const tick = (t) => {
+          if (!window.drawn.on) return;
+          window.drawn.times.push(t);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    const stop = () =>
+      page.evaluate(() => {
+        window.drawn.on = false;
+        const t = window.drawn.times;
+        return t.slice(1).map((time, i) => Math.round(time - t[i]));
+      });
+    const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+    const widths = [...Array.from({ length: 20 }, (_, i) => 1380 - i * 20), ...Array.from({ length: 20 }, (_, i) => 1020 + i * 20)];
+    const sized = async () => {
+      for (const width of widths) {
+        await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 900), width);
+        await frame();
+      }
+    };
+    const dragged = (handle, dx) => async () => {
+      const box = await page.locator(handle).first().boundingBox();
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (const i of [...Array.from({ length: 20 }, (_, i) => i + 1), ...Array.from({ length: 20 }, (_, i) => 19 - i)]) {
+        await page.mouse.move(x + (dx * i) / 20, y);
+        await frame();
+      }
+      await page.mouse.up();
+    };
+    const resizes = [
+      ["the window made narrower and wider", sized],
+      ["the sidebar's edge dragged", dragged(".split-handle", 150)],
+      ["the side panel's edge dragged", dragged(".main-split > .split-handle", -200)],
+    ];
+    for (const [beside, kind] of [["the file of 6000 lines", "files"], ["the changes' diffs", "changes"]]) {
+      await click(sideTab(kind));
+      await page.waitForFunction(sideDrawn, kind);
+      await idle();
+      for (const [what, act] of resizes) {
+        await start();
+        await act();
+        const gaps = await stop();
+        await idle();
+        within(`resizing beside a chat of 500 messages and ${beside}: ${what}, each frame`, gaps, FRAME);
+      }
+    }
   }
 
   // ---- Settings: opened, its sections, closed

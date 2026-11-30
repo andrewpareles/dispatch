@@ -155,6 +155,8 @@ interface Entry {
   api?: string;
   /** The most tokens it writes in a reply, as the catalog has it. */
   output?: number;
+  /** The most tokens a request to it can be, as the catalog has it. */
+  window?: number;
 }
 
 /** A provider replies can come from, signed in. */
@@ -330,6 +332,12 @@ export class Providers {
     return { providers: connected.map((c) => c.status), models: connected.flatMap((c) => c.models.map((m) => m.option)) };
   }
 
+  /** The most tokens a request to the model can be, as the catalog has it; null, unknown. */
+  async windowOf(option: ModelOption): Promise<number | null> {
+    const provider = (await this.connected()).find((c) => c.status.id === option.provider);
+    return provider?.models.find((m) => m.option.id === option.id)?.window ?? null;
+  }
+
   /**
    * The model, signed in, sending the effort picked for it with each call (its subagents' too);
    * with none picked, its provider's default applies. `mock` (for checks) makes it instead.
@@ -371,14 +379,16 @@ export class Providers {
 
   /** A provider's models: Anthropic's and OpenAI's own, else the catalog's (`ids` of them, if given), newest first. */
   private models(p: CatalogProvider, ids = Object.keys(p.models)): Entry[] {
-    if (p.id === "anthropic" || p.id === "openai") return OWN_MODELS.filter((m) => m.provider === p.id).map((option) => ({ option, modelId: option.id, npm: p.npm }));
+    if (p.id === "anthropic" || p.id === "openai") {
+      return OWN_MODELS.filter((m) => m.provider === p.id).map((option) => ({ option, modelId: option.id, npm: p.npm, ...(p.models[option.id]?.window && { window: p.models[option.id].window }) }));
+    }
     const released = (id: string) => p.models[id]?.released ?? "";
     return [...ids].sort((a, b) => released(b).localeCompare(released(a))).flatMap((modelId) => {
       const model = p.models[modelId];
       if (!model) return [];
       const npm = model.npm ?? p.npm;
       return [
-        { option: { id: `${p.id}/${modelId}`, provider: p.id, label: model.name, ...effortsOf(model, npm) }, modelId, npm, ...(model.api && { api: model.api }), ...(model.output && { output: model.output }) },
+        { option: { id: `${p.id}/${modelId}`, provider: p.id, label: model.name, ...effortsOf(model, npm) }, modelId, npm, ...(model.api && { api: model.api }), ...(model.output && { output: model.output }), ...(model.window && { window: model.window }) },
       ];
     });
   }

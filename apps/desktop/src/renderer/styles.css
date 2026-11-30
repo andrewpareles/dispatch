@@ -23,6 +23,8 @@
   --merged: #1a7f37;
   --tooltip: #262422;
   --on-tooltip: #f4f2ee;
+  --scrollbar: rgb(0 0 0 / 0.16);
+  --scrollbar-hover: rgb(0 0 0 / 0.3);
   /* Pull requests, in GitHub's colors: open, merged, closed, a review to submit; and the suggestion over the input box. */
   --pr-open: #1a7f37;
   --pr-merged: #8250df;
@@ -63,6 +65,8 @@
     --merged: #3fb950;
     --tooltip: #3a3835;
     --on-tooltip: #f4f2ee;
+    --scrollbar: rgb(255 255 255 / 0.16);
+    --scrollbar-hover: rgb(255 255 255 / 0.3);
     --pr-open: #3fb950;
     --pr-merged: #a371f7;
     --pr-closed: #f85149;
@@ -75,6 +79,28 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Every scrollbar: a thin, rounded thumb on no track, in the app's colors, darker while it's pointed at or dragged. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2.5px solid transparent;
+  border-radius: 5px;
+  background: var(--scrollbar) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-hover);
 }
 
 html,
@@ -1236,13 +1262,17 @@ textarea,
 }
 
 /* One line's lowercase letters' middle level with ↵'s. */
+/* As tall as its text, up to 240px (then it scrolls), however wide it is: as it's typed in, and as it's made wider or narrower. */
 .composer textarea {
   display: block;
   flex: 1;
   min-width: 0;
   max-height: 240px;
+  field-sizing: content;
   padding: 4px 0 7px;
   overflow-y: auto;
+  /* The scrollbar's room kept, shown or not: as tall as its text at its most too, not taller as the bar takes room. */
+  scrollbar-gutter: stable;
   border: 0;
   outline: 0;
   background: none;
@@ -1613,4 +1643,21 @@ textarea,
   height: 32px;
   padding: 0 16px;
   border-radius: 16px;
+}
+
+/* What the user sent while the reply went that it hasn't taken in yet: over the input box, apart from the chat, in its column, dimmed. */
+.queued {
+  flex: none;
+  padding: 0 32px 8px;
+}
+
+.queued-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 720px;
+  max-height: 30vh;
+  margin: 0 auto;
+  overflow-y: auto;
+  opacity: 0.6;
 }

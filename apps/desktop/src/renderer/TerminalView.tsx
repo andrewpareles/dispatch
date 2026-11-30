@@ -120,5 +120,9 @@ function themeFromPage() {
     cursor: color("--text"),
     cursorAccent: color("--bg"),
     selectionBackground: color("--selected"),
+    // Its scrollbar, as the page's are.
+    scrollbarSliderBackground: color("--scrollbar"),
+    scrollbarSliderHoverBackground: color("--scrollbar-hover"),
+    scrollbarSliderActiveBackground: color("--scrollbar-hover"),
   };
 }

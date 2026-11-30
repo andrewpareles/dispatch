@@ -15,10 +15,11 @@
   --spec-id: 23px;
 }
 
+/* Its items, room between each. */
 .spec {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -54,7 +55,8 @@
   color: var(--busy);
 }
 
-.spec-item[data-state="paused"] .spec-state {
+.spec-item[data-state="paused"] .spec-state,
+.spec-item[data-state="irrelevant"] .spec-state {
   color: var(--muted);
 }
 
@@ -80,20 +82,17 @@
   color: var(--added);
 }
 
-/* One line until it's clicked open; then all of it. */
+/* One line until it's clicked open; then all of it. Its words can be selected, the text cursor over them. */
 .spec-text {
   flex: 1;
   min-width: 0;
-  padding: 0;
   overflow: hidden;
-  border: 0;
-  background: none;
   color: var(--text);
-  font: inherit;
   line-height: 19px;
-  text-align: left;
   white-space: nowrap;
   text-overflow: ellipsis;
+  cursor: auto;
+  user-select: text;
 }
 
 .spec-text.expanded {
@@ -102,12 +101,6 @@
 }
 
 /* The whole line is its words' button, but for the buttons on it, which are over this. */
-.spec-text::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
 /* Its ⋯: shown while its line is hovered; hanging into the room under its words' line, in the middle of its background, which they don't make taller. */
 .spec-buttons {
   position: relative;
@@ -125,10 +118,8 @@
 }
 
 /* Under the item, lined up with its words (past its icon and number), and with its ⋯'s right edge: what the agent told the user, what waits on them and a line to reply on, and a box to add more in. */
-/* A question's Q, over its line's button (which the rest of the line is), so its tooltip shows. */
+/* A question's mark, in its number's place; Question in its tooltip. */
 .spec-q {
-  position: relative;
-  z-index: 1;
   cursor: default;
 }
 
@@ -146,7 +137,7 @@
   margin: 2px 4px 8px calc(38px + var(--spec-id));
 }
 
-/* What the agent told the user about it: for them to see, not answer, so dimmed, after an ⓘ. */
+/* What the agent told the user about it: dimmed, after an ⓘ, over a line to reply on and Mark as Done. */
 .spec-told {
   display: flex;
   gap: 6px;
@@ -187,8 +178,14 @@
   font-size: 13.5px;
 }
 
+.spec-reply {
+  display: flex;
+  gap: 6px;
+}
+
 .spec-reply-input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -221,6 +218,8 @@
   field-sizing: content;
   min-height: 28px;
   resize: none;
+  /* The scrollbar's room kept, shown or not, as the chat's input box keeps it. */
+  scrollbar-gutter: stable;
 }
 
 .spec-add-input:focus {

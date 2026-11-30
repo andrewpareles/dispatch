@@ -135,8 +135,26 @@ export async function runInTerminal(cwd: string, command: string): Promise<strin
   return readTerminal(cwd, 40);
 }
 
-export function closeTerminals(): void {
-  for (const s of sessions.values()) void s.then((session) => session.pty.kill());
+/**
+ * Ends every terminal's shell, by a hangup, and waits for each to be gone (a second at most): node-pty's last call, its
+ * shell's exit, comes while the app can take it. Come as the app closes, it would abort it.
+ */
+export async function closeTerminals(): Promise<void> {
+  const shells = await Promise.all([...sessions.values()].map((s) => s.catch(() => null)));
+  await Promise.all(
+    shells.map(
+      (s) =>
+        s &&
+        new Promise<void>((resolve) => {
+          const late = setTimeout(resolve, 1000);
+          s.pty.onExit(() => {
+            clearTimeout(late);
+            resolve();
+          });
+          s.pty.kill("SIGHUP");
+        }),
+    ),
+  );
 }
 
 function folder(value: unknown): string {

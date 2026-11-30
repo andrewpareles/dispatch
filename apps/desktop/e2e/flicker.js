@@ -653,11 +653,16 @@ function installRecorder() {
   }
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
 
-  // ---- spec mode: a spec's row, and another chat's
-  await page.locator(".main-header .main-tab", { hasText: "Spec" }).click();
+  // ---- spec mode: a spec's row (each chat has its own mode: this one's made a spec), and from it another chat's, a conversation
+  await row("Spec chat").click();
+  await page.waitForFunction(...shown("Spec chat"));
+  await mode("Spec").click();
+  await page.waitForFunction(() => document.querySelectorAll(".messages:not([hidden]) .spec .spec-item").length === 2);
+  await row("Alpha one").click();
+  await page.waitForFunction(...shown("Alpha one"));
+  await sleep(300);
   await show("a spec's row", await click(row("Spec chat")), () => document.querySelectorAll(".messages:not([hidden]) .spec .spec-item").length === 2);
-  await show("another chat's row, in spec mode", await click(row("Alpha one")), shown("Alpha one"));
-  await page.locator(".main-header .main-tab", { hasText: "Chat" }).click();
+  await show("another chat's row, from a spec", await click(row("Alpha one")), shown("Alpha one"));
 
   // ---- 900 wide, dark, the column beside the chat open; then 1600 wide, light, closed
   await resize(900);

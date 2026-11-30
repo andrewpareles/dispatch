@@ -60,10 +60,10 @@ fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ autoApp
 const at = Date.now() - 60 * 60_000;
 let n = 0;
 const call = (name, input, extra = {}) => ({ type: `tool-${name}`, toolCallId: `c-${++n}`, state: "output-available", input, output: "ok", ...extra });
-const thread = (id, title, messages, minutes) =>
+const thread = (id, title, messages, minutes, extra = {}) =>
   fs.writeFileSync(
     path.join(DATA, "threads", `${id}.json`),
-    JSON.stringify({ id, projectId: "p-demo", worktreePath: WT, worktreeLabel: "work", title, createdAt: at + minutes * 60_000, updatedAt: at + minutes * 60_000, readAt: Date.now(), messages: messages.map((m, i) => ({ id: `m-${++n}`, createdAt: at + minutes * 60_000 + i, ...m })) }),
+    JSON.stringify({ id, projectId: "p-demo", worktreePath: WT, worktreeLabel: "work", title, createdAt: at + minutes * 60_000, updatedAt: at + minutes * 60_000, readAt: Date.now(), messages: messages.map((m, i) => ({ id: `m-${++n}`, createdAt: at + minutes * 60_000 + i, ...m })), ...extra }),
   );
 const plan = { type: "file", mediaType: "text/plain", filename: "plan.md", url: `data:text/plain;base64,${Buffer.from("# Plan\n").toString("base64")}` };
 thread("aaaaaaaa-0000-4000-8000-000000000001", "Conversation", [
@@ -100,7 +100,7 @@ const spec = [
   },
   { role: "user", text: "[response 4] Tabs or spaces? Tabs" },
 ];
-thread("bbbbbbbb-0000-4000-8000-000000000002", "Spec", spec, 2);
+thread("bbbbbbbb-0000-4000-8000-000000000002", "Spec", spec, 2, { mode: "spec" });
 thread("cccccccc-0000-4000-8000-000000000003", "Asks", [{ role: "user", text: "Asks" }], 3);
 
 /** In the page: where words and icons sit, as drawn. */
@@ -204,7 +204,7 @@ const HELPERS = () => {
         // A run's lines' icons under its title's words; its rule under its icon's middle.
         runLines: [...group.querySelectorAll(".tool-group-body .tool-call-head > svg:first-child")].map((svg) => a.round(a.box(svg).left - a.words(q(".tool-group-title", group)).left)),
         rule: a.round(q(".tool-group-body", group).getBoundingClientRect().left + 0.5 - a.box(q(".tool-group-head > svg", group)).center),
-        steps: [...document.querySelectorAll(".messages .todo-step")].map((s) => a.off(q(":scope > svg", s), q(":scope > span", s))),
+        steps: [...document.querySelectorAll(".pinned-plan .todo-step")].map((s) => a.off(q(":scope > svg", s), q(":scope > span", s))),
         instructions: ["svg:first-child", ".instructions-file", ".tool-call-chevron"].map((s) => a.off(q(`.instructions-head ${s}`), q(".instructions-label"))),
         sentFile: a.off(q(".messages .file-chip svg"), q(".messages .file-chip-name")),
         sentFileInChip: a.centered(q(".messages .file-chip"), q(".messages .file-chip svg")),
@@ -266,7 +266,6 @@ const HELPERS = () => {
   await page.locator(".tool-call.asking .request-buttons button", { hasText: "Skip" }).click();
 
   // ---- a spec: each item's icon, number, buttons and background; what's under it lined up with its words
-  await page.locator(".main-header .main-tab-list").getByText("Spec", { exact: true }).click();
   await open("Spec");
   await page.locator(".spec .spec-item").nth(10).waitFor({ timeout: 10000 });
   await themes("spec", async (theme) => {
@@ -308,7 +307,6 @@ const HELPERS = () => {
   });
 
   // ---- the column beside the chat: its tabs; Files' tree and open files; Changes' list and each file's row
-  await page.locator(".main-header .main-tab-list").getByText("Chat", { exact: true }).click();
   await open("Conversation");
   await page.locator(".side").waitFor();
   const choose = async (kind) => {

@@ -1,16 +1,16 @@
 import { useChat } from "@ai-sdk/react";
 import { useQuery } from "@tanstack/react-query";
 import { getToolName, isToolUIPart, type FileUIPart, type UIMessage } from "ai";
-import { BookOpen, ChevronRight, LoaderCircle, ScrollText } from "lucide-react";
+import { BookOpen, ChevronRight, FoldVertical, LoaderCircle, ScrollText } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
-import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
+import type { ChatMode, RequestAnswer, Thread, UserRequest } from "../shared/types";
 import type { MainTab } from "./ChatTabs";
 import { api, errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
 import { chatText } from "../shared/spec";
-import { chatFor, messageText, retryReply } from "./chat";
+import { chatFor, messageText, retryReply, uiMessages } from "./chat";
 import { ErrorNote } from "./ErrorNote";
 import { scrollQuietly } from "./scroll";
 import { Composer, FileChip } from "./Composer";
@@ -19,13 +19,15 @@ import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
 import { RightClickMenus } from "./RightClickMenu";
-import { instructionsQuery, useAiSettings, useStableCallbacks } from "./queries";
+import { instructionsQuery, useStableCallbacks } from "./queries";
 import { SpecView } from "./SpecView";
 import { FIND_TESTS, TestsView } from "./TestsView";
 import { RequestCard, TODO_TOOLS, TodoList, toldText, ToolGroup, type Part } from "./ToolCall";
 
 interface ThreadViewProps {
   thread: Thread;
+  /** How it shows: as a conversation (legacy), or as a spec. */
+  mode: ChatMode;
   /** What shows over the input: the chat, or its worktree's tests. */
   tab: MainTab;
   /** Shows the chat, or its worktree's tests. */
@@ -36,6 +38,8 @@ interface ThreadViewProps {
   onSend(text: string, files: FileUIPart[]): Promise<void>;
   /** In spec mode: the user's words as a new item of the chat's spec, or an action on one or a reply to it; the agent gets it as soon as it can. */
   onSendSpec(text: string, files: FileUIPart[]): Promise<void>;
+  /** In spec mode: what the agent told the user about an item, marked as done. */
+  onNoteDone(note: string): void;
   onAnswer(id: string, answer: RequestAnswer): void;
   /** Runs a command from a reply in this chat's terminal; none without a folder. */
   onRun?(command: string): void;
@@ -50,10 +54,9 @@ interface ThreadViewProps {
   agentsRunning?: number;
 }
 
-export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning = 0 }: ThreadViewProps) {
+export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendSpec, onNoteDone, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning = 0 }: ThreadViewProps) {
   // Rather than the conversation: on the Tests tab, the worktree's test suites, with how each went when the agent last ran
   // them; in spec mode, what the user asked for, with how far the agent's got with each.
-  const mode = useAiSettings()?.mode;
   const tests = tab === "tests";
   /** The chat's shown as a spec (under its tests too). The input box sends a spec's items, but on Tests. */
   const specChat = mode === "spec";
@@ -70,7 +73,7 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
   const testsScroll = useCallback((scroll: HTMLDivElement | null) => void (scroll && scrollQuietly(scroll, testsTop.current)), []);
   // The instructions' line, opened or closed over the chat or over its tests, is so over both.
   const [instructionsOpen, setInstructionsOpen] = useState(false);
-  const { messages, status, error: replyError, sendMessage, stop } = useChat({ chat: chatFor(thread), throttle: 50 });
+  const { messages, status, error: replyError, sendMessage, setMessages, stop } = useChat({ chat: chatFor(thread), throttle: 50 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Files going with the next message, dropped anywhere on the chat.
@@ -94,6 +97,19 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
     },
   });
   const shownCalls = new Set(messages.flatMap((m) => m.parts.flatMap((p) => (isToolUIPart(p) ? [p.toolCallId] : []))));
+  // The plan the agent keeps for what the user asked last: under the chat, over the input box.
+  const pinned = useMemo(() => pinnedTodo(messages), [messages]);
+  // What the user sent while the reply went that it hasn't taken in (it does between its steps): over the input box, apart
+  // from the chat, until it does; or, if it ends first, until they get a reply of their own.
+  const queued = useMemo(() => {
+    const live = messages.at(-1);
+    const from = live?.role === "assistant" ? (live.metadata as { from?: number } | undefined)?.from : undefined;
+    if (!live || from === undefined) return [];
+    const taken = new Set(live.parts.flatMap((part) => (part.type === "steering-message" ? [part.id] : [])));
+    return uiMessages(thread)
+      .slice(from)
+      .filter((m) => m.role === "user" && !taken.has(m.id));
+  }, [messages, thread]);
   // A spinner while the model is thinking: not while text streams in, or a tool shows its own.
   const lastPart = messages.at(-1)?.role === "assistant" ? messages.at(-1)?.parts.at(-1) : undefined;
   const thinking =
@@ -159,7 +175,7 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
               <SystemPromptCard threadId={thread.id} />
               {instructions}
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                <MessageList messages={messages} waiting={waiting} onAnswer={answer} onRun={onRun} />
+                <MessageList messages={messages} waiting={waiting} onAnswer={answer} onRun={onRun} pinned={pinned?.toolCallId ?? null} />
               </FileLinks>
               {requests
                 .filter((r) => !shownCalls.has(r.id))
@@ -178,19 +194,27 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
             <div className="messages-inner" ref={specScroll.contentRef}>
               {instructions}
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
+                <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} onNoteDone={onNoteDone} />
               </FileLinks>
               {under}
             </div>
           </RightClickMenus>
         </div>
       )}
+      <PinnedPlan part={pinned} hidden={!talk} />
+      {queued.length > 0 && (
+        <div className="queued" hidden={!talk}>
+          <div className="queued-inner">
+            {queued.map((m) => (
+              <MessageItem key={m.id} message={m} onAnswer={noAnswer} pinned={null} />
+            ))}
+          </div>
+        </div>
+      )}
       <div className="thread-composer">
         <Composer
           placeholder={spec ? "Add to the spec" : tests ? "Ask about the tests" : "Reply"}
           busy={busy}
-          // A spec takes more while the agent works: each waits its turn.
-          canSubmit={spec || !replying}
           onStop={replying ? () => void stop() : undefined}
           files={files}
           onRemoveFile={(file) => setFiles((current) => current.filter((f) => f !== file))}
@@ -199,10 +223,26 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
           error={error}
           onClearError={() => setError(null)}
           onSubmit={async (text) => {
+            // While its reply goes, a chat's message goes to it between its steps, as a spec's do.
+            const queue = !spec && replying;
             setBusy(true);
             setError(null);
+            // /compact: the chat compacted now (see compaction.ts in the main process), shown where it was.
+            if (!spec && text.trim() === "/compact" && files.length === 0) {
+              try {
+                const made = await api.compactChat(thread.id);
+                setMessages([...messages, { id: made.id, role: made.role, parts: made.parts ?? [] }]);
+                void scrollToBottom();
+              } catch (err) {
+                setError(errorMessage(err));
+                throw err;
+              } finally {
+                setBusy(false);
+              }
+              return;
+            }
             try {
-              await (spec ? onSendSpec : onSend)(spec ? text : chatText(text), files);
+              await (spec || queue ? onSendSpec : onSend)(spec ? text : chatText(text), files);
             } catch (err) {
               setError(errorMessage(err));
               throw err;
@@ -212,9 +252,12 @@ export function ThreadView({ thread, tab, onTab, requests, onSend, onSendSpec, o
             // Not files dropped while it was sending.
             setFiles((current) => current.filter((f) => !files.includes(f)));
             void scrollToBottom(); // a new message brings the view back down
-            // A spec's message reaches the agent from the main process: in the reply going, or one of its own.
-            // As saved: a question.
-            if (!spec) void sendMessage(text ? { text: chatText(text), files } : { files });
+            // A spec's message reaches the agent from the main process: in the reply going, or one of its own; so does one
+            // sent while the reply goes. Else, as saved: a question; after what was sent while the reply went (stopped before
+            // it took those in), as saved, in the chat now.
+            if (spec || queue) return;
+            if (queued.length > 0) setMessages(uiMessages(thread));
+            void sendMessage(text ? { text: chatText(text), files } : { files });
           }}
           trailing={
             <>
@@ -290,6 +333,17 @@ export function useChatScroll(ready: boolean, hidden = false) {
     hiddenNow.current = hidden;
     follows();
   }, [hidden, follows]);
+  // Its own box, too, which the library doesn't follow: as it's made shorter or taller (the window, or the input box or the
+  // plan under it), at its bottom, it stays there.
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll || hidden) return;
+    const resized = new ResizeObserver(() => {
+      if (state.isAtBottom && !selecting(scroll)) scrollQuietly(scroll, state.calculatedTargetScrollTop);
+    });
+    resized.observe(scroll);
+    return () => resized.disconnect();
+  }, [scrollRef, hidden, state]);
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     if (!ready || opened.current || !scroll) return;
@@ -359,8 +413,57 @@ function SystemPromptCard({ threadId }: { threadId: string }) {
 
 const noAnswer = () => {};
 
+/** Where the chat was compacted (see compaction.ts in the main process): a line that opens to the summary the agent went on from. */
+function Compacted({ summary }: { summary: string }) {
+  return (
+    <Collapsible.Root className="compacted">
+      <Collapsible.Trigger className="tool-call-head">
+        <FoldVertical size={13} />
+        <span className="tool-call-title">Compacted</span>
+        <ChevronRight size={12} className="tool-call-chevron" />
+      </Collapsible.Trigger>
+      <Collapsible.Content className="compacted-summary">
+        <Markdown text={summary} />
+      </Collapsible.Content>
+    </Collapsible.Root>
+  );
+}
+
 /** A checklist an agent keeps; one it got wrong shows as a failed tool call instead. */
 const isTodo = (part: Part) => TODO_TOOLS.has(getToolName(part)) && part.state !== "output-error";
+
+const withTodos = new WeakMap<UIMessage, boolean>();
+/** Whether a message has a checklist (read once a message: a chat's messages stay the same objects as it grows). */
+function hasTodo(m: UIMessage): boolean {
+  let has = withTodos.get(m);
+  if (has === undefined) withTodos.set(m, (has = m.role === "assistant" && m.parts.some((part) => isToolUIPart(part) && isTodo(part))));
+  return has;
+}
+
+/** The chat's latest checklist while it's the latest exchange's (no message of the user's after it), to pin under the chat; else none. */
+export function pinnedTodo(messages: UIMessage[]): Part | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === "user") return null;
+    if (!hasTodo(m) && !m.parts.some((part) => part.type === "steering-message")) continue;
+    for (let j = m.parts.length - 1; j >= 0; j--) {
+      const part = m.parts[j];
+      if (part.type === "steering-message") return null;
+      if (isToolUIPart(part) && isTodo(part)) return part;
+    }
+  }
+  return null;
+}
+
+/** The plan the agent keeps, stuck to the bottom of the chat, over its input box, open at first; the chat scrolls over it. */
+export function PinnedPlan({ part, hidden }: { part: Part | null; hidden?: boolean }) {
+  if (!part) return null;
+  return (
+    <div className="pinned-plan" hidden={hidden}>
+      <TodoList part={part} pinned />
+    </div>
+  );
+}
 
 /** The user's messages, and each reply's text and tool calls. */
 export function MessageList({
@@ -368,21 +471,18 @@ export function MessageList({
   waiting,
   onAnswer = noAnswer,
   onRun,
+  pinned = null,
 }: {
   messages: UIMessage[];
   /** Tool calls waiting for the user, by id. */
   waiting?: ReadonlyMap<string, UserRequest>;
   onAnswer?(id: string, answer: RequestAnswer): void;
   onRun?(command: string): void;
+  /** The checklist pinned under the chat (its tool call's ID), which isn't drawn where it was written too. */
+  pinned?: string | null;
 }) {
-  // The chat's latest checklist shows open; earlier ones are a line each.
-  const latestTodo = useMemo(() => {
-    for (const m of [...messages].reverse()) {
-      for (const part of [...m.parts].reverse()) if (isToolUIPart(part) && isTodo(part)) return part.toolCallId;
-    }
-    return null;
-  }, [messages]);
-  return messages.flatMap(steered).map((m) => <MessageItem key={m.id} message={m} waiting={waiting} onAnswer={onAnswer} onRun={onRun} latestTodo={latestTodo} />);
+  // Only messages with a checklist are told which is pinned: the others aren't drawn again when it changes.
+  return messages.flatMap(steered).map((m) => <MessageItem key={m.id} message={m} waiting={waiting} onAnswer={onAnswer} onRun={onRun} pinned={hasTodo(m) ? pinned : null} />);
 }
 
 /** A reply as the turns it was: messages the user added while it ran (spec mode's) where it took them in, between its steps. */
@@ -409,14 +509,14 @@ const MessageItem = memo(function MessageItem({
   waiting,
   onAnswer,
   onRun,
-  latestTodo,
+  pinned,
 }: {
   message: UIMessage;
   waiting?: ReadonlyMap<string, UserRequest>;
   onAnswer(id: string, answer: RequestAnswer): void;
   onRun?(command: string): void;
-  /** The chat's latest checklist's tool call. */
-  latestTodo: string | null;
+  /** The checklist pinned under the chat, if it's this message's: not drawn here. */
+  pinned: string | null;
 }) {
   if (m.role === "user") {
     const files = m.parts.filter((part): part is FileUIPart => part.type === "file");
@@ -434,15 +534,19 @@ const MessageItem = memo(function MessageItem({
       </>
     );
   }
-  // Text, checklists, and other tool calls in a row gathered into one group; other parts (steps, reasoning) don't show.
-  const shown: ({ key: string; text: string } | { key: string; calls: Part[] } | { key: string; todo: Part })[] = [];
+  // Text, checklists, and other tool calls in a row gathered into one group, and where the chat was compacted; other parts
+  // (steps, reasoning) don't show.
+  const shown: ({ key: string; text: string } | { key: string; calls: Part[] } | { key: string; todo: Part } | { key: string; summary: string })[] = [];
   m.parts.forEach((part, i) => {
     const last = shown.at(-1);
     const told = isToolUIPart(part) ? toldText(part) : null;
     if (told) shown.push({ key: `told-${i}`, text: told });
+    else if (part.type === "data-compaction") shown.push({ key: `compaction-${i}`, summary: String((part.data as { summary?: unknown } | undefined)?.summary ?? "") });
     else if (isToolUIPart(part) && getToolName(part) === "tell_user") return;
     else if (part.type === "text" && part.text) shown.push({ key: `text-${i}`, text: part.text });
-    else if (isToolUIPart(part) && isTodo(part)) shown.push({ key: part.toolCallId, todo: part });
+    else if (isToolUIPart(part) && isTodo(part)) {
+      if (part.toolCallId !== pinned) shown.push({ key: part.toolCallId, todo: part });
+    }
     else if (isToolUIPart(part)) {
       if (last && "calls" in last) last.calls.push(part);
       else shown.push({ key: part.toolCallId, calls: [part] });
@@ -456,7 +560,9 @@ const MessageItem = memo(function MessageItem({
         "text" in item ? (
           <Markdown key={item.key} text={item.text} onRun={onRun} />
         ) : "todo" in item ? (
-          <TodoList key={item.key} part={item.todo} latest={item.key === latestTodo} />
+          <TodoList key={item.key} part={item.todo} />
+        ) : "summary" in item ? (
+          <Compacted key={item.key} summary={item.summary} />
         ) : (
           <ToolGroup key={item.key} calls={item.calls} waiting={waiting} onAnswer={onAnswer} />
         ),

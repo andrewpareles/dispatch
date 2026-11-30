@@ -357,6 +357,22 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await toggle.getByText("Spec", { exact: true }).click();
   await until(() => settingsFile().mode === "spec", 3000);
   check((await page.locator(".messages:not([hidden]) > .messages-inner > .system-prompt-card").count()) === 0, "a spec has no System prompt line: it's the conversation's");
+  // Each chat its own mode: this one's a spec now; another (which went by the app's) stays a conversation; back here, a spec still.
+  const active = () => page.locator(".main-header .main-tab[data-state=active]").innerText();
+  await page.locator('.tree .row[data-title="Other"] .row-main').click();
+  await until(async () => (await active()) === "Chat", 3000);
+  const otherShows = await active();
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
+  await until(async () => (await active()) === "Spec", 3000);
+  const savedModes = threads().map((t) => `${t.title}:${t.mode}`).sort();
+  check(
+    otherShows === "Chat" && (await active()) === "Spec" && same(savedModes, ["Other:legacy", "Tests:spec"]),
+    "each chat has its own mode: this one's a spec, another stays a conversation, each saved with its chat",
+    { otherShows, back: await active(), savedModes },
+  );
+  await tab("Chat").click();
+  await toggle.getByText("Spec", { exact: true }).click();
+  await until(async () => (await active()) === "Spec", 3000);
   await tab("Tests").click();
   await send(tools(mark("readme", "passed")));
   const typed = saved().messages.filter((m) => m.role === "user").at(-1).text;

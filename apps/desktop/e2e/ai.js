@@ -419,6 +419,36 @@ async function settled(page) {
     { repliesBefore, replies: await page.locator(".messages-inner > .reply").count() },
   );
 
+  // Sent while the reply goes: over the input box, apart from the chat, until the reply takes it in between its steps; then in
+  // the chat where it did, and the reply goes on to it. (Its command runs without asking, for this.)
+  await page.evaluate(() => window.api.setAutoApprove(true));
+  await send(page, '/tool bash {"command":"sleep 2"}');
+  await page.waitForSelector('button[aria-label="Stop"]', { timeout: 5000 });
+  await page.fill(".composer textarea", "Also add a footer");
+  await page.press(".composer textarea", "Enter");
+  const queuedShown = await page.locator(".queued .message").first().textContent({ timeout: 5000 }).catch(() => null);
+  const queuedInChat = await page.locator(".messages .message", { hasText: "Also add a footer" }).count();
+  const boxAfter = await page.locator(".composer textarea").inputValue();
+  const queuedBox = await page.locator(".queued").boundingBox();
+  const composerBox = await page.locator(".thread-composer").boundingBox();
+  check(
+    queuedShown === "[question] Also add a footer" && queuedInChat === 0 && boxAfter === "" && !!queuedBox && Math.round(composerBox.y - (queuedBox.y + queuedBox.height)) <= 1,
+    "sent while the reply goes: just over the input box, apart from the chat; the box emptied",
+    { queuedShown, queuedInChat, boxAfter, queuedBox, composerBox },
+  );
+  await page.locator(".queued").waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
+  await settled(page);
+  msgs = await savedOnce((m) => m.some((x) => x.text === "[question] Also add a footer") && m.at(-1).role === "assistant");
+  const taken = msgs.findIndex((m) => m.text === "[question] Also add a footer");
+  check(
+    (await page.locator(".queued").count()) === 0 &&
+      (await page.locator(".messages .message", { hasText: "Also add a footer" }).count()) === 1 &&
+      msgs[taken - 1]?.role === "assistant" && JSON.stringify(msgs[taken - 1].parts).includes('"tool-bash"') && msgs.at(-1).text.includes("Also add a footer"),
+    "taken in between its steps: in the chat there, no longer over the input box, and the reply goes on to it",
+    msgs.slice(-4).map((m) => `${m.role}: ${m.text.slice(0, 40)}`),
+  );
+  await page.evaluate(() => window.api.setAutoApprove(false));
+
   // The thread now overflows; a growing reply keeps the view at the end (the list's 24px
   // bottom padding stays below it, as before).
   await send(page, "One more");
@@ -523,9 +553,10 @@ async function settled(page) {
   await page.locator(".row.depth-1 .row-main", { has: page.locator(".label", { hasText: BRANCH }) }).click();
   await page.click('.tree .row[data-title^="Hello there"] .row-main');
   await page.waitForSelector(".markdown table");
-  // Its three, the two that told what effort they were asked for, and the two retried.
+  // Its three, the two that told what effort they were asked for, the two retried, and the one that took in a message as it
+  // went, in two pieces around it.
   const savedReplies = threads()[0].messages.filter((message) => message.role === "assistant").length;
-  check(savedReplies === 7 && (await page.$$(".messages-inner > .reply")).length === savedReplies, "restart: all 7 replies shown", savedReplies);
+  check(savedReplies === 9 && (await page.$$(".messages-inner > .reply")).length === savedReplies, "restart: all 9 replies shown", savedReplies);
   check((await page.textContent(".markdown strong")) === "Claude Sonnet 5.5", "restart: reply content");
   await shot(app, "6-after-restart.png");
 

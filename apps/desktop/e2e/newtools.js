@@ -341,34 +341,62 @@ const server = http.createServer((req, res) => {
   part = partOf(message, "tool-read_file");
   check(part?.output?.content === "     2\tone and a half" && part.output.totalLines === 6, "and text as numbered lines", part?.output);
 
-  // ---- todo_write: a checklist in the chat, the latest open and earlier ones a line each
+  // ---- todo_write: the plan for what the user asked last, stuck to the bottom of the chat over its input box, open;
+  // earlier ones a line each where they were written
   await open("feature", "Read the docs");
   const plan = (statuses) => ({
     todos: ["Read the docs", "Add the widget", "Run the tests"].map((content, i) => ({ content, status: statuses[i] })),
   });
   ({ message } = await ask(A, tool("todo_write", plan(["completed", "in_progress", "pending"]))));
   check(message.text.includes('{"done":1,"of":3}'), "todo_write tells the model how far along it is", message.text);
-  let todos = page.locator(".todo:visible");
-  check((await todos.count()) === 1, "the plan shows in the chat");
-  const first = todos.first();
-  check((await first.locator(".tool-call-title").innerText()) === "Plan · 1 of 3 done", "saying how far along it is", await first.locator(".tool-call-title").innerText());
-  const steps = await first.locator(".todo-step").evaluateAll((els) => els.map((el) => [el.innerText.trim(), el.className.replace("todo-step", "").trim()]));
+  const pinned = page.locator(".pinned-plan:visible .todo");
+  const inline = page.locator(".messages:visible .todo");
+  check((await pinned.count()) === 1 && (await inline.count()) === 0, "the plan shows under the chat, not in the reply that wrote it", { pinned: await pinned.count(), inline: await inline.count() });
+  check((await pinned.locator(".tool-call-title").innerText()) === "Plan · 1 of 3 done", "saying how far along it is", await pinned.locator(".tool-call-title").innerText());
+  const steps = await pinned.locator(".todo-step").evaluateAll((els) => els.map((el) => [el.innerText.trim(), el.className.replace("todo-step", "").trim()]));
   check(
     JSON.stringify(steps) === JSON.stringify([["Read the docs", "completed"], ["Add the widget", "in_progress"], ["Run the tests", "pending"]]),
     "open, with each step and whether it's done",
     steps,
   );
+  // Stuck there: between the chat and its input box, however the chat's scrolled; the chat at its bottom as it came.
+  const stuck = async () =>
+    page.evaluate(() => {
+      const scroll = document.querySelector(".messages:not([hidden])");
+      const plan = document.querySelector(".pinned-plan:not([hidden])").getBoundingClientRect();
+      const box = document.querySelector(".thread-composer").getBoundingClientRect();
+      return { under: Math.round(plan.top - scroll.getBoundingClientRect().bottom), over: Math.round(box.top - plan.bottom), atBottom: scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 1 };
+    });
+  const atFirst = await stuck();
+  await page.evaluate(() => (document.querySelector(".messages:not([hidden])").scrollTop = 0));
+  await page.waitForTimeout(100);
+  const scrolledUp = await stuck();
+  check(
+    atFirst.under === 0 && atFirst.over >= 0 && atFirst.over <= 8 && atFirst.atBottom && scrolledUp.under === 0 && scrolledUp.over === atFirst.over,
+    "it's stuck to the bottom of the chat, over the input box, scrolled up too; the chat at its bottom as the plan came",
+    { atFirst, scrolledUp },
+  );
+  await page.evaluate(() => {
+    const scroll = document.querySelector(".messages:not([hidden])");
+    scroll.scrollTop = scroll.scrollHeight;
+  });
   await shot("todo");
   ({ message } = await ask(A, tool("todo_write", plan(["completed", "completed", "completed"]))));
-  todos = page.locator(".todo:visible");
-  check((await todos.count()) === 2, "a new plan shows below");
-  check((await todos.nth(1).getAttribute("data-state")) === "open" && (await todos.nth(1).locator(".tool-call-title").innerText()) === "Plan · 3 of 3 done", "open, as the latest", await todos.nth(1).locator(".tool-call-title").innerText());
-  check((await todos.nth(0).getAttribute("data-state")) === "closed" && (await todos.nth(0).locator(".todo-step").count()) === 0, "and the earlier one closes to its line");
-  await todos.nth(0).locator(".tool-call-head").click();
-  check((await todos.nth(0).locator(".todo-step").count()) === 3, "which opens to it");
+  check(
+    (await pinned.count()) === 1 && (await pinned.getAttribute("data-state")) === "open" && (await pinned.locator(".tool-call-title").innerText()) === "Plan · 3 of 3 done",
+    "a new plan, for what was asked next, takes its place there, open",
+    await pinned.locator(".tool-call-title").innerText().catch(() => null),
+  );
+  check((await inline.count()) === 1 && (await inline.getAttribute("data-state")) === "closed" && (await inline.locator(".todo-step").count()) === 0, "and the earlier one is a line in its reply");
+  await inline.locator(".tool-call-head").click();
+  check((await inline.locator(".todo-step").count()) === 3, "which opens to it");
   ({ message, reply } = await ask(A, tool("todo_write", { todos: [] })));
   check(partOf(message, "tool-todo_write")?.state === "output-error", "an empty plan is refused", partOf(message, "tool-todo_write"));
-  check((await todos.count()) === 2 && (await todos.nth(1).getAttribute("data-state")) === "open" && (await reply.locator(".tool-call.failed").count()) === 1, "showing as a failed call, not as the latest plan");
+  check(
+    (await pinned.count()) === 0 && (await inline.count()) === 2 && (await reply.locator(".tool-call.failed").count()) === 1,
+    "showing as a failed call, not as a plan; with something asked since, the one before is a line in its reply too",
+    { pinned: await pinned.count(), inline: await inline.count() },
+  );
 
   // ---- notifications: when a chat waits on the user and they're in another app
   check((await notes()).length === 1, "so far one notification: for the change that waited to be allowed", await notes());

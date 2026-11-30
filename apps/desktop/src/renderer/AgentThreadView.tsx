@@ -8,7 +8,7 @@ import { chatFile } from "./chatFile";
 import { FileLinks } from "./fileLinks";
 import { agentThreadQuery } from "./queries";
 import { RightClickMenus } from "./RightClickMenu";
-import { MessageList, useChatScroll } from "./ThreadView";
+import { MessageList, PinnedPlan, pinnedTodo, useChatScroll } from "./ThreadView";
 
 // Messages a read didn't change stay the same objects (TanStack Query keeps equal data), and
 // so do their UI messages: only new ones are drawn.
@@ -41,6 +41,7 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggest
   const messages = useMemo(() => (data?.messages ?? []).filter((m) => !m.summary).map(toUIMessage), [data]);
   // Opens at the bottom and stays there as the chat grows, unless the user scrolls up.
   const { scrollRef, contentRef } = useChatScroll(data !== undefined);
+  const pinned = useMemo(() => pinnedTodo(messages), [messages]);
 
   return (
     <div className="thread" data-title={thread.title}>
@@ -48,12 +49,13 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggest
         <RightClickMenus>
           <div className="messages-inner" ref={contentRef}>
             <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-              <MessageList messages={messages} onRun={onRun} />
+              <MessageList messages={messages} onRun={onRun} pinned={pinned?.toolCallId ?? null} />
             </FileLinks>
             {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
           </div>
         </RightClickMenus>
       </div>
+      <PinnedPlan part={pinned} />
       {(thread.agent === "claude" || suggestion) && (
         <div className="thread-composer agent-continue">
           <div className="agent-continue-box">

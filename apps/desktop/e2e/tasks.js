@@ -153,7 +153,7 @@ const MERGE_MESSAGE =
   check(fs.existsSync(path.join(BRANCH, "deps/lib.js")), "with the task's ignored files (its dependencies) copied");
   check(layout().branches?.[BRANCH] === TASK, "the app remembers whose branch it is", layout().branches);
   const branchChat = savedThreads().find((t) => t.worktreePath === BRANCH);
-  check(branchChat?.title === "Add the page" && branchChat?.messages[0]?.text === "Write the page", "its chat is named after the title, and starts with the prompt", branchChat);
+  check(branchChat?.title === "Add the page" && branchChat?.messages[0]?.text === "[question] Write the page", "its chat is named after the title, and starts with the prompt", branchChat);
   const B = { id: branchChat?.id };
   const answered = await until(() => {
     const reply = saved(B).messages[1];
@@ -267,7 +267,7 @@ const MERGE_MESSAGE =
   const did = await page.locator(".tool-group-title:visible").last().innerText();
   check(did === "Ran tools", "its calls to its branches show as one line, Ran tools", did);
   const roles = saved(B).messages.map((m) => `${m.role}:${m.text.split("\n")[0].slice(0, 30)}`);
-  check(saved(B).messages.length === 4 && saved(B).messages[2].text === "Also add a footer" && saved(B).messages[3].role === "assistant", "the branch's chat has the message and its reply", roles);
+  check(saved(B).messages.length === 4 && saved(B).messages[2].text === "[question] Also add a footer" && saved(B).messages[3].role === "assistant", "the branch's chat has the message and its reply", roles);
 
   // ---- a branch whose reply fails shows so, and isn't waited on
   message = await ask(T, `${tool("message_branch", { branch, message: "fail" })}\n${tool("wait_for_branches", { timeout_seconds: 60 })}`, 60000);

@@ -1,7 +1,7 @@
 import type { FileUIPart } from "ai";
 import clsx from "clsx";
 import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useOpenAttachment } from "./attachmentFiles";
 import { ErrorNote } from "./ErrorNote";
 
@@ -54,14 +54,6 @@ export function Composer({
   const [text, setText] = useState(initialText);
   const input = useRef<HTMLTextAreaElement>(null);
   const ready = canSubmit && !busy && (text.trim().length > 0 || files.length > 0);
-
-  // Grow with the text, up to the max height set in CSS.
-  useLayoutEffect(() => {
-    const el = input.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
 
   async function submit() {
     if (!ready) return;

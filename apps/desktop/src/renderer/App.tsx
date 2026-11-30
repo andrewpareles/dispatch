@@ -5,7 +5,7 @@ import { PanelRight } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
-import type { AgentThread, AppCommand, AppState, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
+import type { AgentThread, AiSettings, AppCommand, AppState, ChatMode, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
 import { agentKey, MainTabs, NEW_TAB, PastChats, placeTabs, type MainTab, type Tab } from "./ChatTabs";
@@ -22,6 +22,7 @@ import { PrSuggestion } from "./prAction";
 import {
   agentThreadQuery,
   agentThreadsQuery,
+  aiSettingsKey,
   instructionsQuery,
   openWhenRead,
   refreshWorktree,
@@ -107,6 +108,10 @@ export function App() {
   const [newTabsByPlace, setNewTabsByPlace] = useState<Record<string, string[]>>({});
   /** The tab each chat shows, Chat or Tests, by its ID: Chat until the user picks Tests. */
   const [mainTabs, setMainTabs] = useState<ReadonlyMap<string, MainTab>>(() => new Map());
+  /** Each chat's mode as the user just picked it, shown at once, until it's saved with the chat. */
+  const [picked, setPicked] = useState<ReadonlyMap<string, ChatMode>>(() => new Map());
+  /** How a chat shows: as picked; or its own; or, from before chats had their own, the app's. */
+  const modeOf = (t: Thread): ChatMode => picked.get(t.id) ?? t.mode ?? aiSettings?.mode ?? "legacy";
   /** Whether the column beside the chat shows, for every chat; it's open unless the user hid it, and stays as they left it. */
   const [sideOpen, setSideOpen] = useState(() => {
     try {
@@ -895,13 +900,35 @@ export function App() {
                     <Panel id="conversation" minSize="160px" className="conversation">
                       <header className="main-header">
                         <MainTabs
-                          view={mainTab === "tests" ? "tests" : thread && aiSettings?.mode === "spec" ? "spec" : "chat"}
+                          view={mainTab === "tests" ? "tests" : thread && modeOf(thread) === "spec" ? "spec" : "chat"}
                           // How the chat shows, as a conversation or a spec: over a chat of the app's, not a new chat's page or another agent's chat.
                           spec={!!thread}
                           onChange={(view) => {
                             setMainTabs((tabs) => new Map(tabs).set(mainKey, view === "tests" ? "tests" : "chat"));
+                            // The chat's own mode (each chat keeps its own), shown at once and then saved; then the app's, which new
+                            // chats start in.
                             const mode = view === "spec" ? "spec" : "legacy";
-                            if (thread && view !== "tests" && aiSettings && aiSettings.mode !== mode) setChatMode(mode);
+                            if (!thread || view === "tests" || modeOf(thread) === mode) return;
+                            const id = thread.id;
+                            setPicked((modes) => new Map(modes).set(id, mode));
+                            // Saved, or not: shown as the chat has it, unless it's been picked again since.
+                            const saved = () =>
+                              setPicked((modes) => {
+                                if (modes.get(id) !== mode) return modes;
+                                const rest = new Map(modes);
+                                rest.delete(id);
+                                return rest;
+                              });
+                            update(() => api.setThreadMode(id, mode)).then(
+                              () => {
+                                saved();
+                                if (client.getQueryData<AiSettings>(aiSettingsKey)?.mode !== mode) setChatMode(mode);
+                              },
+                              (err) => {
+                                saved();
+                                report(err);
+                              },
+                            );
                           }}
                         >
                           {/* The place's chats are rows in the sidebar; its closed ones are here. */}
@@ -919,6 +946,7 @@ export function App() {
                             <Suspense fallback={null}>
                               <ThreadView
                                 thread={kept}
+                                mode={modeOf(kept)}
                                 tab={mainTabs.get(kept.id) ?? "chat"}
                                 onTab={(tab) => setMainTabs((tabs) => new Map(tabs).set(kept.id, tab))}
                                 requests={shown ? threadRequests : noRequests}
@@ -929,6 +957,12 @@ export function App() {
                                 onOpenFile={actions.openFile}
                                 onSend={(text, files) => update(() => api.sendMessage(kept.id, text, files))}
                                 onSendSpec={(text, files) => update(() => api.sendSpec(kept.id, text, files))}
+                                onNoteDone={(note) =>
+                                  update(
+                                    () => api.markNoteDone(kept.id, note),
+                                    (s) => ({ ...s, threads: s.threads.map((t) => (t.id === kept.id ? { ...t, notesDone: [...(t.notesDone ?? []), note] } : t)) }),
+                                  ).catch(report)
+                                }
                                 onModelChange={(model) =>
                                   update(
                                     () => api.setThreadModel(kept.id, model),

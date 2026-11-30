@@ -170,6 +170,8 @@ export interface Message {
   parts?: UIMessage["parts"];
   /** In another agent's chat: its summary of the chat before, which this record goes on from. Not shown. */
   summary?: boolean;
+  /** A reply's (its last piece's): the tokens its last call took, input and output, how big the chat was as the model saw it. */
+  usage?: number;
   createdAt: number;
 }
 
@@ -304,6 +306,10 @@ export interface Thread {
   readAt?: number;
   /** The model its replies come from: the default when unset, or when that model's key is gone. */
   model?: string;
+  /** How it shows and works: a conversation (Chat) or a spec, its own; unset (from before chats had their own), the app's. */
+  mode?: ChatMode;
+  /** What the agent told the user about its spec's items (tell_user's calls, by ID) that they marked as done: no longer shown. */
+  notesDone?: string[];
   messages: Message[];
 }
 
@@ -497,6 +503,10 @@ export interface Api {
   markRead(threadId: string, known?: KnownThreads): Promise<AppState>;
   /** The model the chat's replies come from from now on. */
   setThreadModel(threadId: string, model: string, known?: KnownThreads): Promise<AppState>;
+  /** The chat's own mode from now on (the others keep how they show); new chats start in the one picked last (setChatMode). */
+  setThreadMode(threadId: string, mode: ChatMode, known?: KnownThreads): Promise<AppState>;
+  /** What the agent told the user about an item of the chat's spec (its tell_user call, by ID), marked as done: it no longer shows. */
+  markNoteDone(threadId: string, note: string, known?: KnownThreads): Promise<AppState>;
   /** Called when the state changed without the page asking, e.g. a reply started or ended. Returns an unsubscribe function. */
   onStateChanged(listener: () => void): () => void;
   /** Deletes the chat for good; the app asks first. */
@@ -533,6 +543,8 @@ export interface Api {
   /** Starts a reply to the thread as saved; it streams through `onReplyChunk`. */
   reply(threadId: string): Promise<void>;
   stopReply(threadId: string): Promise<void>;
+  /** The user's /compact: the chat compacted now, its summary saved as a message of its own, which later replies go on from. */
+  compactChat(threadId: string): Promise<Message>;
   /** `chunk` is null once the reply has ended and been saved. Returns an unsubscribe function. */
   onReplyChunk(listener: (threadId: string, chunk: UIMessageChunk | null) => void): () => void;
   /** Replies in progress follow it too: turning it on allows the tool calls that are waiting. */
@@ -541,7 +553,7 @@ export interface Api {
   setEffort(model: string, effort: Effort): Promise<AiSettings>;
   /** Legacy chats, or specs. */
   setChatMode(mode: ChatMode): Promise<AiSettings>;
-  /** Spec mode: a new item of the chat's spec (numbered), or an action on one or a reply to it as typed ("[pause 3]", "[response 3] …"); the agent gets it as soon as it can. */
+  /** Spec mode: a new item of the chat's spec (numbered), or an action on one or a reply to it as typed ("[pause 3]", "[response 3] …"); or a chat's message ("[question] …") sent while its reply goes. The agent gets it as soon as it can: between the reply's steps, or in a reply of its own. */
   sendSpec(threadId: string, text: string, files: FileUIPart[], known?: KnownThreads): Promise<AppState>;
   /**
    * Answers a tool call that's waiting (see `AppState.requests`): true or false allows or denies

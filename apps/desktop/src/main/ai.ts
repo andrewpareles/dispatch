@@ -1,12 +1,13 @@
 import { BrowserWindow, ipcMain, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { Experimental_Steering as Steering, UIMessage, UIMessageChunk } from "ai";
+import type { Experimental_Steering as Steering, ModelMessage, UIMessage, UIMessageChunk } from "ai";
 import { callText, itemIds, stopsItem, userCall, weave } from "../shared/spec";
 import { open, savedLog, specOf } from "../shared/specState";
 import type { AiSettings, ChatMode, ConnectMethod, Effort, Message, ModelOption, Thread } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
 import { createTools, systemPrompt, type NativeTools, type PromptContext, type ToolContext } from "./agent";
+import { ceiling, checkpointMessage, checkpointText, estimate, estimateMessages, hasHistory, isCheckpoint, isOverflow, KEEP, recentText, SHRINK, summarize, summaryRoom, UNKNOWN_WINDOW, type Compaction } from "./compaction";
 import { WAIT_TOOL } from "./agent/user";
 import { EnvVars } from "./envVars";
 import { instructionsIn, instructionsPrompt } from "./instructions";
@@ -175,6 +176,10 @@ export function replyingThreads(): string[] {
   return [...streaming];
 }
 
+/** The mode new chats start in, the app's: what a chat with none of its own goes by. Read once the IPC is. */
+let appMode: () => Promise<ChatMode> = async () => "legacy";
+export const defaultChatMode = () => appMode();
+
 /** Whether the chat's last reply failed (couldn't start, or ended in an error, saved as far as it got), and nothing's replying to it. */
 export function replyFailed(threadId: string): boolean {
   return failed.has(threadId);
@@ -223,6 +228,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   // Checked by each tool call as it's made, not once per reply, so a change applies to replies
   // in progress. An unreadable file means asking.
   let autoApprove = (await saved().catch(() => null))?.autoApprove === true;
+  appMode = async () => ((await saved().catch(() => null))?.mode === "spec" ? "spec" : "legacy");
 
   async function settings(): Promise<AiSettings> {
     const [{ providers: connected, models }, { model, efforts = {}, mode }] = await Promise.all([providers.list(), saved()]);
@@ -336,7 +342,8 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         },
         native: await nativeTools(option),
         notify,
-        ...(await promptContext(thread, mode, option.id, window)),
+        // Its own mode, or the app's.
+        ...(await promptContext(thread, thread.mode ?? mode, option.id, window)),
         onItem: (item, status) => {
           if (status === "working") workingOn.set(id, item);
           else {
@@ -397,7 +404,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     if (!thread) throw new Error("Chat not found.");
     const { model, models, mode } = await settings();
     const modelId = models.some((m) => m.id === thread.model) ? thread.model : model;
-    return systemPrompt(await promptContext(thread, mode, modelId ?? "", null));
+    return systemPrompt(await promptContext(thread, thread.mode ?? mode, modelId ?? "", null));
   });
 
   async function taskOf(thread: Thread, model: string, window: BrowserWindow | null) {
@@ -417,13 +424,49 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     reply.abort();
   });
 
+  // The user's /compact: the chat compacted now, as near its model's window, saved as a message of its own (its summary),
+  // which later replies go on from. The message, to show.
+  ipcMain.handle("ai:compact", async (_event, threadId: unknown) => {
+    const id = String(threadId);
+    if (replies.has(id) || starting.has(id)) throw new Error("Wait for the reply to end, then compact.");
+    const thread = await store.thread(id);
+    if (!thread) throw new Error("Chat not found.");
+    const { model: defaultModel, models, efforts, mode } = await settings();
+    const option = models.find((m) => m.id === (models.some((m) => m.id === thread.model) ? thread.model : defaultModel));
+    if (!option) throw new Error("Connect a provider in Settings to compact.");
+    const { convertToModelMessages } = await import("ai");
+    const { compaction, after } = compactedHistory(thread.messages.map((m) => ({ id: m.id, role: m.role, parts: (m.parts ?? [{ type: "text", text: m.text }]).map(fileAsText) })));
+    const messages: ModelMessage[] = [...(compaction ? [checkpointMessage(compaction)] : []), ...(await convertToModelMessages(after, { ignoreIncompleteToolCalls: true }))];
+    if (!hasHistory(messages)) throw new Error("Nothing to compact yet.");
+    const window = await providers.windowOf(option);
+    const summary = await summarize({
+      model: await providers.languageModel(option, efforts[option.id] ?? null, mockAi ? mockModel : undefined),
+      system: systemPrompt(await promptContext(thread, thread.mode ?? mode, option.id, null)),
+      tools: {},
+      messages,
+      update: compaction !== null,
+      budget: Math.max(ceiling(window ?? UNKNOWN_WINDOW), summaryRoom(window ?? UNKNOWN_WINDOW)),
+      window,
+    });
+    const data: Compaction = { summary, recent: recentText(messages.slice(compaction ? 1 : 0), KEEP, !!compaction?.recent), kept: 0 };
+    const message: Message = { id: randomUUID(), role: "assistant", text: "", parts: [{ type: "data-compaction", id: randomUUID(), data } as UIMessage["parts"][number]], createdAt: Date.now() };
+    await serialized(async () => {
+      const saved = await store.thread(id);
+      if (!saved) throw new Error("Chat not found.");
+      saved.messages.push(message);
+      await store.saveThread(saved);
+    });
+    onChange();
+    return message;
+  });
+
   /** Runs the agent loop, sending the reply's UI message chunks to the page, then null once it's saved. */
   async function streamReply(page: WebContents, thread: Thread, option: ModelOption, ctx: ToolContext): Promise<void> {
     const send = (chunk: UIMessageChunk | null) => {
       if (!page.isDestroyed()) page.send("ai:chunk", thread.id, chunk);
     };
     try {
-      const { convertToModelMessages, experimental_createSteering, stepCountIs, streamText, toUIMessageStream } = await import("ai");
+      const { convertToModelMessages, experimental_createSteering, stepCountIs, streamText, toUIMessageStream, wrapLanguageModel } = await import("ai");
       const tools = createTools(ctx, store);
       const history: UIMessage[] = thread.messages.map((m) => ({
         id: m.id,
@@ -437,17 +480,103 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       // Messages the user adds while it runs reach it between its steps (spec mode's).
       const steering = experimental_createSteering();
       steerings.set(thread.id, steering);
+      const system = systemPrompt(ctx);
+      // From the chat's latest compaction on: its summary in place of the chat before it (see compaction.ts).
+      const { compaction, after } = compactedHistory(sent);
+      let latest = compaction;
+      const initial: ModelMessage[] = [...(compaction ? [checkpointMessage(compaction)] : []), ...(await convertToModelMessages(after, { tools, ignoreIncompleteToolCalls: true }))];
+      // How big the request was when the chat's model last said: its last reply since the compaction, and what's come since.
+      let lastMeasured = after.length - 1;
+      while (lastMeasured >= 0 && (after[lastMeasured].role !== "assistant" || usageOf(thread, after[lastMeasured].id) === undefined)) lastMeasured--;
+      const atStart = (messages: ModelMessage[]) =>
+        lastMeasured >= 0
+          ? usageOf(thread, after[lastMeasured].id)! + estimate(JSON.stringify(after.slice(lastMeasured + 1)))
+          : estimateMessages(messages) + estimate(system) + estimate(JSON.stringify(Object.keys(tools)));
+      const contextWindow = await providers.windowOf(option);
+      /** The compactions made in this reply, by the step they came before: shown there, and saved with it. */
+      const made = new Map<number, { id: string; data: Compaction }>();
+      // The step going, the messages it was sent (and how many of the SDK's those stand for), and a compaction made for it
+      // as its call was rejected as too long, which the SDK doesn't know of: what its next steps go on from.
+      let step = 0;
+      let current = initial;
+      let currentFrom = initial.length;
+      let replaced: { messages: ModelMessage[]; from: number } | null = null;
+      let overflowed = false;
+      let lastUsage: number | undefined;
+      /** The chat compacted before step `at`'s call: the user's messages it's to answer (at the end) stay after the summary. */
+      const compactNow = async (messages: ModelMessage[], at: number, rejected: number | null): Promise<ModelMessage[]> => {
+        let pending = 0;
+        while (pending < messages.length && messages[messages.length - 1 - pending].role === "user" && !isCheckpoint(messages[messages.length - 1 - pending])) pending++;
+        const conversation = messages.slice(0, messages.length - pending);
+        // Sent as it is while it fits the window less the summary's room (it's past the ceiling, compacted as it nears it);
+        // rejected as too long, as text, at most a share of what was rejected.
+        const cap = ceiling(contextWindow ?? UNKNOWN_WINDOW);
+        const summary = await summarize({
+          model: ctx.model,
+          system,
+          tools,
+          messages: conversation,
+          update: latest !== null,
+          budget: rejected === null ? Math.max(cap, summaryRoom(contextWindow ?? UNKNOWN_WINDOW)) : Math.min(cap, Math.floor(rejected * SHRINK)),
+          window: contextWindow,
+          asText: rejected !== null,
+          signal: ctx.signal,
+        });
+        const data: Compaction = { summary, recent: recentText(conversation.slice(isCheckpoint(conversation[0]) ? 1 : 0), KEEP, !!latest?.recent), kept: pending };
+        latest = data;
+        made.set(at, { id: randomUUID(), data });
+        return [checkpointMessage(data), ...messages.slice(messages.length - pending)];
+      };
+      // Rejected as too long, once: the chat's compacted, as text, and the call made again (the SDK goes on from it after).
+      const model = wrapLanguageModel({
+        model: ctx.model as Parameters<typeof wrapLanguageModel>[0]["model"],
+        middleware: {
+          wrapStream: async ({ doStream, params }) => {
+            try {
+              return await doStream();
+            } catch (error) {
+              if (overflowed || !isOverflow(error)) throw error;
+              overflowed = true;
+              const compacted = await compactNow(current, step, estimateMessages(current) + estimate(system));
+              replaced = { messages: compacted, from: currentFrom };
+              const pending = compacted.length - 1;
+              const prompt = [...params.prompt.filter((m) => m.role === "system"), { role: "user" as const, content: [{ type: "text" as const, text: checkpointText(compacted[0]) }] }, ...params.prompt.slice(params.prompt.length - pending)];
+              return await (ctx.model as unknown as { doStream(options: typeof params): ReturnType<typeof doStream> }).doStream({ ...params, prompt });
+            }
+          },
+        },
+      });
       const result = streamText({
-        model: ctx.model,
-        system: systemPrompt(ctx),
-        messages: await convertToModelMessages(sent, { tools, ignoreIncompleteToolCalls: true }),
+        model,
+        system,
+        messages: initial,
+        // Before each call: compacted, once the request's at the window less what's kept free (see compaction.ts); measured by
+        // the last call's tokens, or at the reply's start, the chat's last reply's and what's come since.
+        prepareStep: async ({ messages, steps, stepNumber }) => {
+          step = stepNumber;
+          let now = replaced ? [...replaced.messages, ...messages.slice(replaced.from)] : messages;
+          let override = replaced !== null;
+          replaced = null;
+          // The last call's tokens and what's come since (its tools' results), or at the reply's start, as the chat last measured.
+          const last = steps.at(-1);
+          const size = () => (last ? (last.usage.inputTokens ?? 0) + (last.usage.outputTokens ?? 0) + estimate(JSON.stringify(last.toolResults)) : atStart(now));
+          if (contextWindow && size() >= ceiling(contextWindow) && hasHistory(now)) {
+            now = await compactNow(now, stepNumber, null);
+            override = true;
+          }
+          // What the SDK goes on from after this step: these messages, if they're its, else its own.
+          current = now;
+          currentFrom = override ? now.length : messages.length;
+          return override ? { messages: now } : undefined;
+        },
         tools,
         // A reply ends once it has said it waits on the user; in spec mode, it goes on with the other items.
         stopWhen: [stepCountIs(MAX_STEPS), ({ steps }) => !ctx.spec && !!steps.at(-1)?.toolResults.some((result) => result.toolName === WAIT_TOOL)],
         experimental_steering: steering,
         // Its tools may have changed files: the sidebar's counts and the Changes tab catch up now.
-        onStepFinish: ({ toolCalls }) => {
+        onStepFinish: ({ toolCalls, usage }) => {
           if (ctx.cwd && toolCalls.length > 0) worktreeChanged(ctx.cwd);
+          lastUsage = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) || undefined;
         },
         abortSignal: ctx.signal,
         // Claude models other than Haiku hand turns their safety classifiers decline to a fallback model.
@@ -470,14 +599,23 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         // Where in the chat it began, messages after that added while it ran; and whether it goes on from the one before.
         messageMetadata: ({ part }) => (part.type === "start" ? { from: thread.messages.length, ...(resumed && { resumes: true }) } : undefined),
         onEnd: async ({ responseMessage, finishReason }) => {
-          const saved = await saveReply(thread.id, responseMessage, thread.messages.length, !!resumed);
+          const reply = { ...responseMessage, parts: withCompactions(responseMessage.parts, made, resumed?.parts.length ?? 0) };
+          const saved = await saveReply(thread.id, reply, thread.messages.length, !!resumed, lastUsage);
           if (saved && !erred) return;
           failed.add(thread.id);
           if (saved) cut.set(thread.id, saved);
           declined = !saved && finishReason === "content-filter";
         },
       });
-      for await (const chunk of chunks) send(chunk);
+      // A compaction shows in the reply where it was made: before the step it was made for.
+      let steps = 0;
+      for await (const chunk of chunks) {
+        if (chunk.type === "start-step") {
+          const compacted = made.get(steps++);
+          if (compacted) send({ type: "data-compaction", id: compacted.id, data: compacted.data });
+        }
+        send(chunk);
+      }
       if (declined) send({ type: "error", errorText: "The model declined to answer." });
     } catch (err) {
       failed.add(thread.id);
@@ -493,11 +631,11 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
    * last message it's saved as, or null when there's nothing to save. Messages added while it ran
    * go where it took them in, between its steps, splitting it, or after it.
    */
-  async function saveReply(threadId: string, reply: UIMessage, from: number, resumes: boolean): Promise<string | null> {
+  async function saveReply(threadId: string, reply: UIMessage, from: number, resumes: boolean, usage?: number): Promise<string | null> {
     // A tool call cut off before its result (the reply was stopped) can't be sent back to a model.
     const parts = reply.parts.filter((part) => {
       if (part.type === "text") return part.text.trim() !== "";
-      if (part.type === "step-start" || part.type === "steering-message") return true;
+      if (part.type === "step-start" || part.type === "steering-message" || part.type === "data-compaction") return true;
       if ("toolCallId" in part) return part.state === "output-available" || part.state === "output-error";
       return false;
     });
@@ -516,12 +654,52 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         last = i === 0 ? reply.id : `${reply.id}-${i}`;
         return { id: last, role: "assistant", text, parts: piece.parts, createdAt: now };
       });
+      // How big the chat was as the model last saw it, with the reply's last piece: what the next reply's measured from.
+      const newest = [...woven].reverse().find((m) => m.role === "assistant");
+      if (newest && usage) newest.usage = usage;
       thread.messages = [...thread.messages.slice(0, start), ...woven];
       thread.updatedAt = now;
       await store.saveThread(thread);
     });
     return last;
   }
+}
+
+/**
+ * The chat from its latest compaction on (a reply's "data-compaction" part): the compaction, and the messages after it,
+ * the user's it went on from first (see compaction.ts).
+ */
+function compactedHistory(messages: UIMessage[]): { compaction: Compaction | null; after: UIMessage[] } {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const parts = messages[i].parts;
+    const at = parts.map((part) => part.type).lastIndexOf("data-compaction");
+    if (at < 0) continue;
+    const compaction = (parts[at] as { data: Compaction }).data;
+    const rest = parts.slice(at + 1);
+    return {
+      compaction,
+      after: [...messages.slice(Math.max(0, i - compaction.kept), i), ...(rest.some((part) => part.type !== "step-start") ? [{ ...messages[i], parts: rest }] : []), ...messages.slice(i + 1)],
+    };
+  }
+  return { compaction: null, after: messages };
+}
+
+/** How big the chat was as the model last saw it, in tokens, with a saved reply (or a piece of one): its last call's. */
+const usageOf = (thread: Thread, id: string) => thread.messages.find((m) => m.id === id)?.usage;
+
+/** A reply's parts with the compactions made in it, each before the step it was made for: the new steps', past the `from` parts it went on from. */
+function withCompactions(parts: UIMessage["parts"], made: ReadonlyMap<number, { id: string; data: Compaction }>, from: number): UIMessage["parts"] {
+  if (made.size === 0) return parts;
+  const out = parts.slice(0, from);
+  let steps = 0;
+  for (const part of parts.slice(from)) {
+    if (part.type === "step-start") {
+      const compacted = made.get(steps++);
+      if (compacted) out.push({ type: "data-compaction", id: compacted.id, data: compacted.data } as UIMessage["parts"][number]);
+    }
+    out.push(part);
+  }
+  return out;
 }
 
 /** A text file goes to the model as text: providers take few kinds of file (Anthropic plain text and PDFs, OpenAI PDFs). */
@@ -575,12 +753,19 @@ const failedOnce = new Set<string>();
 
 async function mockModel(option: ModelOption): Promise<ProviderModel> {
   const [{ simulateReadableStream }, { MockLanguageModelV4 }] = await Promise.all([import("ai"), import("ai/test")]);
-  const usage = {
-    inputTokens: { total: 0, noCache: 0, cacheRead: undefined, cacheWrite: undefined },
-    outputTokens: { total: 0, text: 0, reasoning: undefined },
-  };
-  const finish = (reason: "stop" | "tool-calls") => ({ type: "finish" as const, finishReason: { unified: reason, raw: undefined }, usage });
+  // Its tokens, as a model would count them: a token about four characters, of the request (its input) and of its reply.
+  let input = 0;
+  let output = 0;
+  const finish = (reason: "stop" | "tool-calls") => ({
+    type: "finish" as const,
+    finishReason: { unified: reason, raw: undefined },
+    usage: {
+      inputTokens: { total: input, noCache: input, cacheRead: undefined, cacheWrite: undefined },
+      outputTokens: { total: output, text: output, reasoning: undefined },
+    },
+  });
   const words = (text: string) => [
+    ...((output += Math.ceil(text.length / 4)), []),
     { type: "text-start" as const, id: "text" },
     ...text.split(/(?<= )/).map((delta) => ({ type: "text-delta" as const, id: "text", delta })),
     { type: "text-end" as const, id: "text" },
@@ -589,6 +774,10 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
     provider: option.provider,
     modelId: option.id,
     doStream: async ({ prompt, providerOptions, maxOutputTokens }) => {
+      input = Math.ceil(JSON.stringify(prompt).length / 4);
+      output = 0;
+      const textOf = (m: (typeof prompt)[number]) => (typeof m.content === "string" ? m.content : m.content.map((part) => (part.type === "text" ? part.text : "")).join(""));
+      const compacted = prompt.some((m) => m.role === "user" && textOf(m).startsWith("<conversation-checkpoint>"));
       // This turn: the user's message, then each tool call so far and its result.
       const turn = prompt.slice(prompt.map((m) => m.role).lastIndexOf("user"));
       const [message] = turn;
@@ -601,6 +790,38 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       // "/fail once", last: after its tool calls (if any), the request fails, as a dropped connection would; the first time only, so a retry goes on.
       const failOnce = /(?:^|\n)\/fail once\s*$/.test(spoken);
       const asked = failOnce ? spoken.replace(/(?:^|\n)\/fail once\s*$/, "") : spoken;
+      // Asked for a summary (see compaction.ts): one in its template, of the user's words it was sent, as messages or as text.
+      if (/You MUST summarize the conversation above|Update the existing checkpoint in the conversation above/.test(said)) {
+        const asks = prompt.flatMap((m) => {
+          if (m.role !== "user") return [];
+          const text = textOf(m);
+          if (text.startsWith("<conversation-checkpoint>")) return [];
+          const before = text.split(/\n\n(?:You MUST summarize|Update the existing checkpoint)/)[0];
+          if (before !== text) return [...before.matchAll(/^\[User\]: (.*)$/gm)].map((match) => match[1]);
+          return /^(?:You MUST summarize|Update the existing checkpoint|The previous response did not)/.test(text) ? [] : [text];
+        });
+        const summary = [
+          "## Objective",
+          `- ${asks[0]?.slice(0, 60) ?? "(none)"}`,
+          "",
+          "## Important Context",
+          `- Asked: ${asks.map((a) => a.replace(/^\[\w+(?: \d+)?\] /, "").slice(0, 40)).join(" | ")}`,
+          ...(compacted ? ["- Updated from the checkpoint before"] : []),
+          ...(/\n\n(?:You MUST summarize|Update the existing checkpoint)/.test(said) ? ["- Sent as text"] : []),
+        ].join("\n");
+        return { stream: simulateReadableStream({ initialDelayInMs: 50, chunkDelayInMs: 1, chunks: [...words(summary), finish("stop")] }) };
+      }
+      // "/overflow": rejected as too long, as a provider rejects a request past its window, until the chat's compacted.
+      if (asked.trim().startsWith("/overflow") && !compacted) throw new Error("prompt is too long: 213000 tokens > 200000 maximum");
+      // Going on from a summary, the chat compacted between its steps: says so, rather than quote it all.
+      if (asked.startsWith("<conversation-checkpoint>")) {
+        return { stream: simulateReadableStream({ initialDelayInMs: 50, chunkDelayInMs: 1, chunks: [...words(`**${option.label}** (mock) went on from the summary.`), finish("stop")] }) };
+      }
+      // "/messages": what it was sent, a line a message, for checks of what the model sees.
+      if (asked.trim() === "/messages") {
+        const lines = prompt.flatMap((m) => (m.role === "system" ? [] : [`${m.role}: ${textOf(m).replace(/\s+/g, " ").slice(0, 60)}`]));
+        return { stream: simulateReadableStream({ initialDelayInMs: 50, chunkDelayInMs: 1, chunks: [...words(lines.join("\n\n")), finish("stop")] }) };
+      }
       // "/system": the system prompt back, for checks of what the model is told.
       if (asked.trim() === "/system") {
         const system = prompt.flatMap((m) => (m.role === "system" ? [m.content] : [])).join("\n");

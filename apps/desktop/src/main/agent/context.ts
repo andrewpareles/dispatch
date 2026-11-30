@@ -35,7 +35,7 @@ export interface ToolContext {
   /** The chat is a spec (spec mode): the user doesn't read the reply's text, only what its tools show them under each item. */
   spec: boolean;
   /** The reply says it's working on an item of the spec, or that it's done. */
-  onItem(item: number, status: "working" | "done"): void;
+  onItem(item: number, status: "working" | "done" | "irrelevant"): void;
   /** The numbers of the spec's items, as the chat has them now. */
   items(): Promise<number[]>;
   /**

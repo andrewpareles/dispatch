@@ -355,6 +355,30 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await rowOf('const host = "localhost"').locator("td.diff-gutter").nth(1).click();
   await page.locator(".pr-comment-editor textarea").waitFor();
   check((await widgetAfter('const host = "localhost"'))?.includes("Add comment"), "clicking a line's number opens a comment box under it");
+  // As tall as its text, three lines at least, however wide the column beside the chat is made.
+  {
+    const tallness = () =>
+      page.evaluate(() => {
+        const el = document.querySelector(".pr-comment-editor textarea");
+        return { has: Math.round(el.getBoundingClientRect().height), hidden: el.scrollHeight - el.clientHeight, width: Math.round(el.getBoundingClientRect().width) };
+      });
+    const empty = await tallness();
+    await page.fill(".pr-comment-editor textarea", "Should this read the host from the environment, so the same build runs on every machine? ".repeat(4));
+    await sleep(100);
+    const typed = await tallness();
+    const handle = await page.locator(".main-split > .split-handle").boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + handle.width / 2 + 220, handle.y + 200, { steps: 10 });
+    await page.mouse.up();
+    await sleep(250);
+    const narrower = await tallness();
+    check(
+      empty.has >= 64 && empty.hidden <= 1 && typed.has > empty.has && typed.hidden <= 1 && narrower.width < typed.width && narrower.has > typed.has && narrower.hidden <= 1,
+      "a comment box is as tall as its text (three lines at least), and taller once the column's made narrower",
+      { empty, typed, narrower },
+    );
+  }
   await page.fill(".pr-comment-editor textarea", "Maybe read **HOST** too?");
   await page.click('.pr-comment-editor button:has-text("Add comment")');
   await page.locator(".pr-comment.pending").waitFor();

@@ -8,6 +8,7 @@ import {
   Circle,
   CircleCheck,
   CircleDot,
+  CircleMinus,
   CircleX,
   FilePen,
   FileText,
@@ -178,7 +179,11 @@ const tools: Record<string, (input: Input) => Step> = {
   message_branch: (i) => step(MessagesSquare, "Message", clip(str(i.branch)), str(i.branch)),
   wait_for_user: (i) => named(Hourglass, `Waiting for you: ${str(i.awaiting)}`),
   // Spec mode's: what it's doing with an item.
-  item_status: (i) => named(i.status === "done" ? CircleCheck : CircleDot, `${i.status === "done" ? "Done with" : "Working on"} item ${String(i.id ?? "")}`),
+  item_status: (i) =>
+    named(
+      i.status === "done" ? CircleCheck : i.status === "irrelevant" ? CircleMinus : CircleDot,
+      i.status === "irrelevant" ? `Item ${String(i.id ?? "")} no longer needed` : `${i.status === "done" ? "Done with" : "Working on"} item ${String(i.id ?? "")}`,
+    ),
   ask_user: (i) => named(MessageCircleQuestion, firstQuestion(i)),
   request_env_var: (i) => named(KeyRound, `Asked for ${str(i.name)}`),
   // Claude Code's
@@ -513,15 +518,15 @@ function Secret({ name, reason, onAnswer }: { name: string; reason: string; onAn
 }
 
 /**
- * A checklist an agent keeps: the chat's latest open, and earlier ones as a line saying how far
- * they'd got, which opens to them.
+ * A checklist an agent keeps: a line saying how far it's got, which opens to its steps; the one
+ * pinned under the chat open at first.
  */
-export function TodoList({ part, latest }: { part: Part; latest: boolean }) {
+export function TodoList({ part, pinned = false }: { part: Part; pinned?: boolean }) {
   const [opened, setOpened] = useState<boolean | null>(null);
   const steps = todosOf((part.input ?? {}) as Input);
   const title = todos((part.input ?? {}) as Input).what;
   return (
-    <Collapsible.Root className="todo" open={opened ?? latest} onOpenChange={setOpened}>
+    <Collapsible.Root className={clsx("todo", pinned && "pinned")} open={opened ?? pinned} onOpenChange={setOpened}>
       <Collapsible.Trigger className="tool-call-head">
         <ListTodo size={13} />
         <span className="tool-call-title">{title}</span>
