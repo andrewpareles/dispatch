@@ -30,8 +30,8 @@ interface TestsViewProps {
 
 /**
  * The Tests tab, as a test run reports: over the suites, how many passed, failed and haven't run,
- * with a bar of each's share and Refresh tests at its right (with none cached, Find tests alone;
- * with none found, that there are none); then the worktree's suites, as its .void/tests.json
+ * with a bar of each's share and Refresh tests at its right (with none cached, Find tests there alone;
+ * with none found, that there are none at its left); then the worktree's suites, as its .void/tests.json
  * caches them, a line each, its name, what it tests and, at its right, how it went when the agent
  * last ran it, with what failed under it. Then what waits on the user.
  */

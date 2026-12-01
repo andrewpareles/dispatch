@@ -169,16 +169,17 @@
   user-select: text;
 }
 
-/* Under the suites, or where they'd be: a button to have the agent find them again, looking like a Refresh button; with none found, that, before it. */
+/* With none cached, or none found: a button to have the agent find them, at the right, where Refresh tests is with some; with none found, that, at the left. */
 .tests-find {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 3px 0 0 8px;
+  margin: 3px 4px 0 8px;
 }
 
 .tests-find > .button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
 }

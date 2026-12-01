@@ -162,6 +162,9 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"),
     button: await find.evaluate((el) => ({ text: el.textContent, icon: !!el.querySelector("svg.lucide-refresh-cw"), button: el.classList.contains("button") })).catch(() => null),
   };
+  // Where it is: how far in from the right of the chat's column, as Refresh tests is with some.
+  const fromRight = (el) => Math.round(el.closest(".messages-inner").getBoundingClientRect().right - el.getBoundingClientRect().right);
+  const findAt = await find.evaluate(fromRight).catch(() => null);
   check(
     same(empty.header.tabs, ["Chat", "Spec", "Tests*"]) && settingsFile().mode === undefined && empty.placeholder === "Ask about the tests" && same(empty.button, { text: "Find tests", icon: true, button: true }) && (await noneFound.count()) === 0,
     "Tests shows the worktree's tests; with nothing cached in .void yet, a Find tests button, as Refresh looks",
@@ -267,15 +270,18 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
       counts: [...view.querySelectorAll(".tests-summary .tests-count")].map((c) => c.textContent),
       bar: [...view.querySelectorAll(".tests-bar > span")].map((b) => `${b.dataset.state} ${b.style.flexGrow}`),
       refresh: view.querySelector(".tests-summary .button")?.textContent,
+      refreshAt: Math.round(view.closest(".messages-inner").getBoundingClientRect().right - view.querySelector(".tests-summary .button").getBoundingClientRect().right),
       order: top(".tests-summary") < top(".tests-bar") && top(".tests-bar") < top(".tests"),
       mono: getComputedStyle(view.querySelector(".test-name")).fontFamily.includes("monospace"),
     };
   });
+  const { refreshAt, ...shownSummary } = summary;
   check(
-    same(summary, { counts: ["1 passed", "1 failed", "1 not run"], bar: ["passed 1", "failed 1", "cleared 1"], refresh: "Refresh tests", order: true, mono: true }),
+    same(shownSummary, { counts: ["1 passed", "1 failed", "1 not run"], bar: ["passed 1", "failed 1", "cleared 1"], refresh: "Refresh tests", order: true, mono: true }),
     "over the suites: 1 passed, 1 failed, 1 not run, a bar of each's share, and Refresh tests at the right; the suites' names as code",
     summary,
   );
+  check(findAt !== null && findAt === refreshAt && refreshAt <= 8, "Find tests, with none cached, was at the right too, where Refresh tests is", { findAt, refreshAt });
   check(same(read(STATES), { math: { state: "passed" }, strings: { state: "failed", message: "trim() kept the spaces" } }), ".void/test-state.json has each one marked, in the suites' order", read(STATES));
   await shot("marked");
 
