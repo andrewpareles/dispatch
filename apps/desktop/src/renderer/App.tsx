@@ -5,6 +5,7 @@ import { PanelRight } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
+import { sentText } from "../shared/spec";
 import type { AgentThread, AiSettings, AppCommand, AppState, ChatMode, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
@@ -110,6 +111,8 @@ export function App() {
   const [mainTabs, setMainTabs] = useState<ReadonlyMap<string, MainTab>>(() => new Map());
   /** Each chat's mode as the user just picked it, shown at once, until it's saved with the chat. */
   const [picked, setPicked] = useState<ReadonlyMap<string, ChatMode>>(() => new Map());
+  /** How many times a chat's mode has been picked: the app's becomes the last one picked, though an earlier one's saved after it. */
+  const picks = useRef(0);
   /** How a chat shows: as picked; or its own; or, from before chats had their own, the app's. */
   const modeOf = (t: Thread): ChatMode => picked.get(t.id) ?? t.mode ?? aiSettings?.mode ?? "legacy";
   /** Whether the column beside the chat shows, for every chat; it's open unless the user hid it, and stays as they left it. */
@@ -406,24 +409,27 @@ export function App() {
     return skill ? [{ type: "file", mediaType: "text/markdown", filename: `${id}.md`, url: textDataUrl(skill.content, "text/markdown") }] : [];
   };
   /**
-   * Has the worktree's agent do `text`, with `files`: in the chat shown there unless it's replying,
-   * else in the worktree's latest chat that isn't, else in a new chat in it (keeping what's open
-   * beside the chat shown, if it's there).
+   * Has the worktree's agent do `text`, with `files`, as if it were typed into its chat's input box,
+   * whatever's shown staying shown: the chat shown, if it's there, else the one there written in
+   * last. In a spec, a new item; in a chat, a question, which reaches its reply between its steps
+   * if one's going. With no chat there, a new one (keeping what's open beside the chat shown, if
+   * it's there).
    */
   const instructIn = (projectId: string, worktreePath: string, text: string, files: FileUIPart[]) => {
-    const idle = (t: Thread | undefined): t is Thread => !!t && t.projectId === projectId && t.worktreePath === worktreePath && !t.archivedAt && !replying.has(t.id);
-    const chat = idle(thread) ? thread : (state?.threads.filter(idle).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null);
-    if (chat) {
-      if (chat !== thread) setView({ kind: "thread", threadId: chat.id });
-      void (async () => {
-        await update(() => api.sendMessage(chat.id, text, files));
-        const { chatFor } = await import("./chat");
-        await chatFor(chat).sendMessage({ text, files });
-      })().catch(report);
-    } else {
+    const there = (t: Thread | undefined): t is Thread => !!t && t.projectId === projectId && t.worktreePath === worktreePath && !t.archivedAt;
+    const chat = there(thread) ? thread : (state?.threads.filter(there).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null);
+    if (!chat) {
       const here = at?.projectId === projectId && at.worktreePath === worktreePath;
-      startNew({ projectId, worktreePath }, { id: Date.now(), text, worktreeName: "" }, files, here ? panes : noPanes);
+      return startNew({ projectId, worktreePath }, { id: Date.now(), text, worktreeName: "" }, files, here ? panes : noPanes);
     }
+    if (modeOf(chat) === "spec") return void update(() => api.sendSpec(chat.id, text, files)).catch(report);
+    if (replying.has(chat.id)) return void update(() => api.sendSpec(chat.id, text, files)).catch(report);
+    void (async () => {
+      const sent = sentText(text, chat.messages);
+      await update(() => api.sendMessage(chat.id, sent, files));
+      const { chatFor } = await import("./chat");
+      await chatFor(chat).sendMessage({ text: sent, files });
+    })().catch(report);
   };
 
   /** Where a new chat goes: the place shown, else the first project, else none. */
@@ -554,7 +560,7 @@ export function App() {
       })().catch(report),
     restoreWorktree: (projectId: string, worktreePath: string) =>
       update(() => api.archiveWorktree(projectId, worktreePath, false)).catch(report),
-    openPlace: (projectId: string | null, worktreePath: string | null, pane?: { pr: string }) => {
+    openPlace: (projectId: string | null, worktreePath: string | null) => {
       const click = ++worktreeClicks.current;
       // Other agents' chats are only in worktrees.
       const agents = projectId && worktreePath ? client.ensureQueryData(agentThreadsQuery(projectId)) : Promise.resolve([]);
@@ -569,14 +575,8 @@ export function App() {
           const tab = lastShown(tabs) ?? newest(tabs);
           if (tab) showTab(projectId, tab);
           else startNew({ projectId, worktreePath });
-          if (pane) {
-            setSideOpen(true);
-            updatePanes((p) => openSide(p, "pr", pane.pr), tab?.key ?? NEW_TAB);
-          }
         });
     },
-    /** A pull request from a worktree's list: the worktree, on the tab shown there last, with the pull request beside it. */
-    openPr: (projectId: string, worktreePath: string, url: string) => actions.openPlace(projectId, worktreePath, { pr: url }),
     /** A chat that waits on the user, as a tab again if it was closed. */
     openChat: (threadId: string) => {
       const chat = state?.threads.find((t) => t.id === threadId);
@@ -910,6 +910,7 @@ export function App() {
                             const mode = view === "spec" ? "spec" : "legacy";
                             if (!thread || view === "tests" || modeOf(thread) === mode) return;
                             const id = thread.id;
+                            const pick = ++picks.current;
                             setPicked((modes) => new Map(modes).set(id, mode));
                             // Saved, or not: shown as the chat has it, unless it's been picked again since.
                             const saved = () =>
@@ -922,7 +923,7 @@ export function App() {
                             update(() => api.setThreadMode(id, mode)).then(
                               () => {
                                 saved();
-                                if (client.getQueryData<AiSettings>(aiSettingsKey)?.mode !== mode) setChatMode(mode);
+                                if (pick === picks.current && client.getQueryData<AiSettings>(aiSettingsKey)?.mode !== mode) setChatMode(mode);
                               },
                               (err) => {
                                 saved();
@@ -957,12 +958,6 @@ export function App() {
                                 onOpenFile={actions.openFile}
                                 onSend={(text, files) => update(() => api.sendMessage(kept.id, text, files))}
                                 onSendSpec={(text, files) => update(() => api.sendSpec(kept.id, text, files))}
-                                onNoteDone={(note) =>
-                                  update(
-                                    () => api.markNoteDone(kept.id, note),
-                                    (s) => ({ ...s, threads: s.threads.map((t) => (t.id === kept.id ? { ...t, notesDone: [...(t.notesDone ?? []), note] } : t)) }),
-                                  ).catch(report)
-                                }
                                 onModelChange={(model) =>
                                   update(
                                     () => api.setThreadModel(kept.id, model),

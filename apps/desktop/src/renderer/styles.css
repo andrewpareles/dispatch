@@ -340,7 +340,7 @@ textarea,
  * letters' middle is a pixel under the icons'. Up a pixel, it's on it, and the icons stay in the
  * middle of the row's or item's background.
  */
-:is(.row-main, .menu-item, .settings-nav-item, .new-chat-agent, .archived li) > :is(.label, .menu-key, .menu-value, .pr-menu-number, .where) {
+:is(.row-main, .menu-item, .settings-nav-item, .new-chat-agent, .archived li) > :is(.label, .menu-key, .menu-value, .where) {
   position: relative;
   top: -1px;
 }
@@ -540,34 +540,6 @@ textarea,
   color: var(--pr-merged);
 }
 
-/* A branch's pull requests, at its row's end. */
-.row-extra {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-/* Clicking it lists them. A button as big as the row's others, and as far from what's next. */
-.row-extra.prs {
-  flex: none;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin-right: 1px;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: var(--pr-open);
-}
-
-.row-extra.prs:hover,
-.row-extra.prs[aria-expanded="true"] {
-  background: var(--selected);
-}
-
 /* A pull request's state, as GitHub colors it. */
 .pr-icon {
   flex: none;
@@ -587,23 +559,6 @@ textarea,
 
 .pr-icon.closed {
   color: var(--pr-closed);
-}
-
-/* A worktree's pull requests, from its merge icon. */
-.pr-menu {
-  max-width: 360px;
-}
-
-.pr-menu .menu-item {
-  padding-right: 10px;
-}
-
-.pr-menu-number {
-  flex: none;
-  margin-left: auto;
-  padding-left: 12px;
-  color: var(--faint);
-  font-size: 12px;
 }
 
 .sidebar-bottom {
@@ -1201,7 +1156,7 @@ textarea,
   margin: 0;
 }
 
-/* Merge branches, Create PR, Submit review or Merge PR, on its kind's color. */
+/* Merge branches, Create PR, Submit review or Merge PR, on its kind's color; or a stopped spec's Resume. */
 .pr-suggestion {
   display: flex;
   align-items: center;

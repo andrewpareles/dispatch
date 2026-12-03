@@ -84,7 +84,9 @@ const suites = (...list) => ["test_suites", { suites: list.map(([name, descripti
 /** How the last reply's calls of a tool went: "output-available", or "output-error" with the error. */
 const threads = () => fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
 // Sent as a chat's messages are: a question.
-const FIND = "[question] Find this worktree's tests, and record them with test_suites (none, if it has none).";
+const FIND = "Find this worktree's tests, and record them with test_suites (none, if it has none).";
+/** The message Find tests sends: those words, numbered as every message is. */
+const isFind = (text) => typeof text === "string" && /^\[\d+\] /.test(text) && text.replace(/^\[\d+\] /, "") === FIND;
 const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.type === `tool-${name}`).map((p) => (p.state === "output-error" ? `error: ${p.errorText}` : p.state));
 
 (async () => {
@@ -172,14 +174,14 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   );
   await shot("empty");
   await find.click();
-  await until(() => saved().messages.some((m) => m.role === "user" && m.text === FIND), 5000);
+  await until(() => saved().messages.some((m) => m.role === "user" && isFind(m.text)), 5000);
   // Its reply started, then ended: sent, it's only asked for, which a moment can come before.
   await until(replying, 3000);
   await until(async () => !(await replying()), 20000);
   await until(() => saved().messages.at(-1)?.role === "assistant", 5000);
   const afterFind = { tabs: (await header()).tabs, shown: await page.locator(".messages .message", { hasText: FIND }).count() };
   check(
-    saved().messages[0]?.text === FIND && same(afterFind.tabs, ["Chat*", "Spec", "Tests"]) && afterFind.shown === 1,
+    saved().messages[0]?.text === `[1] ${FIND}` && same(afterFind.tabs, ["Chat*", "Spec", "Tests"]) && afterFind.shown === 1,
     "the button sends the agent a message to find the tests and record them, and shows the chat, where it's seen going out",
     { sent: saved().messages.map((m) => m.text.slice(0, 50)), ...afterFind },
   );
@@ -197,12 +199,24 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
 
   // ---- at the top of the chat, as a conversation: a System prompt line, which opens to the system prompt exactly as the model got it
   await tab("Chat").click();
-  const promptLine = page.locator(".messages-inner > .system-prompt-card");
+  const promptLine = page.locator(".messages:not([hidden]) > .messages-inner > .system-prompt-card");
+  // Whether it first showed empty, to be filled after (as it once did, and jumped).
+  await page.evaluate(() => {
+    window.__openedEmpty = null;
+    const seen = new MutationObserver(() => {
+      const body = document.querySelector(".messages:not([hidden]) .system-prompt-body");
+      if (body && window.__openedEmpty === null) window.__openedEmpty = !body.querySelector(".system-prompt")?.textContent;
+    });
+    seen.observe(document.body, { childList: true, subtree: true, characterData: true });
+    window.__stopSeeing = () => seen.disconnect();
+  });
   await promptLine.locator(".system-prompt-head").click();
-  const promptText = page.locator(".messages-inner .system-prompt");
+  const promptText = page.locator(".messages:not([hidden]) .messages-inner .system-prompt");
   await until(async () => (await promptText.innerText().catch(() => "")).length > 0, 5000);
+  const openedEmpty = await page.evaluate(() => (window.__stopSeeing(), window.__openedEmpty));
+  check(openedEmpty === false, "it opens with the prompt already in it, at its whole height, not empty and then full", openedEmpty);
   const shownPrompt = await promptText.innerText();
-  const topOfChat = await page.locator(".messages-inner > *").first().evaluate((el) => el.textContent.slice(0, 13));
+  const topOfChat = await page.locator(".messages:not([hidden]) > .messages-inner > *").first().evaluate((el) => el.textContent.slice(0, 13));
   check(
     shownPrompt === system && topOfChat === "System prompt",
     "at the top of the chat as a conversation, a System prompt line opens to the system prompt exactly as the model got it",
@@ -347,7 +361,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await until(async () => !(await replying()), 20000);
   await until(() => saved().messages.at(-1)?.role === "assistant", 5000);
   const refreshed = { tabs: (await header()).tabs, sent: saved().messages.filter((m) => m.role === "user").at(-1)?.text };
-  check(same(refreshed, { tabs: ["Chat*", "Spec", "Tests"], sent: FIND }), "Refresh tests asks the agent to find them again, and shows the chat", refreshed);
+  check(same({ ...refreshed, sent: isFind(refreshed.sent) }, { tabs: ["Chat*", "Spec", "Tests"], sent: true }), "Refresh tests asks the agent to find them again, and shows the chat", refreshed);
   await tab("Tests").click();
 
   // ---- each chat has its own tab: another chat shows Chat; back on this one, Tests
@@ -362,7 +376,9 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await tab("Chat").click();
   await toggle.getByText("Spec", { exact: true }).click();
   await until(() => settingsFile().mode === "spec", 3000);
-  check((await page.locator(".messages:not([hidden]) > .messages-inner > .system-prompt-card").count()) === 0, "a spec has no System prompt line: it's the conversation's");
+  const specTop = () => page.locator(".messages:not([hidden]) > .messages-inner > *").first().evaluate((el) => el.classList.contains("system-prompt-card") && el.textContent).catch(() => null);
+  await until(async () => (await specTop()) === "System prompt", 3000);
+  check((await specTop()) === "System prompt", "a spec has the System prompt line at its top too", await specTop());
   // Each chat its own mode: this one's a spec now; another (which went by the app's) stays a conversation; back here, a spec still.
   const active = () => page.locator(".main-header .main-tab[data-state=active]").innerText();
   await page.locator('.tree .row[data-title="Other"] .row-main').click();
@@ -383,7 +399,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await send(tools(mark("readme", "passed")));
   const typed = saved().messages.filter((m) => m.role === "user").at(-1).text;
   await settle(["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]);
-  check(typed.startsWith("[question] /tool test_status") && same(read(STATES).readme, { state: "passed" }), "in spec mode, Tests' input sends what's typed as a chat's message, a question, to the agent, not as an item", typed.slice(0, 40));
+  check(/^\[\d+\] \/tool test_status/.test(typed) && same(read(STATES).readme, { state: "passed" }), "in spec mode, Tests' input sends what's typed as a chat's message, numbered as every message is", typed.slice(0, 40));
   await tab("Chat").click();
   await toggle.getByText("Chat", { exact: true }).click();
   await until(() => settingsFile().mode === "legacy", 3000);
@@ -482,7 +498,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const started = await until(() => threads().find((t) => !before.has(t.id)), 15000);
   await until(async () => same((await header()).tabs, ["Chat*", "Spec", "Tests"]) && (await page.locator(".thread-composer").count()) === 1, 10000);
   check(
-    started?.messages[0]?.text === FIND && started.worktreePath && started.worktreePath !== REPO && same((await header()).tabs, ["Chat*", "Spec", "Tests"]),
+    started?.messages[0]?.text === `[1] ${FIND}` && started.worktreePath && started.worktreePath !== REPO && same((await header()).tabs, ["Chat*", "Spec", "Tests"]),
     "on a new worktree's page with none cached, the button starts a chat in a new worktree with the message to find them, shown on Chat",
     { first: started?.messages[0]?.text, worktree: started?.worktreePath, tabs: (await header()).tabs },
   );

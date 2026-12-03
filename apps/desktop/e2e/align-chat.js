@@ -252,7 +252,9 @@ const HELPERS = () => {
       const head = q(".tool-call.asking > .tool-call-head");
       return {
         head: a.off(q(":scope > svg", head), q(".tool-call-title", head)),
-        chip: a.off(q(".question-header", question), q(".question-text > span:last-child", question)),
+        // The label chip over its question, at its left.
+        chip: a.round(a.box(q(".question-header", question)).left - a.box(q(".question-text > span:last-child", question)).left),
+        over: a.box(q(".question-header", question)).bottom <= a.box(q(".question-text > span:last-child", question)).top,
         radios: options.map((o) => a.off(q(".radio", o), q(".question-option-label", o))),
         // A one-line option's background with its radio in the middle.
         inOption: a.centered(options[1], q(".radio", options[1])),
@@ -260,7 +262,8 @@ const HELPERS = () => {
         column: a.round(a.box(q(".radio", options[0])).left - (q(".question-other", question).getBoundingClientRect().left + 1 + parseFloat(getComputedStyle(q(".question-other", question)).paddingLeft))),
       };
     });
-    check(near([got.head, got.chip, ...got.radios]), `${theme}: a question card's icon, label chip and radios on their words' lowercase letters' middle`, got);
+    check(near([got.head, ...got.radios]), `${theme}: a question card's icon and radios on their words' lowercase letters' middle`, got);
+    check(near([got.chip]) && got.over, `${theme}: a question's label chip over it, at its left`, got);
     check(near([got.inOption, got.column]), `${theme}: an option's radio in the middle of its background, over the words typed under it`, got);
   });
   await page.locator(".tool-call.asking .request-buttons button", { hasText: "Skip" }).click();
@@ -285,15 +288,14 @@ const HELPERS = () => {
         buttons.style.visibility = "visible";
         for (const b of buttons.querySelectorAll(".row-button")) out.buttons.push(a.off(q("svg", b), text));
         const last = [...buttons.querySelectorAll(".row-button svg")].at(-1);
-        // Its background: its icon and words' lowercase letters in the middle, its ⋯ as far in as its number's room, at its left.
+        // Its background: its icon and words' lowercase letters in the middle, its last button as far in as its number's room, at its left.
         out.lines.push(a.centered(line, q(".spec-state", item)), a.round(a.words(text).xMid - a.box(line).mid));
         if (last) out.sides.push(a.round(a.box(q(".spec-id", item)).left - a.box(line).left - (a.box(line).right - a.box(last).right)));
         buttons.style.visibility = "";
         const left = a.words(text).left;
         out.texts.push(left);
         for (const el of item.querySelectorAll(":scope > :is(.spec-told, .spec-followup, .spec-waiting, .spec-ask, .spec-reply)")) {
-          const edge = el.matches(".spec-waiting") ? a.words(el).left : el.getBoundingClientRect().left;
-          out.under.push(a.round(edge - left));
+          out.under.push(a.round(el.getBoundingClientRect().left - left));
         }
       }
       out.texts = out.texts.map((t) => a.round(t - out.texts[2]));
@@ -301,9 +303,9 @@ const HELPERS = () => {
     });
     check(near(got.icons) && near(got.buttons), `${theme}: each item's state icon and buttons on its words' lowercase letters' middle, and a note's ⓘ on its own words'`, { icons: got.icons, buttons: got.buttons });
     check(near(got.numbers), `${theme}: each item's number on its words' baseline`, got.numbers);
-    check(near(got.lines) && near(got.sides), `${theme}: an item's background with its icon and words in its middle, its ⋯ as far in from the right as its icon from the left`, { lines: got.lines, sides: got.sides });
+    check(near(got.lines) && near(got.sides), `${theme}: an item's background with its icon and words in its middle, its last button as far in from the right as its icon from the left`, { lines: got.lines, sides: got.sides });
     check(near(got.texts), `${theme}: the items' words line up down the spec, one with no number, with one digit and with two`, got.texts);
-    check(got.under.length >= 7 && near(got.under), `${theme}: what's under an item (a note, Followup:, a wait, questions, the reply box), lined up with its words`, got.under);
+    check(got.under.length >= 6 && near(got.under), `${theme}: what's under an item (a note, its reply box, Followup:, a wait's card, questions), lined up with its words`, got.under);
   });
 
   // ---- the column beside the chat: its tabs; Files' tree and open files; Changes' list and each file's row
@@ -361,21 +363,22 @@ const HELPERS = () => {
       const a = window.__align;
       const q = (s, root = document) => root.querySelector(s);
       const rows = [...document.querySelectorAll(".review-file")];
-      const head = q(".review-commits-head");
+      const tab = q(".review-history-tab[data-state=active]");
       const header = q(".changed-file-header");
       const buttons = [...header.querySelectorAll(".row-button")];
       return {
         list: rows.map((r) => a.off(q(".changed-file-icon", r), q(".changed-file-name", r))),
         inRow: rows.map((r) => a.round(a.words(q(".changed-file-name", r)).xMid - a.box(r).mid)),
-        commits: a.off(q(".changed-file-chevron", head), q(".label", head)),
-        // The commits' chevron where the files' icons are, its label where their names are, each commit's words where the icons are.
-        columns: [a.box(q(".changed-file-chevron", head)).left - a.box(q(".changed-file-icon", rows[0])).left, a.words(q(".label", head)).left - a.words(q(".changed-file-name", rows[0])).left, a.words(q(".review-scope .label")).left - a.box(q(".changed-file-icon", rows[0])).left].map(a.round),
+        // The Commits tab's count on its words' baseline.
+        commits: a.round(a.words(q(".label", tab)).baseline - a.words(q(".review-history-count", tab)).baseline),
+        // The Commits tab's words where the files' icons are, and each commit's.
+        columns: [a.words(q(".label", tab)).left - a.box(q(".changed-file-icon", rows[0])).left, a.words(q(".review-scope .label")).left - a.box(q(".changed-file-icon", rows[0])).left].map(a.round),
         header: [header.querySelector(".changed-file-chevron"), header.querySelector(".changed-file-icon"), ...buttons.map((b) => q("svg", b))].map((icon) => a.off(icon, q(".changed-file-name", header))),
         headerSides: a.round(a.box(q(".changed-file-chevron", header)).left - a.box(header).left - (a.box(header).right - a.box(q("svg", buttons.at(-1))).right)),
       };
     });
     check(near(got.list) && near(got.inRow), `${theme}: Changes' files' icons on their names' lowercase letters' middle, in their rows' middle`, { icons: got.list, inRow: got.inRow });
-    check(near([got.commits, ...got.columns]), `${theme}: Commits' chevron on its label's lowercase letters' middle, where the files' icons are; its label where their names are; each commit's words where the icons are`, got);
+    check(near([got.commits, ...got.columns]), `${theme}: the Commits tab's count on its words' baseline, its words where the files' icons are, and each commit's`, got);
     check(near(got.header) && near([got.headerSides]), `${theme}: a changed file's chevron, icon and buttons on its name's lowercase letters' middle; its ⋯ as far in from the right as its chevron from the left`, got);
   });
 

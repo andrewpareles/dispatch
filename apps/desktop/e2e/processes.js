@@ -2,7 +2,7 @@
 // shell and what it's running, a subagent working in the background and its command. A subagent
 // in the background is a task as a command is (task_output, task_stop), and the chat says it's
 // running. Then the app quits, and none is left; then, the app killed outright (SIGKILL), the
-// reaper leaves none either.
+// reaper leaves none either. Told to quit from outside (Cmd-Q, a signal), it ends.
 // Usage: node e2e/processes.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -138,6 +138,23 @@ const launch = async () => {
       // none
     }
   }
+  await app.close().catch(() => {});
+
+  // ---- told to quit from outside (as Cmd-Q is, or a signal), with no terminal to wait for: it ends, not just its window
+  ({ app } = await launch());
+  const pid = app.process().pid;
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  process.kill(pid, "SIGTERM");
+  const ended = await until(() => !alive(), 5000);
+  check(!!ended, "told to quit by a signal with its window open and no terminal, it ends, not just its window");
+  if (alive()) process.kill(pid, "SIGKILL");
   await app.close().catch(() => {});
 
   console.log(failures ? `\n${failures} FAILED` : "\nall passed");

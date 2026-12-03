@@ -87,7 +87,7 @@ export function taskBranches({ store, repo, task, projectId, model, window, repl
         createdAt: now,
         updatedAt: now,
         model,
-        messages: [userMessage(prompt, [], now)],
+        messages: [userMessage(prompt, [], now, [])],
       };
       await store.saveThread(thread);
       reply(thread.id);
@@ -133,7 +133,7 @@ export function taskBranches({ store, repo, task, projectId, model, window, repl
       if (!chat) throw new Error(`${branch} has no chat to message.`);
       if (replying().includes(chat.id)) throw new Error(`${branch}'s agent is still working: wait for it, then message it.`);
       const now = Date.now();
-      await store.saveThread({ ...chat, updatedAt: now, messages: [...chat.messages, userMessage(text, [], now)] });
+      await store.saveThread({ ...chat, updatedAt: now, messages: [...chat.messages, userMessage(text, [], now, chat.messages)] });
       reply(chat.id);
     },
   };

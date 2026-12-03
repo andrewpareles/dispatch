@@ -374,7 +374,8 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   check((await shownSideTab()) === "Files" && (await marked.innerText()).includes("changed by the agent"), "which opens it in Files, at that line", await marked.innerText().catch(() => null));
   await shot("edit-from-changes");
 
-  // ---- Changes' left column: its files (picking one goes to it), and which changes: all the branch's, those not committed yet, or a commit's
+  // ---- Changes' left column: its files (picking one goes to it), and under them, on a line dragged to give them room, which changes
+  // (Commits: all the branch's, those not committed yet, or a commit's) and Past PRs, a tab each
   fs.writeFileSync(path.join(FEATURE, "big.txt"), `${Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join("\n")}\n`);
   await page.locator(".side-tabs .side-tab", { hasText: "Changes" }).locator(".side-tab-main").click();
   await until(async () => (await page.locator(".review-file").count()) === 4, 8000);
@@ -382,7 +383,18 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   const shownFiles = await page.locator(".changes .changed-file-name").allTextContents();
   check(same(await listed(), shownFiles) && same(shownFiles, [".gitkeep", "app.ts", "big.txt", "notes.txt"]), "at the left, the files changed, as at the right", { listed: await listed(), shownFiles });
   const scopes = () => page.locator(".review-scope").evaluateAll((els) => els.map((el) => `${el.querySelector(".label").textContent}${el.classList.contains("selected") ? " *" : ""}`));
-  check(same(await scopes(), ["All changes *", "Uncommitted changes"]) && (await page.locator(".review-commits-count").textContent()) === "0", "under them, Commits: none yet, all the changes shown", await scopes());
+  const commitsCount = () => page.locator(".review-history-tab", { hasText: "Commits" }).locator(".review-history-count").textContent();
+  check(same(await scopes(), ["All changes *", "Uncommitted changes"]) && (await commitsCount()) === "0", "under them, on its Commits tab: none yet, all the changes shown", await scopes());
+  // The line over them, dragged up: they get the room, the files less.
+  const historyHeight = () => page.locator(".review-history").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  const handle = await page.locator(".review-list .split-handle-row").boundingBox();
+  const lower = await historyHeight();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 - 60, { steps: 6 });
+  await page.mouse.up();
+  const higher = await historyHeight();
+  check(Math.abs(higher - lower - 60) <= 2, "the line between the files and Commits, dragged up, gives Commits the room", { lower, higher });
   // Picking a file goes to its lines, opening them (the last can only go as far as the end).
   const bigRow = page.locator(".changes .changed-file", { has: page.locator(".changed-file-name", { hasText: /^big\.txt$/ }) });
   await bigRow.locator(".changed-file-toggle").click();
@@ -414,7 +426,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   // A commit: listed; all the changes still since main; those not committed, only what's left.
   git(FEATURE, "add", "src/app.ts", ".gitkeep");
   git(FEATURE, "commit", "-qm", "Port from the editor");
-  await until(async () => (await page.locator(".review-commits-count").textContent()) === "1", 8000);
+  await until(async () => (await commitsCount()) === "1", 8000);
   check(same(await scopes(), ["All changes *", "Uncommitted changes", "Port from the editor"]), "the branch's commit is listed under Commits", await scopes());
   const commitDetail = await page.locator(".review-scope").nth(2).locator(".review-scope-detail").textContent();
   check(/^[0-9a-f]{7} · t · (just now|\dm ago)$/.test(commitDetail), "with its short hash, its author and when", commitDetail);

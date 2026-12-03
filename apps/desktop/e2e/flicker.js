@@ -682,9 +682,9 @@ function installRecorder() {
   await page.locator(".side").waitFor();
   await sleep(400);
   const FIND = "Find this worktree's tests, and record them with test_suites (none, if it has none).";
-  /** The chat shows, the last message from the user in it `text`, as a question ("[question] " before it); from a new chat page, none's left. */
+  /** The chat shows, the last message from the user in it `text`, numbered ("[3] " before it); from a new chat page, none's left. */
   const going = (text) => [
-    (text) => !document.querySelector(".tests-view, .new-chat") && [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent.replace(/^\[question\] /, "") === text,
+    (text) => !document.querySelector(".tests-view, .new-chat") && [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent.replace(/^\[\d+\] /, "") === text,
     text,
   ];
   // What changes as a reply streams in.

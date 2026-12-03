@@ -133,7 +133,7 @@ const compactions = (id) => saved(id).messages.flatMap((m) => (m.parts ?? []).fi
     { recent: made[0]?.recent.slice(0, 200), length: made[0]?.recent.length, kept: made[0]?.kept },
   );
   check(
-    sent.length === 2 && sent[0].startsWith("user: <conversation-checkpoint>") && sent[1] === "user: [question] /messages",
+    sent.length === 2 && sent[0].startsWith("user: <conversation-checkpoint>") && /^user: \[\d+\] \/messages$/.test(sent[1]),
     "the reply's call is sent the summary, as the user's message, then the message it answers",
     sent.map((s) => s.slice(0, 80)),
   );

@@ -41,7 +41,7 @@ const write = (file, text) => {
   fs.writeFileSync(file, text);
 };
 
-// ---- a project with a task, its two branches and their agents, worktrees with pull requests and line counts
+// ---- a project with a task, its two branches and their agents, worktrees with pull requests (their next step) and line counts
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [path.join(DATA, "threads"), BIN, HOME, MAIN]) fs.mkdirSync(dir, { recursive: true });
 const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
@@ -228,7 +228,6 @@ function sidebarRows() {
     const main = row.querySelector(":scope > .row-main");
     const icon = iconOf(main);
     const activity = main?.querySelector(":scope > .activity");
-    const prs = row.querySelector(":scope > .row-extra.prs");
     const counts = row.querySelector(":scope > .line-counts");
     const action = row.querySelector(":scope > .pr-action");
     return {
@@ -245,7 +244,6 @@ function sidebarRows() {
       caret: box(main?.querySelector(":scope > .caret")),
       // A spinner turns: its slot's box, not the turning icon's.
       activity: activity && { kind: activity.className.replace("activity ", ""), box: box(activity) },
-      prs: prs && { box: box(prs), svg: box(prs.querySelector("svg")) },
       counts: counts && { box: box(counts), added: text(counts.querySelector(".added")), removed: text(counts.querySelector(".removed")) },
       action: action && { kind: action.dataset.kind, box: box(action), svg: box(action.querySelector("svg")) },
       buttons: [...row.querySelectorAll(":scope > .row-buttons > button")].map((b) => ({ label: b.getAttribute("aria-label"), box: box(b), svg: box(b.querySelector("svg")) })),
@@ -282,7 +280,6 @@ function menus() {
       icon: box(iconOf(item)),
       label: text(item.querySelector(".label")),
       key: text(item.querySelector(".menu-key")),
-      number: text(item.querySelector(".pr-menu-number")),
     })),
   }));
 }
@@ -380,8 +377,8 @@ async function crispTop(b, scale) {
 function checkSidebar(theme, rows) {
   const at = (what) => `${theme}: ${what}`;
   const named = (r) => `"${r.name}"`;
-  const kinds = new Set(rows.flatMap((r) => [r.activity?.kind, r.dot?.kind, r.caret && "caret", r.prs && "prs", r.counts && "counts", r.action && "action", r.dot && "dot in slot", `depth ${r.depth}`]));
-  const want = ["waiting", "replying", "unread", "caret", "prs", "counts", "action", "dot in slot", "depth 0", "depth 1", "depth 2", "depth 3"];
+  const kinds = new Set(rows.flatMap((r) => [r.activity?.kind, r.dot?.kind, r.caret && "caret", r.counts && "counts", r.action && "action", r.dot && "dot in slot", `depth ${r.depth}`]));
+  const want = ["waiting", "replying", "unread", "caret", "counts", "action", "dot in slot", "depth 0", "depth 1", "depth 2", "depth 3"];
   check(want.every((k) => kinds.has(k)), at("the sidebar has every kind of row and indicator"), [...kinds]);
   const centered = offCenter(
     rows.flatMap((r) => [
@@ -389,7 +386,6 @@ function checkSidebar(theme, rows) {
       [`${named(r)} ${r.dot?.kind} in its icon's place`, r.dot?.box, r.label],
       [`${named(r)} caret`, r.caret, r.label],
       [`${named(r)} ${r.activity?.kind}`, r.activity?.box, r.label],
-      [`${named(r)} pull requests`, r.prs?.svg, r.label],
       [`${named(r)} next step`, r.action?.svg, r.label],
       ...r.buttons.map((b) => [`${named(r)} ${b.label}`, b.svg, r.label]),
     ]),
@@ -412,9 +408,6 @@ function checkSidebar(theme, rows) {
       [`${named(r)} ${r.dot?.kind} in its icon's place`, r.dot?.box],
       [`${named(r)} ${r.activity?.kind}`, r.activity?.box, "ywh"],
       [`${named(r)} caret`, r.caret, "ywh"],
-      // After line counts, whose width is their digits'.
-      [`${named(r)} pull requests`, r.prs?.box, r.counts ? "ywh" : "xywh"],
-      [`${named(r)} pull requests' icon`, r.prs?.svg, r.counts ? "ywh" : "xywh"],
       [`${named(r)} next step`, r.action?.box],
       [`${named(r)} next step's icon`, r.action?.svg],
       [`${named(r)} line counts`, r.counts?.box, "yh"],
@@ -425,19 +418,14 @@ function checkSidebar(theme, rows) {
     ]),
   );
   check(pixels.length === 0, at("the rows' icons, dots, carets and buttons are on whole pixels"), pixels);
-  // A row's end: its pull requests, its next step and its ⋯ the row buttons' size, as far apart as a project's buttons.
-  const ends = rows.filter((r) => r.prs || r.action);
-  const sizes = ends.flatMap((r) => [r.prs?.box, r.action?.box].filter(Boolean).map((b) => `${named(r)} ${b.w}×${b.h}`)).filter((s) => !s.endsWith(" 22×22"));
-  check(sizes.length === 0, at("a row's pull requests button and next step are as big as its buttons (22px)"), sizes);
+  // A row's end: its next step and its ⋯ the row buttons' size, as far apart as a project's buttons.
+  const sizes = rows.flatMap((r) => (r.action ? [`${named(r)} ${r.action.box.w}×${r.action.box.h}`] : [])).filter((s) => !s.endsWith(" 22×22"));
+  check(sizes.length === 0, at("a row's next step is as big as its buttons (22px)"), sizes);
   const feature = rows.find((r) => r.name === "feature");
   const project = rows.find((r) => r.name === "demo");
-  const centers = [feature.prs.box.cx, feature.action.box.cx, feature.buttons[0].box.cx];
+  const centers = [feature.action.box.cx, feature.buttons[0].box.cx];
   const projectGap = project.buttons[1].box.cx - project.buttons[0].box.cx;
-  check(
-    centers[1] - centers[0] === projectGap && centers[2] - centers[1] === projectGap,
-    at("a task's pull requests, next step and ⋯ are evenly spaced, as far apart as a project's buttons"),
-    { centers, projectGap },
-  );
+  check(centers[1] - centers[0] === projectGap, at("a task's next step and ⋯ are as far apart as a project's buttons"), { centers, projectGap });
   // Columns: a nested row's icon under its parent's name; names at a depth start together; New chat and Settings in line.
   const tree = rows.filter((r) => r.where === "tree");
   const depth = (d) => tree.filter((r) => r.depth === d && !r.heading);
@@ -452,7 +440,17 @@ function checkSidebar(theme, rows) {
     ...offBy([
       ["a branch's icon under its task's name", withIcon(2).icon.x, withIcon(1).label.left],
       ["an agent's icon under its branch's name", withIcon(3).icon.x, withIcon(2).label.left],
-      ["a task's icon under its project's name", withIcon(1).icon.x, tree.find((r) => r.heading).label.left],
+      // A project's name over its tasks' icons; past its chats' state (at its very left, in their icons' column), over their names.
+      ...tree
+        .filter((r) => r.heading)
+        .flatMap((r) =>
+          r.slot
+            ? [
+                [`${named(r)}'s ${r.dot?.kind} in its tasks' icons' column`, r.slot.x, withIcon(1).icon.x, 0.01],
+                [`${named(r)}'s name, past its ${r.dot?.kind}, in its tasks' names' column`, r.label.left, withIcon(1).label.left],
+              ]
+            : [[`a task's icon under ${named(r)}'s name`, withIcon(1).icon.x, r.label.left]],
+        ),
       ["New chat's icon in the tasks' icons' column", rows.find((r) => r.where === "top").icon.x, withIcon(1).icon.x, 0.01],
       ["New chat's name in the tasks' names' column", rows.find((r) => r.where === "top").label.left, withIcon(1).label.left],
       ["Settings' icon in the tasks' icons' column", rows.find((r) => r.where === "bottom").icon.x, withIcon(1).icon.x, 0.01],
@@ -485,7 +483,7 @@ function checkMenu(theme, name, list) {
   for (const m of list) {
     off.push(...offPixels([["menu", m.box, "xyh"], ...m.items.map((i) => [`"${i.name}"`, i.box, "xyh"]), ...m.items.map((i) => [`"${i.name}" icon`, i.icon])]));
     off.push(...offCenter(m.items.map((i) => [`"${i.name}" icon`, i.icon, i.label])));
-    off.push(...offBy(m.items.flatMap((i) => [[`"${i.name}" key`, i.key?.baseline, i.label?.baseline], [`"${i.name}" number`, i.number?.baseline, i.label?.baseline], [`"${i.name}" icon off its middle`, i.icon?.cy, i.box.cy, 0.01]])));
+    off.push(...offBy(m.items.flatMap((i) => [[`"${i.name}" key`, i.key?.baseline, i.label?.baseline], [`"${i.name}" icon off its middle`, i.icon?.cy, i.box.cy, 0.01]])));
   }
   check(list.length > 0 && off.length === 0, `${theme}: ${name}: entries on whole pixels, icons on their words' lowercase letters, keys on their baseline`, off);
 }
@@ -569,10 +567,12 @@ function checkSettings(theme, page, s) {
     await page.locator(`.tree .row.selected[data-title="${t.title}"]`).waitFor();
   };
   /** The tooltips shown on hovering it: away and back again, a few times, as one doesn't always open at once. */
-  const tip = async (locator) => {
+  /** `locator`'s tooltip, hovered; `within`, hovered first, for a button that shows only while its row is. */
+  const tip = async (locator, within) => {
     for (let i = 0; i < 4; i++) {
       await page.mouse.move(700, 600);
       await sleep(400);
+      if (within) await within.hover({ force: true });
       await locator.hover({ force: true });
       if (await page.locator(".tooltip").first().waitFor({ timeout: 3000 }).then(() => true, () => false)) break;
     }
@@ -588,7 +588,7 @@ function checkSettings(theme, page, s) {
     await page.locator(closed).waitFor({ state: "detached" });
     return got;
   };
-  await until(async () => (await page.locator(".row-extra.prs").count()) >= 2 && (await page.locator(".line-counts").count()) >= 2, 20000);
+  await until(async () => (await page.locator(".tree .pr-action").count()) >= 1 && (await page.locator(".line-counts").count()) >= 2, 20000);
   // Two replies in progress, long enough to last the checks: a task's other chat's and a branch's agent's.
   for (const t of [T.tests, T.schema]) {
     await show(t);
@@ -618,12 +618,12 @@ function checkSettings(theme, page, s) {
     }
 
     // ---- tooltips: a row's button, a waiting dot's list, a toggle's keys
-    checkTips(theme, "the pull requests button", await tip(featureRow.locator(".row-extra.prs")));
+    checkTips(theme, "a project's settings button", await tip(projectRow.locator('button[aria-label="Project settings"]'), projectRow));
     checkTips(theme, "a waiting dot", await tip(row(T.loose.title).locator(".activity")));
     checkTips(theme, "the side panel toggle", await tip(page.locator('button[aria-label="Side panel"]')));
     await page.mouse.move(700, 600);
 
-    // ---- menus: Past chats, a task's right-click menu, a project's ⋯, a worktree's pull requests
+    // ---- menus: Past chats, a task's right-click menu, a project's ⋯
     checkMenu(theme, "Past chats", await menu(() => page.locator('.main-header button[aria-label="Past chats"]').click()));
     checkMenu(theme, "a task's right-click menu", await menu(() => featureRow.locator(".row-main").click({ button: "right" })));
     checkMenu(
@@ -635,7 +635,6 @@ function checkSettings(theme, page, s) {
         await projectRow.locator('button[aria-label="More"]').click({ force: true });
       }),
     );
-    checkMenu(theme, "a worktree's pull requests", await menu(() => featureRow.locator(".row-extra.prs").click(), ".pr-menu"));
     await page.mouse.move(700, 600);
 
     // ---- renaming in place: a task's name, a project's; the text where the name was

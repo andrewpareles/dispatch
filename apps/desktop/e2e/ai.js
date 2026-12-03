@@ -393,7 +393,7 @@ async function settled(page) {
   await settled(page);
   msgs = await savedOnce((m) => m.at(-1).role === "assistant");
   check(
-    (await page.locator(".messages .reply-failed").count()) === 0 && msgs.at(-1).text.includes("(mock) got") && msgs.at(-2).text === "[question] /fail once",
+    (await page.locator(".messages .reply-failed").count()) === 0 && msgs.at(-1).text.includes("(mock) got") && /^\[\d+\] \/fail once$/.test(msgs.at(-2).text),
     "Retry: the reply comes, once, after the message it failed on",
     msgs.slice(-2).map((m) => `${m.role}: ${m.text.slice(0, 40)}`),
   );
@@ -432,14 +432,14 @@ async function settled(page) {
   const queuedBox = await page.locator(".queued").boundingBox();
   const composerBox = await page.locator(".thread-composer").boundingBox();
   check(
-    queuedShown === "[question] Also add a footer" && queuedInChat === 0 && boxAfter === "" && !!queuedBox && Math.round(composerBox.y - (queuedBox.y + queuedBox.height)) <= 1,
+    /^\[\d+\] Also add a footer$/.test(queuedShown) && queuedInChat === 0 && boxAfter === "" && !!queuedBox && Math.round(composerBox.y - (queuedBox.y + queuedBox.height)) <= 1,
     "sent while the reply goes: just over the input box, apart from the chat; the box emptied",
     { queuedShown, queuedInChat, boxAfter, queuedBox, composerBox },
   );
   await page.locator(".queued").waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
   await settled(page);
-  msgs = await savedOnce((m) => m.some((x) => x.text === "[question] Also add a footer") && m.at(-1).role === "assistant");
-  const taken = msgs.findIndex((m) => m.text === "[question] Also add a footer");
+  msgs = await savedOnce((m) => m.some((x) => /^\[\d+\] Also add a footer$/.test(x.text)) && m.at(-1).role === "assistant");
+  const taken = msgs.findIndex((m) => /^\[\d+\] Also add a footer$/.test(m.text));
   check(
     (await page.locator(".queued").count()) === 0 &&
       (await page.locator(".messages .message", { hasText: "Also add a footer" }).count()) === 1 &&
@@ -525,20 +525,27 @@ async function settled(page) {
   const spinner = await busyChat.locator(".activity").evaluate((el) => ({ label: el.getAttribute("aria-label"), drawn: el.children.length > 0, background: getComputedStyle(el).backgroundColor }));
   check(spinner.label === "In progress" && spinner.drawn && spinner.background === "rgba(0, 0, 0, 0)", "status: a spinner on the chat while its reply streams, not an orange dot", spinner);
   check(
-    (await worktreeRow.locator(".activity.replying").count()) === 1 && (await projectRow.locator(".activity.replying").getAttribute("aria-label")) === "1 chat in progress",
-    "status: in progress rolls up to the worktree and the project",
+    (await worktreeRow.locator(".activity.replying").count()) === 1 && (await projectRow.locator(".activity").count()) === 0,
+    "status: in progress rolls up to the worktree; not to the project while it's open, its chats' rows showing theirs",
   );
   const inIconsPlace = await worktreeRow.evaluate((row) => {
     const name = row.querySelector(".label").getBoundingClientRect();
     return !row.querySelector(".row-main > svg") && row.querySelector(".row-main > .row-dot > .activity").getBoundingClientRect().right <= name.left;
   });
   check(inIconsPlace, "status: the worktree's spinner is before its name, in its chat icon's place");
-  await busyChat.locator(".activity.unread").waitFor({ timeout: 20000 });
+  // Closed, the project has it.
+  await projectRow.locator(".row-main").click();
+  await projectRow.locator(".activity.replying").waitFor({ timeout: 5000 }).catch(() => {});
+  check((await projectRow.locator(".activity.replying").getAttribute("aria-label").catch(() => null)) === "1 chat in progress", "status: closed, the project has it");
+  const projectLeft = await projectRow.evaluate((row) => row.querySelector(".row-main > .row-dot > .activity").getBoundingClientRect().right <= row.querySelector(".label").getBoundingClientRect().left);
+  check(projectLeft, "status: the project's spinner is at its very left, before its name");
+  await projectRow.locator(".activity.unread").waitFor({ timeout: 20000 });
   await shot(app, "8-unread.png");
-  check(
-    (await worktreeRow.locator(".activity.unread").count()) === 1 && (await projectRow.locator(".activity.unread").getAttribute("aria-label")) === "1 unread chat",
-    "status: then blue (unread), rolled up the same way",
-  );
+  check((await projectRow.locator(".activity.unread").getAttribute("aria-label")) === "1 unread chat", "status: then blue (unread), rolled up the same way");
+  // Open again: the chat's and the worktree's, not the project's.
+  await projectRow.locator(".row-main").click();
+  await busyChat.locator(".activity.unread").waitFor({ timeout: 5000 });
+  check((await worktreeRow.locator(".activity.unread").count()) === 1 && (await projectRow.locator(".activity").count()) === 0, "status: open again, the chat and its worktree have it, the project not");
   await page.click('.tree .row[data-title^="First message of a new chat"] .row-main');
   await busyChat.locator(".activity").waitFor({ state: "detached", timeout: 5000 });
   await page.waitForTimeout(400);

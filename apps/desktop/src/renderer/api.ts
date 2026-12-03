@@ -55,7 +55,6 @@ export const api: Api = {
   markRead: (threadId) => answer(raw.markRead(threadId, has())),
   setThreadModel: (threadId, model) => answer(raw.setThreadModel(threadId, model, has())),
   setThreadMode: (threadId, mode) => answer(raw.setThreadMode(threadId, mode, has())),
-  markNoteDone: (threadId, note) => answer(raw.markNoteDone(threadId, note, has())),
   deleteThread: (threadId) => answer(raw.deleteThread(threadId, has())),
   renameWorktree: (projectId, worktreePath, name) => answer(raw.renameWorktree(projectId, worktreePath, name, has())),
   archiveWorktree: (projectId, worktreePath, archived) => answer(raw.archiveWorktree(projectId, worktreePath, archived, has())),

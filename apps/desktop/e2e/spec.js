@@ -1,15 +1,19 @@
 // Spec mode, driven through the mock model (--mock-ai) in the built app, hidden: the header's
-// Legacy/Spec switch; the chat as the spec, each message "[n] …" an item, and "[pause n]",
-// "[resume n]", "[revoke n]", "[add to n] …" and "[response n] …" what's done with one; each item's
-// state read from the chat (the agent's item_status, the user's actions), shown as done, paused or
-// revoked, and else in the works while a reply's going and as nothing while none is, and a done one
-// open again once it's replied about or added to; its line, gray while it's hovered itself, opening
-// its words wherever it's clicked; what the agent shows under an item by its number (tell_user,
-// dimmed, with no line to reply on; ask_user and wait_for_user after Followup:, with the line to
-// reply on right under them), and nothing else of its replies; ⋯ Add more; messages reaching
-// a reply while it runs, between its steps; what waits on the user, under the items; the system
-// prompt; a new chat started as a spec; and an earlier version's spec, kept apart from its chat, and
-// its going on with an item.
+// Legacy/Spec switch; the chat as the spec, each message "[n] …" an item, and "[revoke n]", "[add to
+// n] …" and "[response n] …" what's done with one; each item's state read from the chat (the agent's
+// item_status, the user's actions), shown as done or revoked, and else in the works while a reply's
+// going and as paused while none is, and a done one open again once it's replied about or added to;
+// its line, gray while it's hovered itself, opening its words wherever it's clicked; what the agent
+// shows under an item by its number (tell_user, dimmed, with a line to reply on under it that Enter
+// sends; ask_user and wait_for_user after Followup:, each on a gray card of its own, their labels over
+// them), and nothing else of its replies; an item the agent answers as a question, shown as one, its
+// number kept for the line to reply on under its answer; every message numbered, one typed [question] too; its buttons, Add more and Revoke; messages reaching a reply while
+// it runs, between its steps; Stop, and once stopped with items left, Resume over the input box,
+// which has the agent keep going; a secret the agent asks for, under the item its call names, after API
+// Key Request:, with a line to reply on in place of Skip (with no number, refused); what else waits on
+// the user, under the items; the system prompt; a new
+// chat started as a spec; and an earlier version's spec, kept apart from its chat, and its going on
+// with an item.
 // Usage: node e2e/spec.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -110,6 +114,8 @@ fs.writeFileSync(
 );
 const saved = () => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${CHAT}.json`), "utf8"));
 const userTexts = () => saved().messages.filter((m) => m.role === "user").map((m) => m.text);
+/** The number the next message sent gets: every message is numbered. */
+const nextNumber = () => Math.max(0, ...userTexts().flatMap((t) => /^\[(\d+)\]/.exec(t)?.[1] ?? []).map(Number)) + 1;
 const settingsFile = () => JSON.parse(fs.readFileSync(path.join(DATA, "chat-settings.json"), "utf8"));
 const tool = (name, input) => `/tool ${name} ${JSON.stringify(input)}`;
 const tools = (...calls) => calls.map(([name, input]) => tool(name, input)).join("\n");
@@ -216,22 +222,25 @@ const status = (id, state) => ["item_status", { id, status: state }];
     { plain, overNote, overLine, opened, closed },
   );
 
-  // ---- what it told the user: dimmed, after an ⓘ, with a line to reply on, and Mark as Done beside it
+  // ---- what it told the user: dimmed, after an ⓘ, with a line to reply on under it, and no buttons
   const note = await told.evaluate((el) => ({
     icon: !!el.querySelector(":scope > svg.spec-told-icon"),
     color: getComputedStyle(el).color,
     words: getComputedStyle(el.closest(".spec-item").querySelector(".spec-text")).color,
     background: getComputedStyle(el).backgroundColor,
   }));
-  const done = item(1).locator(".spec-reply button", { hasText: "Mark as Done" });
+  /** The buttons by an item's line to reply on: none. */
+  const replyButtons = (n) => item(n).locator(".spec-reply button").evaluateAll((els) => els.map((b) => b.textContent));
+  const untyped = await replyButtons(1);
   check(
-    note.icon && note.color !== note.words && note.background === "rgba(0, 0, 0, 0)" && same(await under(1), ["spec-told", "spec-reply"]) && (await done.count()) === 1,
-    "what the agent told the user shows dimmed, after an ⓘ, with a line to reply on and Mark as Done under it",
-    { note, under: await under(1), done: await done.count() },
+    note.icon && note.color !== note.words && note.background === "rgba(0, 0, 0, 0)" && same(await under(1), ["spec-told", "spec-reply"]) && same(untyped, []),
+    "what the agent told the user shows dimmed, after an ⓘ, with a line to reply on under it, and no buttons",
+    { note, under: await under(1), buttons: untyped },
   );
 
-  // ---- a reply about it, typed on its line, goes as "[response 1] …": what the agent told the user leaves the item
+  // ---- a reply about it, typed on its line: Enter sends it as "[response 1] …", and what the agent told the user leaves the item
   await item(1).locator(".spec-reply-input").fill("Use SQLite");
+  const typed = await replyButtons(1);
   await item(1).locator(".spec-reply-input").press("Enter");
   await until(() => userTexts().includes("[response 1] Use SQLite"), 5000);
   // Its reply started, then ended: sent, it's only asked for, which a moment can come before.
@@ -239,21 +248,21 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => !(await replying()), 15000);
   const afterReply = await under(1);
   check(
-    userTexts().includes("[response 1] Use SQLite") && same(afterReply, []),
-    "a reply about it goes as [response 1] …, and what the agent told the user leaves the item",
-    { sent: userTexts().slice(-2), under: afterReply },
+    same(typed, []) && userTexts().includes("[response 1] Use SQLite") && same(afterReply, []),
+    "typed on, still no button: Enter sends it as [response 1] …, and what the agent told the user leaves the item",
+    { typed, sent: userTexts().slice(-2), under: afterReply },
   );
 
   // ---- replied about, a done item's open again, until the agent says it's done again
   // As the page has it once its reply's closed there too.
-  await until(async () => (await shownState(1)).label === null, 3000);
+  await until(async () => (await shownState(1)).label === "Paused", 3000);
   const reopened = { state: await stateOf(1), shows: await shownState(1) };
   await add(`[response 1] ${tools(status(1, "done"))}`);
   await until(async () => (await stateOf(1)) === "done", 15000);
   await until(async () => !(await replying()), 15000);
   check(
-    reopened.state === "queued" && reopened.shows.label === null && (await stateOf(1)) === "done" && userTexts().at(-1).startsWith("[response 1] /tool item_status"),
-    "replied about, a done item's back in line, its line showing no state with no reply going; done again once the agent says so",
+    reopened.state === "queued" && reopened.shows.label === "Paused" && (await stateOf(1)) === "done" && userTexts().at(-1).startsWith("[response 1] /tool item_status"),
+    "replied about, a done item's back in line, its line showing it's paused with no reply going; done again once the agent says so",
     { reopened, now: await stateOf(1), sent: userTexts().at(-1) },
   );
 
@@ -276,19 +285,12 @@ const status = (id, state) => ["item_status", { id, status: state }];
     order,
   );
 
-  // ---- Mark as Done, under what the agent told the user: it's gone, saved with the chat; nothing's sent, and the item's as it was
-  {
-    const sent = userTexts().length;
-    const note = saved().messages.flatMap((m) => m.parts ?? []).filter((p) => p.type === "tool-tell_user").at(-1)?.toolCallId;
-    await item(3).getByRole("button", { name: "Mark as Done" }).click();
-    await until(async () => same(await under(3), []) && saved().notesDone?.includes(note), 3000);
-    await sleep(300);
-    check(
-      same(await under(3), []) && (await stateOf(3)) === "done" && userTexts().length === sent && !(await replying()) && !!note && saved().notesDone?.includes(note),
-      "Mark as Done takes what the agent told the user away, saved with the chat: nothing's sent, and the item's as it was",
-      { under: await under(3), state: await stateOf(3), sent: userTexts().slice(sent), notesDone: saved().notesDone, note },
-    );
-  }
+  // ---- no Close: what the agent told the user stays under its item, over its line to reply on, until they reply or it tells them something newer
+  check(
+    same(await under(3), ["spec-told", "spec-reply"]) && same(await replyButtons(3), []),
+    "what the agent told the user stays under its item, over a line to reply on, with no Close",
+    await under(3),
+  );
 
   // ---- the agent can mark an item irrelevant (it no longer needs doing): a minus where done's ✓ goes; added to, it's open again
   {
@@ -316,38 +318,64 @@ const status = (id, state) => ["item_status", { id, status: state }];
   const idle = await shownState(1).catch(() => null);
   check(idle?.label === "Done", "done, an item says so with no reply going", idle);
 
-  // ---- an item's words can be selected: a drag across them selects some, and doesn't open or close it; a click still does.
-  // The items have room between them.
+  // ---- the pointer over all of an item's line, its words too, which can be selected: selecting some opens it and doesn't
+  // close it; a click closes it, on its number though some are selected. The items have room between them.
   {
     const words = item(1).locator(".spec-text");
-    const box = await words.boundingBox();
-    const was = await words.getAttribute("aria-expanded");
-    await page.mouse.move(box.x + 4, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + Math.min(160, box.width - 4), box.y + box.height / 2, { steps: 8 });
-    await page.mouse.up();
-    const selected = await page.evaluate(() => window.getSelection().toString());
-    const afterDrag = await words.getAttribute("aria-expanded");
-    await page.evaluate(() => window.getSelection().removeAllRanges());
+    const open = () => words.getAttribute("aria-expanded");
+    const unselect = () => page.evaluate(() => window.getSelection().removeAllRanges());
+    const selection = () => page.evaluate(() => window.getSelection().toString());
+    // Across its first line's words.
+    const drag = async () => {
+      const box = await words.boundingBox();
+      await page.mouse.move(box.x + 4, box.y + 9);
+      await page.mouse.down();
+      await page.mouse.move(box.x + Math.min(160, box.width - 4), box.y + 9, { steps: 8 });
+      await page.mouse.up();
+      return selection();
+    };
+    const cursors = await item(1)
+      .locator(".spec-line")
+      .evaluate((el) => [el, ...el.querySelectorAll(".spec-id, .spec-state, .spec-text, button")].map((e) => `${e.className.baseVal ?? e.className} ${getComputedStyle(e).cursor}`));
+    const was = await open();
+    await unselect();
+    if (was === "true") await words.click();
+    const closed = await open();
+    const selected = await drag();
+    const afterDrag = await open();
+    await unselect();
+    const again = await drag();
+    const afterAgain = await open();
+    await item(1).locator(".spec-id").click({ force: true });
+    const afterNumber = { open: await open(), kept: await selection() };
+    await unselect();
+    await words.dblclick({ position: { x: 12, y: 9 } });
+    const doubled = { open: await open(), word: await selection() };
+    await words.dblclick({ position: { x: 12, y: 9 } });
+    const doubledOpen = { open: await open(), word: await selection() };
+    await unselect();
     await words.click();
-    const afterClick = await words.getAttribute("aria-expanded");
-    await words.click();
+    const afterClick = await open();
+    if (was === "true") await words.click();
     const room = await page.evaluate(() => {
       const [a, b] = [...document.querySelectorAll(".messages:not([hidden]) .spec > .spec-item")].map((el) => el.getBoundingClientRect());
       return Math.round(b.top - a.bottom);
     });
     check(
-      selected.length > 3 && afterDrag === was && afterClick !== was && room >= 8,
-      "an item's words can be selected, and selecting them doesn't open or close it; a click does; 8px between items",
-      { selected, was, afterDrag, afterClick, room },
+      cursors.length >= 5 && cursors.every((c) => c.endsWith(" pointer")) && closed === "false" && selected.length > 3 && afterDrag === "true" && again.length > 3 && afterAgain === "true" && afterNumber.open === "false" &&
+        doubled.open === "true" && doubled.word.trim().length > 0 && doubledOpen.open === "true" && doubledOpen.word.trim().length > 0 && afterClick === "false" && room >= 8,
+      "the pointer over all of an item's line, its words and buttons too; selecting some of its words opens it, and doesn't close it; a click on its number closes it though some are selected; a double-click selects a word and leaves it open; a click closes it; 8px between items",
+      { cursors, was, closed, selected, afterDrag, again, afterAgain, afterNumber, doubled, doubledOpen, afterClick, room },
     );
   }
 
-  // ---- ⋯ Add more: a box under the item; what's typed there goes as [add to 1] …, part of the item after a blank line
+  // ---- its pencil, Add more: a box under the item; what's typed there goes as [add to 1] …, part of the item after a blank line
   await item(1).locator(".spec-line").hover();
-  await item(1).getByRole("button", { name: "More" }).click();
-  const entries = await page.locator(".menu .menu-item").allInnerTexts();
-  await page.getByRole("menuitem", { name: "Add more" }).click();
+  // Its buttons, as they show: done, it has Add more only.
+  const entries = await item(1).locator(".spec-buttons button").evaluateAll((els) => els.map((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").classList[1]}`));
+  await item(1).getByRole("button", { name: "Add more" }).hover();
+  const pencilTip = await page.locator(".tooltip").innerText({ timeout: 3000 }).catch(() => null);
+  await item(1).getByRole("button", { name: "Add more" }).click();
   const addBox = item(1).locator(".spec-add-input");
   await addBox.waitFor({ timeout: 3000 });
   const focused = await until(() => addBox.evaluate((el) => document.activeElement === el), 2000);
@@ -372,16 +400,15 @@ const status = (id, state) => ["item_status", { id, status: state }];
   const shownWords = await words.innerText();
   if (!wasOpen) await words.click();
   check(
-    same(entries, ["Add more"]) && focused && placeholder === "Add more" && userTexts().at(-1) === added && afterAdd.closed && shownWords.endsWith("\n\nWith a dark mode\nand a light one"),
-    "⋯ on a done item has Add more: a box under it, focused, saying so; Enter sends [add to 1] …, the box closes, and the item's words have it after a blank line",
-    { entries, focused, placeholder, sent: userTexts().at(-1), afterAdd, shownWords: shownWords.slice(-60) },
+    same(entries, ["Add more lucide-pencil"]) && pencilTip === "Add more" && focused && placeholder === "Add more" && userTexts().at(-1) === added && afterAdd.closed && shownWords.endsWith("\n\nWith a dark mode\nand a light one"),
+    "a done item's one button, a pencil (Add more, its tooltip): a box under it, focused, saying so; Enter sends [add to 1] …, the box closes, and the item's words have it after a blank line",
+    { entries, pencilTip, focused, placeholder, sent: userTexts().at(-1), afterAdd, shownWords: shownWords.slice(-60) },
   );
   check(afterAdd.state === "queued", "added to, a done item's back in line", afterAdd.state);
   check(heights[0] === 28 && heights[1] === 46, "the box is one line at first, as tall as the line to reply on, and a line taller for each line typed", heights);
   await until(async () => !(await replying()), 15000);
   await item(1).locator(".spec-line").hover();
-  await item(1).getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Add more" }).click();
+  await item(1).getByRole("button", { name: "Add more" }).click();
   await addBox.waitFor({ timeout: 3000 });
   await addBox.press("Escape");
   const escaped = await until(async () => (await addBox.count()) === 0, 2000);
@@ -390,37 +417,30 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => !(await replying()), 15000);
   check(escaped && (await stateOf(1)) === "done", "Escape closes the box; and the item's done again once the agent says so", { escaped, state: await stateOf(1) });
 
-  // ---- pausing the item it's working on stops the reply now; resuming puts it back; revoking drops it
+  // ---- revoking the item it's working on (its undo; an item has no Pause or Resume) stops the reply then and there, and drops it
   await add(tools(status(4, "working"), ["bash", { command: "sleep 8" }], status(4, "done")));
   await until(async () => (await stateOf(4)) === "working", 10000);
   await item(4).locator(".spec-line").hover();
-  const pausedAt = Date.now();
-  await item(4).getByRole("button", { name: "Pause" }).click();
-  await until(async () => (await stateOf(4)) === "paused", 5000);
+  const working = await item(4).locator(".spec-buttons button").evaluateAll((els) => els.map((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").classList[1]}`));
+  check(same(working, ["Add more lucide-pencil", "Revoke lucide-undo-2"]), "an item being worked on: its pencil (Add more) and undo (Revoke), no Pause or Resume", working);
+  await item(4).getByRole("button", { name: "Revoke" }).hover();
+  const undoTip = await page.locator(".tooltip").innerText({ timeout: 3000 }).catch(() => null);
+  const revokedAt = Date.now();
+  await item(4).getByRole("button", { name: "Revoke" }).click();
+  await until(async () => (await stateOf(4)) === "revoked", 5000);
   await until(async () => !(await replying()), 8000);
+  const took = Date.now() - revokedAt;
   const four = saved().messages.findIndex((m) => m.text.startsWith("[4] "));
   const slept = saved().messages.slice(four).some((m) => (m.parts ?? []).some((p) => p.type === "tool-bash" && p.state === "output-available"));
-  check(
-    (await stateOf(4)) === "paused" && userTexts().includes("[pause 4]") && !slept && Date.now() - pausedAt < 8000,
-    "Pause sends [pause 4]: it's paused, and its reply stopped then, not when its command would have ended",
-    { state: await stateOf(4), took: Date.now() - pausedAt, slept, sent: userTexts().slice(-2) },
-  );
-  await shot("paused");
-  await item(4).locator(".spec-line").hover();
-  await item(4).getByRole("button", { name: "Resume" }).click();
-  await until(async () => userTexts().includes("[resume 4]"), 5000);
-  await until(async () => (await stateOf(4)) === "queued", 5000);
-  check((await stateOf(4)) === "queued", "Resume sends [resume 4]: it's back in line", await stateOf(4));
-  // Its reply sleeps 8s again: room for a busy machine.
-  await until(async () => !(await replying()), 30000);
-  check((await item(4).locator("svg.spec-state").count()) === 0 && (await item(4).locator(".spec-state").count()) === 1, "not done, with no reply going, its line shows no state (its room kept)");
-  await item(4).locator(".spec-line").hover();
-  await item(4).getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Revoke" }).click();
-  await until(async () => (await stateOf(4)) === "revoked", 5000);
   const struck = await item(4).locator(".spec-text").evaluate((el) => getComputedStyle(el).textDecorationLine);
-  check((await stateOf(4)) === "revoked" && userTexts().includes("[revoke 4]") && struck === "line-through", "⋯ Revoke sends [revoke 4]: it's struck through", { state: await stateOf(4), struck });
-  await until(async () => !(await replying()), 15000);
+  const stopIcon = await item(4).locator("svg.spec-state.lucide-circle-stop").count();
+  const leftAfter = await item(4).locator(".spec-buttons button").count();
+  check(
+    (await stateOf(4)) === "revoked" && undoTip === "Revoke" && userTexts().includes("[revoke 4]") && !slept && took < 8000 && struck === "line-through" && stopIcon === 1 && leftAfter === 0,
+    "its undo (Revoke, its tooltip) sends [revoke 4]: its reply stopped then, not when its command would have ended; struck through, by a stop icon, with no buttons left",
+    { state: await stateOf(4), undoTip, took, slept, struck, stopIcon, leftAfter },
+  );
+  await shot("revoked");
 
   // ---- questions under an item, answered there as [response n] …; the agent goes on meanwhile
   const question = { id: 5, questions: [{ question: "Which database?", header: "Database", options: [{ label: "SQLite" }, { label: "Postgres" }] }] };
@@ -428,12 +448,19 @@ const status = (id, state) => ["item_status", { id, status: state }];
   const ask = item(5).locator(".spec-ask .questions");
   await ask.waitFor({ timeout: 15000 });
   await until(async () => !(await replying()), 15000);
-  check((await stateOf(5)) === "waiting" && (await item(5).locator("svg.spec-state").count()) === 0, "its questions show under it, which waits on the user", await stateOf(5));
+  const pausedIcon = await item(5).locator("svg.spec-state.lucide-circle-pause").count();
+  check((await stateOf(5)) === "waiting" && (await shownState(5)).label === "Paused" && pausedIcon === 1, "its questions show under it, which waits on the user: not done, with no reply going, its line shows it paused", { state: await stateOf(5), shows: await shownState(5), pausedIcon });
   check(
-    same(await under(5), ["spec-followup", "spec-ask", "spec-reply"]) && (await item(5).locator(".spec-followup").innerText()) === "Followup:",
-    "over its questions, Followup:; the line to reply on right under them",
+    same(await under(5), ["spec-followup", "spec-ask"]) && (await item(5).locator(".spec-followup").innerText()) === "Followup:",
+    "over its questions, Followup:; no line to reply on under them, which have their own (Something else…)",
     await under(5),
   );
+  const label = await ask.locator(".question").first().evaluate((q) => {
+    const chip = q.querySelector(".question-header").getBoundingClientRect();
+    const words = q.querySelector(".question-text > span:last-child").getBoundingClientRect();
+    return { above: chip.bottom <= words.top, left: Math.round(chip.left - words.left) };
+  });
+  check(label.above && label.left === 0, "each question's label over it, at its left: where its words start doesn't hang on how long the label is", label);
   await shot("asked");
   await ask.locator(".question-option", { hasText: "SQLite" }).click();
   await ask.locator('button:has-text("Submit")').click();
@@ -451,14 +478,41 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await item(6).locator(".spec-waiting", { hasText: "Review the plan" }).waitFor({ timeout: 15000 });
   await until(async () => !(await replying()), 15000);
   check(
-    (await stateOf(6)) === "waiting" && same(await under(6), ["spec-followup", "spec-waiting", "spec-reply"]),
+    (await stateOf(6)) === "waiting" && same(await under(6), ["spec-followup", "spec-waiting"]),
     "wait_for_user shows what it waits for under the item, after Followup:, and the item waits on the user: only that, the latest it put to them, not what it told them first",
     { state: await stateOf(6), under: await under(6), saved: saved().messages.slice(-5).map((m) => `${m.role}:${m.role === "user" ? m.text.slice(0, 14) : (m.parts ?? []).map((p) => p.type.replace("tool-", "")).join(",")}`) },
   );
-  const waited = await item(6).locator(".spec-waiting").evaluate((el) => ({ what: el.querySelector(".spec-waiting-what")?.textContent, message: el.querySelector(".markdown")?.textContent, bold: el.querySelector(".markdown strong")?.textContent }));
+  const waitCard = () =>
+    item(6).locator(".spec-waiting").evaluate((el) => {
+      const card = el.querySelector(".questions");
+      return {
+        what: el.querySelector(".question-header.spec-waiting-what")?.textContent,
+        message: el.querySelector(".markdown")?.textContent,
+        bold: el.querySelector(".markdown strong")?.textContent,
+        card: { radius: getComputedStyle(card).borderRadius, border: getComputedStyle(card).borderTopWidth, background: getComputedStyle(card).backgroundColor },
+        // Its words under the few words, from the same left edge and as wide as the line to reply on: where they start doesn't hang on how long the few words are.
+        under: (() => {
+          const box = (selector) => el.querySelector(selector).getBoundingClientRect();
+          const [chip, words, field] = [box(".question-header"), box(".markdown"), box(".spec-reply-input")];
+          return Math.round(words.left) === Math.round(chip.left) && words.top >= chip.bottom && Math.round(words.left) === Math.round(field.left) && Math.round(words.right) === Math.round(field.right);
+        })(),
+        // The line to reply on and its button, on the card.
+        field: !!card.querySelector(".spec-reply-input"),
+        buttons: [...card.querySelectorAll("button")].map((b) => `${b.textContent}${b.disabled ? " (disabled)" : ""}`),
+      };
+    });
+  const waited = await waitCard();
   check(
-    same(waited, { what: "Review the plan", message: "The plan's in PLAN.md: does its order look right?", bold: "PLAN.md" }),
-    "under Followup:, what it waits for in a few words, then in full what to answer, as Markdown",
+    same(waited, {
+      what: "Review the plan",
+      message: "The plan's in PLAN.md: does its order look right?",
+      bold: "PLAN.md",
+      card: { radius: "8px", border: "0px", background: waited.card.background },
+      under: true,
+      field: true,
+      buttons: [],
+    }) && waited.card.background !== "rgba(0, 0, 0, 0)",
+    "under Followup:, on a gray rounded card as questions are, what it waits for in a few words, then under them in full what to answer, as Markdown; a line to reply on, which Enter sends, and no buttons",
     waited,
   );
   await item(6).locator(".spec-reply-input").fill("Looks good");
@@ -468,12 +522,12 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => !(await replying()), 15000);
 
   // ---- an action typed into the bar goes as typed; one on an item there isn't, doesn't
-  await add("[pause 6]");
-  await until(async () => (await stateOf(6)) === "paused", 5000);
-  check(userTexts().at(-1) === "[pause 6]" && (await stateOf(6)) === "paused", "[pause 6] typed goes as typed, not as a new item", userTexts().at(-1));
+  await add("[revoke 6]");
+  await until(async () => (await stateOf(6)) === "revoked", 5000);
+  check(userTexts().at(-1) === "[revoke 6]" && (await stateOf(6)) === "revoked", "[revoke 6] typed goes as typed, not as a new item", userTexts().at(-1));
   await until(async () => !(await replying()), 15000);
   const before = saved().messages.length;
-  await add("[pause 99]");
+  await add("[revoke 99]");
   await page.locator(".thread-composer .error, .error", { hasText: "There's no item 99." }).first().waitFor({ timeout: 5000 }).catch(() => {});
   check(saved().messages.length === before && (await page.locator(".error", { hasText: "There's no item 99." }).count()) > 0, "an action on an item there isn't is refused, and says so");
   // Said in the input box, over what's typed, until something's typed.
@@ -501,27 +555,44 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await page.evaluate(() => window.api.setAutoApprove(true));
   await until(async () => !(await replying()), 15000);
 
-  // ---- an item the agent finds is a question: answered under it, it's [question] from then on, its number gone
-  await add(tools(["answer_question", { item: 8, answer: "With a **magic link**." }]));
+  // ---- an item the agent finds is a question: answered under it by its number, a question from then on (– for its number); its message as sent
+  await add(tools(["answer_question", { id: 8, answer: "With a **magic link**." }]));
   // The questions made here (the chat's first message, from before messages had a header, is one too).
   const questions = page.locator(".spec .spec-item", { has: page.locator(".spec-q") }).filter({ hasText: "/tool answer_question" });
-  await questions.first().locator(".spec-answer").waitFor({ timeout: 15000 });
+  await questions.first().locator(".spec-told").waitFor({ timeout: 15000 });
   await until(async () => !(await replying()), 15000);
-  await until(() => saved().messages.some((m) => m.role === "user" && m.text.startsWith("[question] /tool answer_question")), 5000);
   const asked = await questions.first().evaluate((el) => ({
     header: el.querySelector(".spec-id")?.textContent,
     // Its words where an item's are.
     lined: Math.abs(el.querySelector(".spec-text").getBoundingClientRect().left - document.querySelector(".spec .spec-item .spec-text").getBoundingClientRect().left) < 1,
-    icon: !!el.querySelector(".spec-state svg"),
+    icon: el.querySelector("svg.spec-state")?.getAttribute("aria-label"),
+    // A check in its words' color (white, in the dark), not done's green.
+    green: getComputedStyle(el.querySelector(".spec-state")).color === getComputedStyle([...document.querySelectorAll('.spec .spec-item[data-state="done"]')].find((i) => !i.querySelector(".spec-q")).querySelector(".spec-state")).color,
     under: [...el.children].slice(1).map((c) => c.classList[0]),
-    answer: el.querySelector(".spec-answer .markdown")?.textContent,
-    bold: el.querySelector(".spec-answer strong")?.textContent,
+    answer: el.querySelector(".spec-told .markdown")?.textContent,
+    bold: el.querySelector(".spec-told strong")?.textContent,
     // Its answer under its words, as what's under an item is under its words.
-    aligned: Math.abs(el.querySelector(".spec-answer").getBoundingClientRect().left - el.querySelector(".spec-text").getBoundingClientRect().left) < 1,
+    aligned: Math.abs(el.querySelector(".spec-told").getBoundingClientRect().left - el.querySelector(".spec-text").getBoundingClientRect().left) < 1,
+    // As what the agent tells the user looks: after an ⓘ, dimmed, in a note's size.
+    note: {
+      info: !!el.querySelector(".spec-told > svg.spec-told-icon"),
+      dimmed: getComputedStyle(el.querySelector(".spec-told")).color !== getComputedStyle(el.querySelector(".spec-text")).color,
+      size: getComputedStyle(el.querySelector(".spec-told .markdown")).fontSize,
+    },
   }));
   check(
-    same(asked, { header: "-", lined: true, icon: false, under: ["spec-answer"], answer: "With a magic link.", bold: "magic link", aligned: true }),
-    "an item that's a question: - in its number's place, its words where an item's are, and the answer under it, as Markdown, with nothing to reply on",
+    same(asked, {
+      header: "-",
+      lined: true,
+      icon: "Done",
+      green: true,
+      under: ["spec-told", "spec-reply"],
+      answer: "With a magic link.",
+      bold: "magic link",
+      aligned: true,
+      note: { info: true, dimmed: true, size: "12.5px" },
+    }),
+    "an item that's a question: - in its number's place, a done item's green check, its words where an item's are, and the answer under it, as Markdown, as a note looks (dimmed, after an ⓘ), over a line to reply on",
     asked,
   );
   await questions.first().locator(".spec-id").hover();
@@ -529,42 +600,86 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await page.mouse.move(0, 0);
   check(questionTip === "Question", "its mark's tooltip says Question", questionTip);
   check(
-    userTexts().some((t) => t.startsWith("[question] /tool answer_question")) && !userTexts().some((t) => t.startsWith("[8]")) && (await item(8).count()) === 0,
-    "its message is [question] … from then on, not [8] …: it's out of the spec's numbers",
+    userTexts().some((t) => t.startsWith("[8] /tool answer_question")) && !userTexts().some((t) => t.startsWith("[question]")) && (await item(8).count()) === 0 && (await questions.first().locator(".spec-buttons button").count()) === 0,
+    "its message stays [8] …: the chat has it as a question by the agent's answer, nothing rewritten; it shows – for its number, with no Add more or Revoke",
     userTexts().slice(-2).map((t) => t.slice(0, 30)),
   );
-  // One sent as [question] …: a question from the start, which the agent answers with no number.
+  // One typed as [question] …: numbered as any other message, and the agent answers it by its number.
   const rows = await page.locator(".spec .spec-item").count();
-  await add(`[question] ${tools(["answer_question", { answer: "Two of them." }])}`);
-  await until(async () => (await questions.count()) === 2 && (await questions.nth(1).locator(".spec-answer").count()) === 1, 15000);
+  const typedAs = Math.max(...userTexts().flatMap((t) => /^\[(\d+)\]/.exec(t)?.[1] ?? []).map(Number)) + 1;
+  await add(`[question] ${tools(["answer_question", { id: typedAs, answer: "Two of them." }])}`);
+  await until(async () => (await questions.count()) === 2 && (await questions.nth(1).locator(".spec-told").count()) === 1, 15000);
   await until(async () => !(await replying()), 15000);
   check(
-    (await questions.nth(1).locator(".spec-answer").textContent()) === "Two of them." && userTexts().at(-1).startsWith("[question] /tool") && (await page.locator(".spec .spec-item").count()) === rows + 1,
-    "one sent as [question] … goes as typed, and its answer shows under it",
-    { answer: await questions.nth(1).locator(".spec-answer").textContent().catch(() => null), last: userTexts().at(-1).slice(0, 20) },
+    (await questions.nth(1).locator(".spec-told").textContent()) === "Two of them." && userTexts().at(-1).startsWith(`[${typedAs}] /tool`) && (await page.locator(".spec .spec-item").count()) === rows + 1,
+    "one typed as [question] … is numbered as any message is, and the agent answers it by its number",
+    { answer: await questions.nth(1).locator(".spec-told").textContent().catch(() => null), last: userTexts().at(-1).slice(0, 20) },
   );
+  // A reply under an earlier question's answer is about it by its number: it's open again, and the agent's new answer takes the
+  // old one's place under it, not the newest question's.
+  await questions.first().locator(".spec-reply-input").fill(tools(["answer_question", { id: 8, answer: "Follow-up answer." }]));
+  await questions.first().locator(".spec-reply-input").press("Enter");
+  await until(async () => (await questions.first().locator(".spec-told").textContent().catch(() => "")) === "Follow-up answer.", 15000);
+  await until(async () => !(await replying()), 15000);
+  {
+    const sent = userTexts().at(-1);
+    const answers = [await questions.first().locator(".spec-told").textContent().catch(() => null), await questions.nth(1).locator(".spec-told").textContent().catch(() => null)];
+    check(
+      sent.startsWith("[response 8] /tool answer_question") && same(answers, ["Follow-up answer.", "Two of them."]),
+      "a reply under an earlier question's answer goes as [response 8] …; the agent answers it again, under it, and the newest question's answer stays",
+      { sent: sent.slice(0, 80), answers },
+    );
+  }
   await shot("questions");
 
-  // ---- with the browser beside the chat (a view of its own, over the page): an item's ⋯ menu opens inside the chat's
-  // pane, as far as it would have gone past its edge, under the page
+  // ---- the agent lists the items as the user sees them, with what its reply's done to them so far; with states, only those in them
+  const next = Math.max(...userTexts().flatMap((t) => /^\[(\d+)\]/.exec(t)?.[1] ?? []).map(Number)) + 1;
+  await add(tools(status(next, "done"), ["list_items", {}], ["list_items", { states: ["done"] }]));
+  await until(async () => (await stateOf(next)) === "done", 15000);
+  await until(async () => !(await replying()), 15000);
+  const listed = saved().messages.flatMap((m) => m.parts ?? []).filter((p) => p.type === "tool-list_items").slice(-2).map((p) => p.output);
+  const shownItems = await page.locator(".spec .spec-item").evaluateAll((els) =>
+    els
+      .filter((el) => /^\d+$/.test(el.querySelector(".spec-id")?.textContent ?? ""))
+      .map((el) => ({ id: Number(el.querySelector(".spec-id").textContent), state: el.dataset.state, text: el.querySelector(".spec-text").textContent })),
+  );
+  // Listed as the reply went: one the agent was on is working, which the spec shows as stopped once the reply's ended. The
+  // questions it answered are listed too, by their numbers, marked so (the spec shows – for their numbers).
+  const asListed = shownItems.map((i) => ({ ...i, state: i.state === "stopped" ? "working" : i.state }));
+  const notQuestions = (list) => (list ?? []).filter((i) => !i.question);
+  const questionIds = (list) => (list ?? []).filter((i) => i.question).map((i) => i.id);
+  check(
+    listed.length === 2 && same(notQuestions(listed[0]), asListed) && listed[0].find((i) => i.id === next)?.state === "done" && same(questionIds(listed[0]), [8, typedAs]),
+    "list_items gives each item as the spec shows it, its number, state and words, with what the reply's done so far (the item it just marked done, done), and the questions it answered, marked so",
+    { listed: listed[0], shown: asListed },
+  );
+  check(
+    same(notQuestions(listed[1]), asListed.filter((i) => i.state === "done")) && same(questionIds(listed[1]), [8, typedAs]),
+    "with states, only the items in them",
+    listed[1],
+  );
+
+  // ---- with the browser beside the chat (a view of its own, over the page): an item's last button's tooltip shows inside the
+  // chat's pane, not under the page
   await page.click('.side-tabs button[aria-label="New tab"]');
   await page.click('.side-new-option:has-text("Browser")');
   await page.locator(".browser-address").waitFor({ timeout: 5000 });
   await item(1).locator(".spec-line").hover();
-  await item(1).getByRole("button", { name: "More" }).click();
-  await page.locator(".menu").waitFor();
+  await item(1).locator(".spec-buttons button").last().hover();
+  await page.locator(".tooltip").waitFor();
   await sleep(200);
-  const placedMenu = await page.evaluate(() => {
+  const placedTip = await page.evaluate(() => {
     const pane = document.querySelector(".main-pane").getBoundingClientRect();
-    const menu = document.querySelector(".menu").getBoundingClientRect();
-    const more = document.querySelector('.spec-item [aria-label="More"][data-state="open"]').getBoundingClientRect();
-    return { pane: [pane.left, pane.right], menu: [menu.left, menu.right], wouldPass: more.left + menu.width > pane.right };
+    const tip = document.querySelector(".tooltip").getBoundingClientRect();
+    const one = [...document.querySelectorAll(".spec .spec-item")].find((el) => el.querySelector(".spec-id")?.textContent === "1");
+    const button = [...one.querySelectorAll(".spec-buttons button")].at(-1).getBoundingClientRect();
+    return { pane: [pane.left, pane.right], tip: [tip.left, tip.right], over: button.left + button.width / 2 - (tip.left + tip.width / 2) };
   });
-  await page.keyboard.press("Escape");
+  await page.mouse.move(0, 0);
   check(
-    placedMenu.wouldPass && placedMenu.menu[0] >= placedMenu.pane[0] && placedMenu.menu[1] <= placedMenu.pane[1],
-    "with the browser beside the chat, an item's ⋯ menu opens inside the chat's pane, not past its edge, under the page",
-    placedMenu,
+    Math.abs(placedTip.over) < 1 && placedTip.tip[0] >= placedTip.pane[0] && placedTip.tip[1] <= placedTip.pane[1],
+    "with the browser beside the chat, an item's last button's tooltip shows over it, inside the chat's pane, not under the page",
+    placedTip,
   );
   const browserTab = page.locator(".side-tabs .side-tab", { hasText: "Browser" });
   await browserTab.hover();
@@ -572,12 +687,13 @@ const status = (id, state) => ["item_status", { id, status: state }];
 
   // ---- Stop, in spec mode too: the input's button while a reply's going (Send again once something's typed). Stopped, the reply
   // ends then, and none starts for what it hadn't taken in yet: the agent's stopped until the user says more
-  await add(tools(status(8, "working"), ["bash", { command: "sleep 8" }], status(8, "done")));
-  await until(async () => (await stateOf(8)) === "working", 10000);
+  await add(tools(status(next, "working"), ["bash", { command: "sleep 8" }], status(next, "done")));
+  await until(async () => (await stateOf(next)) === "working", 10000);
   const sendButton = () => page.locator(".thread-composer .send").getAttribute("aria-label");
   const stopShown = await sendButton();
+  const another = nextNumber();
   await add("Another one");
-  await until(() => userTexts().at(-1) === "[9] Another one", 5000);
+  await until(() => userTexts().at(-1) === `[${another}] Another one`, 5000);
   await page.fill(".thread-composer textarea", "More");
   const sendShown = await sendButton();
   await page.fill(".thread-composer textarea", "");
@@ -587,9 +703,109 @@ const status = (id, state) => ["item_status", { id, status: state }];
   const stopTook = Date.now() - stoppedAt;
   await sleep(1500);
   check(
-    stopShown === "Stop" && sendShown === "Send" && stopTook < 6000 && !(await replying()) && (await stateOf(8)) === "stopped" && (await stateOf(9)) === "queued",
+    stopShown === "Stop" && sendShown === "Send" && stopTook < 6000 && !(await replying()) && (await stateOf(next)) === "stopped" && (await stateOf(another)) === "queued",
     "in spec mode, Stop shows while a reply's going, Send once something's typed: Stop ends the reply then, and none starts for the item left",
-    { stopShown, sendShown, stopTook, replying: await replying(), eight: await stateOf(8), nine: await stateOf(9) },
+    { stopShown, sendShown, stopTook, replying: await replying(), working: await stateOf(next), another: await stateOf(another) },
+  );
+
+  // ---- stopped with items left: Resume over the input box, where Create PR goes (Send stays Send); it sends [keep going], which
+  // isn't an item, and a reply goes on, Resume gone while it does
+  const resume = page.locator('.composer-suggestion .pr-suggestion[data-kind="resume"]');
+  await resume.waitFor({ timeout: 3000 }).catch(() => {});
+  const resumeShown = { label: await resume.innerText().catch(() => null), send: await sendButton() };
+  const itemsBefore = (await items()).length;
+  await resume.click();
+  await until(() => userTexts().at(-1) === "[keep going]", 5000);
+  const resumed = await until(replying, 5000);
+  const during = await resume.count();
+  await until(async () => !(await replying()), 15000);
+  check(
+    resumeShown.label === "Resume" && resumeShown.send === "Send" && userTexts().at(-1) === "[keep going]" && !!resumed && during === 0 && (await items()).length === itemsBefore,
+    "stopped with items left, Resume shows over the input box (Send stays Send); it sends [keep going], not an item, and a reply goes on, Resume gone while it does",
+    { resumeShown, sent: userTexts().slice(-2), resumed, during, items: (await items()).length, itemsBefore },
+  );
+
+  // ---- a secret the agent asks for names an item by its number: under that item, after API Key Request:, on a gray rounded card
+  // as its questions are, with a line to reply on in place of Skip, not under the items; given, it's set for the project and gone
+  const secretId = nextNumber();
+  await add(tools(status(secretId, "working"), ["request_env_var", { id: secretId, name: "SPEC_TOKEN", reason: "To deploy it." }], status(secretId, "done")));
+  const secret = item(secretId).locator(".spec-request .secret");
+  await secret.waitFor({ timeout: 15000 });
+  const secretShown = await item(secretId).evaluate((el) => {
+    const card = getComputedStyle(el.querySelector(".spec-request .secret"));
+    return {
+      under: [...el.children].slice(1).map((c) => c.classList[0]),
+      followup: el.querySelector(".spec-followup")?.textContent,
+      reason: el.querySelector(".secret-reason")?.textContent,
+      placeholder: el.querySelector(".secret-input")?.getAttribute("placeholder"),
+      note: el.querySelector(".secret-note")?.textContent,
+      buttons: [...el.querySelectorAll(".spec-request button")].map((b) => b.textContent),
+      reply: el.querySelector(".spec-request .secret > .spec-reply-input")?.getAttribute("placeholder"),
+      card: { radius: card.borderRadius, top: card.borderTopWidth, background: card.backgroundColor },
+      view: [...document.querySelector(".spec-view").children].map((c) => c.classList[0]),
+    };
+  });
+  check(
+    same(secretShown.under, ["spec-followup", "spec-request"]) &&
+      secretShown.followup === "API Key Request:" &&
+      secretShown.reason === "To deploy it." &&
+      secretShown.placeholder === "SPEC_TOKEN" &&
+      secretShown.note === "Encrypted on your computer. The AI never sees this key." &&
+      same(secretShown.buttons, ["Save"]) &&
+      secretShown.reply === "Reply" &&
+      secretShown.card.radius === "8px" &&
+      secretShown.card.top === "0px" &&
+      secretShown.card.background !== "rgba(0, 0, 0, 0)" &&
+      same(secretShown.view, ["spec"]),
+    "a secret the agent asks for shows under the item its call names, after API Key Request:, on a gray rounded card with a line to reply on and no Skip, and not under the items",
+    secretShown,
+  );
+  await shot("secret");
+  await secret.locator(".secret-input").fill("spec-secret-value");
+  await secret.getByRole("button", { name: "Save" }).click();
+  await until(async () => (await stateOf(secretId)) === "done", 15000);
+  await until(async () => !(await replying()), 15000);
+  const specVars = JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"))["p-demo"] ?? {};
+  check(
+    (await stateOf(secretId)) === "done" && same(await under(secretId), []) && !!specVars.SPEC_TOKEN,
+    "given, it's set for the project, its card's gone, and the item goes on to done",
+    { state: await stateOf(secretId), under: await under(secretId), vars: Object.keys(specVars) },
+  );
+  // Asked for with no item's number, it's refused (the call needs one): nothing waits on the user, under an item or the items.
+  const noItem = nextNumber();
+  await add(tools(status(noItem, "working"), ["request_env_var", { name: "NO_ITEM_TOKEN", reason: "For no item." }], status(noItem, "done")));
+  await until(async () => (await stateOf(noItem)) === "done", 15000);
+  await until(async () => !(await replying()), 15000);
+  // A call its tool refuses for its input is saved as the AI SDK has it, a dynamic tool's.
+  const unnamed = saved().messages.flatMap((m) => m.parts ?? []).find((p) => p.input?.name === "NO_ITEM_TOKEN");
+  check(
+    unnamed?.state === "output-error" &&
+      unnamed.errorText.includes("Invalid input for tool request_env_var") &&
+      (await page.locator(".spec-view .secret").count()) === 0 &&
+      !JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"))["p-demo"]?.NO_ITEM_TOKEN,
+    "asked for with no item's number, it's refused, and nothing waits on the user",
+    { type: unnamed?.type, state: unnamed?.state, error: unnamed?.errorText?.slice(0, 200) },
+  );
+  // Replied to instead, on its line: the reply goes as [response n] …, nothing's set, the card's gone, and the agent goes on with
+  // the reply (the mock quotes what it got).
+  const replyId = nextNumber();
+  await add(tools(status(replyId, "working"), ["request_env_var", { id: replyId, name: "REPLY_TOKEN", reason: "To try it." }]));
+  const replyCard = item(replyId).locator(".spec-request .secret");
+  await replyCard.waitFor({ timeout: 15000 });
+  await replyCard.locator(".spec-reply-input").fill("I don't have one, skip it");
+  await replyCard.locator(".spec-reply-input").press("Enter");
+  await until(() => userTexts().includes(`[response ${replyId}] I don't have one, skip it`), 5000);
+  await until(async () => !(await replying()), 15000);
+  const skipped = saved().messages.flatMap((m) => m.parts ?? []).find((p) => p.type === "tool-request_env_var" && p.input?.name === "REPLY_TOKEN");
+  const after = saved().messages.filter((m) => m.role === "assistant").at(-1);
+  check(
+    userTexts().includes(`[response ${replyId}] I don't have one, skip it`) &&
+      skipped?.errorText === "The user didn't give REPLY_TOKEN." &&
+      (await item(replyId).locator(".spec-request").count()) === 0 &&
+      !JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"))["p-demo"]?.REPLY_TOKEN &&
+      !!after?.text?.includes("I don't have one, skip it"),
+    "replied to instead of given, the reply goes as [response n] …, nothing's set, the card's gone, and the agent goes on with the reply",
+    { sent: userTexts().slice(-2), error: skipped?.errorText, under: await under(replyId), last: after?.text?.slice(0, 200) },
   );
 
   // ---- the agent's told how a spec works
@@ -597,7 +813,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(() => saved().messages.at(-1)?.role === "assistant" && saved().messages.at(-1).text.includes("spec"), 15000);
   const system = saved().messages.at(-1).text;
   check(
-    ["- [3] Add a settings page: item 3", "- [pause 3]: stop working on item 3 until [resume 3]", "- [resume 3]: go on with item 3", "- [revoke 3]: drop item 3", "- [response 3] Use SQLite", "item_status(3, working | done | irrelevant)", "A [response 3] or [add to 3] opens it again", "- [add to 3] With a dark mode", "tell_user(3, text)", "ask_user(3, questions)", "wait_for_user(3, what, message)", "- [question] How does sign-in work?: a question, not an item", "answer_question(3, answer)"].every((line) => system.includes(line)),
+    ["- [3] Add a settings page: item 3", "- [revoke 3]: drop item 3", "- [keep going]: they stopped you", "- [response 3] Use SQLite", "item_status(3, working | done | irrelevant)", "A [response 3] or [add to 3] opens it again", "- [add to 3] With a dark mode", "tell_user(3, text)", "ask_user(3, questions)", "wait_for_user(3, what, message)", "request_env_var(3, name, reason)", "list_items(states?)", "answer_question(3, answer)", "mark each done the moment it's finished"].every((line) => system.includes(line)),
     "the system prompt lists the messages and what shows under each item",
     system.slice(-900),
   );
@@ -608,7 +824,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await page.locator(".messages:not([hidden]) .message").first().waitFor();
   const conversation = await page.locator(".messages:not([hidden])").innerText();
   check(
-    (await page.locator(".messages:not([hidden]) .spec").count()) === 0 && conversation.includes("[pause 4]") && conversation.includes("[response 1] Use SQLite") && conversation.includes("Should the app use SQLite or Postgres?"),
+    (await page.locator(".messages:not([hidden]) .spec").count()) === 0 && conversation.includes("[revoke 4]") && conversation.includes("[keep going]") && conversation.includes("[response 1] Use SQLite") && conversation.includes("Should the app use SQLite or Postgres?"),
     "Legacy shows the same chat as a conversation: the numbered messages, the actions, and what the agent told the user",
     conversation.slice(0, 600),
   );
@@ -652,7 +868,10 @@ const status = (id, state) => ["item_status", { id, status: state }];
   check(same(await items(), ["- Paused before [waiting]", "1 Never started [queued]"]), "an earlier version's spec: its started item as written, the one that hadn't as [1] …", await items());
   // An item with no number that waits on the user has a line to reply on too: "[response] …".
   const earlier = item("Paused before");
-  check((await earlier.locator(".spec-waiting").innerText()) === "Pick a name" && (await earlier.locator(".spec-reply-input").count()) === 1, "one of them with no number, waiting on the user, has a line to reply on");
+  check(
+    (await earlier.locator(".spec-waiting .spec-waiting-what").innerText()) === "Pick a name" && (await earlier.locator(".spec-waiting .spec-reply-input").count()) === 1,
+    "one of them with no number, waiting on the user, has a line to reply on",
+  );
   await earlier.locator(".spec-reply-input").fill("Call it Foo");
   await earlier.locator(".spec-reply-input").press("Enter");
   const earlierSaved = () => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${EARLIER}.json`), "utf8"));
@@ -669,7 +888,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await chatRow("Gone on with").locator(".row-main").click();
   await item("Gone on with").locator(".spec-ask").waitFor({ timeout: 5000 });
   check(
-    same(await items(), ["- Gone on with [waiting]"]) && same(await under("Gone on with"), ["spec-followup", "spec-ask", "spec-reply"]),
+    same(await items(), ["- Gone on with [waiting]"]) && same(await under("Gone on with"), ["spec-followup", "spec-ask"]),
     "it's one item, waiting on what it asked, with the line to reply on right under that",
     { items: await items(), under: await under("Gone on with") },
   );

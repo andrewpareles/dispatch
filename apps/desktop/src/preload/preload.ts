@@ -27,7 +27,6 @@ const api: Api = {
   markRead: (threadId, known) => ipcRenderer.invoke("thread:read", threadId, known),
   setThreadModel: (threadId, model, known) => ipcRenderer.invoke("thread:model", threadId, model, known),
   setThreadMode: (threadId, mode, known) => ipcRenderer.invoke("thread:mode", threadId, mode, known),
-  markNoteDone: (threadId, note, known) => ipcRenderer.invoke("thread:note-done", threadId, note, known),
   onStateChanged: (listener) => listen("state:changed", listener),
   deleteThread: (threadId, known) => ipcRenderer.invoke("thread:delete", threadId, known),
   getStatus: (projectId) => ipcRenderer.invoke("status:get", projectId),

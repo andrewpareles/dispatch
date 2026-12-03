@@ -1,15 +1,17 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ArrowUpRight, ChevronRight, Code, File, FileText, ImageIcon, type LucideIcon } from "lucide-react";
-import { Collapsible } from "radix-ui";
+import { Collapsible, Tabs } from "radix-ui";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Decoration, Diff, Hunk, parseDiff, type ChangeData, type FileData, type HunkData, type HunkTokens } from "react-diff-view";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import "react-diff-view/style/index.css";
-import type { ChangesScope, CommitSummary } from "../shared/types";
+import type { ChangesScope, CommitSummary, PullRequestSummary } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { ErrorNote } from "./ErrorNote";
 import { useFileMenu } from "./fileMenu";
+import { PullRequestIcon } from "./PullRequestIcon";
+import { useProjectStatus } from "./queries";
 import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { ago } from "./time";
 import { Tip } from "./Tip";
@@ -61,19 +63,21 @@ export const commitsQuery = (cwd: string) => queryOptions({ queryKey: ["commits"
 const keyOf = (file: FileData) => `${file.oldPath}\0${file.newPath}`;
 
 /**
- * A worktree's changes, file by file. At the left, its files (picking one goes to it) and which
- * changes they are: all its branch's since it left its base, those not committed yet, or one of
- * its commits'. At the right, their lines, looked at again every few seconds. A file's ↗ edits
+ * A worktree's changes, file by file. At the left, its files (picking one goes to it), and under
+ * them, as much room as the user gives them, which changes they are (all its branch's since it left
+ * its base, those not committed yet, or one of its commits') and its branch's pull requests, which
+ * open beside it. At the right, their lines, looked at again every few seconds. A file's ↗ edits
  * it in the Files tab; its ⋯ (or right-click) menu does too, at the line right-clicked, and opens
  * it elsewhere or copies its path.
  */
-export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, line: number | null): void }) {
+export function DiffView({ cwd, projectId, onEdit, onOpenPr }: { cwd: string; projectId: string | null; onEdit(file: string, line: number | null): void; onOpenPr(url: string): void }) {
   // The line right-clicked, for Edit file: its number in the file as it is now.
   const clicked = useRef<number | null>(null);
   const fileMenu = useFileMenu();
   const [scope, setScope] = useState<ChangesScope>("all");
   const commit = isCommit(scope);
   const commits = useQuery({ ...commitsQuery(cwd), refetchInterval: 5000, refetchOnWindowFocus: true }).data;
+  const prs = useProjectStatus(projectId)?.[cwd]?.prs;
   const { data, error, refetch } = useQuery({
     ...diffQuery(cwd, scope),
     // A commit's changes stay as they are.
@@ -122,14 +126,19 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
     <div className="review">
       <Group orientation="horizontal" className="review-split">
         <Panel id="review-list" defaultSize="36%" minSize="150px" className="review-list">
-          <div className="review-files">
-            {files?.map((file) => (
-              <button key={keyOf(file)} type="button" className="review-file" data-type={file.type} onClick={() => goTo(keyOf(file))}>
-                <FileLabel file={file} />
-              </button>
-            ))}
-          </div>
-          <Commits commits={commits ?? []} scope={scope} onShow={show} />
+          <Group orientation="vertical">
+            <Panel id="review-files" minSize="40px" className="review-files">
+              {files?.map((file) => (
+                <button key={keyOf(file)} type="button" className="review-file" data-type={file.type} onClick={() => goTo(keyOf(file))}>
+                  <FileLabel file={file} />
+                </button>
+              ))}
+            </Panel>
+            <Separator className="split-handle-row" />
+            <Panel id="review-history" defaultSize="40%" minSize="64px">
+              <History commits={commits ?? []} prs={prs ?? []} scope={scope} onShow={show} onOpenPr={onOpenPr} />
+            </Panel>
+          </Group>
         </Panel>
         <Separator className="split-handle" />
         <Panel id="review-lines" minSize="200px" className="review-lines">
@@ -187,27 +196,50 @@ export function DiffView({ cwd, onEdit }: { cwd: string; onEdit(file: string, li
   );
 }
 
-/** Which changes show: all the branch's, those not committed yet, or one of its commits'. */
-function Commits({ commits, scope, onShow }: { commits: CommitSummary[]; scope: ChangesScope; onShow(scope: ChangesScope): void }) {
+/**
+ * Under the files, a tab each: which changes show (all the branch's, those not committed yet, or one
+ * of its commits'), and the branch's pull requests, newest first, one clicked opening beside it.
+ */
+function History({ commits, prs, scope, onShow, onOpenPr }: { commits: CommitSummary[]; prs: PullRequestSummary[]; scope: ChangesScope; onShow(scope: ChangesScope): void; onOpenPr(url: string): void }) {
   const choice = (value: ChangesScope, label: string, detail?: string) => (
     <button key={value} type="button" className={clsx("review-scope", scope === value && "selected")} aria-pressed={scope === value} onClick={() => onShow(value)}>
       <span className="label">{label}</span>
       {detail && <span className="review-scope-detail">{detail}</span>}
     </button>
   );
+  const tab = (value: string, label: string, count: number) => (
+    <Tabs.Trigger value={value} className="review-history-tab">
+      <span className="label">{label}</span>
+      <span className="review-history-count">{count}</span>
+    </Tabs.Trigger>
+  );
   return (
-    <Collapsible.Root className="review-commits" defaultOpen>
-      <Collapsible.Trigger className="review-commits-head">
-        <ChevronRight size={14} className="changed-file-chevron" />
-        <span className="label">Commits</span>
-        <span className="review-commits-count">{commits.length}</span>
-      </Collapsible.Trigger>
-      <Collapsible.Content>
+    <Tabs.Root className="review-history" defaultValue="commits">
+      <Tabs.List className="review-history-tabs">
+        {tab("commits", "Commits", commits.length)}
+        {tab("prs", "Past PRs", prs.length)}
+      </Tabs.List>
+      <Tabs.Content value="commits" className="review-history-list">
         {choice("all", "All changes")}
         {choice("uncommitted", "Uncommitted changes")}
         {commits.map((c) => choice(c.hash, c.subject, `${c.short} · ${c.author} · ${ago(c.at, true)}`))}
-      </Collapsible.Content>
-    </Collapsible.Root>
+      </Tabs.Content>
+      <Tabs.Content value="prs" className="review-history-list">
+        {prs.length === 0 ? (
+          <p className="empty">No pull requests</p>
+        ) : (
+          prs.map((pr) => (
+            <button key={pr.url} type="button" className="review-scope review-pr" onClick={() => onOpenPr(pr.url)}>
+              <span className="label">
+                <PullRequestIcon pr={pr} size={13} />
+                {pr.title}
+              </span>
+              <span className="review-scope-detail">{`#${pr.number} · ${pr.author} · ${ago(pr.createdAt, true)}`}</span>
+            </button>
+          ))
+        )}
+      </Tabs.Content>
+    </Tabs.Root>
   );
 }
 

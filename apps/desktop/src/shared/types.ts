@@ -177,8 +177,8 @@ export interface Message {
 
 /**
  * How chats show: legacy, as a conversation; spec, as the user's numbered items (each message
- * "[3] …", and "[pause 3]", "[resume 3]", "[revoke 3]", "[add to 3] …", "[response 3] …" on one),
- * each with what the agent showed them about it. The same chat, either way.
+ * "[3] …", and "[revoke 3]", "[add to 3] …", "[response 3] …" on one), each with what the agent
+ * showed them about it. The same chat, either way.
  */
 export type ChatMode = "legacy" | "spec";
 
@@ -308,7 +308,7 @@ export interface Thread {
   model?: string;
   /** How it shows and works: a conversation (Chat) or a spec, its own; unset (from before chats had their own), the app's. */
   mode?: ChatMode;
-  /** What the agent told the user about its spec's items (tell_user's calls, by ID) that they marked as done: no longer shown. */
+  /** What the agent told the user about its spec's items (tell_user's calls, by ID) that they marked as done, when notes had Close: no longer shown. */
   notesDone?: string[];
   messages: Message[];
 }
@@ -505,8 +505,6 @@ export interface Api {
   setThreadModel(threadId: string, model: string, known?: KnownThreads): Promise<AppState>;
   /** The chat's own mode from now on (the others keep how they show); new chats start in the one picked last (setChatMode). */
   setThreadMode(threadId: string, mode: ChatMode, known?: KnownThreads): Promise<AppState>;
-  /** What the agent told the user about an item of the chat's spec (its tell_user call, by ID), marked as done: it no longer shows. */
-  markNoteDone(threadId: string, note: string, known?: KnownThreads): Promise<AppState>;
   /** Called when the state changed without the page asking, e.g. a reply started or ended. Returns an unsubscribe function. */
   onStateChanged(listener: () => void): () => void;
   /** Deletes the chat for good; the app asks first. */
@@ -553,7 +551,7 @@ export interface Api {
   setEffort(model: string, effort: Effort): Promise<AiSettings>;
   /** Legacy chats, or specs. */
   setChatMode(mode: ChatMode): Promise<AiSettings>;
-  /** Spec mode: a new item of the chat's spec (numbered), or an action on one or a reply to it as typed ("[pause 3]", "[response 3] …"); or a chat's message ("[question] …") sent while its reply goes. The agent gets it as soon as it can: between the reply's steps, or in a reply of its own. */
+  /** Spec mode: a new item of the chat's spec (numbered), or an action on one or a reply to it as typed ("[revoke 3]", "[response 3] …"), or [keep going]; or a chat's message ("[question] …") sent while its reply goes. The agent gets it as soon as it can: between the reply's steps, or in a reply of its own. */
   sendSpec(threadId: string, text: string, files: FileUIPart[], known?: KnownThreads): Promise<AppState>;
   /**
    * Answers a tool call that's waiting (see `AppState.requests`): true or false allows or denies

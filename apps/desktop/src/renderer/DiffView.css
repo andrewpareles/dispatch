@@ -26,8 +26,6 @@
 
 /* The files changed; picking one goes to its lines. */
 .review-files {
-  flex: 1 1 auto;
-  min-height: 40px;
   overflow: auto;
   padding: 6px;
 }
@@ -53,43 +51,85 @@
 }
 
 /* A pixel up: its words' lowercase letters' middle on its icon's, in the row's middle. */
-:is(.review-file, .review-commits-head, .changed-file-toggle) > span {
+:is(.review-file, .review-history-tab, .changed-file-toggle) > span {
   position: relative;
   top: -1px;
 }
 
-/* Under them: all the branch's changes, those not committed yet, or one of its commits'. */
-.review-commits {
-  flex: 0 1 auto;
-  max-height: 55%;
-  overflow: auto;
-  padding: 6px;
-  border-top: 1px solid var(--border);
+/* Under them, as much room as the line over it is dragged to give: the branch's commits (which changes show) and its pull requests, a tab each. */
+.review-history {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
 }
 
-/* Its chevron where the files' icons are, its label where their names are. */
-.review-commits-head {
+/* As the chat's tabs are: the one shown in the words' color, underlined. Their names end in … where the column's too narrow for them. */
+.review-history-tabs {
   display: flex;
+  flex: none;
+  height: 34px;
+  padding: 0 6px;
+}
+
+.review-history-tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 5px;
-  width: 100%;
-  height: 30px;
+  gap: 6px;
+  min-width: 0;
   padding: 0 8px;
   border: 0;
   background: none;
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
   font-size: 13px;
 }
 
-.review-commits[data-state="open"] > .review-commits-head .changed-file-chevron {
-  transform: rotate(90deg);
+.review-history-tab:hover,
+.review-history-tab[data-state="active"] {
+  color: var(--text);
 }
 
-.review-commits-count {
-  margin-left: auto;
+.review-history-tab[data-state="active"]::after {
+  position: absolute;
+  right: 6px;
+  bottom: 0;
+  left: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: "";
+}
+
+.review-history-tab > .label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.review-history-count {
+  flex: none;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
+}
+
+.review-history-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 6px 6px;
+}
+
+.review-history-list > .empty {
+  margin: 8px;
+}
+
+/* A pull request's icon, in its state's color, before its title (which ends in … if it's long). */
+.review-pr .pr-icon {
+  margin-right: 6px;
+  vertical-align: -2px;
 }
 
 /* Its words where the files' icons are. */

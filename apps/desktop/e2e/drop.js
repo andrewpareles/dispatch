@@ -139,7 +139,7 @@ const partsOf = (message) =>
   const first = await replied(1);
   const created = savedThreads().find((t) => t.title === "Plan the store");
   check(
-    !!created && same(partsOf(created.messages[0]), ["file text/plain plan.md", "text [question] Plan the store"]),
+    !!created && same(partsOf(created.messages[0]), ["file text/plain plan.md", "text [1] Plan the store"]),
     "new chat: the chat starts with the file, as text, then the message",
     created && partsOf(created.messages[0]),
   );
@@ -195,7 +195,7 @@ const partsOf = (message) =>
   let thread = savedThreads().find((t) => t.id === created?.id);
   let message = thread?.messages.findLast((m) => m.role === "user");
   check(
-    !!message && message.text === "[question] look at these" && same(partsOf(message), ["file text/plain total.ts", "file image/png dot.png", "text [question] look at these"]),
+    !!message && /^\[\d+\] look at these$/.test(message.text) && same(partsOf(message), ["file text/plain total.ts", "file image/png dot.png", `text ${message.text}`]),
     "chat: it's saved with its files, then its text",
     message && { text: message.text, parts: partsOf(message) },
   );
@@ -240,8 +240,22 @@ const partsOf = (message) =>
   const third = await replied(3);
   thread = savedThreads().find((t) => t.id === created?.id);
   message = thread?.messages.findLast((m) => m.role === "user");
-  check(!!message && message.text === "" && same(partsOf(message), ["file text/plain notes.txt"]), "chat: a file alone is sent, with no text", message && partsOf(message));
+  check(
+    !!message && /^\[\d+\]$/.test(message.text) && same(partsOf(message), ["file text/plain notes.txt", `text ${message.text}`]),
+    "chat: a file alone is sent with no words, numbered as every message is",
+    message && partsOf(message),
+  );
   check(third.includes("remember the cart"), "chat: the model gets the file alone", third.slice(0, 400));
+  // A model that refuses images (as Bedrock's OpenAI models do, whatever the catalog says): the request's sent again with a line
+  // in the image's place, and the reply comes, no error.
+  await page.locator(".thread .composer textarea").fill("/no images");
+  await page.locator(".thread .composer textarea").press("Enter");
+  const noImages = await replied(4);
+  check(
+    noImages.includes("No images here: 1 left out.") && (await page.locator(".thread .reply-failed").count()) === 0,
+    "chat: a model that refuses images gets the request again with a line in the image's place, and replies",
+    noImages.slice(0, 200),
+  );
   const empty = await page.evaluate((id) => window.api.sendMessage(id, "  ").then(() => "sent", (err) => String(err.message)), created?.id);
   check(empty.includes("Message is empty."), "chat: a message with no text and no files is still turned away", empty);
 

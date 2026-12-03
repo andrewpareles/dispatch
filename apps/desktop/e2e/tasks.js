@@ -74,10 +74,12 @@ const savedThreads = () => threadFiles().map((f) => JSON.parse(fs.readFileSync(p
 const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.id}.json`), "utf8"));
 const layout = () => JSON.parse(fs.readFileSync(path.join(DATA, "sidebar.json"), "utf8"));
 // What the Merge branches skill says, as built in, for the task's branch and the repository's main one: sent as a chat's
-// messages are, a question.
+// messages are, numbered (see isMergeMessage).
 const MERGE_MESSAGE =
-  "[question] for each branch you manage, merge all the PRs into the task branch and then start a subagent to review all the changes: run all tests, check for vulnerabilities, and report whether any chats left anything unaddressed. " +
+  "for each branch you manage, merge all the PRs into the task branch and then start a subagent to review all the changes: run all tests, check for vulnerabilities, and report whether any chats left anything unaddressed. " +
   "if there are any problems, report them in the PR and tell the user in the chat. otherwise, create a PR of the task branch into main.";
+/** A message that's the Merge branches skill's, numbered as every message is. */
+const isMergeMessage = (text) => typeof text === "string" && /^\[\d+\] /.test(text) && text.replace(/^\[\d+\] /, "") === MERGE_MESSAGE;
 
 (async () => {
   const app = await electron.launch({
@@ -153,7 +155,7 @@ const MERGE_MESSAGE =
   check(fs.existsSync(path.join(BRANCH, "deps/lib.js")), "with the task's ignored files (its dependencies) copied");
   check(layout().branches?.[BRANCH] === TASK, "the app remembers whose branch it is", layout().branches);
   const branchChat = savedThreads().find((t) => t.worktreePath === BRANCH);
-  check(branchChat?.title === "Add the page" && branchChat?.messages[0]?.text === "[question] Write the page", "its chat is named after the title, and starts with the prompt", branchChat);
+  check(branchChat?.title === "Add the page" && branchChat?.messages[0]?.text === "[1] Write the page", "its chat is named after the title, and starts with the prompt", branchChat);
   const B = { id: branchChat?.id };
   const answered = await until(() => {
     const reply = saved(B).messages[1];
@@ -220,7 +222,7 @@ const MERGE_MESSAGE =
   check((await page.locator('button[aria-label="Worktree"]').innerText()).trim() === branch, "New chat from a branch: the new chat's in the branch");
   await page.fill(".new-chat textarea", "A side question");
   await page.press(".new-chat textarea", "Enter");
-  const side = await until(() => savedThreads().find((t) => t.messages[0]?.text === "[question] A side question"));
+  const side = await until(() => savedThreads().find((t) => t.messages[0]?.text === "[1] A side question"));
   check(side?.worktreePath === BRANCH, "and saved there", side?.worktreePath);
   await until(async () => saved(side).messages.length === 2 && !(await replying(side.id)), 20000);
   // Another agent's row under the branch; closed from its menu (a tab's), so the task messages its branch's own chat.
@@ -267,7 +269,7 @@ const MERGE_MESSAGE =
   const did = await page.locator(".tool-group-title:visible").last().innerText();
   check(did === "Ran tools", "its calls to its branches show as one line, Ran tools", did);
   const roles = saved(B).messages.map((m) => `${m.role}:${m.text.split("\n")[0].slice(0, 30)}`);
-  check(saved(B).messages.length === 4 && saved(B).messages[2].text === "[question] Also add a footer" && saved(B).messages[3].role === "assistant", "the branch's chat has the message and its reply", roles);
+  check(saved(B).messages.length === 4 && /^\[\d+\] Also add a footer$/.test(saved(B).messages[2].text) && saved(B).messages[3].role === "assistant", "the branch's chat has the message and its reply", roles);
 
   // ---- a branch whose reply fails shows so, and isn't waited on
   message = await ask(T, `${tool("message_branch", { branch, message: "fail" })}\n${tool("wait_for_branches", { timeout_seconds: 60 })}`, 60000);
@@ -331,9 +333,9 @@ const MERGE_MESSAGE =
   check(menu[0]?.startsWith("Merge branches"), "the task's menu: Merge branches first", menu);
   // The suggestion sends the skill to the task's chat.
   await suggestion.click();
-  const merged = await until(() => savedThreads().find((t) => t.worktreePath === TASK && t.messages.some((m) => m.role === "user" && m.text === MERGE_MESSAGE)), 10000);
+  const merged = await until(() => savedThreads().find((t) => t.worktreePath === TASK && t.messages.some((m) => m.role === "user" && isMergeMessage(m.text))), 10000);
   check(!!merged, "Merge branches asks the task's chat to merge its branches, review, and open the task's PR", savedThreads().filter((t) => t.worktreePath === TASK).map((t) => t.messages.at(-1)?.text));
-  const sent = merged?.messages.find((m) => m.text === MERGE_MESSAGE);
+  const sent = merged?.messages.find((m) => isMergeMessage(m.text));
   check(sent && !sent.parts?.some((p) => p.type === "file"), "as the message itself, with nothing attached", sent?.parts);
   check((await shownChat()) === merged?.title, "in the task's chat shown", await shownChat());
   if (merged) await until(async () => merged && saved(merged).messages.at(-1).role === "assistant" && !(await replying(merged.id)), 20000);

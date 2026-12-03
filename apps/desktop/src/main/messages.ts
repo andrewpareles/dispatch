@@ -1,6 +1,6 @@
 import type { FileUIPart } from "ai";
 import { randomBytes, randomUUID } from "node:crypto";
-import { chatText } from "../shared/spec";
+import { sentText } from "../shared/spec";
 import type { Message } from "../shared/types";
 
 /** e.g. "Fix the login bug" -> "fix-the-login-bug-3f9a". */
@@ -11,12 +11,12 @@ export function branchName(text: string): string {
 }
 
 /**
- * The user's message as saved: with a header always, a question's ("[question] …") unless it has
- * one (a spec's item's, or a call on one); none with no words (files alone). With files, its parts
- * are as the AI SDK sends them: the files, then the text.
+ * The user's message as saved: numbered after the chat's `messages`, or a call on one of its items
+ * as typed (see sentText). With files, its parts are as the AI SDK sends them: the files, then the
+ * text.
  */
-export function userMessage(typed: string, files: FileUIPart[], createdAt: number): Message {
-  const text = chatText(typed);
+export function userMessage(typed: string, files: FileUIPart[], createdAt: number, messages: { role: string; text: string }[]): Message {
+  const text = sentText(typed, messages);
   const parts = files.length > 0 ? [...files, ...(text ? [{ type: "text" as const, text }] : [])] : undefined;
   return { id: randomUUID(), role: "user", text, parts, createdAt };
 }

@@ -55,7 +55,13 @@ export function SidePanel({ panes, cwd, projectId, browserVisible, actions, togg
       <SideTabs panes={panes} actions={actions} toggles={toggles} />
       <div className="side-body">
         {tab?.kind === "changes" && cwd ? (
-          <DiffView key={cwd} cwd={cwd} onEdit={(file, line) => openWhenRead(client, file, () => actions.update((p) => openFile(p, file, line)))} />
+          <DiffView
+            key={cwd}
+            cwd={cwd}
+            projectId={projectId}
+            onEdit={(file, line) => openWhenRead(client, file, () => actions.update((p) => openFile(p, file, line)))}
+            onOpenPr={(url) => actions.update((p) => openSide(p, "pr", url))}
+          />
         ) : tab?.kind === "browser" ? (
           <BrowserView key={tab.id} id={tab.id} visible={browserVisible} />
         ) : tab?.kind === "ci" && cwd ? (

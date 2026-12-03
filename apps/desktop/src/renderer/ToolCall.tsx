@@ -268,13 +268,15 @@ interface ToolGroupProps {
   /** Tool calls waiting for the user, by id. */
   waiting?: ReadonlyMap<string, UserRequest>;
   onAnswer(id: string, answer: RequestAnswer): void;
+  /** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
+  onReply?(text: string): Promise<void>;
 }
 
 /**
  * Tool calls in a row, as one quiet line, "Ran tools" (a single call says what it does); opened,
  * a line per call. A call waiting for the user shows on its own either way.
  */
-export function ToolGroup({ calls, waiting, onAnswer }: ToolGroupProps) {
+export function ToolGroup({ calls, waiting, onAnswer, onReply }: ToolGroupProps) {
   // Until it has what it asked for: once it has, it's a line, even before the request's gone.
   const asks = (call: Part) => running(call) && !!waiting?.has(call.toolCallId);
   const quiet = calls.filter((call) => !asks(call));
@@ -305,7 +307,7 @@ export function ToolGroup({ calls, waiting, onAnswer }: ToolGroupProps) {
         )
       )}
       {asking.map((call) => (
-        <ToolCall key={call.toolCallId} part={call} request={waiting?.get(call.toolCallId)} onAnswer={onAnswer} />
+        <ToolCall key={call.toolCallId} part={call} request={waiting?.get(call.toolCallId)} onAnswer={onAnswer} onReply={onReply} />
       ))}
     </>
   );
@@ -316,6 +318,8 @@ interface ToolCallProps {
   /** Set while the call waits for the user. */
   request?: UserRequest;
   onAnswer(id: string, answer: RequestAnswer): void;
+  /** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
+  onReply?(text: string): Promise<void>;
 }
 
 /**
@@ -323,7 +327,7 @@ interface ToolCallProps {
  * itself (an image, links, answers, a file by its name, an error); its input and output as raw
  * text aren't shown, and right-clicking it copies them. A card while it waits for the user.
  */
-export function ToolCall({ part, request, onAnswer }: ToolCallProps) {
+export function ToolCall({ part, request, onAnswer, onReply }: ToolCallProps) {
   // Waiting for the user to allow it, all of what it would do.
   const [Icon, title] = describeCall(part, !!request);
   const shown = part.state === "output-error" ? <p className="tool-call-error">{part.errorText}</p> : part.state === "output-available" ? <Output output={part.output} /> : null;
@@ -345,7 +349,7 @@ export function ToolCall({ part, request, onAnswer }: ToolCallProps) {
     <MenuOn entries={entries}>
       <Collapsible.Root className={clsx("tool-call", request && "asking", part.state === "output-error" && "failed")}>
         {opens ? <Collapsible.Trigger className="tool-call-head">{head}</Collapsible.Trigger> : <div className="tool-call-head">{head}</div>}
-        {request && <Answer request={request} onAnswer={onAnswer} />}
+        {request && <Answer request={request} onAnswer={onAnswer} onReply={onReply} />}
         {opens && <Collapsible.Content className="tool-call-body">{shown}</Collapsible.Content>}
       </Collapsible.Root>
     </MenuOn>
@@ -367,10 +371,23 @@ export function RequestCard({ request, onAnswer }: { request: UserRequest; onAns
   );
 }
 
-/** What the user answers a waiting tool call with: Allow or Deny, the questions' answers, or the secret. */
-function Answer({ request, onAnswer, label }: { request: UserRequest; onAnswer(id: string, answer: RequestAnswer): void; label?: string }) {
+/**
+ * What the user answers a waiting tool call with: Allow or Deny, the questions' answers, or the secret. `onReply` says
+ * something to the agent: a secret's card has a line to reply on in place of Skip, whose reply goes to it instead.
+ */
+export function Answer({
+  request,
+  onAnswer,
+  label,
+  onReply,
+}: {
+  request: UserRequest;
+  onAnswer(id: string, answer: RequestAnswer): void;
+  label?: string;
+  onReply?(text: string): Promise<void>;
+}) {
   if (request.kind === "questions") return <Questions questions={request.questions} onAnswer={(answer) => onAnswer(request.id, answer)} />;
-  if (request.kind === "env") return <Secret name={request.name} reason={request.reason} onAnswer={(answer) => onAnswer(request.id, answer)} />;
+  if (request.kind === "env") return <Secret name={request.name} reason={request.reason} onAnswer={(answer) => onAnswer(request.id, answer)} onReply={onReply} />;
   return (
     <div className="approval">
       <span className="approval-label">{label ?? "Allow this?"}</span>
@@ -482,19 +499,30 @@ export function Questions({ questions, onAnswer }: { questions: Question[]; onAn
   );
 }
 
-/** A secret typed into a hidden field; it goes to the main process only, which keeps it encrypted. */
-function Secret({ name, reason, onAnswer }: { name: string; reason: string; onAnswer(answer: RequestAnswer): void }) {
+/**
+ * A secret typed into a hidden field; it goes to the main process only, which keeps it encrypted. With `onReply`, a line
+ * to reply on under it in place of Skip: the reply goes to the agent, then the call ends with no secret, so the agent
+ * has it as it goes on.
+ */
+function Secret({ name, reason, onAnswer, onReply }: { name: string; reason: string; onAnswer(answer: RequestAnswer): void; onReply?(text: string): Promise<void> }) {
   const [value, setValue] = useState("");
+  const reply = useReply(
+    onReply &&
+      (async (text) => {
+        await onReply(text);
+        onAnswer(null);
+      }),
+  );
   return (
-    <form
-      className="secret"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (value) onAnswer({ value });
-      }}
-    >
+    <div className="secret">
       <p className="secret-reason">{reason}</p>
-      <div className="secret-row">
+      <form
+        className="secret-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value) onAnswer({ value });
+        }}
+      >
         <input
           type="password"
           className="secret-input"
@@ -508,12 +536,46 @@ function Secret({ name, reason, onAnswer }: { name: string; reason: string; onAn
         <button type="submit" className="button primary" disabled={!value}>
           Save
         </button>
-        <button type="button" className="button" onClick={() => onAnswer(null)}>
-          Skip
-        </button>
-      </div>
-      <p className="secret-note">Kept encrypted on this computer. The agent’s commands get it; the agent never sees it.</p>
-    </form>
+        {!onReply && (
+          <button type="button" className="button" onClick={() => onAnswer(null)}>
+            Skip
+          </button>
+        )}
+      </form>
+      <p className="secret-note">Encrypted on your computer. The AI never sees this key.</p>
+      {onReply && <ReplyField {...reply} />}
+    </div>
+  );
+}
+
+/** What's typed on a line to reply on, and sending it: it's cleared as it goes, and back if it fails. */
+export function useReply(onSend?: (text: string) => Promise<void>) {
+  const [text, setText] = useState("");
+  const send = () => {
+    const typed = text.trim();
+    if (!typed || !onSend) return;
+    setText("");
+    void onSend(typed).catch(() => setText(typed));
+  };
+  return { text, setText, send };
+}
+
+/** A line to reply to the agent on: one line at first, then as tall as what's typed. Enter sends it; Shift+Enter is a new line. */
+export function ReplyField({ text, setText, send }: ReturnType<typeof useReply>) {
+  return (
+    <textarea
+      className="spec-reply-input"
+      aria-label="Reply"
+      placeholder="Reply"
+      rows={1}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        send();
+      }}
+    />
   );
 }
 

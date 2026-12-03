@@ -27,6 +27,11 @@ const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const HOME = path.join(WORK, "home");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+async function until(fn, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end && !fn()) await sleep(100);
+}
 let failures = 0;
 function check(ok, what, got) {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got).slice(0, 1500)}`}`);
@@ -500,6 +505,10 @@ function installTimer() {
     let [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), chatWhole, whole(lightA)]]);
     within("Spec, in a short chat", a, SWITCH);
     within("Legacy, in a short chat", b, SWITCH);
+    // The first switch gives the other chats the app's mode, a while for this many: Legacy, picked meanwhile, isn't saved over.
+    const modes = () => ({ chat: JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${lightA.id}.json`), "utf8")).mode, app: JSON.parse(fs.readFileSync(path.join(DATA, "chat-settings.json"), "utf8")).mode });
+    await until(() => same(modes(), { chat: "legacy", app: "legacy" }), 10000);
+    check(same(modes(), { chat: "legacy", app: "legacy" }), "Spec, then Legacy at once: the chat's saved as Legacy, and new chats start in it", modes());
     await show(heavyA);
     [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), chatWhole, whole(heavyA)]]);
     within("Spec, in a chat of 500 messages", a, SWITCH);
@@ -743,8 +752,8 @@ function installTimer() {
 
   // ---- making things: a message, a new chat, a new worktree's chat, a project, a chat's new name
   {
-    // A chat's message shows as a question: "[question] " before it.
-    const sent = (text) => [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent.replace(/^\[question\] /, "") === text;
+    // A chat's message shows numbered: "[3] " before it.
+    const sent = (text) => [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent.replace(/^\[\d+\] /, "") === text;
     const send = async (n) => {
       const times = [];
       for (let i = 0; i < n; i++) {
@@ -769,7 +778,7 @@ function installTimer() {
       const text = `/tool bash {"command":"echo new ${i}"}`;
       await page.fill(".new-chat .composer textarea", text);
       await sleep(100);
-      created.push(await timed(key("Enter"), ([title, text]) => document.querySelector(".tree .row.selected")?.dataset.title === title && [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent.replace(/^\[question\] /, "") === text, [text, text]));
+      created.push(await timed(key("Enter"), ([title, text]) => document.querySelector(".tree .row.selected")?.dataset.title === title && [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent.replace(/^\[\d+\] /, "") === text, [text, text]));
       await quiet();
       await idle();
     }

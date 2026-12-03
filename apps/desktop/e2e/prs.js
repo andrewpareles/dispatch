@@ -1,4 +1,4 @@
-// Pull requests: the sidebar's merge icon and its list, the PR tab (conversation, files, each drawn
+// Pull requests: a branch's in its Changes tab's Past PRs (not the sidebar), the PR tab (conversation, files, each drawn
 // whole in the frame its tab shows, line comments kept pending and submitted as one review), the
 // suggestion floating over the input box (Create PR, Submit review, Merge PR), the side column's
 // tabs and +, and the CI tab.
@@ -258,39 +258,52 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   };
   const shownSideTab = () => page.locator(".side-tabs .side-tab.selected .label").innerText();
 
-  // ---- the sidebar: a merge icon in the row of the worktree whose branch has pull requests since it was made
+  // ---- a branch's pull requests: in the side panel's Changes tab, under Past PRs; not in the sidebar
   const feature = worktreeRow("feature");
   const fresh = worktreeRow("fresh");
-  await until(async () => (await feature.locator(".row-extra.prs").count()) === 1);
-  check((await feature.locator(".row-extra.prs").count()) === 1, "a worktree whose branch has a pull request shows a merge icon in its row");
-  check((await fresh.locator(".row-extra.prs").count()) === 0, "a branch without pull requests has none");
-  const icon = feature.locator(".row-extra.prs");
-  check((await icon.evaluate((el) => getComputedStyle(el).color)) === "rgb(26, 127, 55)", "the icon is green", await icon.evaluate((el) => getComputedStyle(el).color));
-  const iconBox = await icon.boundingBox();
-  const labelBox = await feature.locator(".row-main .label").boundingBox();
-  const rowBox = await feature.locator(".row").boundingBox();
+  await until(async () => (await feature.locator(".row").count()) === 1 && (await fresh.locator(".row").count()) === 1);
+  check((await page.locator('.tree .row-extra, .tree button[aria-label="Pull requests"]').count()) === 0, "the sidebar's rows have no pull requests button: a branch's are in its Changes tab");
+  /** The side panel's first new tab, chosen as Changes, on its Past PRs tab. */
+  const pastPrs = async () => {
+    await page.locator(".side-tabs .side-tab", { hasText: "New tab" }).first().locator(".side-tab-main").click();
+    await page.click('.side-new-option:has-text("Changes")');
+    await page.locator(".review-history-tab", { hasText: "Past PRs" }).click();
+  };
+  const pastCount = () => page.locator(".review-history-tab", { hasText: "Past PRs" }).locator(".review-history-count").innerText();
+  // A branch with none: no chat of its own yet, so its new chat's page, whose tabs are put back after.
+  await fresh.locator(".row-main").click();
+  await page.locator(".new-chat").waitFor({ timeout: 5000 });
+  await pastPrs();
+  await until(async () => (await page.locator(".review-history-list .empty").count()) === 1);
   check(
-    iconBox && labelBox && rowBox && Math.abs(iconBox.y + iconBox.height / 2 - (rowBox.y + rowBox.height / 2)) <= 1 && iconBox.x >= labelBox.x + labelBox.width - 1 && rowBox.height === 28,
-    "at the end of its one-line row, after its name",
-    { iconBox, labelBox, rowBox },
+    (await page.locator(".review-history-list .empty").innerText()) === "No pull requests" && (await pastCount()) === "0",
+    "a branch without pull requests: Past PRs says so, its count 0",
+    { empty: await page.locator(".review-history-list .empty").innerText().catch(() => null), count: await pastCount().catch(() => null) },
   );
-  check((await bg(icon)) === "rgba(0, 0, 0, 0)", "no background until hovered");
-  const tip = await tooltip(icon);
-  check((await bg(icon)) !== "rgba(0, 0, 0, 0)", "gray when hovered", await bg(icon));
-  check(tip === "1 pull request", "its tooltip says how many", tip);
-  await page.mouse.move(700, 700);
-  await icon.click();
-  await page.locator(".pr-menu").waitFor();
-  const items = await page.locator(".pr-menu .menu-item").allInnerTexts();
-  check(items.length === 1 && items[0].includes("Read the port from the environment") && items[0].includes("#7"), "its list has the branch's pull request, not one from before the worktree or a fork's", items);
-  await shot("light-pr-menu");
-  await page.locator(".pr-menu .menu-item").first().click();
+  const freshChanges = page.locator(".side-tabs .side-tab", { hasText: "Changes" });
+  await freshChanges.hover();
+  await freshChanges.locator(".side-tab-close").click();
+  await until(async () => JSON.stringify(await sideTabs()) === '["New tab"]');
+  await feature.locator(".row-main").click();
+  await page.locator(".tree .row.selected[data-title=\"Port from env\"]").waitFor({ timeout: 5000 });
+  check((await feature.locator(".row.selected").count()) === 1, "the worktree's row opens its chat");
+  await pastPrs();
+  const pastRows = page.locator(".review-history-list .review-pr");
+  await until(async () => (await pastRows.count()) > 0);
+  const prRows = await pastRows.evaluateAll((els) =>
+    els.map((el) => ({ title: el.querySelector(".label").textContent, detail: el.querySelector(".review-scope-detail").textContent, icon: el.querySelector(".pr-icon")?.getAttribute("class"), color: el.querySelector(".pr-icon") && getComputedStyle(el.querySelector(".pr-icon")).color })),
+  );
+  check(
+    prRows.length === 1 && prRows[0].title === "Read the port from the environment" && prRows[0].detail.startsWith("#7 · ") && (await pastCount()) === "1",
+    "a branch's Past PRs: its pull request, by title, then its number, not one from before the worktree or a fork's; its count on the tab",
+    { prRows, count: await pastCount() },
+  );
+  check(prRows[0]?.icon?.includes("open") && prRows[0].color === "rgb(26, 127, 55)", "its icon, before its title, green as it's open", prRows[0]);
+  await shot("light-past-prs");
+  await pastRows.first().click();
 
-  // ---- choosing it opens the worktree's chat with the pull request beside it
-  await page.locator(".side-tabs").waitFor();
-  check((await page.locator(".tree .row.selected").getAttribute("data-title")) === "Port from env", "the worktree opens on its chat", await page.locator(".tree .row.selected").getAttribute("data-title"));
-  check((await feature.locator(".row.selected").count()) === 1, "and its row is selected");
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7"]) && (await shownSideTab()) === "PR #7", "beside it, after its new tab, a tab for the pull request, in front", await sideTabs());
+  // ---- clicking one opens it beside the chat
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7"]) && (await shownSideTab()) === "PR #7", "beside it, after the Changes tab, a tab for the pull request, in front", await sideTabs());
   await page.locator(".pr-title").waitFor();
   check((await page.locator(".pr-title").innerText()).startsWith("Read the port from the environment") && (await page.locator(".pr-number").innerText()) === "#7", "it shows the pull request's title and number");
   check((await page.locator(".pr-state").innerText()) === "Open", "that it's open", await page.locator(".pr-state").innerText());
@@ -439,8 +452,8 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await suggestion.click();
   await page.locator(".message", { hasText: "Merge PR #7" }).waitFor({ timeout: 5000 });
   const sent = threads().find((t) => t.id === chat.id)?.messages.at(-1);
-  // A chat's message is saved as a question: "[question] " before it.
-  const said = (message) => message?.text.replace(/^\[question\] /, "");
+  // A chat's message is saved numbered: "[3] " before it.
+  const said = (message) => message?.text.replace(/^\[\d+\] /, "");
   check(sent?.role === "user" && said(sent) === "Merge PR #7", "Merge PR sends the agent a message in the chat shown", sent);
   check(attached(sent, "merge-pr.md") === "Merge the pull request with gh.\n", "with the Merge PR skill as a file", sent?.parts);
   await page.locator(".reply", { hasText: "(mock) got:" }).last().waitFor({ timeout: 10000 });
@@ -448,7 +461,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
 
   // ---- the side column's tabs: + offers each kind in the middle; one that opens once goes to its tab
   await page.click('.side-tabs button[aria-label="New tab"]');
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "New tab"]) && (await shownSideTab()) === "New tab", "+ opens a new tab at the end, and shows it", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "New tab"]) && (await shownSideTab()) === "New tab", "+ opens a new tab at the end, and shows it", await sideTabs());
   const options = await page.locator(".side-new-option").allInnerTexts();
   check(JSON.stringify(options) === JSON.stringify(["Changes", "Files", "Terminal", "Browser", "PR", "CI"]), "offering changes, files, the terminal, the browser, a PR review and CI Overview", options);
   const center = await page.evaluate(() => {
@@ -461,16 +474,16 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check(Math.abs(center.dx) <= 2 && Math.abs(center.dy) <= 10, "in the middle of the column", center);
   check((await page.locator('.side-tabs button[aria-label="New tab"]').count()) === 1, "+ stays while the new tab is shown");
   await page.click('.side-tabs button[aria-label="New tab"]');
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "New tab", "New tab"]) && (await page.locator(".side-new").count()) === 1, "and adds another new tab, at the end", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "New tab", "New tab"]) && (await page.locator(".side-new").count()) === 1, "and adds another new tab, at the end", await sideTabs());
   const second = page.locator(".side-tabs .side-tab").last();
   await second.hover();
   await second.locator(".side-tab-close").click();
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "New tab"]) && (await shownSideTab()) === "New tab", "closing it shows the one before", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "New tab"]) && (await shownSideTab()) === "New tab", "closing it shows the one before", await sideTabs());
   await shot("light-new-tab");
   await page.click('.side-new-option:has-text("CI")');
   // It shows once what it shows is read, drawn whole.
   await until(async () => (await shownSideTab()) === "CI");
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI"]) && (await shownSideTab()) === "CI", "choosing CI makes the new tab CI, in its place", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI"]) && (await shownSideTab()) === "CI", "choosing CI makes the new tab CI, in its place", await sideTabs());
 
   // ---- CI: the worktree's CI files, in the middle, linked to their runs
   await page.locator(".ci-item").first().waitFor();
@@ -500,13 +513,12 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
 
   await page.click('.side-tabs button[aria-label="New tab"]');
   await page.click('.side-new-option:has-text("CI")');
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "PR #7", "CI"]) && (await shownSideTab()) === "CI", "choosing a kind that's open goes to its tab, and the new tab goes", await sideTabs());
-  await page.locator(".side-tabs .side-tab", { hasText: "New tab" }).locator(".side-tab-main").click();
-  await page.click('.side-new-option:has-text("Changes")');
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI"]) && (await shownSideTab()) === "CI", "choosing a kind that's open goes to its tab, and the new tab goes", await sideTabs());
+  await page.locator(".side-tabs .side-tab", { hasText: "Changes" }).locator(".side-tab-main").click();
   await until(async () => (await shownSideTab()) === "Changes");
   check(
     JSON.stringify(await sideTabs()) === JSON.stringify(["Changes", "PR #7", "CI"]) && (await shownSideTab()) === "Changes" && (await page.locator(".side-body .review-scope.selected").innerText()) === "All changes",
-    "clicking a tab shows it; the first new tab, chosen as Changes, shows all the worktree's changes in its place",
+    "clicking a tab shows it: Changes, on its Commits again, all the worktree's changes shown",
     await sideTabs(),
   );
   const headerButtons = await page.locator(".panel-toggles button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));

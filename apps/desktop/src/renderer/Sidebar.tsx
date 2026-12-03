@@ -18,17 +18,15 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Bot, GitBranch, GitMerge, MessageSquare, Plus, Settings, SquarePen, Triangle } from "lucide-react";
-import { DropdownMenu } from "radix-ui";
+import { Bot, GitBranch, MessageSquare, Plus, Settings, SquarePen, Triangle } from "lucide-react";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AppState, Project, PullRequestSummary, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
+import type { AppState, Project, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { chatActivity, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
 import { placeTabs, type Tab } from "./ChatTabs";
 import { useOpenInDefault } from "./fileMenu";
 import { ActivityDot, LineCounts } from "./Indicators";
 import { PrActionIcon } from "./prAction";
 import { NameInput } from "./NameInput";
-import { PullRequestIcon } from "./PullRequestIcon";
 import { useProjectStatus } from "./queries";
 import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import type { Target } from "./target";
@@ -47,11 +45,9 @@ export interface SidebarActions {
   archiveWorktree(projectId: string, worktreePath: string): void;
   /**
    * Shows a place's chats (a worktree's; a project's or no project's without a folder), on the
-   * tab last shown there, else its newest; with `pane` open beside it.
+   * tab last shown there, else its newest.
    */
   openPlace(projectId: string | null, worktreePath: string | null): void;
-  /** The worktree, on the tab shown there last, with the pull request at `url` beside it. */
-  openPr(projectId: string, worktreePath: string, url: string): void;
   /** Shows the chat, open again if it was closed. */
   openChat(threadId: string): void;
   /** Shows one of a place's open chats. */
@@ -164,7 +160,6 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
   const replying = useMemo(() => new Set(state.replying), [state.replying]);
   // Chats in no project: a place of their own, under the projects.
   const loose = useMemo(() => state.threads.filter((t) => t.projectId === null), [state.threads]);
-  const looseActivity = useMemo(() => rollUp(loose.filter((t) => !t.archivedAt), replying, openThreadId, state.requests), [loose, replying, openThreadId, state.requests]);
   const looseWaiting = useMemo(() => waitingIn(loose, state.requests), [loose, state.requests]);
   const looseChats = useMemo(() => placeTabs(state.threads, [], { projectId: null, worktreePath: null }, shownKey).tabs, [state.threads, shownKey]);
   const sensors = useSensors(useSensor(PointerSensor, DRAG));
@@ -262,7 +257,6 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                     heading
                     label="Chats"
                     selected={current !== null && current.projectId === null && !looseChats.some((t) => t.key === shownKey)}
-                    indicators={<Activity of={looseActivity} waiting={looseWaiting} />}
                     onClick={() => (looseWaiting[0] ? actions.openChat(looseWaiting[0].threadId) : actions.openPlace(null, null))}
                   />
                   <ChatRows tabs={looseChats} depth={1} projectId={null} shownKey={shownKey} replying={replying} requests={state.requests} />
@@ -355,7 +349,9 @@ const ProjectGroup = memo(function ProjectGroup({
         label={project.name}
         dragProps={sortable.dragProps}
         onClick={() => (!place ? toggle(project.id) : folderlessWaiting[0] ? actions.openChat(folderlessWaiting[0].threadId) : actions.openPlace(project.id, null))}
-        indicators={<Activity of={activity} waiting={waiting} />}
+        // Closed, its chats' state, at its very left: waiting on the user, a reply in progress, or unread. Open, their rows
+        // show theirs; and one with no folder, which doesn't close, always shows its chats.
+        icon={!place && collapsed && activity && <span className="row-dot">{<Activity of={activity} waiting={waiting} />}</span>}
         menu={menu}
         rename={
           renaming === `project:${project.id}`
@@ -545,11 +541,10 @@ function PlaceRow({ project, worktree, branch, root, status, unmerged, selected,
             ? actions.openChat(root.thread.id)
             : actions.openNewChatAt(project.id, worktree.path)
       }
-      // Its branch's pull requests (clicking lists them); then one or the other: uncommitted lines, else what its pull
-      // request needs next (a branch's work goes into its task's instead). Icons only: clicking one is clicking the row.
+      // One or the other: uncommitted lines, else what its pull request needs next (a branch's work goes into its task's
+      // instead). Icons only: clicking one is clicking the row.
       end={
         <>
-          {status?.prs && status.prs.length > 0 && <PullRequestMenu prs={status.prs} onOpen={(url) => actions.openPr(project.id, worktree.path, url)} />}
           <LineCounts status={status} />
           {!branch && <PrActionIcon status={status} unmerged={unmerged} />}
         </>
@@ -647,37 +642,9 @@ const waitingTip = (waiting: Waiting[]) =>
     </div>
   );
 
-/** A place's chats' state after its name, if any: its tip says what they wait on the user for, if they do. */
+/** A place's chats' state, if any, before its name: its tip says what they wait on the user for, if they do. */
 function Activity({ of, waiting }: { of: ReturnType<typeof rollUp>; waiting: Waiting[] }) {
   return of && <ActivityDot {...of} tip={of.activity === "waiting" ? waitingTip(waiting) : undefined} />;
-}
-
-/** A green merge icon; clicking it lists the pull requests, and choosing one opens it beside the worktree's chat. */
-function PullRequestMenu({ prs, onOpen }: { prs: PullRequestSummary[]; onOpen(url: string): void }) {
-  return (
-    <DropdownMenu.Root>
-      <Tip label={prs.length === 1 ? "1 pull request" : `${prs.length} pull requests`}>
-        <DropdownMenu.Trigger asChild>
-          <button type="button" className="row-extra prs" aria-label="Pull requests">
-            <GitMerge size={12} />
-          </button>
-        </DropdownMenu.Trigger>
-      </Tip>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content className="menu pr-menu" align="start" sideOffset={4} collisionPadding={8}>
-          <div className="menu-scroll">
-            {prs.map((pr) => (
-              <DropdownMenu.Item key={pr.url} className="menu-item" onSelect={() => onOpen(pr.url)}>
-                <PullRequestIcon pr={pr} />
-                <span className="label">{pr.title}</span>
-                <span className="pr-menu-number">#{pr.number}</span>
-              </DropdownMenu.Item>
-            ))}
-          </div>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
 }
 
 interface RowProps {
@@ -697,8 +664,6 @@ interface RowProps {
   onDoubleClick?(): void;
   /** Drag listeners and attributes from dnd-kit. */
   dragProps?: object;
-  /** Status indicators, right after the label. */
-  indicators?: ReactNode;
   /** Always shown at the right end, just left of the hover buttons. */
   end?: ReactNode;
   /** Shown on hover, in a box at the right edge that keeps its space while hidden, so nothing moves. */
@@ -713,7 +678,7 @@ function Row({ menu, ...props }: RowProps) {
   return menu ? <RightClickMenu entries={menu}>{rowContent(props)}</RightClickMenu> : rowContent(props);
 }
 
-function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected, onClick, onDoubleClick, dragProps, indicators, end, buttons, rename }: RowProps) {
+function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected, onClick, onDoubleClick, dragProps, end, buttons, rename }: RowProps) {
   if (rename) {
     return (
       <div className={clsx("row", `depth-${depth}`)}>
@@ -745,7 +710,6 @@ function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected,
         {icon}
         <span className={clsx("label", heading && "heading")}>{label}</span>
         {expanded !== undefined && <Triangle size={8} fill="currentColor" className={clsx("caret", expanded && "open")} aria-hidden />}
-        {indicators}
       </button>
       {end}
       {buttons && <span className="row-buttons">{buttons}</span>}

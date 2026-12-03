@@ -13,11 +13,10 @@ import { existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
-import { chatText, specText } from "../shared/spec";
 import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { startReaper, stopChildren } from "./children";
-import { defaultChatMode, isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
+import { defaultChatMode, interrupt, isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
 import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
 import { registerBrowserIpc } from "./browser";
@@ -209,6 +208,12 @@ function updateThread(id: unknown, change: (thread: Thread) => void): Promise<vo
   });
 }
 
+/** A chat deleted or archived: its reply stopped, and what it had working in the background. */
+function stopChat(threadId: string): void {
+  interrupt(threadId);
+  stopTasksOf(threadId);
+}
+
 /** Tells every window the state changed without it asking, so it fetches it again. */
 function stateChanged(): void {
   // A reply that just ended may have opened or merged a pull request.
@@ -362,6 +367,7 @@ async function registerIpc(): Promise<void> {
     const remaining = project.path ? await listWorktrees(project.path).catch(() => null) : [];
     const deleted = remaining !== null && !remaining.some((w) => w.path === worktreePath);
     if (deleted) {
+      for (const t of chats) stopChat(t.id);
       await Promise.all(chats.map((t) => store.deleteThread(t.id)));
       // A task's branches are tasks of their own once it's gone; a branch is no longer its task's.
       await serialized(async () => {
@@ -408,8 +414,8 @@ async function registerIpc(): Promise<void> {
       updatedAt: now,
       model: isModel(input.model) ? input.model : undefined,
       mode: input.spec ? "spec" : "legacy",
-      // A spec's first item, numbered; a chat's first question.
-      messages: [userMessage(input.spec ? specText(text, []) : chatText(text), files, now)],
+      // Its first message: item 1.
+      messages: [userMessage(text, files, now, [])],
     };
     await store.saveThread(thread);
     // A spec's first reply is asked for here; a chat's, by the window that made it.
@@ -422,22 +428,22 @@ async function registerIpc(): Promise<void> {
     const text = messageText(value, files);
     await updateThread(threadId, (thread) => {
       const now = Date.now();
-      // A question (the page sends it as one, as it shows it).
-      thread.messages.push(userMessage(chatText(text), files, now));
+      // Numbered (the page numbers it as it shows it).
+      thread.messages.push(userMessage(text, files, now, thread.messages));
       thread.updatedAt = now;
     });
     return loadState();
   });
 
   // What the user sends in spec mode: a new item, numbered, or an action on one or a reply to it, as typed; or in a chat while its
-  // reply goes, a question. The agent gets it as soon as it can: between the reply's steps, or in a reply of its own.
+  // reply goes, numbered as a chat's are. The agent gets it as soon as it can: between the reply's steps, or in a reply of its own.
   handleState("spec:send", 3, async (_event, threadId: string, value: unknown, attached: unknown) => {
     const files = attachedFiles(attached);
     const typed = messageText(value, files);
     let sent: Message | null = null;
     await updateThread(threadId, (thread) => {
       const now = Date.now();
-      sent = userMessage(specText(typed, thread.messages), files, now);
+      sent = userMessage(typed, files, now, thread.messages);
       thread.messages.push(sent);
       thread.updatedAt = now;
     });
@@ -459,6 +465,7 @@ async function registerIpc(): Promise<void> {
       if (archived) thread.archivedAt = Date.now();
       else delete thread.archivedAt;
     });
+    if (archived) stopChat(threadId);
     return loadState();
   });
 
@@ -466,28 +473,21 @@ async function registerIpc(): Promise<void> {
   // now theirs; the app's, new chats start in, the page sets apart (setChatMode), once this is done.
   handleState("thread:mode", 2, async (_event, threadId: string, mode: unknown) => {
     if (mode !== "legacy" && mode !== "spec") throw new Error("Unknown mode.");
-    // The app's mode becomes this one, which new chats start in: the chats with none of their own (from before chats had
-    // their own) keep how they show.
     const was = await defaultChatMode();
-    if (mode !== was) {
-      for (const thread of await store.threads()) {
-        if (thread.mode || thread.id === threadId) continue;
-        await updateThread(thread.id, (t) => {
-          t.mode = was;
-        });
-      }
-    }
+    // Its own first: the others can take a while, and if it's picked again meanwhile, this mustn't be saved over that.
     await updateThread(threadId, (thread) => {
       thread.mode = mode;
     });
-    return loadState();
-  });
-
-  handleState("thread:note-done", 2, async (_event, threadId: string, note: unknown) => {
-    if (typeof note !== "string" || !note) throw new Error("Unknown note.");
-    await updateThread(threadId, (thread) => {
-      if (!thread.notesDone?.includes(note)) thread.notesDone = [...(thread.notesDone ?? []), note];
-    });
+    // The app's mode becomes this one, which new chats start in: the chats with none of their own (from before chats had
+    // their own) keep how they show, but for one given its own meanwhile.
+    if (mode !== was) {
+      for (const thread of await store.threads()) {
+        if (thread.mode) continue;
+        await updateThread(thread.id, (t) => {
+          t.mode ??= was;
+        });
+      }
+    }
     return loadState();
   });
 
@@ -508,9 +508,8 @@ async function registerIpc(): Promise<void> {
 
   handleState("thread:delete", 1, async (_event, threadId: string) => {
     const thread = await requireThread(threadId);
+    stopChat(thread.id);
     await store.deleteThread(thread.id);
-    // What it had working in the background, gone with it.
-    stopTasksOf(thread.id);
     return loadState();
   });
 
@@ -662,6 +661,8 @@ async function registerIpc(): Promise<void> {
       layout.archivedWorktrees = archived ? [...others, worktreePath] : others;
       await store.saveLayout(layout);
     });
+    // Its chats put away with it.
+    if (archived) for (const t of await store.threads()) if (t.projectId === projectId && t.worktreePath === worktreePath) stopChat(t.id);
     return loadState();
   });
 
@@ -814,7 +815,9 @@ app.on("before-quit", (event) => {
   stopAllTasks();
   terminalsClosed = closeTerminals().finally(() => {
     quitNow = true;
-    app.quit();
+    // On a later turn: with no shells to wait for, this comes within the quit being put off (Cmd-Q's, a signal's), whose
+    // end would undo this one's, leaving the app running with its windows closed.
+    setImmediate(() => app.quit());
   });
 });
 app.on("will-quit", stopChildren);

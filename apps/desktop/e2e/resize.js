@@ -197,8 +197,7 @@ const fits = (m) => Math.abs(m.has - m.wants) <= 1 && (m.capped || m.hidden <= 1
   await row("Plan").click();
   const item = page.locator(".messages:not([hidden]) .spec .spec-item").first();
   await item.locator(".spec-line").hover();
-  await item.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Add more" }).click();
+  await item.getByRole("button", { name: "Add more" }).click();
   const add = ".spec-add-input";
   await page.locator(add).waitFor();
   await page.fill(add, LONG);

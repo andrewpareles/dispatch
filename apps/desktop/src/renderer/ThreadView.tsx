@@ -1,7 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import { useQuery } from "@tanstack/react-query";
 import { getToolName, isToolUIPart, type FileUIPart, type UIMessage } from "ai";
-import { BookOpen, ChevronRight, FoldVertical, LoaderCircle, ScrollText } from "lucide-react";
+import { BookOpen, ChevronRight, FoldVertical, LoaderCircle, Play, ScrollText } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
@@ -9,7 +9,8 @@ import type { ChatMode, RequestAnswer, Thread, UserRequest } from "../shared/typ
 import type { MainTab } from "./ChatTabs";
 import { api, errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
-import { chatText } from "../shared/spec";
+import { callText, sentText } from "../shared/spec";
+import { open as workLeft, savedLog, specOf } from "../shared/specState";
 import { chatFor, messageText, retryReply, uiMessages } from "./chat";
 import { ErrorNote } from "./ErrorNote";
 import { scrollQuietly } from "./scroll";
@@ -38,8 +39,6 @@ interface ThreadViewProps {
   onSend(text: string, files: FileUIPart[]): Promise<void>;
   /** In spec mode: the user's words as a new item of the chat's spec, or an action on one or a reply to it; the agent gets it as soon as it can. */
   onSendSpec(text: string, files: FileUIPart[]): Promise<void>;
-  /** In spec mode: what the agent told the user about an item, marked as done. */
-  onNoteDone(note: string): void;
   onAnswer(id: string, answer: RequestAnswer): void;
   /** Runs a command from a reply in this chat's terminal; none without a folder. */
   onRun?(command: string): void;
@@ -54,7 +53,7 @@ interface ThreadViewProps {
   agentsRunning?: number;
 }
 
-export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendSpec, onNoteDone, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning = 0 }: ThreadViewProps) {
+export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning = 0 }: ThreadViewProps) {
   // Rather than the conversation: on the Tests tab, the worktree's test suites, with how each went when the agent last ran
   // them; in spec mode, what the user asked for, with how far the agent's got with each.
   const tests = tab === "tests";
@@ -85,16 +84,20 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
   // Down to the end of what's shown, as a message goes: the spec's, or the chat's.
   const scrollToBottom = () => (spec ? specScroll : talkScroll).scrollToBottom();
   const replying = status === "submitted" || status === "streaming";
+  // A spec with work left and no reply going (one the user stopped, say): Resume, over the input box, has the agent keep going.
+  const resumable = useMemo(() => spec && !replying && specOf(savedLog(thread.messages), false, thread.notesDone).some(workLeft), [spec, replying, thread.messages, thread.notesDone]);
 
   // A question or a secret answered still asks until its call has the answer (which comes apart from the request's going): the card goes straight to the call's line.
   const [answered, setAnswered] = useState<ReadonlyMap<string, UserRequest>>(() => new Map());
   const waiting = useMemo(() => new Map([...answered, ...requests.map((r) => [r.id, r] as const)]), [requests, answered]);
-  const { answer } = useStableCallbacks({
+  const { answer, reply } = useStableCallbacks({
     answer: (id: string, value: RequestAnswer) => {
       const request = waiting.get(id);
       if (request && request.kind !== "approval") setAnswered((all) => new Map(all).set(id, request));
       onAnswer(id, value);
     },
+    // Said on a card (a secret's, in place of the secret): to the reply that waits on it, between its steps, as a message sent while it goes is.
+    reply: (text: string) => onSendSpec(text, []),
   });
   const shownCalls = new Set(messages.flatMap((m) => m.parts.flatMap((p) => (isToolUIPart(p) ? [p.toolCallId] : []))));
   // The plan the agent keeps for what the user asked last: under the chat, over the input box.
@@ -117,11 +120,10 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
     !(lastPart?.type === "text" && lastPart.text) &&
     !(lastPart && isToolUIPart(lastPart) && (lastPart.state === "input-streaming" || lastPart.state === "input-available"));
 
-  /** Sends a message as a chat does, not as a spec's item: saved, then its reply asked for here, where it shows. */
+  /** Sends a message as a chat does: numbered and saved, then its reply asked for here, where it shows. */
   const sendAsChat = async (typed: string) => {
     setError(null);
-    // A question, as a chat's messages are.
-    const text = chatText(typed);
+    const text = sentText(typed, thread.messages);
     await onSend(text, []);
     void scrollToBottom();
     void sendMessage({ text });
@@ -175,7 +177,7 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
               <SystemPromptCard threadId={thread.id} />
               {instructions}
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                <MessageList messages={messages} waiting={waiting} onAnswer={answer} onRun={onRun} pinned={pinned?.toolCallId ?? null} />
+                <MessageList messages={messages} waiting={waiting} onAnswer={answer} onReply={reply} onRun={onRun} pinned={pinned?.toolCallId ?? null} />
               </FileLinks>
               {requests
                 .filter((r) => !shownCalls.has(r.id))
@@ -192,9 +194,10 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
         <div className="messages" ref={specScroll.scrollRef} hidden={!spec}>
           <RightClickMenus>
             <div className="messages-inner" ref={specScroll.contentRef}>
+              <SystemPromptCard threadId={thread.id} />
               {instructions}
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} onNoteDone={onNoteDone} />
+                <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
               </FileLinks>
               {under}
             </div>
@@ -219,7 +222,28 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
           files={files}
           onRemoveFile={(file) => setFiles((current) => current.filter((f) => f !== file))}
           dropping={dragging}
-          suggestion={suggestion}
+          suggestion={
+            resumable ? (
+              <button
+                type="button"
+                className="pr-suggestion"
+                data-kind="resume"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  setError(null);
+                  void onSendSpec(callText({ name: "keep going" }), [])
+                    .catch((err: unknown) => setError(errorMessage(err)))
+                    .finally(() => setBusy(false));
+                }}
+              >
+                <Play size={13} />
+                <span className="label">Resume</span>
+              </button>
+            ) : (
+              suggestion
+            )
+          }
           error={error}
           onClearError={() => setError(null)}
           onSubmit={async (text) => {
@@ -241,8 +265,11 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
               }
               return;
             }
+            // A chat's, numbered here as the main process numbers it, to show as it's saved until the reply's in.
+            let sent = text;
             try {
-              await (spec || queue ? onSendSpec : onSend)(spec ? text : chatText(text), files);
+              if (!spec && !queue) sent = sentText(text, thread.messages);
+              await (spec || queue ? onSendSpec : onSend)(sent, files);
             } catch (err) {
               setError(errorMessage(err));
               throw err;
@@ -253,11 +280,11 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
             setFiles((current) => current.filter((f) => !files.includes(f)));
             void scrollToBottom(); // a new message brings the view back down
             // A spec's message reaches the agent from the main process: in the reply going, or one of its own; so does one
-            // sent while the reply goes. Else, as saved: a question; after what was sent while the reply went (stopped before
-            // it took those in), as saved, in the chat now.
+            // sent while the reply goes. Else, as saved; after what was sent while the reply went (stopped before it took
+            // those in), as saved, in the chat now.
             if (spec || queue) return;
             if (queued.length > 0) setMessages(uiMessages(thread));
-            void sendMessage(text ? { text: chatText(text), files } : { files });
+            void sendMessage({ text: sent, files });
           }}
           trailing={
             <>
@@ -392,13 +419,25 @@ function InstructionsCard({ worktree, open, onOpenChange }: { worktree: string; 
   );
 }
 
-/** At the top of a chat as a conversation: the system prompt its next reply would have, in a line that opens to it. */
+/** At the top of a chat, as a conversation or a spec: the system prompt its next reply would have, in a line that opens to it. */
 function SystemPromptCard({ threadId }: { threadId: string }) {
   const [open, setOpen] = useState(false);
-  // Read each time it's opened: it changes with how chats show, the worktree's instructions and its tests.
-  const prompt = useQuery({ queryKey: ["system-prompt", threadId], queryFn: () => api.systemPrompt(threadId), enabled: open, staleTime: 0 }).data;
+  const [prompt, setPrompt] = useState("");
+  // Read each time it's opened (it changes with how chats show, the worktree's instructions and its tests), and opened once
+  // it's read: at its whole height at once, not empty and then full. Only the last click counts.
+  const clicks = useRef(0);
+  const toggle = (opening: boolean) => {
+    const click = ++clicks.current;
+    if (!opening) return setOpen(false);
+    const show = (text: string) => {
+      if (click !== clicks.current) return;
+      setPrompt(text);
+      setOpen(true);
+    };
+    void api.systemPrompt(threadId).then(show, () => show(""));
+  };
   return (
-    <Collapsible.Root className="system-prompt-card" open={open} onOpenChange={setOpen}>
+    <Collapsible.Root className="system-prompt-card" open={open} onOpenChange={toggle}>
       <Collapsible.Trigger className="system-prompt-head">
         <ScrollText size={13} />
         <span>System prompt</span>
@@ -470,6 +509,7 @@ export function MessageList({
   messages,
   waiting,
   onAnswer = noAnswer,
+  onReply,
   onRun,
   pinned = null,
 }: {
@@ -477,12 +517,14 @@ export function MessageList({
   /** Tool calls waiting for the user, by id. */
   waiting?: ReadonlyMap<string, UserRequest>;
   onAnswer?(id: string, answer: RequestAnswer): void;
+  /** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
+  onReply?(text: string): Promise<void>;
   onRun?(command: string): void;
   /** The checklist pinned under the chat (its tool call's ID), which isn't drawn where it was written too. */
   pinned?: string | null;
 }) {
   // Only messages with a checklist are told which is pinned: the others aren't drawn again when it changes.
-  return messages.flatMap(steered).map((m) => <MessageItem key={m.id} message={m} waiting={waiting} onAnswer={onAnswer} onRun={onRun} pinned={hasTodo(m) ? pinned : null} />);
+  return messages.flatMap(steered).map((m) => <MessageItem key={m.id} message={m} waiting={waiting} onAnswer={onAnswer} onReply={onReply} onRun={onRun} pinned={hasTodo(m) ? pinned : null} />);
 }
 
 /** A reply as the turns it was: messages the user added while it ran (spec mode's) where it took them in, between its steps. */
@@ -508,19 +550,22 @@ const MessageItem = memo(function MessageItem({
   message: m,
   waiting,
   onAnswer,
+  onReply,
   onRun,
   pinned,
 }: {
   message: UIMessage;
   waiting?: ReadonlyMap<string, UserRequest>;
   onAnswer(id: string, answer: RequestAnswer): void;
+  onReply?(text: string): Promise<void>;
   onRun?(command: string): void;
   /** The checklist pinned under the chat, if it's this message's: not drawn here. */
   pinned: string | null;
 }) {
   if (m.role === "user") {
     const files = m.parts.filter((part): part is FileUIPart => part.type === "file");
-    const text = messageText(m);
+    // Files alone, with no words: numbered as every message is, but no bubble for the number alone.
+    const text = /^\[\d+\]$/.test(messageText(m).trim()) ? "" : messageText(m);
     return (
       <>
         {files.length > 0 && (
@@ -564,7 +609,7 @@ const MessageItem = memo(function MessageItem({
         ) : "summary" in item ? (
           <Compacted key={item.key} summary={item.summary} />
         ) : (
-          <ToolGroup key={item.key} calls={item.calls} waiting={waiting} onAnswer={onAnswer} />
+          <ToolGroup key={item.key} calls={item.calls} waiting={waiting} onAnswer={onAnswer} onReply={onReply} />
         ),
       )}
     </div>

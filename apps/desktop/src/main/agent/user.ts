@@ -23,12 +23,12 @@ export function userTools(ctx: ToolContext) {
   return {
     [WAIT_TOOL]: tool({
       description: ctx.spec
-        ? "Show the user that this item waits on them (the app marks the chat in its sidebar until they reply), when you can't go on with it without them: an answer, a review, a decision, or something only they can do. What you need from them goes in message, in full: it's what they see, under the item, as they don't read your replies' text. Go on with the other items."
+        ? "Show the user that this item waits on them (the app marks the chat in its sidebar until they reply), when you can't go on with it without them: an answer, a review, a decision, or something only they can do. What you need from them goes in message, in full: it's what they see, under the item, as they don't read your replies' text. Not for questions you asked with ask_user: those wait on them already. Go on with the other items."
         : "Show the user that this chat is waiting on them (the app marks it in its sidebar until they reply), when you can't go on without them: an answer, a review, a decision, or something only they can do. Say what you need in your reply first; calling this ends your reply.",
       inputSchema: z.object({
         ...(ctx.spec && {
           id: itemId,
-          message: z.string().min(1).describe("What you need from them, in full, as Markdown: your questions, or what to look at and where. It shows under the item; nothing else of your reply does"),
+          message: z.string().min(1).describe("What you need from them, in full, as Markdown: what to answer (questions with options to pick are ask_user's), or what to look at or do and where. It shows under the item; nothing else of your reply does"),
         }),
         awaiting: z.string().describe('What you\'re waiting for, in 4 words or fewer, e.g. "Review the plan"'),
       }),
@@ -102,14 +102,18 @@ export function userTools(ctx: ToolContext) {
     ...(ctx.env &&
       ctx.cwd !== null && {
         request_env_var: tool({
-          description:
-            "Ask the user for a secret your commands need, like an API key, as an environment variable. They type it into a hidden field: you never see it, and from then on every command you run in this project has it (in later chats too), with its value hidden from the output. Never ask for a secret in the chat instead.",
+          description: ctx.spec
+            ? "Ask the user for a secret your commands need for an item of their spec, like an API key, as an environment variable. It shows under the item, where they type it into a hidden field: you never see it, and from then on every command you run in this project has it (in later chats too), with its value hidden from the output. Never ask for a secret any other way."
+            : "Ask the user for a secret your commands need, like an API key, as an environment variable. They type it into a hidden field: you never see it, and from then on every command you run in this project has it (in later chats too), with its value hidden from the output. Never ask for a secret in the chat instead.",
           inputSchema: z.object({
+            ...(ctx.spec && { id: itemId }),
             name: z.string().regex(ENV_NAME).describe("e.g. STRIPE_SECRET_KEY"),
             reason: z.string().describe("What it's for, in a sentence the user sees"),
             replace: z.boolean().optional().describe("Ask again though it's set, e.g. when the value they gave was wrong"),
           }),
-          execute: async ({ name, reason, replace }, { toolCallId }) => {
+          execute: async (input, { toolCallId }) => {
+            await known(ctx, input);
+            const { name, reason, replace } = input;
             const env = ctx.env!;
             if (!replace && (await env.names()).includes(name)) return { name, set: true, note: "It was already set." };
             const answer = await ctx.ask(toolCallId, { kind: "env", name, reason });
@@ -124,7 +128,7 @@ export function userTools(ctx: ToolContext) {
     ...(ctx.spec && {
       [TELL_TOOL]: tool({
         description:
-          "Raise very important follow-up information about an item, for the user to see: a decision they'd want to know of, a problem you hit, or something only they can do. They work from a spec and don't read your replies' text; this shows under the item, where they reply to it ([response <id>]) or mark it done. Never a question: ask with ask_user, or use wait_for_user when you can't go on without them. Briefly, and never a summary of routine work.",
+          "Raise very important follow-up information about an item, for the user to see: a decision they'd want to know of, a problem you hit, or something only they can do. They work from a spec and don't read your replies' text; this shows under the item, where they reply to it ([response <id>]). Never a question: ask with ask_user, or use wait_for_user when you can't go on without them. Briefly, and never a summary of routine work.",
         inputSchema: z.object({
           id: itemId,
           text: z.string().describe("Markdown, shown to the user under the item"),
@@ -136,19 +140,31 @@ export function userTools(ctx: ToolContext) {
       }),
       answer_question: tool({
         description:
-          'Answer a message of the user\'s that\'s a question rather than something to do: how or why something is, or what you\'d suggest. It comes out of the spec, its header [question] in place of its number, and your answer shows under it, the one place they read it. A request put as a question ("can you add X?") is something to do: an item, not this.',
+          'Answer an item of the user\'s spec that\'s a question rather than something to do: how or why something is, or what you\'d suggest. It then shows as a question, with your answer under it, the one place they read it. Their reply about it ([response <id>]) you answer the same way: the new answer takes the old one\'s place. A request put as a question ("can you add X?") is something to do: an item, not this. With no id: a question from before every message was numbered ([question] …), the newest waiting for an answer.',
         inputSchema: z.object({
-          item: z.number().int().positive().optional().describe("Its number, as it came; none for one that came as [question]"),
+          id: z.number().int().positive().optional().describe("The item's number; none only for a [question] message from before"),
           answer: z.string().min(1).describe("Your answer, as Markdown"),
         }),
-        execute: async ({ item }) => {
-          if (item !== undefined) await known(ctx, { id: item });
-          return { shown: true, question: await ctx.question(item ?? null) };
+        execute: async ({ id }) => {
+          if (id === undefined) return { shown: true, question: await ctx.question() };
+          await known(ctx, { id });
+          return { shown: true };
+        },
+      }),
+      list_items: tool({
+        description:
+          'List the items of the user\'s spec as they see them: each one\'s number, its words (with what they added to it), and where it stands: queued (not started, or opened again by their reply or what they added), working (you said you\'re on it), waiting (on them: your questions, or wait_for_user), done or irrelevant (as you said with item_status), or revoked (they dropped it); one you answered as a question is marked so. With states, only those in them, as ["queued", "working"] for what\'s left to do.',
+        inputSchema: z.object({
+          states: z.array(z.enum(["queued", "working", "waiting", "done", "irrelevant", "revoked"])).optional().describe("Only items in these states; all of them if none"),
+        }),
+        execute: async ({ states }) => {
+          const only = states && new Set<string>(states);
+          return (await ctx.specItems()).flatMap((item) => (item.id !== null && (!only || only.has(item.state)) ? [{ id: item.id, state: item.state, ...(item.question && { question: true }), text: item.text }] : []));
         },
       }),
       item_status: tool({
         description:
-          "Show the user what you're doing with an item of their spec: working on it when you start on it or go back to it (after [resume <id>] or [response <id>], say), done each time it's finished, irrelevant when it no longer needs doing (what came after it replaced or undid it, say) or was never something to do (a question to answer is answer_question's). It shows as done or irrelevant only once you say so, and their reply about it or more for it ([response <id>], [add to <id>]) opens it again.",
+          "Show the user what you're doing with an item of their spec: working on it when you start on it or go back to it (after [response <id>], say), done as soon as it's finished (each time, not once all are), irrelevant when it no longer needs doing (what came after it replaced or undid it, say) or was never something to do (a question to answer is answer_question's). It shows as done or irrelevant only once you say so, and their reply about it or more for it ([response <id>], [add to <id>]) opens it again.",
         inputSchema: z.object({
           id: z.number().int().positive().describe("The item's number"),
           status: z.enum(["working", "done", "irrelevant"]),

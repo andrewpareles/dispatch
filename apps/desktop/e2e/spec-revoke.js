@@ -1,8 +1,9 @@
-// Spec mode's pausing, resuming and revoking in the built app, hidden, driven through the mock model
-// (--mock-ai): each item's state and what its line shows of it, whether a reply runs, and the chat as
-// saved, as the user pauses and resumes items with no reply going and while one works on that item or
-// another; a double click on Pause or Resume (which take each other's place) counting once; and what
-// follows a reply stopped for an item paused or revoked. Usage: node e2e/spec-pause.js
+// Spec mode's revoking and Resume in the built app, hidden, driven through the mock model (--mock-ai):
+// each item's state and what its line shows of it, whether a reply runs, and the chat as saved, as the
+// user revokes items with no reply going and while one works on that item or another (an item has no
+// Pause or Resume of its own); Resume over the input box once a spec's stopped with items left, which
+// sends [keep going] (once, though double-clicked); and what follows a reply stopped for an item
+// revoked. Usage: node e2e/spec-revoke.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
@@ -13,7 +14,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
 const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
-const WORK = path.join(TMP, "spec-pause");
+const WORK = path.join(TMP, "spec-revoke");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "demo-repo");
@@ -53,9 +54,9 @@ const at = Date.now() - 60_000;
 fs.writeFileSync(
   path.join(DATA, "threads", `${CHAT}.json`),
   JSON.stringify({
-    id: CHAT, projectId: "p-demo", worktreePath: REPO, worktreeLabel: "work", title: "Pauses", createdAt: at, updatedAt: at, readAt: at,
+    id: CHAT, projectId: "p-demo", worktreePath: REPO, worktreeLabel: "work", title: "Revokes", createdAt: at, updatedAt: at, readAt: at,
     messages: [
-      { id: randomUUID(), role: "user", text: "Pauses", createdAt: at },
+      { id: randomUUID(), role: "user", text: "Revokes", createdAt: at },
       { id: randomUUID(), role: "assistant", text: "Ok.", parts: [{ type: "text", text: "Ok.", state: "done" }], createdAt: at + 1 },
     ],
   }),
@@ -96,81 +97,64 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
     await page.fill(".thread-composer textarea", text);
     await page.press(".thread-composer textarea", "Enter");
   };
-  /** Item `n`'s button `name` (Pause, Resume, More), shown as the item's hovered. */
+  /** Item `n`'s button `name` (Add more, Revoke), shown as the item's hovered. */
   const button = async (n, name) => {
     await item(n).locator(".spec-line").hover();
     return item(n).getByRole("button", { name });
   };
   const sent = async (text) => until(() => userTexts().at(-1) === text, 5000);
+  // A stopped spec's Resume, over the input box.
+  const resume = page.locator('.composer-suggestion .pr-suggestion[data-kind="resume"]');
 
-  // ---- an item the agent never says it's on, with no reply going: in line, its line showing nothing
+  // ---- an item the agent never says it's on, with no reply going: in line, its line showing it paused; Resume over the input box
   await add(tool("bash", { command: "true" }));
   await item(1).waitFor({ timeout: 10000 });
   await starts(5000);
   await settled();
-  check(same(await look(1), { state: "queued", shows: null }), "an item not done, with no reply going: its line shows no state", await look(1));
-
-  // ---- pausing it with no reply going: paused, and no reply starts just to say so
-  await (await button(1, "Pause")).click();
-  await sent("[pause 1]");
-  const startedForPause = await starts(2500);
   check(
-    !startedForPause && same(await look(1), { state: "paused", shows: "Paused" }) && saved().messages.at(-1).text === "[pause 1]",
-    "paused with no reply going: it's paused, and no reply starts just to say so",
-    { started: startedForPause, look: await look(1), last: saved().messages.at(-1).text },
+    same(await look(1), { state: "queued", shows: "Paused" }) && (await resume.count()) === 1,
+    "an item not done, with no reply going: its line shows it paused, and Resume shows over the input box",
+    { look: await look(1), resume: await resume.count() },
   );
 
-  // ---- resuming it: a reply starts, and while it runs the item's in the works, not paused
-  await (await button(1, "Resume")).click();
-  await sent("[resume 1]");
-  const startedForResume = await starts(5000);
-  const during = await look(1);
-  check(startedForResume && same(during, { state: "queued", shows: "Working on it" }), "resumed: a reply starts, and while it runs the item spins, not paused", { started: startedForResume, during });
-  await settled();
-  check(same(await look(1), { state: "queued", shows: null }), "the reply over: in line, its line showing nothing", await look(1));
-
-  // ---- a double click: Pause and Resume take each other's place, and only the first click counts
-  await (await button(1, "Pause")).click();
-  await sent("[pause 1]");
-  await until(async () => (await look(1))?.state === "paused", 5000);
+  // ---- Resume: [keep going], once though double-clicked; a reply starts, the item spinning while it runs, and no Resume meanwhile
   const before = userTexts().length;
-  const box = await (await button(1, "Resume")).boundingBox();
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  // A double click's first click, on Resume; then its second (a click whose count is 2), once Pause has taken Resume's
-  // place under the pointer.
-  await page.mouse.move(x, y);
-  await page.mouse.down({ clickCount: 1 });
-  await page.mouse.up({ clickCount: 1 });
-  await until(async () => (await item(1).getByRole("button", { name: "Pause" }).count()) === 1, 3000);
-  const underPointer = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label"), [x, y]);
-  await page.mouse.down({ clickCount: 2 });
-  await page.mouse.up({ clickCount: 2 });
-  await sleep(1500);
-  const doubled = userTexts().slice(before);
-  check(underPointer === "Pause" && same(doubled, ["[resume 1]"]), "a double click on Resume sends [resume 1] once: its second click, on the Pause that took its place, doesn't count", { underPointer, sent: doubled });
+  await resume.dblclick();
+  const startedForResume = await starts(5000);
+  const during = { look: await look(1), resume: await resume.count() };
   await settled();
-  check((await look(1))?.state === "queued", "and it's in line, not paused", await look(1));
+  await sleep(500);
+  const kept = userTexts().slice(before);
+  check(
+    startedForResume && same(kept, ["[keep going]"]) && same(during, { look: { state: "queued", shows: "Working on it" }, resume: 0 }),
+    "Resume sends [keep going], once though double-clicked: a reply starts, the item spinning while it runs, no Resume meanwhile",
+    { started: startedForResume, kept, during },
+  );
+  check(same(await look(1), { state: "queued", shows: "Paused" }) && (await resume.count()) === 1, "the reply over: in line, its line showing it paused, and Resume again", { look: await look(1), resume: await resume.count() });
 
   // Item 1 out of the way (revoked with no reply going: none starts), so the next stops leave nothing to do.
-  await (await button(1, "More")).click();
-  await page.getByRole("menuitem", { name: "Revoke" }).click();
+  await (await button(1, "Revoke")).click();
   await sent("[revoke 1]");
   const startedForRevoke = await starts(2500);
-  check(!startedForRevoke && same(await look(1), { state: "revoked", shows: "Revoked" }), "revoked with no reply going: no reply starts", { started: startedForRevoke, look: await look(1) });
+  check(
+    !startedForRevoke && same(await look(1), { state: "revoked", shows: "Revoked" }) && (await resume.count()) === 0,
+    "revoked with no reply going: no reply starts, and with nothing left, no Resume",
+    { started: startedForRevoke, look: await look(1), resume: await resume.count() },
+  );
 
-  // ---- pausing the item a reply's on (it said so): the reply stops then and there; with nothing else to do, none follows
+  // ---- revoking the item a reply's on (it said so): the reply stops then and there; with nothing else to do, none follows
   await add(tools(status(2, "working"), sleepFor(8), status(2, "done")));
   await until(async () => (await look(2))?.state === "working", 10000);
   check(same(await look(2), { state: "working", shows: "Working on it" }), "the item a reply says it's on spins", await look(2));
-  await (await button(2, "Pause")).click();
-  const pausedAt = Date.now();
+  await (await button(2, "Revoke")).click();
+  const revokedAt = Date.now();
   await until(async () => !(await replying()), 8000);
-  const tookToStop = Date.now() - pausedAt;
-  const followedPause = await starts(2500);
+  const tookToStop = Date.now() - revokedAt;
+  const followed = await starts(2500);
   check(
-    tookToStop < 2500 && !slept(8) && same(await look(2), { state: "paused", shows: "Paused" }) && !followedPause,
-    "pausing the item a reply's on stops the reply at once, not when its command ends; nothing's left, so no reply follows",
-    { tookToStop, slept: slept(8), look: await look(2), followed: followedPause },
+    tookToStop < 2500 && !slept(8) && same(await look(2), { state: "revoked", shows: "Revoked" }) && !followed,
+    "revoking the item a reply's on stops the reply at once, not when its command ends; nothing's left, so no reply follows",
+    { tookToStop, slept: slept(8), look: await look(2), followed },
   );
   const stillSpinning = await until(async () => (await page.locator(".spec .spec-state.spin").count()) === 0, 3000);
   check(stillSpinning === true, "and no item's line spins once it's stopped: the spec has the reply stopped too");
@@ -182,63 +166,54 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
   // Its command under way.
   await sleep(1500);
   check(same(await look(3), { state: "queued", shows: "Working on it" }), "an item a reply works on without saying so spins too", await look(3));
-  await (await button(3, "Pause")).click();
-  const pausedUnsaidAt = Date.now();
+  await (await button(3, "Revoke")).click();
+  const revokedUnsaidAt = Date.now();
   await until(async () => !(await replying()), 9000);
-  const tookUnsaid = Date.now() - pausedUnsaidAt;
-  check(tookUnsaid < 2500 && !slept(9) && (await look(3))?.state === "paused" && !(await starts(2500)), "pausing it stops the reply at once too", { took: tookUnsaid, slept: slept(9), look: await look(3) });
+  const tookUnsaid = Date.now() - revokedUnsaidAt;
+  check(tookUnsaid < 2500 && !slept(9) && (await look(3))?.state === "revoked" && !(await starts(2500)), "revoking it stops the reply at once too", { took: tookUnsaid, slept: slept(9), look: await look(3) });
 
-  // ---- pausing another item while a reply works on one: the reply goes on with its step
-  await add("Write the docs");
-  await item(4).waitFor({ timeout: 10000 });
-  await starts(5000);
-  await settled();
-  await add(tools(status(5, "working"), sleepFor(4), status(5, "done")));
-  await until(async () => (await look(5))?.state === "working", 10000);
-  await (await button(4, "Pause")).click();
-  await sent("[pause 4]");
+  // ---- revoking another item while a reply works on one: the reply goes on with its step
+  for (const [n, words] of [[4, "Write the docs"], [5, "Write the tests"]]) {
+    await add(words);
+    await item(n).waitFor({ timeout: 10000 });
+    await starts(5000);
+    await settled();
+  }
+  await add(tools(status(6, "working"), sleepFor(4), status(6, "done")));
+  await until(async () => (await look(6))?.state === "working", 10000);
+  await (await button(4, "Revoke")).click();
+  await sent("[revoke 4]");
   await sleep(800);
-  const goingOn = { replying: await replying(), four: await look(4), five: await look(5) };
+  const goingOn = { replying: await replying(), four: await look(4), six: await look(6) };
   check(
-    goingOn.replying && same(goingOn.four, { state: "paused", shows: "Paused" }) && same(goingOn.five, { state: "working", shows: "Working on it" }),
-    "pausing an item the reply isn't on: it's paused at once, and the reply goes on, its item spinning",
+    goingOn.replying && same(goingOn.four, { state: "revoked", shows: "Revoked" }) && same(goingOn.six, { state: "working", shows: "Working on it" }),
+    "revoking an item the reply isn't on: it's revoked at once, and the reply goes on, its item spinning",
     goingOn,
   );
-
-  // ---- resuming one while a reply runs: back in line at once, in the works as the reply goes
-  await (await button(4, "Resume")).click();
-  await sent("[resume 4]");
-  await until(async () => (await look(4))?.state === "queued", 3000);
-  const resumedDuring = { replying: await replying(), four: await look(4) };
-  check(resumedDuring.replying && same(resumedDuring.four, { state: "queued", shows: "Working on it" }), "resumed while a reply runs: in line at once, spinning, not paused", resumedDuring);
   await settled();
-  check(slept(4), "and the reply's step ran to its end: pausing another item didn't stop it");
+  check(slept(4), "and the reply's step ran to its end: revoking another item didn't stop it");
 
   // ---- revoking the item a reply's on: it stops at once; items left to do get a reply of their own
-  await add(tools(status(6, "working"), sleepFor(8)));
-  await until(async () => (await look(6))?.state === "working", 10000);
-  await (await button(6, "More")).click();
-  await page.getByRole("menuitem", { name: "Revoke" }).click();
-  const revokedAt = Date.now();
-  await until(async () => !(await replying()) || Date.now() - revokedAt > 3000, 9000);
-  const tookRevoke = Date.now() - revokedAt;
+  await add(tools(status(7, "working"), sleepFor(8)));
+  await until(async () => (await look(7))?.state === "working", 10000);
+  await (await button(7, "Revoke")).click();
+  const revoked7At = Date.now();
+  await until(async () => !(await replying()) || Date.now() - revoked7At > 3000, 9000);
+  const tookRevoke = Date.now() - revoked7At;
   const followedRevoke = await starts(4000);
   check(
-    tookRevoke < 2500 && !slept(8) && (await look(6))?.state === "revoked" && followedRevoke,
-    "revoking the item a reply's on stops it at once; item 4's left to do, so a reply starts for it",
-    { took: tookRevoke, look: await look(6), followed: followedRevoke },
+    tookRevoke < 2500 && !slept(8) && (await look(7))?.state === "revoked" && followedRevoke,
+    "revoking the item a reply's on stops it at once; items 5 and 6 are left to do, so a reply starts for them",
+    { took: tookRevoke, look: await look(7), followed: followedRevoke },
   );
   await settled();
 
   // ---- the chat has every action, as sent, in the order sent
-  const actions = userTexts().filter((t) => /^\[(pause|resume|revoke) \d+\]$/.test(t));
-  check(
-    same(actions, ["[pause 1]", "[resume 1]", "[pause 1]", "[resume 1]", "[revoke 1]", "[pause 2]", "[pause 3]", "[pause 4]", "[resume 4]", "[revoke 6]"]),
-    "the chat has each action once, in the order sent",
-    actions,
-  );
+  const actions = userTexts().filter((t) => /^\[(?:revoke \d+|keep going)\]$/.test(t));
+  check(same(actions, ["[keep going]", "[revoke 1]", "[revoke 2]", "[revoke 3]", "[revoke 4]", "[revoke 7]"]), "the chat has each action once, in the order sent", actions);
   const states = await page.locator(".spec .spec-item").evaluateAll((els) => els.map((el) => `${el.querySelector(".spec-id")?.textContent || "-"}:${el.dataset.state}`));
-  check(same(states.slice(1), ["1:revoked", "2:paused", "3:paused", "4:queued", "5:stopped", "6:revoked"]), "and its items' states, read from it", states);
+  // 6's reply took [revoke 4] in, after which the mock does what that asks, so it never said 6 was done.
+  check(same(states.slice(1), ["1:revoked", "2:revoked", "3:revoked", "4:revoked", "5:queued", "6:stopped", "7:revoked"]), "and its items' states, read from it", states);
 
   check(logs.length === 0, "no errors or warnings in the page", logs);
   await app.close();

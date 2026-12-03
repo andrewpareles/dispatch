@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Experimental_Steering as Steering, ModelMessage, UIMessage, UIMessageChunk } from "ai";
 import { callText, itemIds, stopsItem, userCall, weave } from "../shared/spec";
-import { open, savedLog, specOf } from "../shared/specState";
+import { logOf, open, savedLog, specOf } from "../shared/specState";
 import type { AiSettings, ChatMode, ConnectMethod, Effort, Message, ModelOption, Thread } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
 import { createTools, systemPrompt, type NativeTools, type PromptContext, type ToolContext } from "./agent";
@@ -50,10 +50,53 @@ const steerings = new Map<string, Steering>();
 const workingOn = new Map<string, number>();
 /** The items each reply said it finished, which the chat as saved doesn't have yet, by thread ID. */
 const doneIn = new Map<string, Set<number>>();
-/** Chats whose reply was stopped for an item the user paused or revoked. */
+/** Each reply going as far as it's got, as the windows have it, by thread ID: what it's done to its spec's items, which it can list. */
+const live = new Map<string, { message: UIMessage | null }>();
+/** Chats whose reply was stopped for an item the user revoked. */
 const stopped = new Set<string>();
 /** Chats whose reply the user stopped: what's left waits for them to say more, rather than getting a reply of its own. */
 const halted = new Set<string>();
+/** Models whose provider refused the images in a request, by ID, for as long as the app runs: sent a line in each one's place. */
+const textOnly = new Set<string>();
+
+/** What a model that takes no images is sent in an image's place. */
+export const NO_IMAGE = "[An image, not sent: this model doesn't take images.]";
+
+/** A part that's an image: a file of an image type, or (an older provider's tool result) an image's data, address or ID. */
+const isImage = (part: unknown) => {
+  const { type, mediaType } = (part ?? {}) as { type?: unknown; mediaType?: unknown };
+  return (typeof mediaType === "string" && mediaType.startsWith("image")) || type === "image-data" || type === "image-url" || type === "image-file-id";
+};
+
+/** A request's messages with each image in them, the user's or a tool's result, a line saying it wasn't sent. */
+function withoutImages<T extends { role: string; content: unknown }>(prompt: T[]): T[] {
+  const note = { type: "text", text: NO_IMAGE };
+  return prompt.map((message) => {
+    if (!Array.isArray(message.content)) return message;
+    const content = message.content.map((part: { type?: string; output?: { type?: string; value?: unknown } }) => {
+      if (isImage(part)) return note;
+      const output = part.type === "tool-result" ? part.output : undefined;
+      if (output?.type !== "content" || !Array.isArray(output.value)) return part;
+      return { ...part, output: { ...output, value: output.value.map((item) => (isImage(item) ? note : item)) } };
+    });
+    return { ...message, content };
+  });
+}
+
+/** A provider refusing a request for its images (Bedrock's "doesn't support the image field", OpenAI's "image_url is only supported by certain models", and the like). */
+function refusesImages(error: unknown): boolean {
+  const text = error instanceof Error ? `${error.message} ${String((error as { responseBody?: unknown }).responseBody ?? "")}` : String(error);
+  return /\bimage/i.test(text) && /(?:doesn't|does not|not) support|unsupported|only supported|not allowed|remove (?:the )?image/i.test(text);
+}
+
+/** Stops the chat's reply then and there, as the user's Stop does, if one's going or about to: none starts for what it hadn't taken in. */
+export function interrupt(threadId: string): void {
+  starting.delete(threadId);
+  const reply = replies.get(threadId);
+  if (!reply) return;
+  halted.add(threadId);
+  reply.abort();
+}
 
 /** Asks the windows to reply in the chat, as they're asked to in a task's branch's chat, unless a reply's going or asked for. */
 export function replyTo(threadId: string): void {
@@ -72,9 +115,9 @@ function askToReply(threadId: string, tries = 4): void {
 
 /**
  * A message the user added to a spec chat goes to the agent: between the steps of the reply
- * going, if there is one, else in a reply of its own. Pausing or revoking an item takes it out of
- * the agent's hands: with no reply going, nothing need be told; the item the reply is on stops it
- * then and there (see `settle` for what's next).
+ * going, if there is one, else in a reply of its own. Revoking an item takes it out of the agent's
+ * hands: with no reply going, nothing need be told; the item the reply is on stops it then and
+ * there (see `settle` for what's next).
  */
 export function specSent(threadId: string, message: Message): void {
   const call = userCall(message.text);
@@ -112,9 +155,9 @@ async function workingItem(threadId: string, sent: string): Promise<number | nul
 
 /**
  * A reply in a spec chat ended: what it didn't take in (sent as it ended, or once it was stopped)
- * gets a reply of its own if it's for the agent: a new item, a reply about one, one resumed (not
- * one paused or revoked). And if it was stopped for an item paused or revoked, the spec's other
- * items get one, if any are left to do.
+ * gets a reply of its own if it's for the agent: a new item, a reply about one, [keep going] (not
+ * one revoked). And if it was stopped for an item revoked, the spec's other items get one, if any
+ * are left to do.
  */
 async function settle(threadId: string): Promise<void> {
   const wasStopped = stopped.delete(threadId);
@@ -130,45 +173,25 @@ async function settle(threadId: string): Promise<void> {
 }
 
 /**
- * Makes item `item` of a spec chat a question, its message "[question] …" from now on; or (null)
- * takes the newest "[question] …" message not answered yet, by a saved answer_question call or by
- * this reply (`answered`). The ID of its message.
+ * The newest question from before every message was numbered ("[question] …") waiting for an answer: not answered yet (by a
+ * saved answer_question call, or this reply's: `answered`), or replied to since ([response …] about it). Its message's ID.
  */
-async function makeQuestion(threadId: string, item: number | null, answered: Set<string>): Promise<string> {
-  const store = chatStore;
-  if (!store) throw new Error("Chat not found.");
-  const found = await serialized(async () => {
-    const thread = await store.thread(threadId);
-    if (!thread) throw new Error("Chat not found.");
-    if (item === null) {
-      const saved = thread.messages.flatMap((m) =>
-        (m.parts ?? []).flatMap((part) => {
-          const asked = part.type === "tool-answer_question" ? (part as { output?: { question?: unknown } }).output?.question : undefined;
-          return typeof asked === "string" ? [asked] : [];
-        }),
-      );
-      const question = [...thread.messages].reverse().find((m) => m.role === "user" && userCall(m.text).name === "question" && !saved.includes(m.id) && !answered.has(m.id));
-      if (!question) throw new Error("There's no [question] message left to answer: give the item's number.");
-      return question.id;
-    }
-    const message = thread.messages.find((m) => {
-      const call = m.role === "user" ? userCall(m.text) : null;
-      return call?.name === "item" && call.id === item;
-    });
-    const call = message && userCall(message.text);
-    if (!message || call?.name !== "item") throw new Error(`There's no item ${item}.`);
-    if (!call.text.trim()) throw new Error(`Item ${item} has no words to be a question.`);
-    const text = callText({ name: "question", text: call.text });
-    // Its words, and their part (one with files has parts).
-    thread.messages = thread.messages.map((m) =>
-      m.id !== message.id ? m : { ...m, text, ...(m.parts && { parts: m.parts.map((part) => (part.type === "text" && userCall(part.text).name === "item" ? { ...part, text } : part)) }) },
-    );
-    await store.saveThread(thread);
-    return message.id;
-  });
-  answered.add(found);
-  chatsChanged();
-  return found;
+async function oldQuestion(threadId: string, answered: Set<string>): Promise<string> {
+  const thread = await chatStore?.thread(threadId);
+  if (!thread) throw new Error("Chat not found.");
+  const saved = thread.messages.flatMap((m) =>
+    (m.parts ?? []).flatMap((part) => {
+      const asked = part.type === "tool-answer_question" ? (part as { output?: { question?: unknown } }).output?.question : undefined;
+      return typeof asked === "string" ? [asked] : [];
+    }),
+  );
+  const replied = new Set(specOf(savedLog(thread.messages), true, thread.notesDone).flatMap((i) => (i.question && i.state === "queued" ? [i.key] : [])));
+  const question = [...thread.messages]
+    .reverse()
+    .find((m) => m.role === "user" && userCall(m.text).name === "question" && (!saved.includes(m.id) || replied.has(m.id)) && !answered.has(m.id));
+  if (!question) throw new Error("There's no question with no number to answer: give the item's number.");
+  answered.add(question.id);
+  return question.id;
 }
 
 /** Chats with a reply in progress. */
@@ -352,7 +375,12 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
           }
         },
         items: async () => itemIds((await chatStore?.thread(id))?.messages ?? []),
-        question: (item) => makeQuestion(id, item, answered),
+        // As the spec shows them: the chat as saved, with the reply going where it took in the messages added as it ran.
+        specItems: async () => {
+          const saved = await chatStore?.thread(id);
+          return saved ? specOf(logOf(saved, live.get(id)?.message ?? null), true, saved.notesDone) : [];
+        },
+        question: () => oldQuestion(id, answered),
         env: projectId
           ? {
               names: () => envVars.names(projectId),
@@ -369,6 +397,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         steerings.delete(id);
         workingOn.delete(id);
         doneIn.delete(id);
+        live.delete(id);
         onChange();
         void settle(id);
       });
@@ -417,12 +446,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   }
 
   // The user's Stop, in a chat or a spec: the reply ends, and none starts for what it hadn't taken in.
-  ipcMain.handle("ai:stop", (_event, threadId: unknown) => {
-    const reply = replies.get(String(threadId));
-    if (!reply) return;
-    halted.add(String(threadId));
-    reply.abort();
-  });
+  ipcMain.handle("ai:stop", (_event, threadId: unknown) => interrupt(String(threadId)));
 
   // The user's /compact: the chat compacted now, as near its model's window, saved as a message of its own (its summary),
   // which later replies go on from. The message, to show.
@@ -466,7 +490,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       if (!page.isDestroyed()) page.send("ai:chunk", thread.id, chunk);
     };
     try {
-      const { convertToModelMessages, experimental_createSteering, stepCountIs, streamText, toUIMessageStream, wrapLanguageModel } = await import("ai");
+      const { convertToModelMessages, experimental_createSteering, readUIMessageStream, stepCountIs, streamText, toUIMessageStream, wrapLanguageModel } = await import("ai");
       const tools = createTools(ctx, store);
       const history: UIMessage[] = thread.messages.map((m) => ({
         id: m.id,
@@ -532,8 +556,18 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         model: ctx.model as Parameters<typeof wrapLanguageModel>[0]["model"],
         middleware: {
           wrapStream: async ({ doStream, params }) => {
+            // To a model that takes no images, a line in each one's place.
+            const send = (prompt: typeof params.prompt) =>
+              (ctx.model as unknown as { doStream(options: typeof params): ReturnType<typeof doStream> }).doStream({ ...params, prompt: textOnly.has(option.id) ? withoutImages(prompt) : prompt });
             try {
-              return await doStream();
+              try {
+                return await (textOnly.has(option.id) ? send(params.prompt) : doStream());
+              } catch (error) {
+                // Refused for its images (whatever the catalog says it takes): sent again without them, and so from then on.
+                if (textOnly.has(option.id) || !refusesImages(error)) throw error;
+                textOnly.add(option.id);
+                return await send(params.prompt);
+              }
             } catch (error) {
               if (overflowed || !isOverflow(error)) throw error;
               overflowed = true;
@@ -541,7 +575,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
               replaced = { messages: compacted, from: currentFrom };
               const pending = compacted.length - 1;
               const prompt = [...params.prompt.filter((m) => m.role === "system"), { role: "user" as const, content: [{ type: "text" as const, text: checkpointText(compacted[0]) }] }, ...params.prompt.slice(params.prompt.length - pending)];
-              return await (ctx.model as unknown as { doStream(options: typeof params): ReturnType<typeof doStream> }).doStream({ ...params, prompt });
+              return await send(prompt);
             }
           },
         },
@@ -607,9 +641,16 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
           declined = !saved && finishReason === "content-filter";
         },
       });
+      // The reply as the windows have it, kept here too as it grows (in a holder of its own: once it's ended, nothing's kept).
+      const [toPage, toLive] = chunks.tee();
+      const kept: { message: UIMessage | null } = { message: null };
+      live.set(thread.id, kept);
+      void (async () => {
+        for await (const message of readUIMessageStream({ message: resumed, stream: toLive })) kept.message = message;
+      })().catch(() => {});
       // A compaction shows in the reply where it was made: before the step it was made for.
       let steps = 0;
-      for await (const chunk of chunks) {
+      for await (const chunk of toPage) {
         if (chunk.type === "start-step") {
           const compacted = made.get(steps++);
           if (compacted) send({ type: "data-compaction", id: compacted.id, data: compacted.data });
@@ -783,7 +824,7 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       const [message] = turn;
       const said = message?.role === "user" ? message.content.map((part) => (part.type === "text" ? part.text : "")).join("") : "";
       // A spec's item, more for one or a reply to one: its words, past its number.
-      const spoken = said.replace(/^\[(?:response(?: \d+)?|add to \d+|question|\d+)\] ?/, "");
+      const spoken = said.replace(/^\[(?:response(?: \d+| "[^"]*")?|add to \d+|question|\d+)\] ?/, "");
       if (spoken.trim() === "fail") throw new Error("The mock request failed.");
       // "fail long": as an unreachable API's does, a long error with a host's name in it, a long word.
       if (spoken.trim() === "fail long") throw new Error(`Failed after 3 attempts. Last error: Cannot connect to API: getaddrinfo ENOTFOUND ${"bedrock-runtime.us-east-1.amazonaws.com/".repeat(6)}`);
@@ -826,6 +867,15 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       if (asked.trim() === "/system") {
         const system = prompt.flatMap((m) => (m.role === "system" ? [m.content] : [])).join("\n");
         return { stream: simulateReadableStream({ initialDelayInMs: 100, chunkDelayInMs: 1, chunks: [...words(system), finish("stop")] }) };
+      }
+      // "/no images": refuses a request with images in it as Bedrock does a model that takes none; else says how many it was
+      // sent a line in place of.
+      if (asked.trim() === "/no images") {
+        const parts = prompt.flatMap((m) => (Array.isArray(m.content) ? (m.content as { type?: string; text?: string; output?: { type?: string; value?: unknown } }[]) : []));
+        const all = parts.flatMap((p) => (p.type === "tool-result" && p.output?.type === "content" && Array.isArray(p.output.value) ? (p.output.value as typeof parts) : [p]));
+        if (all.some(isImage)) throw new Error("This model doesn't support the image field for user messages. Remove image and try again.");
+        const left = all.filter((p) => p.type === "text" && p.text === NO_IMAGE).length;
+        return { stream: simulateReadableStream({ initialDelayInMs: 50, chunkDelayInMs: 1, chunks: [...words(`No images here: ${left} left out.`), finish("stop")] }) };
       }
       // "/options": the provider options the call was made with (the effort picked, say), for checks of what's sent.
       if (asked.trim() === "/options") {

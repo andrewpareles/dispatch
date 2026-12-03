@@ -2,6 +2,7 @@ import type { anthropic } from "@ai-sdk/anthropic";
 import type { LanguageModel, Tool } from "ai";
 import type { BrowserWindow } from "electron";
 import path from "node:path";
+import type { Item } from "../../shared/specState";
 import type { Question, RequestAnswer, Tests } from "../../shared/types";
 import type { BranchAccess } from "../branches";
 
@@ -38,11 +39,10 @@ export interface ToolContext {
   onItem(item: number, status: "working" | "done" | "irrelevant"): void;
   /** The numbers of the spec's items, as the chat has them now. */
   items(): Promise<number[]>;
-  /**
-   * Makes item `item` of the spec a question, its message "[question] …" from now on (or, null, takes
-   * the newest "[question] …" message not yet answered): the ID of its message.
-   */
-  question(item: number | null): Promise<string>;
+  /** The spec's items as the user sees them now: with what this reply's done to them so far. */
+  specItems(): Promise<Item[]>;
+  /** The newest question from before every message was numbered ("[question] …") waiting for an answer: its message's ID. */
+  question(): Promise<string>;
   /** The worktree's test suites and how each went, as the reply began, which the user sees in the chat's Tests tab; null with no worktree. */
   tests: Tests | null;
 }

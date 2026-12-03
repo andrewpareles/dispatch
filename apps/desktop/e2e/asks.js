@@ -147,6 +147,15 @@ const saved = (t) => JSON.parse(threadFile(t));
       other: el.querySelector(".question-other").placeholder,
     })),
   );
+  // Each label over its question, at its left: where the question starts doesn't hang on how long the label is.
+  const labels = await page.locator(".question").evaluateAll((els) =>
+    els.map((el) => {
+      const chip = el.querySelector(".question-header").getBoundingClientRect();
+      const words = el.querySelector(".question-text > span:last-child").getBoundingClientRect();
+      return chip.bottom <= words.top && Math.round(chip.left) === Math.round(words.left);
+    }),
+  );
+  check(labels.length === 2 && labels.every(Boolean), "each question's label is over it, at its left", labels);
   check(
     JSON.stringify(shown) ===
       JSON.stringify([
@@ -208,6 +217,16 @@ const saved = (t) => JSON.parse(threadFile(t));
   check((await page.locator(".tool-call.asking .tool-call-title").innerText()) === "Asked for DEMO_TOKEN", "the call says what it asked for");
   check((await until(() => waitingText("feature"))) === "Enter DEMO_TOKEN · Plan the API", "the worktree's dot says it waits for DEMO_TOKEN", await waitingText("feature"));
   check(await page.locator('.secret button:has-text("Save")').isDisabled(), "Save waits for a value");
+  const card = await page.locator(".secret").evaluate((el) => ({
+    buttons: [...el.querySelectorAll("button")].map((b) => b.textContent),
+    note: el.querySelector(".secret-note")?.textContent,
+    reply: el.querySelector(".spec-reply-input")?.getAttribute("placeholder"),
+  }));
+  check(
+    JSON.stringify(card) === JSON.stringify({ buttons: ["Save"], note: "Encrypted on your computer. The AI never sees this key.", reply: "Reply" }),
+    "Save, and no Skip: a line to reply on in its place, as a spec's has",
+    card,
+  );
   await shot("light-secret");
   await page.fill(".secret-input", SECRET);
   await page.click('.secret button:has-text("Save")');
@@ -229,6 +248,23 @@ const saved = (t) => JSON.parse(threadFile(t));
   await send(`/tool request_env_var ${JSON.stringify({ name: "DEMO_TOKEN", reason: "Again" })}`);
   await replyDone(A);
   check(saved(A).messages.at(-1).text.includes("It was already set."), "asking again for one that's set doesn't ask the user", saved(A).messages.at(-1).text);
+
+  // Replied to instead of given: the reply goes to the agent, then the call ends with no key, and the agent goes on with the reply.
+  await send(`/tool request_env_var ${JSON.stringify({ name: "OTHER_TOKEN", reason: "The other API needs it." })}`);
+  await page.locator(".secret").waitFor({ timeout: 8000 });
+  await page.locator(".secret .spec-reply-input").fill("I don't have one, go on without it");
+  await page.locator(".secret .spec-reply-input").press("Enter");
+  await replyDone(A);
+  await until(async () => saved(A).messages.at(-1)?.text?.includes("go on without it"), 8000);
+  const replied = saved(A).messages;
+  const asked = replied.flatMap((m) => m.parts ?? []).find((p) => p.type === "tool-request_env_var" && p.input?.name === "OTHER_TOKEN");
+  check(
+    replied.some((m) => m.role === "user" && /^\[\d+\] I don't have one, go on without it$/.test(m.text)) && asked?.state === "output-error" && asked.errorText === "The user didn't give OTHER_TOKEN.",
+    "a reply on the card goes to the agent, and the call ends: the user didn't give it",
+    { asked, messages: replied.slice(-4).map((m) => `${m.role}: ${m.text.slice(0, 80)}`) },
+  );
+  check(replied.at(-1).role === "assistant" && replied.at(-1).text.includes("go on without it"), "the agent goes on with the reply", replied.at(-1).text);
+  check((await page.locator(".secret").count()) === 0 && !JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"))["p-demo"]?.OTHER_TOKEN, "the card's gone, and nothing's kept");
 
   await page.click('.sidebar button[aria-label="Project settings"]', { force: true });
   await page.locator(".env-vars").waitFor();
