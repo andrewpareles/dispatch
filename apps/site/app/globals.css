@@ -49,14 +49,16 @@ h1 {
 .tagline {
   max-width: 600px;
   margin: 0;
+  text-wrap: balance;
   color: #d6d6d2;
   font-size: 18px;
   line-height: 1.5;
 }
 
 .subtext {
-  max-width: 520px;
+  max-width: 560px;
   margin: 10px 0 0;
+  text-wrap: balance;
   color: var(--muted);
   font-size: 15px;
   line-height: 1.5;
