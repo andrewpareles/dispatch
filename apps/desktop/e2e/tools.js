@@ -10,7 +10,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "tools");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -85,7 +85,7 @@ const server = http.createServer((req, res) => {
     const app = await electron.launch({
       executablePath: ELECTRON,
       args: [APP, "--hidden", "--mock-ai"],
-      env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA },
+      env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
       timeout: 30000,
     });
     // Playwright's inspector prints when it detaches; that's not the app.

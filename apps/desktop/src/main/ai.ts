@@ -234,8 +234,8 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   // developer's own keys), and the catalog is a fixture's.
   const providers = new Providers(store.dir, secrets, {
     mock: mockAi,
-    env: async () => (mockAi ? (JSON.parse(process.env.EFFICIENT_WORKTREES_PROVIDER_ENV || "{}") as Record<string, string>) : shellEnv()),
-    catalogFixture: process.env.EFFICIENT_WORKTREES_MODELS_PATH,
+    env: async () => (mockAi ? (JSON.parse(process.env.DISPATCH_PROVIDER_ENV || "{}") as Record<string, string>) : shellEnv()),
+    catalogFixture: process.env.DISPATCH_MODELS_PATH,
   });
   const envVars = new EnvVars(path.join(store.dir, "env-vars.json"), encryptor);
   const settingsFile = path.join(store.dir, "chat-settings.json");

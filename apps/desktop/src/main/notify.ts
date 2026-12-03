@@ -1,7 +1,7 @@
 import { Notification, type BrowserWindow } from "electron";
 
 // Automated runs keep the window hidden and show no notifications, unless a check asks for them.
-const quiet = process.argv.includes("--hidden") && !process.env.EFFICIENT_WORKTREES_NOTIFICATIONS;
+const quiet = process.argv.includes("--hidden") && !process.env.DISPATCH_NOTIFICATIONS;
 
 /**
  * Tells the user a chat waits on them, while they're in another app: a notification that, clicked,

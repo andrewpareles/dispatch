@@ -13,7 +13,7 @@ const { DatabaseSync } = require("node:sqlite");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "agents");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -291,7 +291,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     args: [APP, "--hidden", "--mock-ai"],
     // Each agent's folders as they are by default, under the stand-in home.
     env: Object.fromEntries(
-      Object.entries({ ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA }).filter(
+      Object.entries({ ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }).filter(
         ([key]) => !["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"].includes(key),
       ),
     ),

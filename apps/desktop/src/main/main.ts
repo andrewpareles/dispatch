@@ -9,7 +9,7 @@ import {
   type MenuItemConstructorOptions,
 } from "electron";
 import { randomUUID } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
@@ -49,17 +49,26 @@ const hidden = smokeTest || process.argv.includes("--hidden");
 
 let store: Store;
 
-/** The platform's app-data directory, e.g. ~/Library/Application Support/efficient-worktrees on macOS. */
-// A data dir given for tests also gets Chromium's own storage (localStorage, the browser pane's
-// cookies), so a test run never touches the real profile.
-if (process.env.EFFICIENT_WORKTREES_DATA_DIR) {
-  app.setPath("userData", path.join(process.env.EFFICIENT_WORKTREES_DATA_DIR, "chromium"));
+/**
+ * The app's data: its folder in the platform's app-data directory (~/Library/Application Support/dispatch on macOS), or the
+ * one given (for tests); Chromium's own storage (localStorage, the browser pane's cookies) in it too, so there's one folder,
+ * and a test run never touches the real one.
+ */
+const DATA_DIR = process.env.DISPATCH_DATA_DIR || path.join(app.getPath("appData"), "dispatch");
+if (!process.env.DISPATCH_DATA_DIR) {
+  // From when the app was Efficient Worktrees: its data, then Chromium's storage, moved here once, never over what's here.
+  const was = path.join(app.getPath("appData"), "efficient-worktrees");
+  if (!existsSync(DATA_DIR) && existsSync(was)) renameSync(was, DATA_DIR);
+  const chromium = path.join(app.getPath("appData"), "Efficient Worktrees");
+  if (!existsSync(path.join(DATA_DIR, "chromium")) && existsSync(chromium)) {
+    mkdirSync(DATA_DIR, { recursive: true });
+    renameSync(chromium, path.join(DATA_DIR, "chromium"));
+  }
 }
+app.setPath("userData", path.join(DATA_DIR, "chromium"));
 
 async function dataDir(): Promise<string> {
-  if (process.env.EFFICIENT_WORKTREES_DATA_DIR) return process.env.EFFICIENT_WORKTREES_DATA_DIR;
-  const { default: envPaths } = await import("env-paths");
-  return envPaths("efficient-worktrees", { suffix: "" }).data;
+  return DATA_DIR;
 }
 
 /** Its folder's worktrees as git lists them, plus any a chat still points at after git forgot them (or the folder went). */
@@ -726,7 +735,7 @@ function createWindow(): BrowserWindow {
     height: 780,
     minWidth: 760,
     minHeight: 480,
-    title: "Efficient Worktrees",
+    title: "Dispatch",
     show: false,
     // A click while another app's in front acts at once, as it would in front (a double-click is one), rather than only
     // bringing the window to the front.
@@ -782,7 +791,7 @@ async function runSmokeTest(win: BrowserWindow): Promise<void> {
     if (!rendered) throw new Error("the sidebar never rendered");
     const image = await win.webContents.capturePage();
     if (image.isEmpty()) throw new Error("captured an empty page");
-    const out = path.join(tmpdir(), "efficient-worktrees-smoke.png");
+    const out = path.join(tmpdir(), "dispatch-smoke.png");
     writeFileSync(out, image.toPNG());
     console.log(`smoke test passed; screenshot: ${out}`);
     app.exit(0);
@@ -793,6 +802,8 @@ async function runSmokeTest(win: BrowserWindow): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  // Run from source, Electron's icon would show in the Dock: the app's own, the Void cube.
+  if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "build", "icon.png"));
   store = new Store(await dataDir());
   await registerIpc();
   await registerAppearance(store.dir);

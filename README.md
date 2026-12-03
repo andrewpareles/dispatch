@@ -1,14 +1,21 @@
-# Efficient Worktrees
+# Dispatch
 
-Git worktrees made by copy-on-write cloning your checkout instead of writing out every file.
-The new worktree comes with your `node_modules`, `.env` and build caches, in a fraction of the
-time and disk of `git worktree add`: on a 100k-file repo, 4.4 s and 95 MB instead of 12.2 s and 1.9 GB.
+A desktop app for chats with coding agents, each working in its own git worktree. Write what you want as a spec, an item a
+line, and the agent works through it, showing under each item what it did and what it needs from you.
+
+[Download for Mac](https://github.com/andrewpareles/dispatch/releases/latest/download/Dispatch-arm64.dmg) (Apple silicon) ·
+[Intel](https://github.com/andrewpareles/dispatch/releases/latest/download/Dispatch-x64.dmg) · [void-dispatch.com](https://void-dispatch.com)
+
+Its worktrees are made by copy-on-write cloning your checkout instead of writing out every file: the new worktree comes with
+your `node_modules`, `.env` and build caches, in a fraction of the time and disk of `git worktree add` (on a 100k-file repo,
+4.4 s and 95 MB instead of 12.2 s and 1.9 GB).
 
 | Path | What it is |
 |---|---|
 | [`packages/cow-worktree`](packages/cow-worktree) | The core, in Python: `create_worktree()`, the `cow-worktree` CLI, a Claude Code hook adapter, tests and benchmarks. Its [README](packages/cow-worktree/README.md) explains how it works and its caveats. |
+| [`apps/site`](apps/site) | void-dispatch.com (Next.js): the app's screenshots and its download. |
 | [`apps/website`](apps/website) | Demo site (Vite, React, TypeScript) that replays measured benchmark runs as a race against `git worktree add`. |
-| [`apps/desktop`](apps/desktop) | Electron app (React renderer): a sidebar of projects, each with a folder (a git repository) or none, and their folders' worktrees; a worktree's chats are tabs over the chat, with the chats Claude Code, Codex, OpenCode, Cursor and Copilot had in it (to read). A chat started on "New worktree" creates one with `cow-worktree`. A chat in a project without a folder, or in no project, has no folder: no files, commands or terminal. The project picker suggests repos you've used with Claude Code, Codex or OpenCode. Chats reply through the Vercel AI SDK from any provider in [models.dev](https://models.dev)'s catalog, connected as OpenCode connects them: an API key, or for Amazon Bedrock an AWS profile (SSO included) or access keys, for Google Vertex AI Google Cloud credentials, for Azure the Azure CLI's Entra ID; keys in the environment, Ollama, LM Studio and vLLM running locally, and any OpenAI-compatible API work too. Secrets are encrypted with Electron `safeStorage`. The model works as an agent in the chat's worktree: it reads and edits files, runs shell commands and background tasks, uses the terminal (`node-pty` + xterm.js) and browser panels beside the chat, starts subagents, and reads your other chats. Commands and file changes ask first, unless Settings says not to. A Changes panel shows a worktree's uncommitted diff (`react-diff-view`). Projects and chats are saved as JSON in the OS app-data folder (found with `env-paths`; `~/Library/Application Support/efficient-worktrees` on macOS). |
+| [`apps/desktop`](apps/desktop) | Electron app (React renderer): a sidebar of projects, each with a folder (a git repository) or none, and their folders' worktrees; a worktree's chats are tabs over the chat, with the chats Claude Code, Codex, OpenCode, Cursor and Copilot had in it (to read). A chat started on "New worktree" creates one with `cow-worktree`. A chat in a project without a folder, or in no project, has no folder: no files, commands or terminal. The project picker suggests repos you've used with Claude Code, Codex or OpenCode. Chats reply through the Vercel AI SDK from any provider in [models.dev](https://models.dev)'s catalog, connected as OpenCode connects them: an API key, or for Amazon Bedrock an AWS profile (SSO included) or access keys, for Google Vertex AI Google Cloud credentials, for Azure the Azure CLI's Entra ID; keys in the environment, Ollama, LM Studio and vLLM running locally, and any OpenAI-compatible API work too. Secrets are encrypted with Electron `safeStorage`. The model works as an agent in the chat's worktree: it reads and edits files, runs shell commands and background tasks, uses the terminal (`node-pty` + xterm.js) and browser panels beside the chat, starts subagents, and reads your other chats. Commands and file changes ask first, unless Settings says not to. A Changes panel shows a worktree's uncommitted diff (`react-diff-view`). Projects and chats are saved as JSON in the OS app-data folder (`~/Library/Application Support/dispatch` on macOS). |
 
 ## Setup
 
@@ -28,19 +35,29 @@ pnpm dev        # website dev server
 pnpm desktop    # build and open the Electron app
 pnpm test       # the Python core's tests
 pnpm e2e        # build the desktop app and run its end-to-end tests (apps/desktop/e2e)
-pnpm build      # build the website (apps/website/dist) and the desktop app
+pnpm build      # build the websites (apps/site, apps/website) and the desktop app
+pnpm site       # void-dispatch.com's dev server
 pnpm typecheck
 ```
 
 `pnpm e2e tasks prs` runs just those tests. Each drives the app hidden with `--mock-ai`, against
 scratch repos and data in the temp dir, with a fake `gh`, so nothing reaches a provider or GitHub.
 
-`pnpm --filter @efficient-worktrees/desktop smoke` loads the desktop app without showing a window.
+`pnpm --filter @dispatch/desktop smoke` loads the desktop app without showing a window.
 It checks that the UI rendered, saves a screenshot to the temp dir, and exits non-zero on failure.
-Set `EFFICIENT_WORKTREES_DATA_DIR` to point the app at a scratch data folder instead of your real one.
+Set `DISPATCH_DATA_DIR` to point the app at a scratch data folder instead of your real one.
 Pass `--mock-ai` (e.g. `electron . --hidden --mock-ai` in `apps/desktop`) to get replies from the AI SDK's mock model
 and keep API keys out of the system keychain, so nothing calls a provider or raises a Keychain prompt.
 With it, a message like `/tool read_file {"path":"README.md"}` makes the mock model call that tool, to try every tool for free.
+
+## Releases
+
+Bump `version` in `apps/desktop/package.json` and push to `main`: the Release workflow builds the Mac app, a `.dmg` for Apple
+silicon and one for Intel, and publishes them as a GitHub release, which the download links above always point at. It's
+signed and notarized when the repository has the `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`,
+`APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` secrets; without them it's signed ad hoc, and macOS opens it once it's
+allowed in System Settings › Privacy & Security. `pnpm --filter @dispatch/desktop dist` builds the same locally, into
+`apps/desktop/release`.
 
 ## Updating the website's numbers
 

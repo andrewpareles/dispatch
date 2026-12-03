@@ -13,7 +13,7 @@ export function shellEnv(): Promise<Record<string, string>> {
   cached ??= (async () => {
     const base = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
     try {
-      const marker = "__EFFICIENT_WORKTREES_ENV__";
+      const marker = "__DISPATCH_ENV__";
       const { stdout } = await exec(userShell, ["-ilc", `printf '${marker}'; env -0`], {
         timeout: 10_000,
         maxBuffer: 8 * 1024 * 1024,

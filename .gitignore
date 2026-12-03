@@ -8,3 +8,12 @@ __pycache__/
 
 # Claude Code creates worktrees here in the main checkout
 .claude/worktrees/
+
+# The packaged desktop app (pnpm --filter @dispatch/desktop dist)
+apps/desktop/release/
+# Next.js
+.next/
+next-env.d.ts
+.vercel/
+# What next dev writes for coding agents, each run
+apps/site/AGENTS.md

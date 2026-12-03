@@ -14,7 +14,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "providers");
 const DATA = path.join(WORK, "data");
 const OUT = path.join(TMP, "shots");
@@ -132,9 +132,9 @@ async function launch(providerEnv) {
     args: [APP, "--hidden", "--mock-ai"],
     env: {
       ...process.env,
-      EFFICIENT_WORKTREES_DATA_DIR: DATA,
-      EFFICIENT_WORKTREES_MODELS_PATH: CATALOG_FILE,
-      EFFICIENT_WORKTREES_PROVIDER_ENV: JSON.stringify(providerEnv),
+      DISPATCH_DATA_DIR: DATA,
+      DISPATCH_MODELS_PATH: CATALOG_FILE,
+      DISPATCH_PROVIDER_ENV: JSON.stringify(providerEnv),
     },
   });
   const page = await app.firstWindow();

@@ -1,6 +1,6 @@
 # cow-worktree
 
-The core of the [Efficient Worktrees](../../README.md) monorepo.
+The core of the [Dispatch](../../README.md) monorepo: the copy-on-write worktrees its chats work in.
 
 `create_worktree(branch)`: a git worktree made by **copy-on-write cloning** an existing
 worktree instead of checking every file out. You get the tracked files *and* the

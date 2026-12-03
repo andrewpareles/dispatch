@@ -1,0 +1,20 @@
+# The Mac app, a .dmg for Apple silicon and one for Intel, in release/ (see scripts/dist.mjs, and .github/workflows/release.yml).
+appId: com.void.dispatch
+productName: Dispatch
+copyright: Copyright © 2026 Glass Devtools, Inc.
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+asarUnpack:
+  - "**/node_modules/node-pty/**/*"
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  artifactName: Dispatch-${arch}.${ext}

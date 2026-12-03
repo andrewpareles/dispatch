@@ -13,7 +13,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "prs");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -186,7 +186,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA, FAKE_GH_DATA: GH_DATA, FAKE_GH_LOG: GH_LOG, FAKE_GH_POSTED: GH_POSTED },
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, FAKE_GH_DATA: GH_DATA, FAKE_GH_LOG: GH_LOG, FAKE_GH_POSTED: GH_POSTED },
   });
   // Links open outside the app: caught here instead, so none does.
   await app.evaluate(({ shell }) => {

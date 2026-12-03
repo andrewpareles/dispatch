@@ -10,7 +10,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "efficient-worktrees-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "ai");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -37,7 +37,7 @@ async function launch() {
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, EFFICIENT_WORKTREES_DATA_DIR: DATA },
+    env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
     timeout: 30000,
   });
   app.process().stdout.on("data", (d) => process.stdout.write(`  [main] ${d}`));
@@ -78,7 +78,7 @@ async function settled(page) {
   git("add", ".");
   git("commit", "-qm", "init");
   git("worktree", "add", "-qb", BRANCH, path.join(WORK, BRANCH));
-  fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: crypto.randomUUID(), name: "efficient-worktrees", path: REPO }]));
+  fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: crypto.randomUUID(), name: "dispatch", path: REPO }]));
 
   let { app, page } = await launch();
 
@@ -96,7 +96,7 @@ async function settled(page) {
   await page.waitForSelector(".modal .connect-list");
   const tabs = await page.getByRole("tab").allTextContents();
   check(
-    JSON.stringify(tabs) === JSON.stringify(["Providers", "Chat", "Skills", "Appearance", "Browser", "Editor", "Worktrees", "Closed chats", "Archived worktrees", "efficient-worktrees"]),
+    JSON.stringify(tabs) === JSON.stringify(["Providers", "Chat", "Skills", "Appearance", "Browser", "Editor", "Worktrees", "Closed chats", "Archived worktrees", "dispatch"]),
     "settings: a sidebar of sections, then each project's",
     tabs,
   );
@@ -515,7 +515,7 @@ async function settled(page) {
   // A chat's row: the worktree's own for its first chat (Hello there), one under it for the other.
   const chatRow = (title) => page.locator(`.tree .row[data-title^="${title}"]`);
   const worktreeRow = page.locator(".row.depth-1", { has: page.locator(".label", { hasText: BRANCH }) });
-  const projectRow = page.locator(".row.depth-0", { has: page.locator(".label", { hasText: "efficient-worktrees" }) });
+  const projectRow = page.locator(".row.depth-0", { has: page.locator(".label", { hasText: "dispatch" }) });
   const busyChat = chatRow("First message of a new chat");
   await send(page, "Status check ".repeat(40));
   await page.waitForSelector('button[aria-label="Stop"]');

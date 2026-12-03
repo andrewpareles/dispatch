@@ -109,7 +109,7 @@ async function load(npm: string, id: string, { apiKey, baseURL, headers, fetch }
     case "@ai-sdk/gateway":
       return (await import("@ai-sdk/gateway")).createGateway(common);
     case "@openrouter/ai-sdk-provider": {
-      const provider = (await import("@openrouter/ai-sdk-provider")).createOpenRouter({ ...common, headers: { "X-Title": "Efficient Worktrees", ...headers } });
+      const provider = (await import("@openrouter/ai-sdk-provider")).createOpenRouter({ ...common, headers: { "X-Title": "Dispatch", ...headers } });
       return (modelId) => provider.chat(modelId);
     }
     default:

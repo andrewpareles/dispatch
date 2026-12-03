@@ -43,13 +43,13 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
     ? ["You are a subagent doing one task for an agent. When you're done, reply with a concise report of what you found or changed; it's all the agent will see."]
     : [];
   if (ctx.cwd === null) {
-    if (!subagent) lines.push("You are an assistant in Efficient Worktrees, a desktop app for chats with coding agents.");
+    if (!subagent) lines.push("You are an assistant in Dispatch, a desktop app for chats with coding agents.");
     lines.push(
       "This chat has no folder, so you can't read or change files or run commands.",
       "Your tools search and read the web, open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
     );
   } else {
-    if (!subagent) lines.push("You are a coding agent in Efficient Worktrees, a desktop app where each chat works in its own git worktree.");
+    if (!subagent) lines.push("You are a coding agent in Dispatch, a desktop app where each chat works in its own git worktree.");
     lines.push(
       `You work in the git worktree at ${ctx.cwd} (${ctx.worktreeLabel}). Relative paths are inside it, and commands run there.`,
       "Your tools read and change files (images and PDFs too), run shell commands (with background tasks for long-running ones), search and read the web, use the terminal and open browser tabs the user sees, start subagents, and read the user's other chats in this app.",

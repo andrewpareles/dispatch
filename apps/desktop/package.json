@@ -1,9 +1,9 @@
 {
-  "name": "@efficient-worktrees/desktop",
-  "productName": "Efficient Worktrees",
+  "name": "@dispatch/desktop",
+  "productName": "Dispatch",
   "private": true,
-  "version": "0.0.0",
-  "description": "Efficient Worktrees desktop app.",
+  "version": "0.2.0",
+  "description": "Dispatch: chats with coding agents, each in its own git worktree.",
   "type": "commonjs",
   "main": "dist/main/main.js",
   "scripts": {
@@ -12,7 +12,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.renderer.json",
     "start": "pnpm run build && electron .",
     "smoke": "pnpm run build && electron . --smoke-test",
-    "e2e": "pnpm run build && node e2e/run.js"
+    "e2e": "pnpm run build && node e2e/run.js",
+    "dist": "pnpm run build && node scripts/dist.mjs"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.146",
@@ -38,7 +39,6 @@
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/headless": "^6.0.0",
     "ai": "^7.0.163",
-    "env-paths": "^4.0.0",
     "linkedom": "0.18.15",
     "node-pty": "^1.1.0",
     "react-diff-view": "3.3.3",
@@ -73,6 +73,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "electron": "^45.2.3",
+    "electron-builder": "^26.8.1",
     "lucide-react": "^1.69.0",
     "playwright-core": "1.64.1",
     "radix-ui": "^1.8.1",

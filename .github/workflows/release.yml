@@ -1,0 +1,70 @@
+name: Release
+
+# The Mac app built and published as a GitHub release, v<version> from apps/desktop/package.json: on a version bump pushed to
+# main, or run by hand; a version that's out already is left as it is. Signed and notarized when the repository has the Apple
+# secrets; else signed ad hoc (see apps/desktop/scripts/dist.mjs).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [apps/desktop/package.json]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The release to make
+        id: version
+        run: |
+          tag="v$(node -p "require('./apps/desktop/package.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is out already." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "make=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: pnpm/action-setup@v4
+        if: steps.version.outputs.make == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.make == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        if: steps.version.outputs.make == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the Mac app
+        if: steps.version.outputs.make == 'true'
+        run: pnpm --filter @dispatch/desktop dist
+        env:
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Publish
+        if: steps.version.outputs.make == 'true'
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          notes="Download for Mac: [Apple silicon]($url/Dispatch-arm64.dmg) or [Intel]($url/Dispatch-x64.dmg)."
+          if [ -z "$SIGNED" ]; then
+            notes="$notes"$'\n\n'"This build isn't notarized: if macOS won't open it, allow it in System Settings › Privacy & Security (Open Anyway)."
+          fi
+          gh release create "$TAG" apps/desktop/release/Dispatch-arm64.dmg apps/desktop/release/Dispatch-x64.dmg \
+            --title "Dispatch $TAG" --notes "$notes" --target "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' && 'yes' || '' }}

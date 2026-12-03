@@ -4,8 +4,14 @@
     {
       "name": "website",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "@efficient-worktrees/website", "dev", "--port", "5317", "--strictPort"],
+      "runtimeArgs": ["--filter", "@dispatch/website", "dev", "--port", "5317", "--strictPort"],
       "port": 5317
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@dispatch/site", "dev", "--port", "5318"],
+      "port": 5318
     }
   ]
 }
