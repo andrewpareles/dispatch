@@ -64,6 +64,11 @@ h1 {
   line-height: 1.5;
 }
 
+.subtext a {
+  color: var(--text);
+  text-underline-offset: 3px;
+}
+
 .downloads {
   display: flex;
   gap: 10px;
