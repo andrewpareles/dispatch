@@ -12,10 +12,9 @@ export default function Home() {
       <header className="hero">
         <Image className="cube" src={cube} alt="" width={64} priority />
         <h1>Dispatch</h1>
-        <p className="tagline">Dispatch is an AI coding tool based on spec‑driven development.</p>
+        <p className="tagline">Dispatch is an experimental AI coding tool based on spec‑driven development.</p>
         <p className="subtext">
-          Send dozens of messages at a time to one toplevel dispatch agent, and keep track of each result. Don't look at the code, only the
-          spec (and optionally the tests). See the{" "}
+          Send dozens of messages at a time to one toplevel dispatch agent, and keep track of each result. See the{" "}
           <a href="https://andrewpareles.com/blog/coding-agent-paradigms-in-2027">blog</a> for more details.
         </p>
         <div className="downloads">
