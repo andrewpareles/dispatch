@@ -54,8 +54,9 @@ With it, a message like `/tool read_file {"path":"README.md"}` makes the mock mo
 
 Bump `version` in `apps/desktop/package.json` and push to `main`: the Release workflow builds the Mac app, a `.dmg` for Apple
 silicon and one for Intel, and publishes them as a GitHub release, which the download links above always point at. It's
-signed and notarized when the repository has the `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`,
-`APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` secrets; without them it's signed ad hoc, and macOS opens it once it's
+signed and notarized as Void was, when the repository has Void's secrets: `CERTIFICATE_OSX_P12_DATA` (the Developer ID
+certificate, base64) and `CERTIFICATE_OSX_P12_PASSWORD`, and `CERTIFICATE_OSX_ID`, `CERTIFICATE_OSX_APP_PASSWORD` and
+`CERTIFICATE_OSX_TEAM_ID` (the Apple ID, app-specific password and team that notarize); without them it's signed ad hoc, and macOS opens it once it's
 allowed in System Settings › Privacy & Security. `pnpm --filter @dispatch/desktop dist` builds the same locally, into
 `apps/desktop/release`.
 

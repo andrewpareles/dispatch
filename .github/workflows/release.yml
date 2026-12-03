@@ -1,8 +1,9 @@
 name: Release
 
 # The Mac app built and published as a GitHub release, v<version> from apps/desktop/package.json: on a version bump pushed to
-# main, or run by hand; a version that's out already is left as it is. Signed and notarized when the repository has the Apple
-# secrets; else signed ad hoc (see apps/desktop/scripts/dist.mjs).
+# main, or run by hand; a version that's out already is left as it is. Signed and notarized as Void was, with its secrets
+# (CERTIFICATE_OSX_*: the Developer ID certificate and its password, and the Apple ID, app-specific password and team that
+# notarize); without them, signed ad hoc (see apps/desktop/scripts/dist.mjs).
 on:
   workflow_dispatch:
   push:
@@ -48,11 +49,11 @@ jobs:
         if: steps.version.outputs.make == 'true'
         run: pnpm --filter @dispatch/desktop dist
         env:
-          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
-          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_LINK: ${{ secrets.CERTIFICATE_OSX_P12_DATA }}
+          CSC_KEY_PASSWORD: ${{ secrets.CERTIFICATE_OSX_P12_PASSWORD }}
+          APPLE_ID: ${{ secrets.CERTIFICATE_OSX_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.CERTIFICATE_OSX_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.CERTIFICATE_OSX_TEAM_ID }}
 
       - name: Publish
         if: steps.version.outputs.make == 'true'
@@ -67,4 +68,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
-          SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' && 'yes' || '' }}
+          SIGNED: ${{ secrets.CERTIFICATE_OSX_P12_DATA != '' && 'yes' || '' }}

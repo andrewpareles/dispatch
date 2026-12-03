@@ -12,6 +12,11 @@ asarUnpack:
   - "**/node_modules/node-pty/**/*"
 mac:
   category: public.app-category.developer-tools
+  # Signed as Void was: its entitlements (VS Code's, build/azure-pipelines/darwin), the app's, and its plugin helper's for every
+  # helper (they're the others' and more), with the hardened runtime notarizing needs.
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.inherit.plist
   target:
     - target: dmg
       arch:
