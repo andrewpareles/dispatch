@@ -14,7 +14,8 @@ export default function Home() {
         <h1>Dispatch</h1>
         <p className="tagline">Dispatch is an AI coding tool based on spec‑driven development.</p>
         <p className="subtext">
-          Send dozens of messages at a time to one toplevel dispatch agent, and keep track of each result. See the{" "}
+          Send dozens of messages at a time to one toplevel dispatch agent, and keep track of each result. Don't look at the code, only the
+          spec (and optionally the tests). See the{" "}
           <a href="https://andrewpareles.com/blog/coding-agent-paradigms-in-2027">blog</a> for more details.
         </p>
         <div className="downloads">
