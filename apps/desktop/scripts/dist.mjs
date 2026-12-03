@@ -4,6 +4,9 @@
 // is told it may (Privacy & Security, Open Anyway).
 import { execFileSync } from "node:child_process";
 
-const signed = !!process.env.CSC_LINK;
+// Unset, not empty: CI passes each secret it has, empty if none, and electron-builder takes an empty CSC_LINK for a file.
+const env = { ...process.env };
+for (const name of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"]) if (!env[name]) delete env[name];
+const signed = !!env.CSC_LINK;
 const args = ["exec", "electron-builder", "--mac", "--publish", "never", ...(signed ? ["-c.mac.notarize=true"] : ["-c.mac.identity=-", "-c.mac.hardenedRuntime=false"])];
-execFileSync("pnpm", args, { stdio: "inherit", env: { ...process.env, ...(!signed && { CSC_IDENTITY_AUTO_DISCOVERY: "false" }) } });
+execFileSync("pnpm", args, { stdio: "inherit", env: { ...env, ...(!signed && { CSC_IDENTITY_AUTO_DISCOVERY: "false" }) } });
