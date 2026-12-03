@@ -46,13 +46,22 @@ h1 {
   letter-spacing: -0.02em;
 }
 
-.about {
-  max-width: 620px;
+.tagline {
+  max-width: 700px;
   margin: 0;
   text-wrap: balance;
-  color: #c9c9c5;
-  font-size: 16.5px;
-  line-height: 1.55;
+  color: #d6d6d2;
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.subtext {
+  max-width: 560px;
+  margin: 10px 0 0;
+  text-wrap: balance;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .downloads {
