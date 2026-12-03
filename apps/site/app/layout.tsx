@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Dispatch",
-  description: "An experimental AI coding tool based on spec-driven development.",
+  description: "Dispatch is an experimental AI coding tool based on spec-driven development.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
