@@ -1,3 +1,10 @@
+See the [website](https://void-dispatch.com) and [blog](https://andrewpareles.com/blog/coding-agent-paradigms-in-2027) for details.
+
+This repo is an experiment; as of this commit I haven't looked at the code.
+
+
+<details>
+  
 # Dispatch
 
 A desktop app for chats with coding agents, each working in its own git worktree. Write what you want as a spec, an item a
@@ -79,3 +86,5 @@ rm -rf /tmp/cow-bench
 - This is a pnpm workspace (`pnpm-workspace.yaml`) covering `apps/*` and `packages/*`.
 - `packages/cow-worktree/package.json` exists only so `pnpm test` runs the Python tests.
 - `.claude/launch.json` lets Claude Code start the website for previews.
+
+</details>
