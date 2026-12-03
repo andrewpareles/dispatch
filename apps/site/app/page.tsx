@@ -13,7 +13,8 @@ export default function Home() {
       <header className="hero">
         <Image className="cube" src={cube} alt="" width={64} priority />
         <h1>Dispatch</h1>
-        <p className="tagline">An experimental AI coding app based on spec-driven development.</p>
+        <p className="tagline">An experimental AI coding tool based on spec-driven development.</p>
+        <p className="subtext">Dispatch lets you send dozens of chat messages in parallel to one agent, and track the result of each message.</p>
         <div className="downloads">
           <a className="button primary" href={`${DOWNLOAD}/Dispatch-arm64.dmg`}>
             Download for Mac
