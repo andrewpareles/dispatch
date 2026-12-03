@@ -1,7 +1,6 @@
 import Image from "next/image";
 import { FiDownload } from "react-icons/fi";
 import spec from "../public/spec.webp";
-import tests from "../public/tests.webp";
 import cube from "../public/cube.png";
 
 /** The latest release's Mac app, for each chip: CI publishes them under these names (.github/workflows/release.yml). */
@@ -30,7 +29,6 @@ export default function Home() {
         </div>
       </header>
       <Image className="shot" src={spec} alt="Dispatch: a spec, each item with what the agent did and what it needs from you" sizes="(max-width: 1240px) 100vw, 1200px" priority />
-      <Image className="shot" src={tests} alt="Dispatch: the worktree's tests, beside its changes" sizes="(max-width: 1240px) 100vw, 1200px" />
     </main>
   );
 }
