@@ -12,10 +12,10 @@ export default function Home() {
       <header className="hero">
         <Image className="cube" src={cube} alt="" width={64} priority />
         <h1>Dispatch</h1>
-        <p className="tagline">Dispatch is an experimental AI coding tool based on spec‑driven development.</p>
+        <p className="tagline">Dispatch is an AI coding tool based on spec‑driven development.</p>
         <p className="subtext">
           Instead of sending messages to a chat, you send specifications to a spec doc that the LLM implements. Send dozens of spec messages at
-          the same time, and we keep track of which ones are done and give you a spec doc at the end.
+          the same time, and we keep track of which ones are done for you.
         </p>
         <div className="downloads">
           <a className="button primary" href={`${DOWNLOAD}/Dispatch-arm64.dmg`}>
