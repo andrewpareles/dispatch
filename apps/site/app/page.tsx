@@ -13,9 +13,9 @@ export default function Home() {
         <Image className="cube" src={cube} alt="" width={64} priority />
         <h1>Dispatch</h1>
         <p className="tagline">Dispatch is an AI coding tool based on spec‑driven development.</p>
-        <p className="subtext">We let you send dozens of messages at a time to one toplevel “dispatch” agent, and keep track of each result.</p>
         <p className="subtext">
-          See the <a href="https://andrewpareles.com/blog/coding-agent-paradigms-in-2027">blog</a> for more details.
+          We let you send dozens of messages at a time to one toplevel “dispatch” agent, and keep track of each result. See the{" "}
+          <a href="https://andrewpareles.com/blog/coding-agent-paradigms-in-2027">blog</a> for more details.
         </p>
         <div className="downloads">
           <a className="button primary" href={`${DOWNLOAD}/Dispatch-arm64.dmg`}>
