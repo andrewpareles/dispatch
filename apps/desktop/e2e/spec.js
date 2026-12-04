@@ -60,7 +60,8 @@ fs.writeFileSync(path.join(MAIN, "README.md"), "# Demo\n");
 for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"], ["worktree", "add", "-q", "-b", "work", REPO]]) execFileSync("git", args, { cwd: MAIN, env });
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }]));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
-fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ autoApprove: true }));
+// Its chats show as conversations (Chat) until it picks Spec.
+fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ autoApprove: true, mode: "legacy" }));
 const CHAT = randomUUID();
 const at = Date.now() - 60_000;
 fs.writeFileSync(
@@ -166,17 +167,18 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await chatRow("Plan the app").locator(".row-main").click();
   await page.locator(".messages .message", { hasText: "Plan the app" }).waitFor();
 
-  // ---- the chat's header's tabs: Chat and Spec at its left (the chat mode), Tests at its right; Chat at first
+  // ---- the chat's header's tabs, side by side at its left: Chat and Spec (the chat mode), then Tests; Chat at first
   const toggle = page.locator(".main-header .main-tab-list");
   const onItem = () => toggle.locator('.main-tab[data-state="active"]').innerText();
   const placed = await page.evaluate(() => {
     const header = document.querySelector(".main-header").getBoundingClientRect();
     const tabs = [...document.querySelectorAll(".main-header .main-tab")].map((t) => ({ text: t.textContent, ...t.getBoundingClientRect().toJSON() }));
-    return { tabs: tabs.map((t) => t.text), leftTwo: tabs[1].right < header.left + header.width / 2, testsRight: Math.round(header.right - tabs[2].right) };
+    const items = [...document.querySelectorAll(".main-header .main-tab-item")].map((el) => el.getBoundingClientRect());
+    return { tabs: tabs.map((t) => t.text), allLeft: tabs[2].right < header.left + header.width / 2, inRow: items.every((r, i) => i === 0 || Math.abs(r.left - items[i - 1].right) < 0.5) };
   });
   check(
-    (await onItem()) === "Chat" && same(placed.tabs, ["Chat", "Spec", "Tests"]) && placed.leftTwo && placed.testsRight <= 12,
-    "the chat's header has Chat and Spec tabs at its left, on Chat, and Tests at its right",
+    (await onItem()) === "Chat" && same(placed.tabs, ["Chat", "Spec", "Tests"]) && placed.allLeft && placed.inRow,
+    "the chat's header has Chat, Spec and Tests tabs side by side at its left, on Chat",
     { on: await onItem(), placed },
   );
   await toggle.getByText("Spec", { exact: true }).click();

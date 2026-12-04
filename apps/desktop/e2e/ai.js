@@ -70,6 +70,8 @@ async function settled(page) {
 (async () => {
   fs.rmSync(WORK, { recursive: true, force: true });
   for (const dir of [DATA, BIN, REPO, OUT]) fs.mkdirSync(dir, { recursive: true });
+  // Its chats show as conversations (Chat), not specs.
+  fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
   fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
   const git = (...args) => execFileSync("git", args, { cwd: REPO, env });

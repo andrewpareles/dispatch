@@ -30,6 +30,9 @@ interface ComposerProps {
   /** Why what was sent (or dropped in) didn't go: in the box, over what's typed, until something's typed. */
   error?: string | null;
   onClearError?(): void;
+  /** What's typed, when the caller keeps it (a new chat's page keeps it for each place), with what changes it; else the box keeps it, from `initialText`. */
+  text?: string;
+  onTextChange?(text: string): void;
 }
 
 const noFiles: FileUIPart[] = [];
@@ -50,8 +53,12 @@ export function Composer({
   suggestion,
   error = null,
   onClearError,
+  text: kept,
+  onTextChange,
 }: ComposerProps) {
-  const [text, setText] = useState(initialText);
+  const [own, setOwn] = useState(initialText);
+  const text = kept ?? own;
+  const setText = onTextChange ?? setOwn;
   const input = useRef<HTMLTextAreaElement>(null);
   const ready = canSubmit && !busy && (text.trim().length > 0 || files.length > 0);
 

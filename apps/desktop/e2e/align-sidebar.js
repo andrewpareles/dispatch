@@ -460,7 +460,7 @@ function checkSidebar(theme, rows) {
   check(columns.length === 0, at("nested rows' icons sit under their parents' names, and names and icons at a depth line up"), columns);
 }
 
-/** The chat's header, and the column's top row beside it: buttons of one size on whole pixels, as far from its top as from its border. */
+/** The chat's header, and the column's top row beside it: buttons of one size (but the +, as tall as the row) on whole pixels, as far from its top as from its border. */
 function checkBars(theme, { header, side }, open) {
   const at = (what) => `${theme}: ${what}${open ? ", the column beside the chat open" : ""}`;
   const off = [];
@@ -470,7 +470,8 @@ function checkBars(theme, { header, side }, open) {
     for (const b of bar.buttons) {
       off.push(...offPixels([[`${b.label}`, b.box, b.look ? "ywh" : "xywh"], [`${b.label}'s icon`, b.svg, b.look ? "ywh" : "xywh"], [`${b.label}'s look`, b.look, "ywh"]]));
       off.push(...offBy([[`${b.label}: room over − under`, b.box.y - top, bottom - b.box.b, 0.01], [`${b.label}'s icon off its middle`, b.svg.cy, b.box.cy, 0.01], [`${b.label}'s icon off its middle across`, b.svg.cx, b.box.cx, 0.01]]));
-      if (b.box.w !== 26 || b.box.h !== 26) off.push(`${b.label}: ${b.box.w}×${b.box.h}`);
+      // The + after the column's tabs: as tall as the bar, what shows of it a tab's ×'s size, in its middle.
+      if (b.look ? b.look.w !== 18 || b.look.h !== 18 || b.box.h !== bottom - top : b.box.w !== 26 || b.box.h !== 26) off.push(`${b.label}: ${b.box.w}×${b.box.h}${b.look ? `, showing ${b.look.w}×${b.look.h}` : ""}`);
     }
   }
   if (side) off.push(...offBy([["column's top row's height − header's", side.box.h, header.box.h, 0.01]]));

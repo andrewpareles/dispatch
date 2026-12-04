@@ -487,8 +487,8 @@ async function registerIpc(): Promise<void> {
     await updateThread(threadId, (thread) => {
       thread.mode = mode;
     });
-    // The app's mode becomes this one, which new chats start in: the chats with none of their own (from before chats had
-    // their own) keep how they show, but for one given its own meanwhile.
+    // The app's mode, which new chats start in, can become this one (the page makes Spec it): the chats with none of their
+    // own (from before chats had their own) keep how they show, but for one given its own meanwhile.
     if (mode !== was) {
       for (const thread of await store.threads()) {
         if (thread.mode) continue;

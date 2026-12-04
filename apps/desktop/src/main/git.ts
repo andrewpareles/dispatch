@@ -1,3 +1,4 @@
+import { app } from "electron";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
@@ -5,10 +6,11 @@ import { getSystemErrorMessage } from "node:util";
 import type { Worktree, WorktreesFolder } from "../shared/types";
 import { exec } from "./children";
 
-
-// Running from the monorepo (dist/main -> packages/cow-worktree). A packaged app will
-// need to ship this script and point here instead.
-const COW_WORKTREE = path.join(__dirname, "..", "..", "..", "..", "packages", "cow-worktree", "cow_worktree.py");
+// The copy-on-write tool new worktrees are made with: in the packaged app, in its Resources, where python3 can read it
+// (electron-builder.yml's extraResources); running from the monorepo, in packages/cow-worktree (from dist/main).
+const COW_WORKTREE = app.isPackaged
+  ? path.join(process.resourcesPath, "cow-worktree", "cow_worktree.py")
+  : path.join(__dirname, "..", "..", "..", "..", "packages", "cow-worktree", "cow_worktree.py");
 
 /** A repository's worktrees as git listed them, every one it knows (`paths`, pruned ones too), and its files as they were just before. */
 interface Listing {

@@ -200,7 +200,7 @@ export function replyingThreads(): string[] {
 }
 
 /** The mode new chats start in, the app's: what a chat with none of its own goes by. Read once the IPC is. */
-let appMode: () => Promise<ChatMode> = async () => "legacy";
+let appMode: () => Promise<ChatMode> = async () => "spec";
 export const defaultChatMode = () => appMode();
 
 /** Whether the chat's last reply failed (couldn't start, or ended in an error, saved as far as it got), and nothing's replying to it. */
@@ -251,7 +251,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   // Checked by each tool call as it's made, not once per reply, so a change applies to replies
   // in progress. An unreadable file means asking.
   let autoApprove = (await saved().catch(() => null))?.autoApprove === true;
-  appMode = async () => ((await saved().catch(() => null))?.mode === "spec" ? "spec" : "legacy");
+  appMode = async () => ((await saved().catch(() => null))?.mode === "legacy" ? "legacy" : "spec");
 
   async function settings(): Promise<AiSettings> {
     const [{ providers: connected, models }, { model, efforts = {}, mode }] = await Promise.all([providers.list(), saved()]);
@@ -263,7 +263,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       model: (models.find((m) => m.id === model) ?? models[0])?.id ?? null,
       autoApprove,
       efforts: picked,
-      mode: mode === "spec" ? "spec" : "legacy",
+      mode: mode === "legacy" ? "legacy" : "spec",
     };
   }
 

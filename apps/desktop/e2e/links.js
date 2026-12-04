@@ -28,6 +28,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, path.join(DATA, "threads"), REPO, BIN, OUT]) fs.mkdirSync(dir, { recursive: true });
+// Its chats show as conversations (Chat), not specs.
+fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 // Opening a file in an app is noted, not done: macOS's open, first on PATH.
 const OPENED = path.join(WORK, "opened.txt");

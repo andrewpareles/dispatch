@@ -14,9 +14,9 @@
 }
 
 /*
- * Across the chat's header: its tabs, Chat and Spec at its left and Tests at its right, which are
- * always there (no ×), looking like the column's: as far in as its tabs are, the shown one
- * underlined 2px past its words.
+ * Across the chat's header, at its left: its tabs, Spec, Chat (once it's opened, with an ×) and
+ * Tests, in the order they're dragged into, looking like the column's: as far in as its tabs are,
+ * the shown one underlined 2px past its words (and past its ×).
  */
 .main-tabs {
   display: flex;
@@ -33,8 +33,38 @@
   align-items: center;
 }
 
-.main-tab {
+/* A tab and its ×, dragged as one. */
+.main-tab-item {
   position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 100%;
+}
+
+.main-tab-item.selected::after {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--text);
+  content: "";
+}
+
+.main-tab-item.selected:has(.main-tab-close)::after {
+  right: 3px;
+}
+
+/* Dragged, over the tabs it passes. */
+.main-tab-item.dragging,
+.side-tab.dragging {
+  z-index: 1;
+  background: var(--bg);
+}
+
+.main-tab {
   display: flex;
   align-items: center;
   height: 100%;
@@ -44,20 +74,13 @@
   color: var(--muted);
 }
 
-.main-tab:hover,
+.main-tab-item:hover .main-tab,
 .main-tab[data-state="active"] {
   color: var(--text);
 }
 
-.main-tab[data-state="active"]::after {
-  position: absolute;
-  right: 8px;
-  bottom: 0;
-  left: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
-  content: "";
+.main-tab:has(+ .main-tab-close) {
+  padding-right: 2px;
 }
 
 /* A pixel up, as the column's tabs' words are. */
@@ -66,7 +89,7 @@
   top: -1px;
 }
 
-/* Between the chat's tabs at the left (and its past chats) and Tests at the right. */
+/* After the chat's tabs (and its past chats), to the buttons at the right: it moves the window. */
 .main-header-space {
   flex: 1;
   align-self: stretch;
@@ -144,7 +167,8 @@
 }
 
 /* Shown on hover, in room of its own that's kept while it's hidden: the title stops before it. */
-.side-tab-close {
+.side-tab-close,
+.main-tab-close {
   display: grid;
   flex: none;
   place-items: center;
@@ -159,7 +183,8 @@
   visibility: hidden;
 }
 
-.side-tab:hover .side-tab-close {
+.side-tab:hover .side-tab-close,
+.main-tab-item:hover .main-tab-close {
   visibility: visible;
 }
 
@@ -167,18 +192,27 @@
   padding-right: 2px;
 }
 
-.side-tab-close:hover {
+.side-tab-close:hover,
+.main-tab-close:hover {
   background: var(--selected);
   color: var(--text);
 }
 
 /*
- * + after the tabs: a button as big as the header's others, to point at and click, around what
- * shows, which is only as big as a tab's × (and gray as it is when it's hovered).
+ * + after the tabs: as tall as the row and wider than the header's buttons, all of it to point at
+ * and click, around what shows, which is only as big as a tab's × (and gray as it is when it's
+ * hovered).
  */
 .icon-button.tab-add,
 .icon-button.tab-add:hover {
   background: none;
+}
+
+.icon-button.tab-add {
+  align-self: stretch;
+  width: 36px;
+  height: auto;
+  margin-left: -2px;
 }
 
 .tab-add-look {

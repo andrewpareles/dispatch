@@ -77,7 +77,7 @@ git(ADDED, "commit", "-qm", "init");
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }, { id: "p-notes", name: "notes" }]));
 fs.writeFileSync(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: [], worktrees: {}, agentTabs: {}, archivedWorktrees: [], branches: { [FIX]: ALPHA } }));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
-fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy", autoApprove: true }));
+fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ autoApprove: true }));
 const now = Date.now();
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 let calls = 0;
@@ -101,7 +101,8 @@ const chat = (n, title, projectId, worktreePath, exchanges, extra = {}) => {
     messages.push({ id: `${n}-a${i}`, role: "assistant", text: "", parts: reply(i), createdAt: now - 1e6 + n * 1000 + i });
   }
   const at = now - 1e6 + n * 1000;
-  const thread = { id: id(n), projectId, worktreePath, worktreeLabel: worktreePath ? path.basename(worktreePath).replace("demo-", "") : "", title, createdAt: at, updatedAt: at, readAt: now, model: "claude-sonnet-5-5", messages, ...extra };
+  // Each a conversation (Chat), its own mode; new chats start as specs.
+  const thread = { id: id(n), projectId, worktreePath, worktreeLabel: worktreePath ? path.basename(worktreePath).replace("demo-", "") : "", title, createdAt: at, updatedAt: at, readAt: now, model: "claude-sonnet-5-5", mode: "legacy", messages, ...extra };
   fs.writeFileSync(path.join(DATA, "threads", `${thread.id}.json`), JSON.stringify(thread));
 };
 chat(1, "Alpha one", "p-demo", ALPHA, 8);
@@ -555,7 +556,7 @@ function installRecorder() {
     await show(`${label}: New chat, for Alpha`, () => shortcut("N", "meta"), () => !!document.querySelector(".new-chat"));
     for (const [what, act, isShown] of [
       ["the new chat page's Tests tab", tabButton("Tests"), () => document.querySelectorAll(".tests-view .test-suite").length === 3],
-      ["the new chat page's Chat tab", tabButton("Chat"), () => !!document.querySelector(".new-chat") && !document.querySelector(".tests-view")],
+      ["the new chat page's Spec tab", tabButton("Spec"), () => !!document.querySelector(".new-chat") && !document.querySelector(".tests-view")],
     ]) {
       await show(`${label}: ${what}`, await click(act), isShown);
     }
@@ -687,6 +688,8 @@ function installRecorder() {
     (text) => !document.querySelector(".tests-view, .new-chat") && [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent.replace(/^\[\d+\] /, "") === text,
     text,
   ];
+  /** A spec shows, `text` its last item. */
+  const itemGoing = (text) => [(text) => !document.querySelector(".tests-view, .new-chat") && [...document.querySelectorAll(".messages:not([hidden]) .spec-item .spec-text")].at(-1)?.textContent === text, text];
   // What changes as a reply streams in.
   const streaming = ["count", "content", "top", "gap", "open"];
   // Refresh tests, on a chat's Tests tab: its Chat tab shows, with the message going out at its bottom, its reply after.
@@ -706,7 +709,7 @@ function installRecorder() {
   await arrive("Refresh tests, on the new chat page's Tests tab: its chat, the message going out in it", await click(page.locator(".tests-view :is(.tests-find, .tests-summary) .button")), going(FIND), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
 
-  // A new worktree's page, from its project's +; its chat, sent: it shows with its row, its message going out.
+  // A new worktree's page, from its project's +; its chat, sent: it shows with its row, a spec, its message the first item.
   const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
   /** The new chat page shows, its pickers settled: on `worktree`, if given; in `project`, if given, whose row's there. */
   const newPage = (worktree, project) => [
@@ -721,7 +724,7 @@ function installRecorder() {
   await show("a project's + (New worktree)", await click(project.locator('button[aria-label="New worktree"]')), newPage("New worktree", null));
   await page.fill(".new-chat .composer textarea", "Make the first page");
   await sleep(300);
-  await arrive("a new worktree's chat, sent: made, with its row, the message going out in it", () => page.press(".new-chat .composer textarea", "Enter"), going("Make the first page"), streaming);
+  await arrive("a new worktree's chat, sent: made, with its row, a spec with the message its first item", () => page.press(".new-chat .composer textarea", "Enter"), itemGoing("Make the first page"), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
   // A worktree picked for a new chat: one with another agent's chats to go on with, then one without.
   await (await click(page.locator(".sidebar-top .row-main")))();

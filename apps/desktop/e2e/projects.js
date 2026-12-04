@@ -33,6 +33,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, BIN, MAIN, OTHER, EMPTY, HOME, OUT]) fs.mkdirSync(dir, { recursive: true });
+// Its chats show as conversations (Chat), not specs.
+fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 for (const dir of [MAIN, OTHER]) {

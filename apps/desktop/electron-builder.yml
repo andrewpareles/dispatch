@@ -10,6 +10,10 @@ files:
   - package.json
 asarUnpack:
   - "**/node_modules/node-pty/**/*"
+# The copy-on-write tool new worktrees are made with (src/main/git.ts), outside the asar, where python3 can read it.
+extraResources:
+  - from: ../../packages/cow-worktree/cow_worktree.py
+    to: cow-worktree/cow_worktree.py
 mac:
   category: public.app-category.developer-tools
   # Signed as Void was: its entitlements (VS Code's, build/azure-pipelines/darwin), the app's, and its plugin helper's for every
@@ -23,3 +27,15 @@ mac:
         - arm64
         - x64
   artifactName: Dispatch-${arch}.${ext}
+# The installer's window, as big as its background: Finder (macOS 26 and up) shows its tab bar in it, and its path bar if that's
+# on, though it's told not to, so it's taller than electron-builder's, and the app and Applications, and the arrow between them
+# (build/background.svg), are higher, in the middle of what's left.
+dmg:
+  background: build/background.png
+  contents:
+    - x: 130
+      y: 137
+    - x: 410
+      y: 137
+      type: link
+      path: /Applications

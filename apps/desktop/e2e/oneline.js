@@ -19,7 +19,7 @@ const LONG_FOLDER = "a-repository-folder-with-a-name-long-enough-to-need-cutting
 const REPO = path.join(WORK, LONG_FOLDER);
 const BRANCH = "a-very-long-branch-name-for-checking-that-rows-end-in-an-ellipsis";
 const WORKTREE = path.join(WORK, "wt-long");
-const PROJECT = "dispatch-with-a-really-long-project-name";
+const PROJECT = "dispatch-with-a-really-long-project-name-that-gets-cut";
 const OUT = path.join(TMP, "shots");
 
 let failures = 0;

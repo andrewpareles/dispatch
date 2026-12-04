@@ -1,9 +1,12 @@
-import { History } from "lucide-react";
+import { arrayMove } from "@dnd-kit/sortable";
+import clsx from "clsx";
+import { History, X } from "lucide-react";
 import { DropdownMenu, Tabs } from "radix-ui";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AgentThread, Thread } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
 import { usePopupBounds } from "./popups";
+import { SortableTabs, useSortableTab } from "./sortableTabs";
 import { Tip } from "./Tip";
 
 /** One of a place's chats, open (a row in the sidebar) or closed (in Past chats): one of the app's, or another agent's, found in its worktree's files. */
@@ -50,29 +53,102 @@ export type MainTab = "chat" | "tests";
 /** The chat's header's tabs: the chat as a conversation (Chat) or as a spec (Spec), which is the chat mode; or its tests. */
 export type MainView = "chat" | "spec" | "tests";
 
+const MAIN_LABELS: Record<MainView, string> = { chat: "Chat", spec: "Spec", tests: "Tests" };
+
+/** Where the header's tabs' order, as last dragged, is kept. */
+const MAIN_ORDER = "main-tab-order";
+const MAIN_VIEWS: MainView[] = ["chat", "spec", "tests"];
+
+/** The header's tabs' order, the same over every chat (Chat in it while it's not shown, too), with what moves one: as dragged, kept after a restart. */
+export function useMainTabOrder(): [MainView[], (from: MainView, to: MainView) => void] {
+  const [order, setOrder] = useState<MainView[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(MAIN_ORDER) ?? "null");
+      if (Array.isArray(saved) && saved.length === MAIN_VIEWS.length && MAIN_VIEWS.every((view) => saved.includes(view))) return saved as MainView[];
+    } catch {
+      // As it starts, then.
+    }
+    return MAIN_VIEWS;
+  });
+  const move = (from: MainView, to: MainView) =>
+    setOrder((current) => {
+      const next = arrayMove(current, current.indexOf(from), current.indexOf(to));
+      try {
+        localStorage.setItem(MAIN_ORDER, JSON.stringify(next));
+      } catch {
+        // Kept until the app quits, then.
+      }
+      return next;
+    });
+  return [order, move];
+}
+
 /**
- * Across the chat's header: Chat and Spec at its left (Spec only over a chat of the app's), Tests at
- * its right, which are always there; between them, `children` (the place's past chats).
+ * Across the chat's header, at its left: `tabs`, in their order, each of which can be dragged to
+ * another place among them (Chat, over a chat of the app's, with an × that hides it), then
+ * `children` (the place's past chats). A tab's picked as it's clicked, not as it's pressed: one
+ * pressed to be dragged isn't (Chat or Spec would switch the chat's mode).
  */
-export function MainTabs({ view, spec, onChange, children }: { view: MainView; spec: boolean; onChange(view: MainView): void; children?: ReactNode }) {
+export function MainTabs({
+  tabs,
+  view,
+  onChange,
+  onClose,
+  onMove,
+  children,
+}: {
+  tabs: { view: MainView; closable?: boolean }[];
+  view: MainView;
+  onChange(view: MainView): void;
+  onClose(view: MainView): void;
+  onMove(from: MainView, to: MainView): void;
+  children?: ReactNode;
+}) {
   return (
     <Tabs.Root className="main-tabs" value={view} activationMode="manual" onValueChange={(value) => onChange(value as MainView)}>
-      <Tabs.List className="main-tab-list" aria-label="The chat, as a conversation or a spec, or its tests">
-        <Tabs.Trigger value="chat" className="main-tab">
-          <span className="label">Chat</span>
-        </Tabs.Trigger>
-        {spec && (
-          <Tabs.Trigger value="spec" className="main-tab">
-            <span className="label">Spec</span>
-          </Tabs.Trigger>
-        )}
+      <Tabs.List className="main-tab-list" aria-label="The chat, as a spec or a conversation, or its tests">
+        <SortableTabs ids={tabs.map((tab) => tab.view)} onMove={(from, to) => onMove(from as MainView, to as MainView)}>
+          {tabs.map((tab) => (
+            <MainTabItem
+              key={tab.view}
+              view={tab.view}
+              selected={tab.view === view}
+              onPick={() => onChange(tab.view)}
+              onClose={tab.closable ? () => onClose(tab.view) : undefined}
+            />
+          ))}
+        </SortableTabs>
         {children}
         <span className="main-header-space" />
-        <Tabs.Trigger value="tests" className="main-tab">
-          <span className="label">Tests</span>
-        </Tabs.Trigger>
       </Tabs.List>
     </Tabs.Root>
+  );
+}
+
+/** A tab in the chat's header, dragged by any of it, with its × if it has one (shown on hover, as the column's tabs' are). */
+function MainTabItem({ view, selected, onPick, onClose }: { view: MainView; selected: boolean; onPick(): void; onClose?(): void }) {
+  const { ref, style, listeners, dragging } = useSortableTab(view);
+  const label = MAIN_LABELS[view];
+  return (
+    <div
+      ref={ref}
+      style={style}
+      className={clsx("main-tab-item", selected && "selected", dragging && "dragging")}
+      {...listeners}
+      onAuxClick={(e) => {
+        if (e.button === 1) onClose?.();
+      }}
+    >
+      {/* Not picked as it's pressed, as a Radix tab is, but as it's clicked. */}
+      <Tabs.Trigger value={view} className="main-tab" onMouseDown={(e) => e.preventDefault()} onClick={onPick}>
+        <span className="label">{label}</span>
+      </Tabs.Trigger>
+      {onClose && (
+        <button type="button" className="main-tab-close" aria-label={`Close ${label}`} onClick={onClose}>
+          <X size={12} />
+        </button>
+      )}
+    </div>
   );
 }
 

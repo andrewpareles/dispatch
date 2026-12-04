@@ -1378,9 +1378,10 @@ textarea,
   padding: 0 10px;
 }
 
-/* In the input box, over what's typed: a line of its own, across it. */
+/* In the input box, over what's typed: a line of its own, across it, as far in from the right as from the left. All of the
+   line, with what it's moved left: the text goes under it, not squeezed in beside it. */
 .composer-error {
-  flex-basis: 100%;
+  flex-basis: calc(100% + 10px);
   margin: 0 0 0 -10px;
 }
 

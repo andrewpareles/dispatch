@@ -1,3 +1,4 @@
+import { arrayMove } from "@dnd-kit/sortable";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { FileDiff, Files, GitPullRequest, Globe, Plus, SquareTerminal, Workflow, X, type LucideIcon } from "lucide-react";
@@ -12,6 +13,7 @@ import { FilesView, filesQuery } from "./FilesView";
 import { PullRequestView } from "./PullRequestView";
 import { openWhenRead, useBrowserState } from "./queries";
 import { chooseSide, choosePullRequest, closeFile, openFile, openSide, showFile, type Panes, type SideTab, type SingleKind } from "./sideTabs";
+import { SortableTabs, useSortableTab } from "./sortableTabs";
 import { TerminalView } from "./TerminalView";
 import { Tip } from "./Tip";
 
@@ -146,7 +148,7 @@ const hostOf = (url: string | undefined) => {
   }
 };
 
-/** The column's tabs, looking like the chat's: an × on each, and a + for a new one; then, at the right, the header's buttons. */
+/** The column's tabs, looking like the chat's: an × on each, each to be dragged to another place among them, and a + for a new one; then, at the right, the header's buttons. */
 function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActions; toggles: ReactNode }) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -162,9 +164,16 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
           if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
         }}
       >
-        {panes.side.map((tab) => (
-          <SideTabItem key={tab.key} tab={tab} selected={tab.key === panes.shown} onClose={() => actions.close(tab.key)} />
-        ))}
+        <SortableTabs
+          ids={panes.side.map((tab) => tab.key)}
+          onMove={(from, to) =>
+            actions.update((p) => ({ ...p, side: arrayMove(p.side, p.side.findIndex((t) => t.key === from), p.side.findIndex((t) => t.key === to)) }))
+          }
+        >
+          {panes.side.map((tab) => (
+            <SideTabItem key={tab.key} tab={tab} selected={tab.key === panes.shown} onClose={() => actions.close(tab.key)} />
+          ))}
+        </SortableTabs>
       </Tabs.List>
       <Tip label="New tab">
         <button type="button" className="icon-button tab-add" aria-label="New tab" onClick={() => actions.update((p) => openSide(p, "new"))}>
@@ -178,13 +187,17 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
   );
 }
 
-/** A tab in the column, with an × (a lone new tab's closes the column). */
+/** A tab in the column, dragged by any of it, with an × (a lone new tab's closes the column). */
 function SideTabItem({ tab, selected, onClose }: { tab: SideTab; selected: boolean; onClose?(): void }) {
   const { label, icon: Icon } = useTabName(tab);
+  const { ref, style, listeners, dragging } = useSortableTab(tab.key);
   return (
     <div
-      className={clsx("side-tab", selected && "selected")}
+      ref={ref}
+      style={style}
+      className={clsx("side-tab", selected && "selected", dragging && "dragging")}
       data-side-tab={tab.kind}
+      {...listeners}
       onAuxClick={(e) => {
         if (e.button === 1) onClose?.();
       }}

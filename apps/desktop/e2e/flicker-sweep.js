@@ -33,6 +33,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---- scratch repos: "demo" with four tasks, and two more projects
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, BIN, HOME, REPO, path.join(DATA, "threads")]) fs.mkdirSync(dir, { recursive: true });
+// Its chats show as conversations (Chat), not specs.
+fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" });

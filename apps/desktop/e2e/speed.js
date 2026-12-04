@@ -507,8 +507,8 @@ function installTimer() {
     within("Legacy, in a short chat", b, SWITCH);
     // The first switch gives the other chats the app's mode, a while for this many: Legacy, picked meanwhile, isn't saved over.
     const modes = () => ({ chat: JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${lightA.id}.json`), "utf8")).mode, app: JSON.parse(fs.readFileSync(path.join(DATA, "chat-settings.json"), "utf8")).mode });
-    await until(() => same(modes(), { chat: "legacy", app: "legacy" }), 10000);
-    check(same(modes(), { chat: "legacy", app: "legacy" }), "Spec, then Legacy at once: the chat's saved as Legacy, and new chats start in it", modes());
+    await until(() => same(modes(), { chat: "legacy", app: "spec" }), 10000);
+    check(same(modes(), { chat: "legacy", app: "spec" }), "Spec, then Legacy at once: the chat's saved as Legacy; new chats start as specs, as Spec made them", modes());
     await show(heavyA);
     [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), chatWhole, whole(heavyA)]]);
     within("Spec, in a chat of 500 messages", a, SWITCH);
@@ -520,7 +520,7 @@ function installTimer() {
     within("a group of tool calls, closed", d, SWITCH);
   }
 
-  // ---- the Chat and Tests tabs: in a chat of 500 messages (back on Chat, the chat whole at its bottom), and on the new chat page
+  // ---- the Chat and Tests tabs: in a chat of 500 messages (back on Chat, the chat whole at its bottom); and on the new chat page, Spec and Tests
   {
     const tab = (name) => () => clickOn(page.locator(".main-header .main-tab", { hasText: name }));
     // The chat's kept under its tests, hidden.
@@ -533,9 +533,9 @@ function installTimer() {
     await idle();
     const newTests = () => document.querySelectorAll(".tests-view .test-suite").length === 4 && !!document.querySelector(".new-chat-kept[hidden]");
     const newChat = () => !document.querySelector(".tests-view") && !!document.querySelector(".new-chat-kept:not([hidden]) .new-chat .composer textarea");
-    const [c, d] = await rounds(4, [[tab("Tests"), newTests], [tab("Chat"), newChat]]);
+    const [c, d] = await rounds(4, [[tab("Tests"), newTests], [tab("Spec"), newChat]]);
     within("the new chat page's Tests tab", c, SWITCH);
-    within("the new chat page's Chat tab, from its Tests tab", d, SWITCH);
+    within("the new chat page's Spec tab, from its Tests tab", d, SWITCH);
   }
 
   // ---- the column beside the chat: a new tab, each kind of tab, switching between them
@@ -778,7 +778,8 @@ function installTimer() {
       const text = `/tool bash {"command":"echo new ${i}"}`;
       await page.fill(".new-chat .composer textarea", text);
       await sleep(100);
-      created.push(await timed(key("Enter"), ([title, text]) => document.querySelector(".tree .row.selected")?.dataset.title === title && [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent.replace(/^\[\d+\] /, "") === text, [text, text]));
+      // A spec, as new chats start: the message its first item.
+      created.push(await timed(key("Enter"), ([title, text]) => document.querySelector(".tree .row.selected")?.dataset.title === title && [...document.querySelectorAll(".messages:not([hidden]) .spec-item .spec-text")].at(-1)?.textContent === text, [text, text]));
       await quiet();
       await idle();
     }

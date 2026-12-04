@@ -1,5 +1,5 @@
 // The Tests tab, driven through the mock model (--mock-ai) in the built app, hidden: over the chat,
-// its tabs, Chat and Spec (the chat mode) at the left and Tests at the right, always there (no ×), each chat's own;
+// its tabs side by side at the left: Chat (with an × that hides it) and Spec, the chat mode, then Tests, always there, each chat's own;
 // on Tests, the chat's worktree's test suites, as its .void/tests.json caches them, a line each with
 // how it went (.void/test-state.json, which git leaves out, as it does tests.json), cleared at first;
 // with none cached, a button, as Refresh looks, that has the agent find them and shows the chat,
@@ -59,7 +59,8 @@ for (const [file, text] of [["README.md", "# Demo\n"], ["test/math.test.js", "//
 for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"], ["worktree", "add", "-q", "-b", "work", REPO]]) execFileSync("git", args, { cwd: MAIN, env });
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }]));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
-fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ autoApprove: true }));
+// Its chats show as conversations (Chat), not specs, until it picks Spec.
+fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ autoApprove: true, mode: "legacy" }));
 const CHAT = randomUUID();
 const at = Date.now() - 60_000;
 fs.writeFileSync(
@@ -130,7 +131,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const suite = (name) => page.locator(".tests .test-suite", { has: page.locator(`.test-name:text-is("${name}")`) });
   const settle = (want) => until(async () => same(await shown(), want) && want, 5000);
 
-  // ---- over the chat, its tabs, with no ×: Chat and Spec at its left, as far in as the column's are; Tests at its right
+  // ---- over the chat, its tabs, side by side at its left, as far in as the column's are: Chat (with an × to hide it), Spec and Tests
   const toggle = page.locator(".main-header .main-tab-list");
   const tab = (name) => page.locator(".main-header .main-tab", { hasText: name });
   const header = () =>
@@ -140,8 +141,8 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
       return {
         tabs: tabs.map((t) => `${t.textContent}${t.dataset.state === "active" ? "*" : ""}`),
         closes: document.querySelectorAll(".main-header .main-tabs button[aria-label^='Close']").length,
-        // Tests at the header's right.
-        testsRight: Math.round(document.querySelector(".main-header").getBoundingClientRect().right - tabs.at(-1).getBoundingClientRect().right) <= 12,
+        // Each starts where the one before it ends.
+        inRow: [...document.querySelectorAll(".main-header .main-tab-item")].every((el, i, all) => i === 0 || Math.abs(el.getBoundingClientRect().left - all[i - 1].getBoundingClientRect().right) < 0.5),
         // Their words as far in from the chat's left as the column's first tab's are from its left.
         inset: Math.round((left(tabs[0].querySelector(".label")) - left(document.querySelector(".main-pane"))) * 2) / 2,
         sideInset: Math.round((left(document.querySelector(".side-tabs .side-tab .label")) - left(document.querySelector(".side-tabs"))) * 2) / 2,
@@ -150,8 +151,8 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     });
   const atFirst = await header();
   check(
-    same(atFirst.tabs, ["Chat*", "Spec", "Tests"]) && atFirst.closes === 0 && atFirst.testsRight && atFirst.inset === atFirst.sideInset && atFirst.firstAtLeft,
-    "over the chat, its tabs, with no × to close them: Chat (shown) and Spec at its header's left, their words as far in as the column's tabs'; Tests at its right",
+    same(atFirst.tabs, ["Chat*", "Spec", "Tests"]) && atFirst.closes === 1 && atFirst.inRow && atFirst.inset === atFirst.sideInset && atFirst.firstAtLeft,
+    "over the chat, its tabs, side by side at its header's left: Chat (shown, with an × to hide it), Spec and Tests, their words as far in as the column's tabs'",
     atFirst,
   );
   await tab("Tests").click();
@@ -168,7 +169,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const fromRight = (el) => Math.round(el.closest(".messages-inner").getBoundingClientRect().right - el.getBoundingClientRect().right);
   const findAt = await find.evaluate(fromRight).catch(() => null);
   check(
-    same(empty.header.tabs, ["Chat", "Spec", "Tests*"]) && settingsFile().mode === undefined && empty.placeholder === "Ask about the tests" && same(empty.button, { text: "Find tests", icon: true, button: true }) && (await noneFound.count()) === 0,
+    same(empty.header.tabs, ["Chat", "Spec", "Tests*"]) && settingsFile().mode === "legacy" && empty.placeholder === "Ask about the tests" && same(empty.button, { text: "Find tests", icon: true, button: true }) && (await noneFound.count()) === 0,
     "Tests shows the worktree's tests; with nothing cached in .void yet, a Find tests button, as Refresh looks",
     { ...empty, settings: settingsFile() },
   );
@@ -402,7 +403,8 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   check(/^\[\d+\] \/tool test_status/.test(typed) && same(read(STATES).readme, { state: "passed" }), "in spec mode, Tests' input sends what's typed as a chat's message, numbered as every message is", typed.slice(0, 40));
   await tab("Chat").click();
   await toggle.getByText("Chat", { exact: true }).click();
-  await until(() => settingsFile().mode === "legacy", 3000);
+  // The chat's a conversation again; new chats still start as specs.
+  await until(() => saved().mode === "legacy", 3000);
   await tab("Tests").click();
 
   // ---- suites in a group, a level down: shown under it, a level in; marked as group/suite; the group's line, how they went
@@ -465,7 +467,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await send(tools(suites(["strings", "Trimming", "test/strings.test.js"], ["math", "Adding", "test/math.test.js"], ["readme", "The readme", "README.md"])));
   await settle(all);
 
-  // ---- before there's a chat: the new chat's page has the tabs too, and Tests shows the worktree's tests as cached
+  // ---- before there's a chat: the new chat's page (a spec's, now) has the tabs too, and Tests shows the worktree's tests as cached
   await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
   await page.waitForSelector(".new-chat");
   const newChatTabs = (await header()).tabs;
@@ -474,11 +476,11 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await settle(["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]);
   const beforeChat = await shown();
   const newChatRefresh = await find.innerText().catch(() => null);
-  await tab("Chat").click();
+  await tab("Spec").click();
   const kept = await page.locator(".new-chat textarea").inputValue().catch(() => null);
   check(
-    same(newChatTabs, ["Chat*", "Tests"]) && same(beforeChat, ["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]) && newChatRefresh === "Refresh tests" && kept === "Kept while Tests shows",
-    "the new chat's page has Chat and Tests; Tests shows the worktree's tests as its .void has them, with Refresh tests under them, and back on Chat, what was typed is still there",
+    same(newChatTabs, ["Spec*", "Tests"]) && same(beforeChat, ["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]) && newChatRefresh === "Refresh tests" && kept === "Kept while Tests shows",
+    "the new chat's page has Spec and Tests; Tests shows the worktree's tests as its .void has them, with Refresh tests under them, and back on Spec, what was typed is still there",
     { newChatTabs, beforeChat, newChatRefresh, kept },
   );
   await page.fill(".new-chat textarea", "");
@@ -512,7 +514,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await tab("Tests").click();
   await settle(["unit (The units): -"]);
   const fresh = await shown();
-  await tab("Chat").click();
+  await tab("Spec").click();
   const before2 = new Set(threads().map((t) => t.id));
   await page.fill(".new-chat textarea", "A chat in a new worktree");
   await page.press(".new-chat textarea", "Enter");

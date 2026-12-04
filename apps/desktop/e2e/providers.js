@@ -244,7 +244,8 @@ async function launch(providerEnv) {
   await picker.click();
   const search = page.locator(".model-menu input[cmdk-input]");
   await search.waitFor();
-  check(await search.evaluate((el) => el === document.activeElement), "with many models, the menu opens on a search");
+  // The menu takes the focus as it opens, then its search, a moment after.
+  check(await until(() => search.evaluate((el) => el === document.activeElement), 2000), "with many models, the menu opens on a search");
   const models = await page.locator(".model-menu [cmdk-item]").allInnerTexts();
   check(
     models.length === 11 && models.includes("Claude Opus 5.5 (Global)") && models.includes("Llama 4 Maverick 17B Instruct") && !models.some((m) => /EU|Titan|^Claude Opus 5\.5$/.test(m)),

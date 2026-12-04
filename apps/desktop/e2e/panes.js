@@ -179,7 +179,7 @@ const server = http.createServer((req, res) => {
   }));
   check(near(bars.headerRight, l.chat.right) && bars.headerBottom === bars.barBottom, "the chat's tabs are only over the chat, level with the column's", bars);
   check(bars.drag === "drag" && bars.noDrag.every((r) => r === "no-drag"), "the column's header moves the window, as the chat's does, but for its tabs and buttons", bars);
-  // + after the column's tabs: a tab's ×'s icon and gray when hovered, in a box as big as the header's other buttons.
+  // + after the column's tabs: a tab's ×'s icon and gray when hovered, in a box as tall as the row and wider than the header's other buttons.
   const looks = async (selector) => {
     const el = page.locator(selector).first();
     await el.evaluate((node) => (node.style.visibility = "visible"));
@@ -210,7 +210,7 @@ const server = http.createServer((req, res) => {
   await page.mouse.move(700, 400);
   check(
     [plusLooks.side].every(
-      (plus) => plus.icon === closeLook.icon && plus.hovered === closeLook.hovered && plus.gray === closeLook.gray && plus.radius === closeLook.radius && plus.w === 26 && plus.h === 26 && plus.edges,
+      (plus) => plus.icon === closeLook.icon && plus.hovered === closeLook.hovered && plus.gray === closeLook.gray && plus.radius === closeLook.radius && plus.w === 36 && plus.h === 36 && plus.edges,
     ),
     "the + after the column's tabs: a tab's ×'s icon, and its gray as big, with more room around to point at",
     { plusLooks, closeLook },

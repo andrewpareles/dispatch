@@ -32,6 +32,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, BIN, REPO, HOME, CHOSEN, GONE, OUT]) fs.mkdirSync(dir, { recursive: true });
+// Its chats show as conversations (Chat), not specs.
+fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString().trim();
@@ -186,6 +188,13 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   const gone = await page.locator(".new-chat .error").textContent({ timeout: 10000 }).catch(() => null);
   check(gone === `${GONE} isn’t there any more.`, "a new chat when the folder chosen is gone says so", gone);
   check(!fs.existsSync(GONE) && !threads().some((t) => t.title === "fourth chat"), "and makes neither the folder nor the chat");
+  // What was typed stays, on its own line under the error, as wide as the box: not squeezed in beside it, out of sight.
+  const left = await page.evaluate(() => {
+    const typed = document.querySelector(".new-chat .composer textarea").getBoundingClientRect();
+    const error = document.querySelector(".new-chat .composer-error").getBoundingClientRect();
+    return { value: document.querySelector(".new-chat .composer textarea").value, width: Math.round(typed.width), under: typed.top >= error.bottom };
+  });
+  check(left.value === "fourth chat" && left.width > 300 && left.under, "what was typed is still there, under the error, across the box", left);
   await shot("gone");
 
   check(logs.length === 0, "no errors or warnings in the console", logs);

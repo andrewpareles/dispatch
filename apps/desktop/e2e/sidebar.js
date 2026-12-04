@@ -78,6 +78,8 @@ fs.mkdirSync(plain, { recursive: true });
 
 // ---- scratch data dir
 fs.mkdirSync(path.join(DATA, "threads"), { recursive: true });
+// Its chats show as conversations (Chat), not specs.
+fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
 fs.writeFileSync(
   path.join(DATA, "projects.json"),
   JSON.stringify([

@@ -8,6 +8,7 @@ import { useFileDrop } from "./attachments";
 import { agentKey } from "./ChatTabs";
 import { Composer } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
+import { draftKey, draftOf, moveDraft, setDraft } from "./newChatDrafts";
 import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
 import { useAgentThreads, useSetDefaultModel } from "./queries";
@@ -33,8 +34,8 @@ interface NewChatProps {
   /** Goes on with another agent's chat suggested here: it's attached. */
   onContinue(thread: AgentThread): void;
   onTargetChange(target: Target): void;
-  /** Makes a project of the repo at `path`, or of a folder it asks for. */
-  onAddProject(path?: string): Promise<void>;
+  /** Makes a project of the repo at `path`, or of a folder it asks for, and shows its new chat: its ID, or null for none made. */
+  onAddProject(path?: string): Promise<string | null>;
   onSubmit(target: Target, text: string): Promise<void>;
   onOpenSettings(): void;
   /** Floats over the input box: the task's next step, in a task. */
@@ -63,6 +64,28 @@ export function NewChat({
   const { dropProps, dragging } = useFileDrop(onAddFiles, setError);
   const project = state.projects.find((p) => p.id === target?.projectId);
 
+  // What's typed, for the place the page is for: kept for it until it's sent (newChatDrafts.ts), so it's there again when
+  // the page shows for it, after a restart too. Not a message the page sends as it opens: that one wasn't typed.
+  const key = target && !autoSubmit ? draftKey(target) : null;
+  const [text, setText] = useState(() => initialText ?? (key ? draftOf(key) : ""));
+  // The place it's for. The page shown for another: what's typed there, and no error from here (one picked on the page has
+  // what was typed here already).
+  const [typedFor, setTypedFor] = useState(key);
+  if (key !== typedFor) {
+    setTypedFor(key);
+    setText(key ? draftOf(key) : "");
+    setError(null);
+  }
+  const type = (typed: string) => {
+    setText(typed);
+    if (key) setDraft(key, typed);
+  };
+  /** Takes the page to a place picked on it, with what's typed. */
+  const moveTo = (place: Target) => {
+    if (key) moveDraft(key, draftKey(place));
+    onTargetChange(place);
+  };
+
   async function attempt(action: () => Promise<void>) {
     setError(null);
     try {
@@ -72,13 +95,21 @@ export function NewChat({
       throw err;
     }
   }
-  const addProject = (path?: string) => void attempt(() => onAddProject(path)).catch(() => {});
+  const addProject = (path?: string) =>
+    void attempt(async () => {
+      const added = await onAddProject(path);
+      if (!added || !key) return;
+      // Its new chat shows: what's typed goes there with the page.
+      const to = draftKey(projectTarget(added));
+      moveDraft(key, to);
+      setText(draftOf(to));
+    }).catch(() => {});
 
   const pickProject = (value: string) => {
     if (value === CHOOSE_FOLDER) addProject();
-    else if (value === NO_PROJECT) onTargetChange(noProject);
+    else if (value === NO_PROJECT) moveTo(noProject);
     else if (value.startsWith(SUGGESTED)) addProject(value.slice(SUGGESTED.length));
-    else onTargetChange(projectTarget(value));
+    else moveTo(projectTarget(value));
   };
   const suggested = [
     { label: "Suggested", options: suggestions.map((s) => ({ value: SUGGESTED + s.path, label: s.label, icon: <Folder size={14} /> })) },
@@ -93,7 +124,8 @@ export function NewChat({
           error={error}
           onClearError={() => setError(null)}
           canSubmit={target !== null}
-          initialText={initialText}
+          text={text}
+          onTextChange={type}
           autoSubmit={autoSubmit}
           files={files}
           onRemoveFile={onRemoveFile}
@@ -144,9 +176,7 @@ export function NewChat({
                   ]),
                 { value: NEW_WORKTREE, label: "New worktree", icon: <Plus size={14} /> },
               ]}
-              onChange={(value) =>
-                onTargetChange({ projectId: project.id, worktreePath: value === NEW_WORKTREE ? null : value })
-              }
+              onChange={(value) => moveTo({ projectId: project.id, worktreePath: value === NEW_WORKTREE ? null : value })}
             />
           )}
         </Composer>
