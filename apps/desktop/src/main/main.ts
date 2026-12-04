@@ -38,6 +38,7 @@ import { suggestProjects } from "./suggestions";
 import { onTasksChange, runningSubagents, stopAllTasks, stopTasksOf } from "./tasks";
 import { readTests } from "./tests";
 import { closeTerminals, registerTerminalIpc } from "./terminal";
+import { keepUpdated } from "./updates";
 
 // `--smoke-test` loads the window without showing it, checks that the UI rendered,
 // saves a screenshot and quits (exit code 1 on failure). `--hidden` only keeps the
@@ -812,6 +813,7 @@ app.whenReady().then(async () => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+  void keepUpdated();
 });
 
 // Whatever the app's started ends with it (see children.ts): as it quits (its terminals' shells first, waited for, so

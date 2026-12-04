@@ -1,4 +1,5 @@
-# The Mac app, a .dmg for Apple silicon and one for Intel, in release/ (see scripts/dist.mjs, and .github/workflows/release.yml).
+# The Mac app, a .dmg for Apple silicon and one for Intel, in release/ (see scripts/dist.mjs, and .github/workflows/release.yml),
+# with a .zip of each and latest-mac.yml, which the app updates itself from (src/main/updates.ts).
 appId: com.void.dispatch
 productName: Dispatch
 copyright: Copyright © 2026 Glass Devtools, Inc.
@@ -26,7 +27,16 @@ mac:
       arch:
         - arm64
         - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
   artifactName: Dispatch-${arch}.${ext}
+# Where the app looks for updates: this repo's releases.
+publish:
+  provider: github
+  owner: andrewpareles
+  repo: dispatch
 # The installer's window, as big as its background: Finder (macOS 26 and up) shows its tab bar in it, and its path bar if that's
 # on, though it's told not to, so it's taller than electron-builder's, and the app and Applications, and the arrow between them
 # (build/background.svg), are higher, in the middle of what's left.

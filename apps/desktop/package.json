@@ -39,6 +39,7 @@
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/headless": "^6.0.0",
     "ai": "^7.0.163",
+    "electron-updater": "^6.8.12",
     "linkedom": "0.18.15",
     "node-pty": "^1.1.0",
     "react-diff-view": "3.3.3",

@@ -63,7 +63,11 @@ jobs:
           if [ -z "$SIGNED" ]; then
             notes="$notes"$'\n\n'"This build isn't notarized: if macOS won't open it, allow it in System Settings › Privacy & Security (Open Anyway)."
           fi
-          gh release create "$TAG" apps/desktop/release/Dispatch-arm64.dmg apps/desktop/release/Dispatch-x64.dmg \
+          # The DMGs to install it from, and what the app updates itself from (src/main/updates.ts): latest-mac.yml, which says
+          # which version's newest, and each one's zip, with its blockmap, so an update downloads only what changed.
+          r=apps/desktop/release
+          gh release create "$TAG" $r/Dispatch-arm64.dmg $r/Dispatch-x64.dmg $r/latest-mac.yml \
+            $r/Dispatch-arm64.zip $r/Dispatch-x64.zip $r/Dispatch-arm64.zip.blockmap $r/Dispatch-x64.zip.blockmap \
             --title "Dispatch $TAG" --notes "$notes" --target "$GITHUB_SHA"
         env:
           GH_TOKEN: ${{ github.token }}
