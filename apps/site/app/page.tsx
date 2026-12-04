@@ -12,7 +12,7 @@ export default function Home() {
       <header className="hero">
         <Image className="cube" src={cube} alt="" width={64} priority />
         <h1>Dispatch</h1>
-        <p className="tagline">Dispatch is an experimental AI coding tool based on spec‑driven development.</p>
+        <p className="tagline">Dispatch is an experimental AI coding tool.</p>
         <p className="subtext">
           Work on the spec level, not the chat level. Send dozens of specs at a time to a toplevel dispatch agent, and keep track of each
           result. See the{" "}
