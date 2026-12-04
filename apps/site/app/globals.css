@@ -56,7 +56,7 @@ h1 {
 }
 
 .subtext {
-  max-width: 560px;
+  max-width: 600px;
   margin: 10px 0 0;
   text-wrap: balance;
   color: var(--muted);
