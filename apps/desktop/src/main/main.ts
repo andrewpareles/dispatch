@@ -523,6 +523,10 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
+  ipcMain.handle("shell:open", async (_event, url: unknown) => {
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) await shell.openExternal(url);
+  });
+
   ipcMain.handle("status:get", async (_event, projectId: string) => {
     const project = (await store.projects()).find((p) => p.id === projectId);
     if (!project?.path) return {};
@@ -774,7 +778,11 @@ function createWindow(): BrowserWindow {
   if (smokeTest) {
     win.webContents.once("did-finish-load", () => void runSmokeTest(win));
   } else if (!hidden) {
-    win.once("ready-to-show", () => win.show());
+    // Once the page has drawn what it first shows, read first (see the renderer's main.tsx); should it not say so, a while
+    // after it's ready.
+    const show = () => !win.isDestroyed() && !win.isVisible() && win.show();
+    win.webContents.ipc.once("window:drawn", show);
+    win.once("ready-to-show", () => setTimeout(show, 6000));
   }
   return win;
 }

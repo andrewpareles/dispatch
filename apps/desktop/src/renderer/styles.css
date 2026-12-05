@@ -34,6 +34,18 @@
   --banner-review: #9a6700;
   --banner-merge: #8250df;
   --on-banner: #ffffff;
+  /* Files' icons (FileIcon), in VS Code's colors for its Seti icons. */
+  --seti-blue: #498ba7;
+  --seti-grey: #455155;
+  --seti-grey-light: #627379;
+  --seti-green: #7fae42;
+  --seti-orange: #cc6d2e;
+  --seti-pink: #dd4b78;
+  --seti-purple: #9068b0;
+  --seti-red: #b8383d;
+  --seti-white: #bfc2c1;
+  --seti-yellow: #b7b73b;
+  --seti-ignore: #3b4b52;
   --ui-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-family: var(--ui-font);
   font-size: 13px;
@@ -74,6 +86,17 @@
     --banner-create: #238636;
     --banner-review: #9e6a03;
     --banner-merge: #8957e5;
+    --seti-blue: #519aba;
+    --seti-grey: #4d5a5e;
+    --seti-grey-light: #6d8086;
+    --seti-green: #8dc149;
+    --seti-orange: #e37933;
+    --seti-pink: #f55385;
+    --seti-purple: #a074c4;
+    --seti-red: #cc3e44;
+    --seti-white: #d4d7d6;
+    --seti-yellow: #cbcb41;
+    --seti-ignore: #41535b;
   }
 }
 
@@ -422,7 +445,7 @@ textarea,
   width: 14px;
 }
 
-/* A chat's reply in progress (orange) or unread (blue), on its tab and rolled up into its worktree and project. Even, so it centers on whole pixels. */
+/* A chat waiting on the user (orange) or unread (blue), on its tab and rolled up into its worktree and project. Even, so it centers on whole pixels. */
 .activity {
   flex: none;
   width: 8px;
@@ -434,17 +457,32 @@ textarea,
   background: var(--busy);
 }
 
-/* A reply in progress: a spinner in the dot's place. */
+/* A reply in progress: a spinner in the dot's place, in the spec items' orange. */
 .activity.replying {
   display: inline-flex;
   width: auto;
   height: auto;
   border-radius: 0;
-  color: var(--muted);
+  color: var(--busy);
 }
 
 .activity.unread {
   background: var(--unread);
+}
+
+/* A file's icon (FileIcon): its glyph half as big again as its box, centered over it, as VS Code draws them. */
+.file-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.file-icon > svg {
+  flex: none;
+  width: 150%;
+  height: 150%;
+  fill: currentColor;
 }
 
 /*
@@ -563,6 +601,11 @@ textarea,
 
 .sidebar-bottom {
   padding: 8px;
+}
+
+/* A newer version of the app to update to, over Settings: in the accent color. */
+.update-row .row-main {
+  color: var(--accent);
 }
 
 /* Menus, tooltips (Radix) */

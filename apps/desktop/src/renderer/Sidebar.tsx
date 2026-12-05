@@ -18,16 +18,17 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Bot, GitBranch, MessageSquare, Plus, Settings, SquarePen, Triangle } from "lucide-react";
+import { Bot, Download, GitBranch, LoaderCircle, MessageSquare, Plus, Settings, SquarePen, Triangle } from "lucide-react";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppState, Project, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { chatActivity, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
+import { api } from "./api";
 import { placeTabs, type Tab } from "./ChatTabs";
 import { useOpenInDefault } from "./fileMenu";
 import { ActivityDot, LineCounts } from "./Indicators";
 import { PrActionIcon } from "./prAction";
 import { NameInput } from "./NameInput";
-import { useProjectStatus } from "./queries";
+import { useAppUpdate, useProjectStatus } from "./queries";
 import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import type { Target } from "./target";
 import { Tip } from "./Tip";
@@ -266,6 +267,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
           </RightClickMenu>
         </DndContext>
         <div className="sidebar-bottom">
+          <UpdateRow />
           <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} />
         </div>
       </nav>
@@ -366,9 +368,6 @@ const ProjectGroup = memo(function ProjectGroup({
         }
         buttons={
           <>
-            <RowButton label="Project settings" onClick={() => actions.openProjectSettings(project.id)}>
-              <Settings size={14} />
-            </RowButton>
             <MoreMenu entries={menu} />
             <RowButton label={newChat} onClick={() => actions.newChatIn(project.id)}>
               <Plus size={14} />
@@ -713,6 +712,26 @@ function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected,
       </button>
       {end}
       {buttons && <span className="row-buttons">{buttons}</span>}
+    </div>
+  );
+}
+
+/** A newer version of the app, found: Update puts it in, once it's downloaded (a spinner till then), and opens the app again as it. */
+function UpdateRow() {
+  const update = useAppUpdate();
+  const [updating, setUpdating] = useState(false);
+  if (!update) return null;
+  return (
+    <div className="update-row">
+      <Row
+        icon={updating ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
+        label="Update"
+        onClick={() => {
+          if (updating) return;
+          setUpdating(true);
+          void api.installUpdate().catch(() => setUpdating(false));
+        }}
+      />
     </div>
   );
 }

@@ -1,11 +1,12 @@
 // Spec mode's items' states, read from the chat (src/shared/specState.ts, as built): every way the
-// user's actions ([revoke n], [add to n] …, [response n] …, [keep going]) and the agent's tools
-// (item_status, tell_user, ask_user, wait_for_user) can follow each other, in a saved chat and in a
-// reply going that took messages in between its steps; and what an item's line shows of its state
-// with a reply going and with none. No app: the module itself. Usage: node e2e/spec-state.js
+// user's actions ([text n] …, [revoke n], [done n], [keep going]) and the agent's tools (item_status,
+// tell_user, ask_user_options, ask_user_text, ask_user_env_var) can follow each other, in a saved chat
+// and in a reply going that took messages in between its steps; what waits on the user about each item
+// and what's past (its followups); what an item's line shows with a reply going and with none; and
+// whether the last reply was cut short. No app: the module itself. Usage: node e2e/spec-state.js
 const path = require("node:path");
-const { logOf, open, shownState, specOf } = require(path.join(__dirname, "..", "dist", "shared", "specState.js"));
-const { callText, quoteOf, sentText, userCall } = require(path.join(__dirname, "..", "dist", "shared", "spec.js"));
+const { interrupted, logOf, open, shownState, specOf } = require(path.join(__dirname, "..", "dist", "shared", "specState.js"));
+const { callText, sentText, userCall } = require(path.join(__dirname, "..", "dist", "shared", "spec.js"));
 
 let failures = 0;
 function check(ok, what, got) {
@@ -21,12 +22,16 @@ const text = (t) => ({ type: "text", text: t });
 const call = (name, input, extra = {}) => ({ type: `tool-${name}`, toolCallId: `c${++n}`, state: "output-available", input, output: "Shown to the user.", ...extra });
 const status = (id, s) => call("item_status", { id, status: s });
 const tell = (id, t) => call("tell_user", { id, text: t });
-const ask = (id, question = "Which one?") => call("ask_user", { id, questions: [{ question, header: "Pick", options: [{ label: "A" }, { label: "B" }] }] }, { output: { asked: true } });
-const wait = (id, awaiting = "Review it") => call("wait_for_user", { id, awaiting }, { output: { shown: true } });
+const ask = (id, question = "Which one?") => call("ask_user_options", { id, questions: [{ question, header: "Pick", options: [{ label: "A" }, { label: "B" }] }] }, { output: { asked: true } });
+const wait = (id, awaiting = "Review it") => call("ask_user_text", { id, awaiting, message: "Look over the plan." }, { output: { shown: true } });
+const secret = (id, name = "API_KEY") => call("ask_user_env_var", { id, name, reason: "The API needs it." }, { output: { name, set: true } });
 const bash = (command = "true") => call("bash", { command }, { output: { exitCode: 0, output: "" } });
 
-/** Each item as "number:state", with what shows under it in brackets. */
-const items = (log, replying = false) => specOf(log, replying).map((i) => `${i.id ?? "-"}:${i.state}${i.shown ? `(${i.shown.kind})` : ""}`);
+/** A followup as the checks have it: its kind, a note marked done as such. */
+const kind = (f) => (f.kind === "note" && f.done ? "note-done" : f.kind);
+/** Each item as "number:state", then what waits on the user about it after a "!", and its followups in brackets. */
+const items = (log, replying = false) =>
+  specOf(log, replying).map((i) => `${i.id ?? "-"}:${i.state}${i.awaiting.length ? `!${i.awaiting.map(kind).join("+")}` : ""}${i.followups.length ? `(${i.followups.map(kind).join(",")})` : ""}`);
 /** Checks the items after `log`, with no reply going, and (if given) with one going. */
 const expect = (what, log, idle, going) => {
   const got = items(log);
@@ -38,194 +43,198 @@ const expect = (what, log, idle, going) => {
 };
 
 // ---- an item, and the agent saying what it's doing with it
-expect("a new item is in line", [user("[1] Add a page")], ["1:queued"], ["1:queued"]);
-expect("working on it: working while a reply's going, stopped once none is", [user("[1] a"), reply(status(1, "working"), bash())], ["1:stopped"], ["1:working"]);
-expect("done is done, with a reply going or not", [user("[1] a"), reply(status(1, "working"), status(1, "done"))], ["1:done"], ["1:done"]);
+expect("a new item is in line", [user("[text 1] Add a page")], ["1:queued"], ["1:queued"]);
+expect("in progress while a reply's going, stopped once none is", [user("[text 1] a"), reply(status(1, "in_progress"), bash())], ["1:stopped"], ["1:in_progress"]);
+expect("done is done, with a reply going or not", [user("[text 1] a"), reply(status(1, "in_progress"), status(1, "done"))], ["1:done"], ["1:done"]);
 expect(
-  "two items: the first done, the second being worked on",
-  [user("[1] a"), user("[2] b"), reply(status(1, "working"), status(1, "done"), status(2, "working"), bash())],
+  "two items: the first done, the second in progress",
+  [user("[text 1] a"), user("[text 2] b"), reply(status(1, "in_progress"), status(1, "done"), status(2, "in_progress"), bash())],
   ["1:done", "2:stopped"],
-  ["1:done", "2:working"],
+  ["1:done", "2:in_progress"],
 );
-expect("an item the agent never said it's on stays in line", [user("[1] a"), reply(bash(), text("Did it"))], ["1:queued"], ["1:queued"]);
-expect("done without saying it worked on it: done", [user("[1] a"), reply(status(1, "done"))], ["1:done"]);
+expect("an item the agent never said it's on stays in line", [user("[text 1] a"), reply(bash(), text("Did it"))], ["1:queued"], ["1:queued"]);
+expect("done without saying it was on it: done", [user("[text 1] a"), reply(status(1, "done"))], ["1:done"]);
+expect("as an earlier version said them: working is in progress, irrelevant is done", [user("[1] a"), user("[2] b"), reply(status(1, "in_progress"), status(2, "irrelevant"))], ["1:stopped", "2:done"], ["1:in_progress", "2:done"]);
 
 // ---- going on once stopped, and pausing or resuming one, from when items could be: none an item, and no item changed
-expect("[keep going]: not an item, and the items as they were", [user("[1] a"), reply(status(1, "working"), bash()), user("[keep going]")], ["1:stopped"], ["1:working"]);
-expect("then the agent back on it: working", [user("[1] a"), reply(status(1, "working"), bash()), user("[keep going]"), reply(status(1, "working"))], ["1:stopped"], ["1:working"]);
-expect("[pause 1] and [resume 1], from before: nothing now", [user("[1] a"), user("[pause 1]"), user("[resume 1]"), user("[pause 1]")], ["1:queued"], ["1:queued"]);
-expect("an action on an item there isn't changes nothing", [user("[1] a"), user("[revoke 9]")], ["1:queued"]);
+expect("[keep going]: not an item, and the items as they were", [user("[text 1] a"), reply(status(1, "in_progress"), bash()), user("[keep going]")], ["1:stopped"], ["1:in_progress"]);
+expect("[pause 1] and [resume 1], from before: nothing now", [user("[text 1] a"), user("[pause 1]"), user("[resume 1]"), user("[pause 1]")], ["1:queued"], ["1:queued"]);
+expect("an action on an item there isn't changes nothing", [user("[text 1] a"), user("[revoke 9]"), user("[done 9]")], ["1:queued"]);
 
 // ---- revoking
-expect("[revoke 1]: revoked", [user("[1] a"), user("[revoke 1]")], ["1:revoked"], ["1:revoked"]);
-expect("revoking a done item does nothing", [user("[1] a"), reply(status(1, "done")), user("[revoke 1]")], ["1:done"]);
-expect("the agent working on or finishing a revoked item doesn't bring it back", [user("[1] a"), user("[revoke 1]"), reply(status(1, "working"), status(1, "done"))], ["1:revoked"], ["1:revoked"]);
-expect("revoked while it waits on the user: what it asked doesn't show any more", [user("[1] a"), reply(ask(1)), user("[revoke 1]")], ["1:revoked"]);
-expect("what the agent says about a revoked item doesn't show under it", [user("[1] a"), user("[revoke 1]"), reply(tell(1, "Note"), ask(1))], ["1:revoked"]);
+expect("[revoke 1]: revoked", [user("[text 1] a"), user("[revoke 1]")], ["1:revoked"], ["1:revoked"]);
+expect("revoking a done item: revoked too", [user("[text 1] a"), reply(status(1, "done")), user("[revoke 1]")], ["1:revoked"]);
+expect("taken back ([unrevoke 1]): as it was, done", [user("[text 1] a"), reply(status(1, "done")), user("[revoke 1]"), user("[unrevoke 1]")], ["1:done"]);
+expect("one in line, revoked and taken back: in line", [user("[text 1] a"), user("[revoke 1]"), user("[unrevoke 1]")], ["1:queued"], ["1:queued"]);
+expect("taking back one that isn't revoked changes nothing", [user("[text 1] a"), reply(status(1, "done")), user("[unrevoke 1]")], ["1:done"]);
+expect("what waited, revoked, stays past once taken back", [user("[text 1] a"), reply(tell(1, "FYI")), user("[revoke 1]"), user("[unrevoke 1]")], ["1:queued(note)"]);
+expect("the agent on or finishing a revoked item doesn't bring it back", [user("[text 1] a"), user("[revoke 1]"), reply(status(1, "in_progress"), status(1, "done"))], ["1:revoked"], ["1:revoked"]);
+expect("revoked while it waits on the user: what it asked is past, and waits no more", [user("[text 1] a"), reply(ask(1)), user("[revoke 1]")], ["1:revoked(options)"]);
+expect("what the agent says about a revoked item doesn't show under it", [user("[text 1] a"), user("[revoke 1]"), reply(tell(1, "Note"), ask(1))], ["1:revoked"]);
 
-// ---- what it asks, and the user's replies
-expect("questions about an item: it waits on the user, and they show", [user("[1] a"), reply(status(1, "working"), ask(1))], ["1:waiting(questions)"], ["1:waiting(questions)"]);
-expect("what it waits for: it waits on the user, and that shows", [user("[1] a"), reply(wait(1))], ["1:waiting(waiting)"]);
-expect("a note: it shows, and the item's state stays", [user("[1] a"), reply(status(1, "working"), tell(1, "FYI"))], ["1:stopped(note)"], ["1:working(note)"]);
-expect("answered: back in line, nothing shows", [user("[1] a"), reply(ask(1)), user("[response 1] Which one? A")], ["1:queued"]);
-expect("a reply to a note: nothing shows", [user("[1] a"), reply(tell(1, "FYI")), user("[response 1] Thanks")], ["1:queued"]);
-expect("a later note doesn't cover questions still unanswered", [user("[1] a"), reply(ask(1), tell(1, "Meanwhile"))], ["1:waiting(questions)"]);
-expect("a wait after questions about the same item doesn't cover them: they're what to answer", [user("[1] a"), reply(ask(1), wait(1))], ["1:waiting(questions)"], ["1:waiting(questions)"]);
-expect("questions after a wait cover it", [user("[1] a"), reply(wait(1), ask(1))], ["1:waiting(questions)"]);
-expect("once the questions are answered, a wait shows", [user("[1] a"), reply(ask(1)), user("[response 1] Which one? A"), reply(wait(1))], ["1:waiting(waiting)"]);
-expect("a wait that failed (its input wrong) shows nothing, nor waits", [user("[1] a"), reply(status(1, "working"), call("wait_for_user", { id: 1, awaiting: "Pick host and next step" }, { state: "output-error", output: undefined, errorText: "Say what you're waiting for in 1 to 4 words." }))], ["1:stopped"], ["1:working"]);
-expect("nor do questions that failed", [user("[1] a"), reply(call("ask_user", { id: 1, questions: [] }, { state: "output-error", output: undefined, errorText: "Invalid input" }))], ["1:queued"]);
-expect("questions, a wait that failed, then one that went: the questions, as asked", [user("[1] a"), reply(ask(1), call("wait_for_user", { id: 1, awaiting: "Pick host and next step" }, { state: "output-error", output: undefined, errorText: "Say what you're waiting for in 1 to 4 words." }), wait(1, "Pick host, next step"))], ["1:waiting(questions)"]);
-expect("waiting, and the agent says it's back on it: working", [user("[1] a"), reply(wait(1)), user("[response 1] ok"), reply(status(1, "working"))], ["1:stopped"], ["1:working"]);
-expect("done, then replied about: back in line, what showed under it gone", [user("[1] a"), reply(status(1, "done"), tell(1, "Used SQLite")), user("[response 1] Use Postgres")], ["1:queued"], ["1:queued"]);
-expect("done, replied about, and the agent says it's done again: done", [user("[1] a"), reply(status(1, "done")), user("[response 1] Use Postgres"), reply(status(1, "working"), status(1, "done"))], ["1:done"], ["1:done"]);
-expect("replied about, then a reply that doesn't say it's done: not done", [user("[1] a"), reply(status(1, "done")), user("[response 1] Use Postgres"), reply(status(1, "working"), bash())], ["1:stopped"], ["1:working"]);
-expect("revoked, then replied about: still revoked", [user("[1] a"), user("[revoke 1]"), user("[response 1] Do it after all")], ["1:revoked"]);
-expect("what the agent says about an item there isn't shows under none", [user("[1] a"), reply(tell(9, "x"), ask(9), status(9, "done"))], ["1:queued"]);
+// ---- what the agent puts to the user about an item waits on them, several at once, and done or not
+expect("questions: they wait on the user", [user("[text 1] a"), reply(status(1, "in_progress"), ask(1))], ["1:stopped!options"], ["1:in_progress!options"]);
+expect("what it needs from them: it waits on the user", [user("[text 1] a"), reply(wait(1))], ["1:queued!ask"]);
+expect("a note: it waits on the user to see it, and the item's state stays", [user("[text 1] a"), reply(status(1, "in_progress"), tell(1, "FYI"))], ["1:stopped!note"], ["1:in_progress!note"]);
+expect("done, with a note and questions at once: done, both waiting on the user", [user("[text 1] a"), reply(status(1, "done"), tell(1, "Did it"), ask(1))], ["1:done!note+options"], ["1:done!note+options"]);
+expect("questions after it's done don't go: they wait", [user("[text 1] a"), reply(status(1, "done"), wait(1))], ["1:done!ask"]);
+expect("two notes, questions and a wait: all four wait, in order", [user("[text 1] a"), reply(tell(1, "One"), ask(1), wait(1), tell(1, "Two"))], ["1:queued!note+options+ask+note"]);
+expect("on two items at once: each its own", [user("[text 1] a"), user("[text 2] b"), reply(tell(1, "One"), ask(2), status(1, "done"))], ["1:done!note", "2:queued!options"]);
+expect("a wait that failed (its input wrong) shows nothing, nor waits", [user("[text 1] a"), reply(status(1, "in_progress"), call("ask_user_text", { id: 1, awaiting: "Pick host and next step" }, { state: "output-error", output: undefined, errorText: "Say what you're waiting for in 1 to 4 words." }))], ["1:stopped"], ["1:in_progress"]);
+expect("nor do questions that failed", [user("[text 1] a"), reply(call("ask_user_options", { id: 1, questions: [] }, { state: "output-error", output: undefined, errorText: "Invalid input" }))], ["1:queued"]);
+expect("what the agent says about an item there isn't shows under none", [user("[text 1] a"), reply(tell(9, "x"), ask(9), status(9, "done"))], ["1:queued"]);
+expect("as an earlier version named them: ask_user and wait_for_user", [user("[1] a"), reply(call("ask_user", { id: 1, questions: [{ question: "Q?", header: "Q", options: [{ label: "A" }, { label: "B" }] }] }, { output: { asked: true } }), call("wait_for_user", { id: 1, awaiting: "Look" }, { output: { shown: true } }))], ["1:queued!options+ask"]);
+expect("a secret asked for, once given: past", [user("[text 1] a"), reply(secret(1), status(1, "done"))], ["1:done(secret)"]);
 
-// ---- more added to an item: [add to n] …
+// ---- more text about an item: a reply to what waits on the user, which waits no more; or more for it; either way, open again
+expect("questions answered: open again, the questions and the answer past", [user("[text 1] a"), reply(ask(1)), user("[text 1] Which one? A")], ["1:queued(options,reply)"]);
 {
-  const [one, two] = specOf([user("[1] Add a page"), user("[2] b"), user("[add to 1] With a dark mode"), user("[add to 1] And a light one\nfor the day")], false);
-  check(one.text === "Add a page\n\nWith a dark mode\n\nAnd a light one\nfor the day" && two.text === "b", "more added to an item: its words, then each addition after a blank line", { one: one.text, two: two.text });
+  const [one] = specOf([user("[text 1] a"), reply(call("ask_user_options", { id: 1, questions: [{ question: "Which host?", header: "Host", options: [{ label: "Fly" }, { label: "Render" }] }, { question: "Which region?", header: "Region", options: [{ label: "EU" }, { label: "US" }] }] }, { output: { asked: true } })), user("[text 1] Which host? Fly\nWhich region? EU")], false);
+  check(one.followups.at(-1)?.text === "Fly\nEU", "an answer shows alone under its questions, not after them again", one.followups);
 }
-expect("more added to a done item: back in line", [user("[1] a"), reply(status(1, "done")), user("[add to 1] more")], ["1:queued"], ["1:queued"]);
-expect("added to, then done again: done", [user("[1] a"), reply(status(1, "done")), user("[add to 1] more"), reply(status(1, "working"), status(1, "done"))], ["1:done"]);
-expect("more added to one waiting on the user: still waiting, its questions there", [user("[1] a"), reply(ask(1)), user("[add to 1] more")], ["1:waiting(questions)"]);
-expect("more added to one being worked on: still worked on", [user("[1] a"), reply(status(1, "working"), bash()), user("[add to 1] more")], ["1:stopped"], ["1:working"]);
-expect("more added to an item there isn't: nothing", [user("[1] a"), user("[add to 2] more")], ["1:queued"]);
+expect("a note replied to: open again, both past", [user("[text 1] a"), reply(tell(1, "FYI")), user("[text 1] Thanks")], ["1:queued(note,reply)"]);
+expect("one reply answers all that waits about it", [user("[text 1] a"), reply(tell(1, "Did it"), ask(1), wait(1)), user("[text 1] A, and looks good")], ["1:queued(note,options,ask,reply)"]);
+expect("more for a done item, nothing waiting: open again", [user("[text 1] a"), reply(status(1, "done")), user("[text 1] And a dark mode")], ["1:queued(reply)"], ["1:queued(reply)"]);
+expect("more, then done again: done", [user("[text 1] a"), reply(status(1, "done")), user("[text 1] more"), reply(status(1, "in_progress"), status(1, "done"))], ["1:done(reply)"]);
+expect("more, then a reply that doesn't say it's done: not done", [user("[text 1] a"), reply(status(1, "done")), user("[text 1] more"), reply(status(1, "in_progress"), bash())], ["1:stopped(reply)"], ["1:in_progress(reply)"]);
+expect("revoked, then more about it: open again", [user("[text 1] a"), user("[revoke 1]"), user("[text 1] Do it after all")], ["1:queued(reply)"]);
+expect("as an earlier version had them: [add to 1] and [response 1], more about item 1", [user("[1] a"), reply(ask(1)), user("[response 1] A"), user("[add to 1] more")], ["1:queued(options,reply,reply)"]);
+{
+  const [one, two] = specOf([user("[text 1] Add a page"), user("[text 2] b"), user("[text 1] With a dark mode")], false);
+  check(one.text === "Add a page" && same(one.followups.map((f) => f.text), ["With a dark mode"]) && two.text === "b", "an item's words are its first text's; more about it is a followup", { one, two });
+}
 
-// ---- what's shown under an item, until the user replies
-expect(
-  "asked, answered, then done: done, its questions no longer under it",
-  [user("[1] a"), reply(status(1, "working"), bash("npm test"), ask(1, "SQLite or Postgres?")), user("[response 1] SQLite or Postgres? SQLite"), reply(text("Using SQLite."), status(1, "done"))],
-  ["1:done"],
-);
+// ---- [done n]: what the agent told them seen, and the item done
+expect("a note marked done: done, the note past and marked so", [user("[text 1] a"), reply(status(1, "in_progress"), tell(1, "Did it")), user("[done 1]")], ["1:done(note-done)"], ["1:done(note-done)"]);
+expect("with questions waiting too: done, the questions still waiting", [user("[text 1] a"), reply(tell(1, "Did it"), ask(1)), user("[done 1]")], ["1:done!options(note-done)"]);
+expect("marked done, then the agent back on it: in progress", [user("[text 1] a"), reply(tell(1, "Did it")), user("[done 1]"), reply(status(1, "in_progress"))], ["1:stopped(note-done)"], ["1:in_progress(note-done)"]);
+expect("a revoked item marked done: still revoked", [user("[text 1] a"), user("[revoke 1]"), user("[done 1]")], ["1:revoked"]);
 
-// ---- items with no number (messages from outside spec mode, or before)
-expect("a message from outside spec mode, not yet replied to", [user("Plan the app")], ["-:stopped"]);
+// ---- items with no number (messages from before every message was numbered)
+expect("a message from before, not yet replied to", [user("Plan the app")], ["-:stopped"]);
 expect("replied to: done", [user("Plan the app"), reply(text("Here's a plan."))], ["-:done"]);
+expect("[question] …, from before: an item with no number, its words past the header", [user("[question] How?"), reply(text("So."))], ["-:done"]);
+check(specOf([user("[question] How?")], false)[0].text === "How?", "with its words past the header");
 expect("several sent before a reply, an item among them: it reads them all, done with each", [user("Plan the app"), user("[1] a"), user("And the docs"), reply(text("Here's a plan."))], ["-:done", "1:queued", "-:done"]);
-expect("a reply that waits on the user: waiting, what it waits for under it", [user("Plan it"), reply(call("wait_for_user", { awaiting: "Pick a name" }, { output: { shown: true } }))], ["-:waiting(waiting)"]);
-expect("replied to with [response] …: in line", [user("Plan it"), reply(call("wait_for_user", { awaiting: "Pick a name" }, { output: { shown: true } })), user("[response] Foo")], ["-:queued"]);
-expect("and once the reply to that is read: done with it", [user("Plan it"), reply(call("wait_for_user", { awaiting: "Pick a name" }, { output: { shown: true } })), user("[response] Foo"), reply(text("Foo it is."))], ["-:done"]);
-expect(
-  "questions in a chat that wait for their answers: it waits, and they show in their own card, not under it",
-  [user("Plan it"), reply(call("ask_user", { questions: [{ question: "Theme?", header: "T", options: [{ label: "Dark" }, { label: "Light" }] }] }, { state: "input-available", output: undefined }))],
-  ["-:waiting"],
-  ["-:waiting"],
-);
-expect(
-  "answered in their card: done with it",
-  [user("Plan it"), reply(call("ask_user", { questions: [{ question: "Theme?", header: "T", options: [{ label: "Dark" }, { label: "Light" }] }] }, { output: { answers: { "Theme?": "Dark" } } }), text("Dark it is."))],
-  ["-:done"],
-);
-expect("the chat going on past one that waited: it no longer waits", [user("One"), reply(call("wait_for_user", { awaiting: "Look" }, { output: { shown: true } })), user("Two")], ["-:done", "-:stopped"]);
+expect("a reply that waits on the user: what it needs waits", [user("Plan it"), reply(call("wait_for_user", { awaiting: "Pick a name" }, { output: { shown: true } }))], ["-:stopped!ask"]);
+expect("replied to with [response] …: in line, both past", [user("Plan it"), reply(call("wait_for_user", { awaiting: "Pick a name" }, { output: { shown: true } })), user("[response] Foo")], ["-:queued(ask,reply)"]);
+expect("and once the reply to that is read: done with it", [user("Plan it"), reply(call("wait_for_user", { awaiting: "Pick a name" }, { output: { shown: true } })), user("[response] Foo"), reply(text("Foo it is."))], ["-:done(ask,reply)"]);
+expect("the chat going on past one that waited: it no longer waits", [user("One"), reply(call("wait_for_user", { awaiting: "Look" }, { output: { shown: true } })), user("Two")], ["-:done(ask)", "-:stopped"]);
+expect("then numbered items: their own states", [user("Plan it"), reply(text("Ok.")), user("[text 1] a"), user("[revoke 1]")], ["-:done", "1:revoked"]);
 
-// ---- an item the agent answers as a question: a question from then on, its number kept for replies about it
-{
-  const asked = (log, replying = false) => specOf(log, replying).map((i) => `${i.id}:${i.state}${i.question ? "?" : ""}${i.shown ? `(${i.shown.kind})` : ""}`);
-  const answer = (id, a) => call("answer_question", { id, answer: a }, { output: { shown: true } });
-  const sent = [user("[1] Add a page"), user("[2] How does sign-in work?")];
-  const answered = [...sent, reply(status(1, "working"), answer(2, "A magic link."))];
-  const shown = (what, log, want) => {
-    const got = asked(log);
-    check(same(got, want), what, got);
-  };
-  shown("answered as a question: done, a question, its answer under it, its number kept; the other item as it was", answered, ["1:stopped", "2:done?(answer)"]);
-  shown("replied about ([response 2]): open again, its answer gone, still a question", [...answered, user("[response 2] And with Google?")], ["1:stopped", "2:queued?"]);
-  shown("answered again: its new answer under it", [...answered, user("[response 2] And with Google?"), reply(answer(2, "Google too."))], ["1:stopped", "2:done?(answer)"]);
-  shown("an answer naming an item that's revoked shows nothing", [...sent, user("[revoke 2]"), reply(answer(2, "Too late."))], ["1:queued", "2:revoked"]);
-  check(
-    sentText("How?", [{ role: "user", text: "[1] a" }, { role: "user", text: "[question] b" }]) === "[2] How?" &&
-      sentText("[question] Old style?", [{ role: "user", text: "[1] a" }]) === "[2] Old style?" &&
-      sentText("[2] Numbered already", [{ role: "user", text: "[1] a" }]) === "[2] Numbered already" &&
-      sentText("[1] Taken", [{ role: "user", text: "[1] a" }]) === "[2] Taken" &&
-      sentText("[response 1] ok", [{ role: "user", text: "[1] a" }]) === "[response 1] ok" &&
-      sentText("[keep going]", [{ role: "user", text: "[1] a" }]) === "[keep going]",
-    "every message sent is numbered after the last item (one headed [question] as before too, and one numbered already keeps a free number); calls on items and [keep going] go as typed",
-  );
-}
-
-// ---- a reply about a question by its first words: that question, though newer ones came after it
+// ---- what's sent: every message numbered after the last item, or as typed with a number; actions on items there
 check(
-  same(userCall('[response "How does sign-in work?"] And with Google?'), { name: "response", id: null, about: "How does sign-in work?", text: "And with Google?" }) &&
-    callText({ name: "response", id: null, about: "How?", text: "Why" }) === '[response "How?"] Why' &&
-    quoteOf('Is it "fast"?\nMore') === "Is it 'fast'?" &&
-    quoteOf("x".repeat(70)) === `${"x".repeat(60)}…`,
-  'a reply about a question reads back as one: [response "its first line"], its quotes single, cut at 60 characters',
+  sentText("How?", [{ role: "user", text: "[text 1] a" }]) === "[text 2] How?" &&
+    sentText("[question] Old style?", [{ role: "user", text: "[text 1] a" }]) === "[text 2] Old style?" &&
+    sentText("[text 2] Numbered already", [{ role: "user", text: "[text 1] a" }]) === "[text 2] Numbered already" &&
+    sentText("[text 1] More", [{ role: "user", text: "[text 1] a" }]) === "[text 1] More" &&
+    sentText("[1] Old style", [{ role: "user", text: "[1] a" }]) === "[text 1] Old style" &&
+    sentText("[add to 1] x", [{ role: "user", text: "[1] a" }]) === "[text 1] x" &&
+    sentText("[response 1] ok", [{ role: "user", text: "[1] a" }]) === "[text 1] ok" &&
+    sentText("[revoke 1]", [{ role: "user", text: "[text 1] a" }]) === "[revoke 1]" &&
+    sentText("[done 1]", [{ role: "user", text: "[text 1] a" }]) === "[done 1]" &&
+    sentText("[unrevoke 1]", [{ role: "user", text: "[text 1] a" }]) === "[unrevoke 1]" &&
+    sentText("[keep going]", [{ role: "user", text: "[text 1] a" }]) === "[keep going]" &&
+    sentText("[response] Foo", [{ role: "user", text: "Plan it" }]) === "[response] Foo",
+  "a message is numbered after the last item, or keeps its number (more about that item, or a new one by it), as an earlier version's are too; actions on items and [keep going] go as typed",
 );
-{
-  const first = user("[question] How does sign-in work?");
-  const second = user("[question] Where is it hosted?");
-  const answer = (q, a) => call("answer_question", { answer: a }, { output: { shown: true, question: q.id } });
-  const answered = [first, reply(answer(first, "A magic link.")), second, reply(answer(second, "On Fly."))];
-  const replied = [...answered, user('[response "How does sign-in work?"] And with Google?')];
-  expect("a reply about the earlier question, by its words: that one's open again, its answer gone; the newer's as it was", replied, ["-:queued", "-:done(answer)"]);
-  expect("then answered again: its new answer under it", [...replied, reply(answer(first, "Google too."))], ["-:done(answer)", "-:done(answer)"]);
-  expect("a reply naming a question there isn't: about the newest with no number, as [response] … is", [...answered, user('[response "Nothing like this"] Hm')], ["-:done(answer)", "-:queued"]);
+let threw = null;
+try {
+  sentText("[done 9]", [{ role: "user", text: "[text 1] a" }]);
+} catch (err) {
+  threw = err.message;
 }
-expect("then numbered items: their own states", [user("Plan it"), reply(text("Ok.")), user("[1] a"), user("[revoke 1]")], ["-:done", "1:revoked"]);
+check(threw === "There's no item 9.", "an action on an item there isn't isn't sent", threw);
+check(
+  same(userCall("[text 3] Hi"), { name: "text", id: 3, text: "Hi" }) &&
+    same(userCall("[text 3]"), { name: "text", id: 3, text: "" }) &&
+    same(userCall("[done 3]"), { name: "done", id: 3 }) &&
+    same(userCall('[response "How?"] Why'), { name: "reply", text: "Why" }) &&
+    callText({ name: "text", id: 3, text: "Hi" }) === "[text 3] Hi" &&
+    callText({ name: "done", id: 3 }) === "[done 3]",
+  "each call reads back as written",
+);
 
 // ---- a reply going, with what the user sent while it ran
 const thread = (...messages) => ({ messages: messages.map((m) => ({ id: m.id, role: m.role, text: m.role === "user" ? m.parts[0].text : "", parts: m.parts, createdAt: 0 })) });
 {
-  const one = user("[1] a");
-  const two = user("[2] b");
+  const one = user("[text 1] a");
+  const two = user("[text 2] b");
   // Taken in between its steps: where the reply has it. What it did after that is after it.
-  const live = { id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "working"), bash(), { type: "steering-message", id: two.id }, status(1, "working"), bash()] };
+  const live = { id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "in_progress"), bash(), { type: "steering-message", id: two.id }, status(1, "in_progress"), bash()] };
   const log = logOf(thread(one, two), live);
-  check(same(log.map((m) => (m.role === "user" ? m.parts[0].text : `reply:${m.parts.length}`)), ["[1] a", "reply:2", "[2] b", "reply:2"]), "a message the reply took in is where it took it in", log.map((m) => (m.role === "user" ? m.parts[0].text : `reply:${m.parts.length}`)));
-  check(same(items(log, true), ["1:working", "2:queued"]), "an item added while the reply's on another, and it carries on: that one still worked on, the new one in line", items(log, true));
+  check(same(log.map((m) => (m.role === "user" ? m.parts[0].text : `reply:${m.parts.length}`)), ["[text 1] a", "reply:2", "[text 2] b", "reply:2"]), "a message the reply took in is where it took it in", log.map((m) => (m.role === "user" ? m.parts[0].text : `reply:${m.parts.length}`)));
+  check(same(items(log, true), ["1:in_progress", "2:queued"]), "an item added while the reply's on another, and it carries on: that one still worked on, the new one in line", items(log, true));
 }
 {
-  const one = user("[1] a");
+  const one = user("[text 1] a");
   const revoke = user("[revoke 1]");
-  const two = user("[2] b");
+  const two = user("[text 2] b");
   // Not taken in yet: after the reply, in the order sent.
-  const live = { id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "working"), bash()] };
+  const live = { id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "in_progress"), bash()] };
   const log = logOf(thread(one, revoke, two), live);
   check(same(log.map((m) => m.role), ["user", "assistant", "user", "user"]) && same(items(log, true), ["1:revoked", "2:queued"]), "revoked and another added while a reply runs, neither taken in yet: revoked, and in line", items(log, true));
 }
 {
-  const one = user("[1] a");
-  const more = user("[add to 1] more");
+  const one = user("[text 1] a");
+  const more = user("[text 1] more");
   const going = user("[keep going]");
-  const live = { id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "working"), { type: "steering-message", id: more.id }, text("Adding that."), { type: "steering-message", id: going.id }, status(1, "working")] };
+  const live = { id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "in_progress"), { type: "steering-message", id: more.id }, text("Adding that."), { type: "steering-message", id: going.id }, status(1, "in_progress")] };
   const log = logOf(thread(one, more, going), live);
-  check(same(items(log, true), ["1:working"]), "both taken in, and the agent back on it: working", items(log, true));
+  check(same(items(log, true), ["1:in_progress(reply)"]), "both taken in, and the agent back on it: in progress", items(log, true));
 }
 {
-  const one = user("[1] a");
-  const more = user("[response 1] More");
+  const one = user("[text 1] a");
+  const more = user("[text 1] More");
   // Said done, then replied about between its steps: open again as the reply goes on, until it says it's done again.
-  const live = (...after) => ({ id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "working"), tell(1, "Done it"), status(1, "done"), { type: "steering-message", id: more.id }, bash(), ...after] });
+  const live = (...after) => ({ id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "in_progress"), tell(1, "Done it"), status(1, "done"), { type: "steering-message", id: more.id }, bash(), ...after] });
   const reopened = items(logOf(thread(one, more), live()), true);
   const again = items(logOf(thread(one, more), live(status(1, "done"))), true);
-  check(same(reopened, ["1:queued"]) && same(again, ["1:done"]), "done, then replied about while the reply runs: open again, until the agent says it's done again", { reopened, again });
+  check(same(reopened, ["1:queued(note,reply)"]) && same(again, ["1:done(note,reply)"]), "done, then replied about while the reply runs: open again, until the agent says it's done again", { reopened, again });
 }
 {
   // Saved in pieces once it ended: the chat as saved.
-  const one = user("[1] a");
+  const one = user("[text 1] a");
   const saved = thread(one, { id: "live-0", role: "assistant", parts: [status(1, "done")] });
-  const log = logOf(saved, { id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "working")] });
+  const log = logOf(saved, { id: "live", role: "assistant", metadata: { from: 1 }, parts: [status(1, "in_progress")] });
   check(same(items(log), ["1:done"]), "a reply saved already is read as saved, not as it streamed", items(log));
 }
 
-// ---- what an item's line shows of its state: tied to whether a reply's going
-const looks = ["queued", "working", "waiting", "stopped", "done", "irrelevant", "revoked"].map((s) => `${s}:${shownState(s, true)}/${shownState(s, false)}`);
-check(
-  same(looks, ["queued:working/paused", "working:working/paused", "waiting:working/paused", "stopped:working/paused", "done:done/done", "irrelevant:irrelevant/irrelevant", "revoked:revoked/revoked"]),
-  "done, irrelevant and revoked show as such; every other state as being worked on while a reply's going, and as paused while none is",
-  looks,
-);
+// ---- what an item's line shows: waiting on the user (an orange dot) over done, else tied to whether a reply's going
+{
+  const log = [user("[text 1] a"), user("[text 2] b"), user("[text 3] c"), user("[text 4] d"), user("[text 5] e"), user("[revoke 5]"), reply(status(2, "done"), status(3, "done"), tell(3, "Did it"), ask(4))];
+  const looks = (replying) => specOf(log, replying).map((i) => shownState(i, replying));
+  check(
+    same(looks(true), ["in_progress", "done", "awaiting", "awaiting", "revoked"]) && same(looks(false), ["paused", "done", "awaiting", "awaiting", "revoked"]),
+    "in line: in progress while a reply's going, paused while none is; done; waiting on the user, though done; revoked",
+    { going: looks(true), idle: looks(false) },
+  );
+  const [first] = specOf(log, false);
+  check(shownState(first, false, true) === "awaiting", "and one whose reply waits on them for a secret: waiting on them");
+}
 
 // ---- what's left to do, as the main process reads it
 const left = (log) => specOf(log, false).filter(open).map((i) => i.id);
 check(
-  same(left([user("[1] a"), user("[2] b"), user("[3] c"), user("[revoke 2]"), reply(status(1, "done"), ask(3))]), []),
-  "nothing's left when every item is done, revoked, or waits on the user",
+  same(left([user("[text 1] a"), user("[text 2] b"), user("[text 3] c"), user("[text 4] d"), user("[revoke 2]"), reply(status(1, "done"), ask(3), wait(4))]), []),
+  "nothing's left when every item is done, revoked, or waits on the user's answer",
 );
-check(same(left([user("[1] a"), user("[2] b"), reply(status(1, "working"))]), [1, 2]), "items in line or stopped are left to do, in order");
+check(same(left([user("[text 1] a"), user("[text 2] b"), reply(status(1, "in_progress"), tell(2, "FYI"))]), [1, 2]), "items in line or stopped are left to do, in order, a note waiting on one or not");
+
+// ---- whether the last reply was cut short (Resume), from the chat as saved
+{
+  const saved = (...messages) => messages.map((m, i) => ({ id: `m${i}`, createdAt: i, ...m }));
+  const finished = { role: "assistant", text: "Done.", finished: true };
+  const cut = { role: "assistant", text: "Partway" };
+  check(
+    interrupted(saved({ role: "user", text: "[text 1] a" })) &&
+      !interrupted(saved({ role: "user", text: "[text 1] a" }, finished)) &&
+      interrupted(saved({ role: "user", text: "[text 1] a" }, cut)) &&
+      !interrupted(saved({ role: "user", text: "[text 1] a" }, finished, { role: "user", text: "[revoke 1]" }, { role: "user", text: "[done 1]" }, { role: "user", text: "[unrevoke 1]" })) &&
+      interrupted(saved({ role: "user", text: "[text 1] a" }, finished, { role: "user", text: "[text 2] b" })),
+    "cut short: no reply yet, or one stopped, failed or out of steps, or something for the agent with no reply since; not one the agent ended, revokes and items marked done after it or not",
+  );
+}
 
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");
 process.exit(failures ? 1 : 0);

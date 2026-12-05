@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import type { AgentThread, Thread } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
 import { usePopupBounds } from "./popups";
+import { RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { SortableTabs, useSortableTab } from "./sortableTabs";
 import { Tip } from "./Tip";
 
@@ -85,13 +86,15 @@ export function useMainTabOrder(): [MainView[], (from: MainView, to: MainView) =
 
 /**
  * Across the chat's header, at its left: `tabs`, in their order, each of which can be dragged to
- * another place among them (Chat, over a chat of the app's, with an × that hides it), then
- * `children` (the place's past chats). A tab's picked as it's clicked, not as it's pressed: one
- * pressed to be dragged isn't (Chat or Spec would switch the chat's mode).
+ * another place among them (Chat, over a chat of the app's, with an × that hides it), and some
+ * right-clicked for a menu (`menus`); then `children` (the place's past chats). A tab's picked as
+ * it's clicked, not as it's pressed: one pressed to be dragged isn't (Chat or Spec would switch the
+ * chat's mode).
  */
 export function MainTabs({
   tabs,
   view,
+  menus,
   onChange,
   onClose,
   onMove,
@@ -99,6 +102,7 @@ export function MainTabs({
 }: {
   tabs: { view: MainView; closable?: boolean }[];
   view: MainView;
+  menus?: Partial<Record<MainView, MenuEntry[]>>;
   onChange(view: MainView): void;
   onClose(view: MainView): void;
   onMove(from: MainView, to: MainView): void;
@@ -112,6 +116,7 @@ export function MainTabs({
             <MainTabItem
               key={tab.view}
               view={tab.view}
+              menu={menus?.[tab.view]}
               selected={tab.view === view}
               onPick={() => onChange(tab.view)}
               onClose={tab.closable ? () => onClose(tab.view) : undefined}
@@ -125,11 +130,11 @@ export function MainTabs({
   );
 }
 
-/** A tab in the chat's header, dragged by any of it, with its × if it has one (shown on hover, as the column's tabs' are). */
-function MainTabItem({ view, selected, onPick, onClose }: { view: MainView; selected: boolean; onPick(): void; onClose?(): void }) {
+/** A tab in the chat's header, dragged by any of it, with its × if it has one (shown on hover, as the column's tabs' are), and its menu if it has one, right-clicked. */
+function MainTabItem({ view, menu, selected, onPick, onClose }: { view: MainView; menu?: MenuEntry[]; selected: boolean; onPick(): void; onClose?(): void }) {
   const { ref, style, listeners, dragging } = useSortableTab(view);
   const label = MAIN_LABELS[view];
-  return (
+  const tab = (
     <div
       ref={ref}
       style={style}
@@ -150,6 +155,7 @@ function MainTabItem({ view, selected, onPick, onClose }: { view: MainView; sele
       )}
     </div>
   );
+  return menu ? <RightClickMenu entries={menu}>{tab}</RightClickMenu> : tab;
 }
 
 /** The place's closed chats, newest first; choosing one opens it again. */

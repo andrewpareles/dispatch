@@ -86,6 +86,12 @@ const threads = () =>
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
     }, dir);
   const heading = (name) => page.locator(".tree .row.depth-0", { has: page.locator(`.label:text-is("${name}")`) });
+  /** A project's settings, from its ⋯. */
+  const projectSettings = async (name) => {
+    await heading(name).hover();
+    await heading(name).getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: /^Settings…/ }).click();
+  };
   const headings = () => page.locator(".tree .row.depth-0 .label").allTextContents();
   /** The chats' rows (each its title, * if it's the one shown) in the group the chat shown is in. */
   const tabs = () =>
@@ -186,13 +192,13 @@ const threads = () =>
   await page.keyboard.press("Escape");
   await nameInput.waitFor({ state: "detached" });
 
-  // ---- the gear for settings; nothing pops up over a project on hover
+  // ---- its settings, from ⋯; nothing pops up over a project on hover
   await heading("demo").hover();
   await sleep(1000);
   check((await page.locator("[data-radix-popper-content-wrapper]").count()) === 0, "hovering a project shows nothing beside it");
-  await heading("demo").getByRole("button", { name: "Project settings" }).click();
+  await projectSettings("demo");
   await settings.waitFor();
-  check((await activeSection()) === "demo", "its gear opens the project's settings", await activeSection());
+  check((await activeSection()) === "demo", "its ⋯'s Settings… opens the project's settings", await activeSection());
   check(
     (await page.locator(".project-folder-setting .folder-name").textContent()) === "demo-repo" &&
       (await page.locator(".project-folder-setting .folder-path").textContent()) === MAIN,
@@ -201,10 +207,10 @@ const threads = () =>
   await closeSettings();
   await heading("Research").hover();
   const buttons = await heading("Research").locator(".row-buttons button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-  check(same(buttons, ["Project settings", "More", "New chat"]), "its buttons: the settings gear, ⋯, then +", buttons);
-  await heading("Research").getByRole("button", { name: "Project settings" }).click();
+  check(same(buttons, ["More", "New chat"]), "its buttons: ⋯ (its settings in it), then +", buttons);
+  await projectSettings("Research");
   await settings.waitFor();
-  check((await activeSection()) === "Research", "the gear opens the project's settings", await activeSection());
+  check((await activeSection()) === "Research", "Settings… opens the project's settings", await activeSection());
   await closeSettings();
 
   // ---- the new chat's project: its own icon, and Don't work in a project below Choose folder…
@@ -266,7 +272,7 @@ const threads = () =>
   check(same(await tabs(), ["plan the launch *"]), "back on the project: its chat", await tabs());
 
   // ---- giving it a folder later: its chats from before stay, under No folder
-  await heading("Research").getByRole("button", { name: "Project settings" }).click();
+  await projectSettings("Research");
   await settings.waitFor();
   await pickFolder(path.join(OTHER, "README.md").replace("/README.md", ""));
   await page.getByRole("button", { name: "Add folder…" }).click();
@@ -292,7 +298,7 @@ const threads = () =>
   await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "plan the launch");
   check(true, "clicking No folder shows it again");
   await heading("Launch").hover();
-  await heading("Launch").getByRole("button", { name: "Project settings" }).click();
+  await projectSettings("Launch");
   await settings.waitFor();
   await pickFolder(MAIN);
   await page.getByRole("button", { name: "Remove folder" }).click();

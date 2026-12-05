@@ -321,7 +321,7 @@ const RECORDER = `(() => {
 
   // ---- a question answered: its card goes straight to its line
   const questions = { questions: [{ question: "Which database should we use?", header: "Database", options: [{ label: "Postgres" }, { label: "SQLite" }] }] };
-  await page.fill(".thread-composer textarea", `/tool ask_user ${JSON.stringify(questions)}`);
+  await page.fill(".thread-composer textarea", `/tool ask_user_options ${JSON.stringify(questions)}`);
   await page.press(".thread-composer textarea", "Enter");
   await page.locator(".questions").waitFor({ timeout: 15000 });
   await page.locator('.question-option:has-text("SQLite")').click();

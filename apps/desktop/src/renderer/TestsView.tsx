@@ -9,7 +9,7 @@ import { testsQuery } from "./queries";
 import { Requests } from "./SpecView";
 import "./TestsView.css";
 
-/** What the button with none cached asks the agent. */
+/** What Refresh asks the agent. */
 export const FIND_TESTS = "Find this worktree's tests, and record them with test_suites (none, if it has none).";
 
 interface TestsViewProps {
@@ -23,19 +23,19 @@ interface TestsViewProps {
   requests: UserRequest[];
   onAnswer(id: string, answer: RequestAnswer): void;
   /** Asks the agent to find the worktree's tests and record them (FIND_TESTS). */
-  onFind(): void;
+  onRefresh(): void;
   /** A reply's going, which the button waits for. */
   busy?: boolean;
 }
 
 /**
- * The Tests tab, as a test run reports: over the suites, how many passed, failed and haven't run,
- * with a bar of each's share and Refresh tests at its right (with none cached, Find tests there alone;
- * with none found, that there are none at its left); then the worktree's suites, as its .void/tests.json
- * caches them, a line each, its name, what it tests and, at its right, how it went when the agent
- * last ran it, with what failed under it. Then what waits on the user.
+ * The Tests tab: Refresh, at its top left on a line of its own, which has the agent find the tests (again). Then, as a test
+ * run reports: how many passed, failed and haven't run, with a bar of each's share; then the worktree's suites, as its
+ * .void/tests.json caches them, a line each, its name, what it tests and, at its right, how it went when the agent last ran
+ * it, with what failed under it. With none found, that there are none; with none looked for yet, to Refresh. Then what
+ * waits on the user.
  */
-export function TestsView({ worktree, fresh, messages, requests, onAnswer, onFind, busy }: TestsViewProps) {
+export function TestsView({ worktree, fresh, messages, requests, onAnswer, onRefresh, busy }: TestsViewProps) {
   const tests = useQuery({ ...testsQuery(worktree ?? ""), enabled: worktree !== null, refetchOnWindowFocus: true }).data;
   const suites = worktree !== null && tests?.suites ? Object.entries(tests.suites) : null;
   const any = !!suites && suites.length > 0;
@@ -44,25 +44,27 @@ export function TestsView({ worktree, fresh, messages, requests, onAnswer, onFin
   // How they went, counted: each suite, a grouped one's too (a group isn't one).
   const counts: Record<Shown, number> = { passed: 0, failed: 0, cleared: 0 };
   for (const [name, entry] of suites ?? []) for (const path of "suites" in entry ? Object.keys(entry.suites).map((child) => `${name}/${child}`) : [name]) counts[shownOf(stateOf(path))]++;
-  const find = (
-    <button type="button" className="button" disabled={busy} onClick={onFind}>
-      <RefreshCw size={13} />
-      {any ? "Refresh tests" : "Find tests"}
-    </button>
-  );
+  // Nothing while they're read.
+  const read = worktree === null || tests !== undefined;
   return (
     <div className="tests-view">
+      {read && (
+        <div className="tests-refresh">
+          <button type="button" className="button" disabled={busy} onClick={onRefresh}>
+            <RefreshCw size={13} />
+            Refresh
+          </button>
+        </div>
+      )}
       {any && (
         <>
-          {/* As a test run reports them: how many passed, failed and haven't run, and a bar of each's share; to run them again, at its right. */}
+          {/* As a test run reports them: how many passed, failed and haven't run, and a bar of each's share. */}
           <div className="tests-summary">
             {SHOWN.filter((state) => counts[state] > 0).map((state) => (
               <span key={state} className="tests-count" data-state={state}>
                 {counts[state]} {LABELS[state]}
               </span>
             ))}
-            <span className="tests-summary-space" />
-            {find}
           </div>
           <div className="tests-bar">
             {SHOWN.filter((state) => counts[state] > 0).map((state) => (
@@ -76,13 +78,7 @@ export function TestsView({ worktree, fresh, messages, requests, onAnswer, onFin
           </ol>
         </>
       )}
-      {/* None cached, or none found: the button to have them found. Nothing while they're read. */}
-      {!any && (worktree === null || tests !== undefined) && (
-        <div className="tests-find">
-          {suites?.length === 0 && <span className="empty">No tests found</span>}
-          {find}
-        </div>
-      )}
+      {!any && read && <p className="tests-empty">{suites?.length === 0 ? "No tests found" : "Refresh to scan for tests."}</p>}
       <Requests messages={messages} requests={requests} onAnswer={onAnswer} />
     </div>
   );

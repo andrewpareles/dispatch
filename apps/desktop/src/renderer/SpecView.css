@@ -46,7 +46,7 @@
   background: var(--hover);
 }
 
-/* Its state: done, irrelevant or revoked; else in the works while a reply's going, and paused while none is. */
+/* Its state: done or revoked; waiting on the user, an orange dot; else in the works while a reply's going, and paused while none is. */
 /* Its middle on its words' lowercase letters' middle, not its line's, which is above it. */
 .spec-state {
   flex: none;
@@ -60,8 +60,15 @@
   color: var(--busy);
 }
 
-.spec-item[data-state="irrelevant"] .spec-state {
-  color: var(--muted);
+/* Waiting on the user, though the agent may be done with it: an orange dot, as a chat waiting on them has in the sidebar, in the middle of the icon's room. */
+.spec-dot::after {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 3px;
+  border-radius: 50%;
+  background: var(--busy);
 }
 
 /* Its number, as the chat has it ("[3] …"): on its words' baseline, no taller than their line, right-aligned in a column so the words line up down the spec. */
@@ -118,14 +125,13 @@
   visibility: visible;
 }
 
-/* Under the item, lined up with its words (past its icon and number), and with its last button's right edge: what the agent told the user, what waits on them and a line to reply on, and a box to add more in. */
+/* Under the item, lined up with its words (past its icon and number), and with its last button's right edge: its followups, what of them waits on the user, and a bar to reply on. */
+.spec-followups,
 .spec-told,
-.spec-followup,
 .spec-waiting,
 .spec-ask,
 .spec-request,
-.spec-reply,
-.spec-add {
+.spec-reply {
   margin: 2px 4px 8px calc(38px + var(--spec-id));
 }
 
@@ -165,7 +171,7 @@
   line-height: 20px;
 }
 
-/* What the agent told the user about it, or a question's answer: dimmed, after an ⓘ, over a line to reply on. */
+/* What the agent told the user about it: dimmed, after an ⓘ, over the bar to reply on. */
 .spec-told {
   display: flex;
   gap: 6px;
@@ -188,15 +194,67 @@
   line-height: 18px;
 }
 
-/* Over what the agent waits on the user for: its questions, what it waits for, or a secret (an API key request). */
-.spec-followup {
-  margin-bottom: 2px;
+/* Its followups: a line that opens them, as they went, each after an icon for what it was; what the user said, as text is. */
+.spec-followups-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--muted);
+  font: inherit;
   font-size: 12px;
   line-height: 16px;
+  cursor: pointer;
 }
 
-/* A line to reply on: Enter sends it. */
+.spec-followups-head:hover {
+  color: var(--text);
+}
+
+.spec-followups-chevron {
+  transition: transform 0.15s;
+}
+
+.spec-followups[data-state="open"] .spec-followups-chevron {
+  transform: rotate(90deg);
+}
+
+.spec-followups-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.spec-past {
+  display: flex;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.spec-past.theirs {
+  color: var(--text);
+}
+
+/* On its words' first line's lowercase letters' middle. */
+.spec-past-icon {
+  flex: none;
+  margin-top: 3.5px;
+  color: var(--faint);
+}
+
+/* Up to a point: past it, it scrolls. */
+.spec-past .markdown {
+  max-height: 200px;
+  min-width: 0;
+  overflow-y: auto;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* A bar to reply on: Enter sends it; Mark as done beside it, as tall. */
 .spec-reply {
   display: flex;
   align-items: flex-end;
@@ -236,27 +294,6 @@
   font-size: 12.5px;
 }
 
-/* One line at first, as tall as the line to reply on; then as tall as what's typed in it, up to a point. */
-.spec-add-input {
-  display: block;
-  width: 100%;
-  max-height: 160px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  outline: 0;
-  background: var(--input);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  line-height: 18px;
-  field-sizing: content;
-  min-height: 28px;
-  resize: none;
-  /* The scrollbar's room kept, shown or not, as the chat's input box keeps it. */
-  scrollbar-gutter: stable;
-}
-
-.spec-add-input:focus {
-  border-color: var(--accent);
+.spec-mark-done {
+  font-size: 12.5px;
 }

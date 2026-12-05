@@ -1,6 +1,6 @@
 // A box that's as tall as its text is so however wide it's made: typed in, then the window made
 // narrower and wider, the side panel hidden and shown and its edge dragged, the sidebar's edge
-// dragged. The chat's input box, the new chat page's, a spec's Add more, and Settings' skill
+// dragged. The chat's input box, the new chat page's, a spec item's reply bar, and Settings' skill
 // editor: each as tall as its text needs (between its least and most), measured against its text
 // laid out at its width; at its most, it scrolls; emptied, it's one line again. And the chat's, in
 // every frame while the window's resized and the panels' edges dragged a step a frame: never a
@@ -193,15 +193,16 @@ const fits = (m) => Math.abs(m.has - m.wants) <= 1 && (m.capped || m.hidden <= 1
   await through("the new chat page's input box, the window made narrower and wider", fresh, windows);
   await page.fill(fresh, "");
 
-  // ---- a spec's Add more
+  // ---- a spec item's reply bar
   await row("Plan").click();
   const item = page.locator(".messages:not([hidden]) .spec .spec-item").first();
   await item.locator(".spec-line").hover();
-  await item.getByRole("button", { name: "Add more" }).click();
-  const add = ".spec-add-input";
+  await item.getByRole("button", { name: "Reply" }).click();
+  const add = ".messages:not([hidden]) .spec-reply-input";
   await page.locator(add).waitFor();
   await page.fill(add, LONG);
-  await through("Add more, the window made narrower and wider", add, windows);
+  await through("a spec item's reply bar, the window made narrower and wider", add, windows);
+  await page.fill(add, "");
   await page.keyboard.press("Escape");
 
   // ---- Settings' skill editor

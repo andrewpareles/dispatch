@@ -131,7 +131,7 @@ const thread = (projectId, worktreePath, title, { minutesAgo = 30, waiting, unre
   const id = `aaaaaaaa-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const at = Date.now() - minutesAgo * 60_000;
   const reply = waiting
-    ? { parts: [{ type: "tool-wait_for_user", toolCallId: `w-${n}`, state: "output-available", input: { awaiting: waiting }, output: { shown: true } }], text: "" }
+    ? { parts: [{ type: "tool-ask_user_text", toolCallId: `w-${n}`, state: "output-available", input: { awaiting: waiting }, output: { shown: true } }], text: "" }
     : { text: "Sure." };
   const t = {
     id,
@@ -619,7 +619,7 @@ function checkSettings(theme, page, s) {
     }
 
     // ---- tooltips: a row's button, a waiting dot's list, a toggle's keys
-    checkTips(theme, "a project's settings button", await tip(projectRow.locator('button[aria-label="Project settings"]'), projectRow));
+    checkTips(theme, "a project's + button", await tip(projectRow.locator('.row-buttons button[aria-label^="New"]'), projectRow));
     checkTips(theme, "a waiting dot", await tip(row(T.loose.title).locator(".activity")));
     checkTips(theme, "the side panel toggle", await tip(page.locator('button[aria-label="Side panel"]')));
     await page.mouse.move(700, 600);

@@ -5,7 +5,6 @@ import { PanelRight } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
-import { sentText } from "../shared/spec";
 import type { AgentThread, AiSettings, AppCommand, AppState, ChatMode, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
@@ -14,7 +13,6 @@ import { FIND_TESTS, TestsView } from "./TestsView";
 import { FileLinks } from "./fileLinks";
 import { KEPT_CHATS, KeptChats } from "./KeptChats";
 import { PopupBoundary } from "./popups";
-import { RightClickMenu } from "./RightClickMenu";
 import { useConfirm, useConfirming } from "./ConfirmDialog";
 import { attachmentKey, OpenAttachment } from "./attachmentFiles";
 import { textDataUrl } from "./attachments";
@@ -307,11 +305,10 @@ export function App() {
   };
 
   /**
-   * Starts a chat at `target` with its first message, and shows it, on `tab`. In spec mode, the
-   * message is the spec's first item, whose reply the main process asks for, unless it's `plain`.
+   * Starts a chat at `target` with its first message, and shows it, on `tab`. As a spec (the app's
+   * mode, unless `spec` says), the message is the spec's first item, whose reply the main process asks for.
    */
-  const startChat = async (target: Target, text: string, { files, worktreeName, plain = false, tab = "chat" }: { files?: FileUIPart[]; worktreeName?: string; plain?: boolean; tab?: MainTab } = {}) => {
-    const spec = !plain && appMode === "spec";
+  const startChat = async (target: Target, text: string, { files, worktreeName, spec = appMode === "spec", tab = "chat" }: { files?: FileUIPart[]; worktreeName?: string; spec?: boolean; tab?: MainTab } = {}) => {
     // The chat's code too, so the chat shows with its first reply started, not a frame before.
     const [{ state: next, threadId }, { chatFor }] = await Promise.all([
       api.createThread({ ...target, text, files, worktreeName, model: aiSettings?.model ?? undefined, spec }),
@@ -415,11 +412,10 @@ export function App() {
     return skill ? [{ type: "file", mediaType: "text/markdown", filename: `${id}.md`, url: textDataUrl(skill.content, "text/markdown") }] : [];
   };
   /**
-   * Has the worktree's agent do `text`, with `files`, as if it were typed into its chat's input box,
-   * whatever's shown staying shown: the chat shown, if it's there, else the one there written in
-   * last. In a spec, a new item; in a chat, a question, which reaches its reply between its steps
-   * if one's going. With no chat there, a new one (keeping what's open beside the chat shown, if
-   * it's there).
+   * Has the worktree's agent do `text`, with `files`, as if it were typed into its chat's Spec: the
+   * chat shown, if it's there, else the one there written in last, as its spec (one shown as a
+   * conversation is shown as its spec from then on), a new item of it. With no chat there, a new
+   * one (keeping what's open beside the chat shown, if it's there).
    */
   const instructIn = (projectId: string, worktreePath: string, text: string, files: FileUIPart[]) => {
     const there = (t: Thread | undefined): t is Thread => !!t && t.projectId === projectId && t.worktreePath === worktreePath && !t.archivedAt;
@@ -428,14 +424,8 @@ export function App() {
       const here = at?.projectId === projectId && at.worktreePath === worktreePath;
       return startNew({ projectId, worktreePath }, { id: Date.now(), text, worktreeName: "" }, files, here ? panes : noPanes);
     }
-    if (modeOf(chat) === "spec") return void update(() => api.sendSpec(chat.id, text, files)).catch(report);
-    if (replying.has(chat.id)) return void update(() => api.sendSpec(chat.id, text, files)).catch(report);
-    void (async () => {
-      const sent = sentText(text, chat.messages);
-      await update(() => api.sendMessage(chat.id, sent, files));
-      const { chatFor } = await import("./chat");
-      await chatFor(chat).sendMessage({ text: sent, files });
-    })().catch(report);
+    if (modeOf(chat) !== "spec") void update(() => api.setThreadMode(chat.id, "spec")).catch(report);
+    void update(() => api.sendSpec(chat.id, text, files)).catch(report);
   };
 
   /** Where a new chat goes: the place shown, else the first project, else none. */
@@ -701,6 +691,19 @@ export function App() {
         updatePanes((p) => openFile(p, file, line), key);
       });
     },
+    /**
+     * A web page a link goes to, beside the chat shown: a pull request in a PR tab, any other page in a browser tab of its
+     * own; either way in front, the column shown.
+     */
+    openUrl: (url: string) => {
+      setSideOpen(true);
+      if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/.test(url)) return updatePanes((p) => openSide(p, "pr", url));
+      const owner = shownKey ?? NEW_TAB;
+      void api.browserOpen(shownKey).then((id) => {
+        void api.browserNavigate(id, url).catch(() => {});
+        updatePanes((p) => openBrowser(p, id), owner);
+      }, report);
+    },
     /** An attachment clicked: it opens in the Files tab beside the chat, read-only. */
     openAttachment: (file: FileUIPart) => {
       setSideOpen(true);
@@ -758,6 +761,18 @@ export function App() {
       }),
     [],
   );
+  // A web link clicked anywhere in the app opens beside the chat (see openUrl); ⌘-clicked (Ctrl, off a Mac), in the system's browser.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const href = (event.target as Element | null)?.closest?.("a[href]")?.getAttribute("href");
+      if (!href || !/^https?:\/\//i.test(href) || event.defaultPrevented || event.button !== 0) return;
+      event.preventDefault();
+      if (api.platform === "darwin" ? event.metaKey : event.ctrlKey) void api.openExternal(href).catch(report);
+      else actions.openUrl(href);
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
   // Browser tabs' addresses and titles, for their tabs and toolbars.
   useEffect(() => api.onBrowserState((id, state) => client.setQueryData(["browser", id], state)), [client]);
 
@@ -885,7 +900,12 @@ export function App() {
     if (mode === "spec") setChatOpen((open) => new Set(open).add(thread.id));
     pickMode(thread, mode);
   };
-  /** View Chat, from the header's menu: its Chat tab, shown and picked. */
+  /** A chat as its spec, on its Spec tab: what's sent to it there (Refresh's message, say) shows. */
+  const showSpec = (chat: Thread) => {
+    setMainTabs((tabs) => new Map(tabs).set(chat.id, "chat"));
+    if (modeOf(chat) !== "spec") pickMode(chat, "spec");
+  };
+  /** View Chat, from the Spec tab's right-click menu: its Chat tab, shown and picked. */
   const viewChat = () => {
     if (!thread) return;
     setChatOpen((open) => new Set(open).add(thread.id));
@@ -960,16 +980,21 @@ export function App() {
                 <ChatPane>
                   <Group orientation="vertical" className="chat-split">
                     <Panel id="conversation" minSize="160px" className="conversation">
-                      {/* Right-clicked over a chat of the app's whose Chat tab doesn't show, View Chat shows it. */}
-                      <RightClickMenu entries={[{ label: "View Chat", run: viewChat }]} disabled={!thread || chatShown}>
-                        <header className="main-header">
-                          <MainTabs tabs={headerTabs} view={mainTab === "tests" ? "tests" : shownMode === "spec" ? "spec" : "chat"} onChange={pickTab} onClose={closeChat} onMove={moveTab}>
-                            {/* The place's chats are rows in the sidebar; its closed ones are here. */}
-                            {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}
-                          </MainTabs>
-                          {!sideShown && toggles}
-                        </header>
-                      </RightClickMenu>
+                      <header className="main-header">
+                        <MainTabs
+                          tabs={headerTabs}
+                          view={mainTab === "tests" ? "tests" : shownMode === "spec" ? "spec" : "chat"}
+                          // Over a chat of the app's whose Chat tab doesn't show: right-clicking Spec, View Chat shows it. Nowhere else.
+                          menus={thread && !chatShown ? { spec: [{ label: "View Chat", run: viewChat }] } : undefined}
+                          onChange={pickTab}
+                          onClose={closeChat}
+                          onMove={moveTab}
+                        >
+                          {/* The place's chats are rows in the sidebar; its closed ones are here. */}
+                          {closed.length > 0 && <PastChats closed={closed} onReopen={actions.reopen} />}
+                        </MainTabs>
+                        {!sideShown && toggles}
+                      </header>
                       <KeptChats shown={thread?.id ?? null} kept={kept}>
                         {(id) => {
                           const kept = state.threads.find((t) => t.id === id);
@@ -982,7 +1007,7 @@ export function App() {
                                 thread={kept}
                                 mode={modeOf(kept)}
                                 tab={mainTabs.get(kept.id) ?? "chat"}
-                                onTab={(tab) => setMainTabs((tabs) => new Map(tabs).set(kept.id, tab))}
+                                onSpec={() => showSpec(kept)}
                                 requests={shown ? threadRequests : noRequests}
                                 agentsRunning={shown ? agentsRunning : 0}
                                 onAnswer={actions.answer}
@@ -1030,7 +1055,7 @@ export function App() {
                                       messages={[]}
                                       requests={[]}
                                       onAnswer={actions.answer}
-                                      onFind={() => void startChat(place ?? noProject, FIND_TESTS, { plain: true }).catch(report)}
+                                      onRefresh={() => void startChat(place ?? noProject, FIND_TESTS, { spec: true }).catch(report)}
                                     />
                                   </FileLinks>
                                 </div>

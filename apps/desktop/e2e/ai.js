@@ -395,7 +395,7 @@ async function settled(page) {
   await settled(page);
   msgs = await savedOnce((m) => m.at(-1).role === "assistant");
   check(
-    (await page.locator(".messages .reply-failed").count()) === 0 && msgs.at(-1).text.includes("(mock) got") && /^\[\d+\] \/fail once$/.test(msgs.at(-2).text),
+    (await page.locator(".messages .reply-failed").count()) === 0 && msgs.at(-1).text.includes("(mock) got") && /^\[text \d+\] \/fail once$/.test(msgs.at(-2).text),
     "Retry: the reply comes, once, after the message it failed on",
     msgs.slice(-2).map((m) => `${m.role}: ${m.text.slice(0, 40)}`),
   );
@@ -434,14 +434,14 @@ async function settled(page) {
   const queuedBox = await page.locator(".queued").boundingBox();
   const composerBox = await page.locator(".thread-composer").boundingBox();
   check(
-    /^\[\d+\] Also add a footer$/.test(queuedShown) && queuedInChat === 0 && boxAfter === "" && !!queuedBox && Math.round(composerBox.y - (queuedBox.y + queuedBox.height)) <= 1,
+    /^\[text \d+\] Also add a footer$/.test(queuedShown) && queuedInChat === 0 && boxAfter === "" && !!queuedBox && Math.round(composerBox.y - (queuedBox.y + queuedBox.height)) <= 1,
     "sent while the reply goes: just over the input box, apart from the chat; the box emptied",
     { queuedShown, queuedInChat, boxAfter, queuedBox, composerBox },
   );
   await page.locator(".queued").waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
   await settled(page);
-  msgs = await savedOnce((m) => m.some((x) => /^\[\d+\] Also add a footer$/.test(x.text)) && m.at(-1).role === "assistant");
-  const taken = msgs.findIndex((m) => /^\[\d+\] Also add a footer$/.test(m.text));
+  msgs = await savedOnce((m) => m.some((x) => /^\[text \d+\] Also add a footer$/.test(x.text)) && m.at(-1).role === "assistant");
+  const taken = msgs.findIndex((m) => /^\[text \d+\] Also add a footer$/.test(m.text));
   check(
     (await page.locator(".queued").count()) === 0 &&
       (await page.locator(".messages .message", { hasText: "Also add a footer" }).count()) === 1 &&

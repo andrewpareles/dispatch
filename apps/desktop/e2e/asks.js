@@ -1,6 +1,6 @@
-// The agent's tools for the user: ask_user (questions with options, and an answer of one's own),
-// request_env_var (a secret typed into a hidden field, set for commands and hidden from the agent),
-// and wait_for_user; and the orange line under a worktree saying what its chats wait on.
+// The agent's tools for the user: ask_user_options (questions with options, and an answer of one's own),
+// ask_user_env_var (a secret typed into a hidden field, set for commands and hidden from the agent),
+// and ask_user_text; and the orange line under a worktree saying what its chats wait on.
 // The mock model calls a tool for "/tool <name> <json>".
 // Usage: node e2e/asks.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
@@ -123,7 +123,7 @@ const saved = (t) => JSON.parse(threadFile(t));
   await worktree("feature").locator(".row-main").first().click();
   await open("Plan the API");
 
-  // ---- ask_user: each question with its options, and a box for an answer of one's own
+  // ---- ask_user_options: each question with its options, and a box for an answer of one's own
   const questions = {
     questions: [
       {
@@ -137,7 +137,7 @@ const saved = (t) => JSON.parse(threadFile(t));
       { question: "Which parts should change?", header: "Scope", options: [{ label: "API" }, { label: "Web" }, { label: "CLI" }], multiSelect: true },
     ],
   };
-  await send(`/tool ask_user ${JSON.stringify(questions)}`);
+  await send(`/tool ask_user_options ${JSON.stringify(questions)}`);
   await page.locator(".questions").waitFor({ timeout: 8000 });
   const shown = await page.locator(".question").evaluateAll((els) =>
     els.map((el) => ({
@@ -204,15 +204,15 @@ const saved = (t) => JSON.parse(threadFile(t));
   check(answers === "Which database should we use? SQLite Which parts should change? API, CLI, docs", "opened, it shows each question with its answer", answers);
 
   // Skipping tells the agent.
-  await send(`/tool ask_user ${JSON.stringify({ questions: [questions.questions[0]] })}`);
+  await send(`/tool ask_user_options ${JSON.stringify({ questions: [questions.questions[0]] })}`);
   await page.locator(".questions").waitFor();
   check((await until(() => waitingText("feature"))) === "Answer a question · Plan the API", "one question: Answer a question", await waitingText("feature"));
   await page.click('.questions button:has-text("Skip")');
   await replyDone(A);
   check(saved(A).messages.at(-1).text.includes("The user skipped these questions."), "Skip tells the agent they were skipped", saved(A).messages.at(-1).text);
 
-  // ---- request_env_var: a hidden field; the agent's commands get it, the agent never sees it
-  await send(`/tool request_env_var ${JSON.stringify({ name: "DEMO_TOKEN", reason: "The tests call the demo API with it." })}`);
+  // ---- ask_user_env_var: a hidden field; the agent's commands get it, the agent never sees it
+  await send(`/tool ask_user_env_var ${JSON.stringify({ name: "DEMO_TOKEN", reason: "The tests call the demo API with it." })}`);
   await page.locator(".secret").waitFor({ timeout: 8000 });
   check((await page.locator(".secret-reason").innerText()) === "The tests call the demo API with it.", "the agent's reason shows");
   check((await page.locator(".secret-input").getAttribute("type")) === "password" && (await page.locator(".secret-input").getAttribute("placeholder")) === "DEMO_TOKEN", "in a hidden field named for the variable");
@@ -247,28 +247,31 @@ const saved = (t) => JSON.parse(threadFile(t));
   check(ran.includes("token=[DEMO_TOKEN]") && !ran.includes(SECRET), "commands have it, and its value is hidden from their output", ran);
   check(!threadFile(A).includes(SECRET), "so it's in none of the chat");
 
-  await send(`/tool request_env_var ${JSON.stringify({ name: "DEMO_TOKEN", reason: "Again" })}`);
+  await send(`/tool ask_user_env_var ${JSON.stringify({ name: "DEMO_TOKEN", reason: "Again" })}`);
   await replyDone(A);
   check(saved(A).messages.at(-1).text.includes("It was already set."), "asking again for one that's set doesn't ask the user", saved(A).messages.at(-1).text);
 
   // Replied to instead of given: the reply goes to the agent, then the call ends with no key, and the agent goes on with the reply.
-  await send(`/tool request_env_var ${JSON.stringify({ name: "OTHER_TOKEN", reason: "The other API needs it." })}`);
+  await send(`/tool ask_user_env_var ${JSON.stringify({ name: "OTHER_TOKEN", reason: "The other API needs it." })}`);
   await page.locator(".secret").waitFor({ timeout: 8000 });
   await page.locator(".secret .spec-reply-input").fill("I don't have one, go on without it");
   await page.locator(".secret .spec-reply-input").press("Enter");
   await replyDone(A);
   await until(async () => saved(A).messages.at(-1)?.text?.includes("go on without it"), 8000);
   const replied = saved(A).messages;
-  const asked = replied.flatMap((m) => m.parts ?? []).find((p) => p.type === "tool-request_env_var" && p.input?.name === "OTHER_TOKEN");
+  const asked = replied.flatMap((m) => m.parts ?? []).find((p) => p.type === "tool-ask_user_env_var" && p.input?.name === "OTHER_TOKEN");
   check(
-    replied.some((m) => m.role === "user" && /^\[\d+\] I don't have one, go on without it$/.test(m.text)) && asked?.state === "output-error" && asked.errorText === "The user didn't give OTHER_TOKEN.",
+    replied.some((m) => m.role === "user" && /^\[text \d+\] I don't have one, go on without it$/.test(m.text)) && asked?.state === "output-error" && asked.errorText === "The user didn't give OTHER_TOKEN.",
     "a reply on the card goes to the agent, and the call ends: the user didn't give it",
     { asked, messages: replied.slice(-4).map((m) => `${m.role}: ${m.text.slice(0, 80)}`) },
   );
   check(replied.at(-1).role === "assistant" && replied.at(-1).text.includes("go on without it"), "the agent goes on with the reply", replied.at(-1).text);
   check((await page.locator(".secret").count()) === 0 && !JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"))["p-demo"]?.OTHER_TOKEN, "the card's gone, and nothing's kept");
 
-  await page.click('.sidebar button[aria-label="Project settings"]', { force: true });
+  const projectRow = page.locator(".tree .row.depth-0").first();
+  await projectRow.hover();
+  await projectRow.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: /^Settings…/ }).click();
   await page.locator(".env-vars").waitFor();
   check((await page.locator(".env-vars li").allInnerTexts()).map((t) => t.trim()).join() === "DEMO_TOKEN", "the project's settings list it by name");
   await shot("light-env-settings");
@@ -278,16 +281,16 @@ const saved = (t) => JSON.parse(threadFile(t));
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".modal").count()) === 0);
 
-  // ---- wait_for_user: the reply ends, and the worktree says what the chat waits for
-  await send('/tool wait_for_user {"awaiting":"Review the plan"}');
+  // ---- ask_user_text: the reply ends, and the worktree says what the chat waits for
+  await send('/tool ask_user_text {"awaiting":"Review the plan"}');
   await replyDone(A);
   const last = saved(A).messages.at(-1);
-  check(last.parts.some((p) => p.type === "tool-wait_for_user") && !last.parts.some((p) => p.type === "text"), "the reply ends with it: nothing comes after", last.parts.map((p) => p.type));
+  check(last.parts.some((p) => p.type === "tool-ask_user_text") && !last.parts.some((p) => p.type === "text"), "the reply ends with it: nothing comes after", last.parts.map((p) => p.type));
   check((await page.locator(".tool-call-title", { hasText: "Waiting for you: Review the plan" }).count()) === 1, "the chat shows what it waits for");
   check((await until(() => waitingText("feature"))) === "Review the plan · Plan the API", "and so does the worktree's dot", await waitingText("feature"));
 
   await open("Fix the tests");
-  await send('/tool wait_for_user {"awaiting":"Pick a test runner"}');
+  await send('/tool ask_user_text {"awaiting":"Pick a test runner"}');
   await replyDone(B);
   await until(async () => (await waitingIn("feature").getAttribute("aria-label", { timeout: 500 }).catch(() => null)) === "2 chats waiting for you");
   check((await waitingIn("feature").getAttribute("aria-label")) === "2 chats waiting for you", "with two waiting, one dot for both", await waitingIn("feature").getAttribute("aria-label"));
@@ -311,7 +314,7 @@ const saved = (t) => JSON.parse(threadFile(t));
   // Too many words: the agent's told to say it shorter, and nothing waits.
   await worktree("other").locator(".row-main").first().click();
   await page.locator('.tree .row.selected[data-title="Other work"]').waitFor();
-  await send('/tool wait_for_user {"awaiting":"Please review the whole plan now"}');
+  await send('/tool ask_user_text {"awaiting":"Please review the whole plan now"}');
   await replyDone(C);
   check(saved(C).messages.at(-1).text.includes("1 to 4 words") && (await waitingIn("other").count()) === 0, "more than 4 words is sent back to the agent, and nothing waits", saved(C).messages.at(-1).text);
 

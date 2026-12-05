@@ -23,15 +23,6 @@
   font-size: 12.5px;
 }
 
-.tests-summary-space {
-  flex: 1;
-}
-
-.tests-summary > .button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 
 /* Each's share of the suites, as a bar under the counts. */
 .tests-bar {
@@ -170,16 +161,21 @@
 }
 
 /* With none cached, or none found: a button to have the agent find them, at the right, where Refresh tests is with some; with none found, that, at the left. */
-.tests-find {
+/* Refresh, at the top left on a line of its own. */
+.tests-refresh {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 3px 4px 0 8px;
+  margin: 3px 4px 10px 8px;
 }
 
-.tests-find > .button {
+.tests-refresh > .button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
+}
+
+/* None found, or none looked for yet: said under Refresh. */
+.tests-empty {
+  margin: 0 4px 0 8px;
+  color: var(--muted);
+  font-size: 12.5px;
 }

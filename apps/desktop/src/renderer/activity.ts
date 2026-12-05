@@ -1,7 +1,7 @@
 import type { Thread, UserRequest } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
 
-/** A chat's state in the sidebar: it waits on the user (orange), a reply is in progress (a spinner), or one came they haven't seen (blue). */
+/** A chat's state in the sidebar: it waits on the user (orange), a reply is in progress (an orange spinner), or one came they haven't seen (blue). */
 export type Activity = "waiting" | "replying" | "unread";
 
 /** The newest message is a reply that came after the user last had the chat open. */
@@ -43,12 +43,12 @@ export function rollUp(
   return { activity: waiting ? "waiting" : busy ? "replying" : "unread", label: parts.join(", ") };
 }
 
-/** What the chat's last reply said it waits on the user for, until they reply (the agent's wait_for_user tool). */
+/** What the chat's last reply said it waits on the user for, until they reply (the agent's ask_user_text tool, as an earlier version named it too). */
 export function awaiting(thread: Thread): string | null {
   const last = thread.messages.at(-1);
   if (last?.role !== "assistant") return null;
   for (const part of [...(last.parts ?? [])].reverse()) {
-    if (part.type === "tool-wait_for_user" && "state" in part && part.state === "output-available") {
+    if ((part.type === "tool-ask_user_text" || part.type === "tool-wait_for_user") && "state" in part && part.state === "output-available") {
       const what = (part.input as { awaiting?: unknown } | undefined)?.awaiting;
       return typeof what === "string" && what.trim() ? what.trim() : null;
     }

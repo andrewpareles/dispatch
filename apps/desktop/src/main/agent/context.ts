@@ -35,14 +35,12 @@ export interface ToolContext {
   branches: BranchAccess | null;
   /** The chat is a spec (spec mode): the user doesn't read the reply's text, only what its tools show them under each item. */
   spec: boolean;
-  /** The reply says it's working on an item of the spec, or that it's done. */
-  onItem(item: number, status: "working" | "done" | "irrelevant"): void;
+  /** The reply says it's on an item of the spec, or that it's done. */
+  onItem(item: number, status: "in_progress" | "done"): void;
   /** The numbers of the spec's items, as the chat has them now. */
   items(): Promise<number[]>;
   /** The spec's items as the user sees them now: with what this reply's done to them so far. */
   specItems(): Promise<Item[]>;
-  /** The newest question from before every message was numbered ("[question] …") waiting for an answer: its message's ID. */
-  question(): Promise<string>;
   /** The worktree's test suites and how each went, as the reply began, which the user sees in the chat's Tests tab; null with no worktree. */
   tests: Tests | null;
 }

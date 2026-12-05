@@ -634,7 +634,7 @@ const savedThreads = () =>
   // ---- merging is a task's, from its own row: a project's row has no merge button
   await shopRow.hover();
   const order = await shopRow.locator(".row-buttons > button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-  check(JSON.stringify(order) === JSON.stringify(["Project settings", "More", "New worktree"]), "a project's row: the gear, ⋯ and +, no merge button", order);
+  check(JSON.stringify(order) === JSON.stringify(["More", "New worktree"]), "a project's row: ⋯ and +, no gear (its settings are in ⋯) and no merge button", order);
 
   // ---- no row looks hovered unless it is (or its menu is open)
   const highlighted = () =>

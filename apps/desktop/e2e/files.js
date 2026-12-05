@@ -320,7 +320,8 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
       name: el.querySelector(".changed-file-name").textContent,
       folder: el.querySelector(".changed-file-folder")?.textContent ?? "",
       counts: el.querySelector(".changed-file-counts").textContent,
-      icon: el.querySelector(".changed-file-icon").getAttribute("class").match(/lucide-([a-z-]+)/)[1],
+      icon: el.querySelector(".file-icon").innerHTML,
+      iconColor: getComputedStyle(el.querySelector(".file-icon")).color,
       color: getComputedStyle(el.querySelector(".changed-file-name")).color,
       open: el.dataset.state === "open",
       openable: !el.querySelector(".changed-file-toggle").disabled,
@@ -329,7 +330,11 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   );
   const row = (name) => rows.find((r) => r.name === name) ?? {};
   check(same(rows.map((r) => [r.name, r.folder]), [[".gitkeep", ""], ["app.ts", "src"], ["notes.txt", ""]]), "each changed file's row: its name, then its folder", rows);
-  check(row("app.ts").icon === "code" && row("notes.txt").icon === "file-text" && row(".gitkeep").icon === "file", "with its kind's icon: code, text, any other file", rows.map((r) => r.icon));
+  check(
+    row("app.ts").icon !== row("notes.txt").icon && row("app.ts").iconColor === "rgb(73, 139, 167)" && row("notes.txt").iconColor === "rgb(191, 194, 193)" && row(".gitkeep").iconColor === "rgb(59, 75, 82)",
+    "with VS Code's icon for it, in its color: TypeScript's blue, a plain file's grey, git's slate",
+    rows.map((r) => [r.name, r.iconColor]),
+  );
   check(
     row("notes.txt").color === "rgb(26, 127, 55)" && row(".gitkeep").color === "rgb(207, 34, 46)" && row("app.ts").color === "rgb(27, 26, 24)",
     "a new file's name green, a deleted one's red, a changed one's as text",

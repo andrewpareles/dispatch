@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { ArrowUpRight, ChevronRight, Code, File, FileText, ImageIcon, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { Collapsible, Tabs } from "radix-ui";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Decoration, Diff, Hunk, parseDiff, type ChangeData, type FileData, type HunkData, type HunkTokens } from "react-diff-view";
@@ -9,6 +9,7 @@ import "react-diff-view/style/index.css";
 import type { ChangesScope, CommitSummary, PullRequestSummary } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { ErrorNote } from "./ErrorNote";
+import { FileIcon } from "./FileIcon";
 import { useFileMenu } from "./fileMenu";
 import { PullRequestIcon } from "./PullRequestIcon";
 import { useProjectStatus } from "./queries";
@@ -288,16 +289,15 @@ function startsOpen(file: FileData): boolean {
   return (file.hunks.length > 0 || !!file.isBinary) && added + removed <= LARGE;
 }
 
-/** A changed file's kind's icon, its name (green when it's new, red when it's deleted), its folder and its line counts. */
+/** A changed file's icon, its name (green when it's new, red when it's deleted), its folder and its line counts. */
 function FileLabel({ file }: { file: FileData }) {
   const { added, removed } = useMemo(() => countLines(file), [file]);
   const path = file.type === "delete" ? file.oldPath : file.newPath;
   const name = path.slice(path.lastIndexOf("/") + 1);
   const folder = path.slice(0, Math.max(path.lastIndexOf("/"), 0));
-  const Icon = iconOf(name);
   return (
     <>
-      <Icon size={13} className="changed-file-icon" />
+      <FileIcon name={name} size={13} />
       {/* Its folder goes, all of it, where there isn't room; a name too long keeps its end. */}
       <span className="changed-file-path">
         {file.type === "rename" ? (
@@ -465,19 +465,6 @@ function useHighlighted(file: FileData): HunkTokens | undefined {
     }
     return tokenized.get(file.hunks);
   }, [run, file.hunks]);
-}
-
-const CODE = new Set(
-  "js jsx mjs cjs ts tsx mts cts json jsonc json5 yaml yml toml ini xml html htm css scss sass less vue svelte astro py rb go rs java kt kts swift m mm c h cc cpp hpp cs php sh bash zsh fish ps1 sql graphql gql lua dart ex exs erl hs scala clj r pl gradle proto tf nix zig".split(" "),
-);
-const TEXT = new Set("md mdx markdown txt rst adoc".split(" "));
-const IMAGE = new Set("png jpg jpeg gif webp svg ico bmp avif heic tif tiff".split(" "));
-
-/** A file's icon by its kind: code, text, an image, or any other file. */
-function iconOf(name: string): LucideIcon {
-  // A dotfile's whole name is its name (.gitignore), not an extension.
-  const extension = name.lastIndexOf(".") > 0 ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
-  return CODE.has(extension) ? Code : TEXT.has(extension) ? FileText : IMAGE.has(extension) ? ImageIcon : File;
 }
 
 function countLines(file: FileData): { added: number; removed: number } {

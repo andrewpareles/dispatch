@@ -4,8 +4,8 @@
 // project without a folder, Chats, the new chat page and back, ⌘N, ⌃Tab, Past chats) draw nothing
 // in between: each frame, once laid out, shows the panels, the sidebar's rows, the chat, its
 // content and where it's scrolled, and the column beside it, as they were before or as they are
-// after. So do a chat's Chat and Tests tabs (another agent's too, and Find tests, which goes to the
-// chat with its message in it), Legacy and Spec, closing or deleting the chat shown (its row's ⋯,
+// after. So do a chat's Chat and Tests tabs (another agent's too, and Refresh, which goes to the
+// spec with its item in it), Legacy and Spec, closing or deleting the chat shown (its row's ⋯,
 // ⌘W) or its new chat page, each kind of tab beside the chat chosen, shown, and closed (its × and
 // ⌘W), a file's tab closed, chats of hundreds of messages, and what's made: a new worktree's page,
 // its chat sent and the worktree made, a worktree picked for a new chat, a project, one from its
@@ -117,9 +117,9 @@ chat(8, "Loose chat", null, null, 1);
 const status = (item, state) => call("item_status", { id: item, status: state }, "Shown to the user.");
 chat(9, "Spec chat", "p-demo", BETA, 0, {
   messages: [
-    { id: "s-u1", role: "user", text: "[1] Add a settings page", createdAt: now },
-    { id: "s-u2", role: "user", text: "[2] Write the README", createdAt: now + 1 },
-    { id: "s-a", role: "assistant", text: "", createdAt: now + 2, parts: [status(1, "working"), ...reply(1), status(1, "done"), status(2, "working"), ...reply(2), ...reply(3), status(2, "done")] },
+    { id: "s-u1", role: "user", text: "[text 1] Add a settings page", createdAt: now },
+    { id: "s-u2", role: "user", text: "[text 2] Write the README", createdAt: now + 1 },
+    { id: "s-a", role: "assistant", text: "", createdAt: now + 2, parts: [status(1, "in_progress"), ...reply(1), status(1, "done"), status(2, "in_progress"), ...reply(2), ...reply(3), status(2, "done")] },
   ],
 });
 // Chats of 400 messages; chats to close (and open again), and one to delete in each pass.
@@ -174,7 +174,7 @@ function installRecorder() {
       view: page ? "new chat" : (document.querySelector(".thread")?.dataset.title ?? (document.querySelector(".thread") ? "chat" : null)),
       first: inner?.querySelector(".message, .spec-text")?.textContent ?? null,
       said: said?.textContent ?? null,
-      count: inner?.querySelectorAll(".message, .reply, .spec-item, .test-suite, .tests-find, .tests-summary").length ?? 0,
+      count: inner?.querySelectorAll(".message, .reply, .spec-item, .test-suite, .tests-refresh, .tests-summary").length ?? 0,
       tab: document.querySelector(".main-tab[data-state=active], .main-tab[aria-selected=true]")?.textContent ?? null,
       card: !!inner?.querySelector(".instructions"),
       open: inner?.querySelectorAll('[aria-expanded="true"]').length ?? 0,
@@ -415,7 +415,7 @@ function installRecorder() {
 
   // The chat mode, as the header's tabs have it: Chat, or Spec.
   const mode = (name) => page.locator(".main-header .main-tab", { hasText: name === "Legacy" ? "Chat" : name });
-  const testsShown = (count) => [(n) => document.querySelectorAll(".tests-view .test-suite").length === n && !!document.querySelector(".tests-view :is(.tests-find, .tests-summary)"), count];
+  const testsShown = (count) => [(n) => document.querySelectorAll(".tests-view .test-suite").length === n && !!document.querySelector(".tests-view .tests-refresh"), count];
 
   // What each kind of tab beside the chat shows, once it's drawn: a terminal, its shell's lines.
   const KINDS = [["changes", "Changes"], ["files", "Files"], ["terminal", "Terminal"], ["browser", "Browser"], ["pr", "PR"], ["ci", "CI"]];
@@ -538,7 +538,7 @@ function installRecorder() {
     await row("Alpha one").click();
     await page.waitForFunction(...shown("Alpha one"));
     await sleep(300);
-    const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 3 && !!document.querySelector(":is(.tests-find, .tests-summary)");
+    const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 3 && !!document.querySelector(".tests-refresh");
     const chat = () => document.querySelectorAll(".messages-inner .message").length > 0 && !document.querySelector(".tests-view");
     for (const [what, act, isShown] of [
       ["a chat's Tests tab", tabButton("Tests"), tests],
@@ -678,35 +678,35 @@ function installRecorder() {
   await pass("1600, light, no side column", 3);
   await heavy("1600, light, no side column");
 
-  // ---- the column beside the chat open again: Refresh tests, what's made, the worktree shown archived and deleted
+  // ---- the column beside the chat open again: Refresh, what's made, the worktree shown archived and deleted
   await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor();
   await sleep(400);
   const FIND = "Find this worktree's tests, and record them with test_suites (none, if it has none).";
-  /** The chat shows, the last message from the user in it `text`, numbered ("[3] " before it); from a new chat page, none's left. */
+  /** The chat shows, the last message from the user in it `text`, numbered ("[text 3] " before it); from a new chat page, none's left. */
   const going = (text) => [
-    (text) => !document.querySelector(".tests-view, .new-chat") && [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent.replace(/^\[\d+\] /, "") === text,
+    (text) => !document.querySelector(".tests-view, .new-chat") && [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent.replace(/^\[text \d+\] /, "") === text,
     text,
   ];
   /** A spec shows, `text` its last item. */
   const itemGoing = (text) => [(text) => !document.querySelector(".tests-view, .new-chat") && [...document.querySelectorAll(".messages:not([hidden]) .spec-item .spec-text")].at(-1)?.textContent === text, text];
   // What changes as a reply streams in.
   const streaming = ["count", "content", "top", "gap", "open"];
-  // Refresh tests, on a chat's Tests tab: its Chat tab shows, with the message going out at its bottom, its reply after.
+  // Refresh, on a chat's Tests tab: its spec shows, with the item going out at its bottom, its reply after.
   await row("Alpha one").click();
   await page.waitForFunction(...shown("Alpha one"));
   await (await click(tabButton("Tests")))();
   await page.waitForFunction(...testsShown(3));
   await sleep(300);
-  await arrive("Refresh tests, on a chat's Tests tab: its Chat tab, the message going out in it", await click(page.locator(".tests-view :is(.tests-find, .tests-summary) .button")), going(FIND), streaming);
+  await arrive("Refresh, on a chat's Tests tab: its spec, the item going out in it", await click(page.locator(".tests-view .tests-refresh .button")), itemGoing(FIND), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
-  // On the new chat page's Tests tab: a chat, with it going out.
+  // On the new chat page's Tests tab: a chat, a spec, with it going out.
   await shortcut("N", "meta");
   await page.waitForSelector(".new-chat");
   await (await click(tabButton("Tests")))();
   await page.waitForFunction(...testsShown(3));
   await sleep(300);
-  await arrive("Refresh tests, on the new chat page's Tests tab: its chat, the message going out in it", await click(page.locator(".tests-view :is(.tests-find, .tests-summary) .button")), going(FIND), streaming);
+  await arrive("Refresh, on the new chat page's Tests tab: its chat's spec, the item going out in it", await click(page.locator(".tests-view .tests-refresh .button")), itemGoing(FIND), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
 
   // A new worktree's page, from its project's +; its chat, sent: it shows with its row, a spec, its message the first item.

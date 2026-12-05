@@ -216,6 +216,35 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   fs.appendFileSync(path.join(FEATURE, "README.md"), "Added since.\n");
   check(!!(await until(async () => (await page.locator(".code-editor .cm-line", { hasText: "Added since." }).count()) === 1, 9000)), "a file's tab shows it as it changes");
 
+  // ---- a web link opens in a browser tab of its own beside the chat; ⌘-clicked, in the system's browser (here, a stand-in)
+  await app.evaluate(({ shell }) => {
+    globalThis.__opened = [];
+    shell.openExternal = async (url) => void globalThis.__opened.push(url);
+  });
+  const browsers = () => page.locator('.side-tabs .side-tab[data-side-tab="browser"]').count();
+  const webLink = reply.locator('a[href="https://example.com"]');
+  await webLink.click();
+  await until(async () => (await browsers()) === 1, 5000);
+  const inBrowser = { browsers: await browsers(), shown: await page.locator('.side-tabs .side-tab.selected').getAttribute("data-side-tab"), outside: await app.evaluate(() => globalThis.__opened) };
+  await webLink.click({ modifiers: ["Meta"] });
+  await until(async () => (await app.evaluate(() => globalThis.__opened)).length === 1, 5000);
+  const outside = { browsers: await browsers(), opened: await app.evaluate(() => globalThis.__opened) };
+  check(
+    inBrowser.browsers === 1 && inBrowser.shown === "browser" && inBrowser.outside.length === 0 && outside.browsers === 1 && JSON.stringify(outside.opened) === '["https://example.com"]',
+    "a web link, clicked, opens in a browser tab beside the chat, in front; ⌘-clicked, in the system's browser, and no tab",
+    { inBrowser, outside },
+  );
+  await page.locator('.side-tabs .side-tab[data-side-tab="browser"]').hover();
+  await page.locator('.side-tabs .side-tab[data-side-tab="browser"] .side-tab-close').click();
+  // A file link ⌘-clicked: in the app the system opens it with (macOS's open, noted here), not beside the chat.
+  const openedBefore = opened().length;
+  await links.first().click({ modifiers: ["Meta"] });
+  await until(() => opened().length > openedBefore, 5000);
+  check(opened().length === openedBefore + 1 && opened().at(-1).endsWith("src/app.ts"), "a file link ⌘-clicked opens in the app the system opens it with", opened());
+  // What's opened from here on, from none.
+  fs.rmSync(OPENED, { force: true });
+  await links.first().click();
+
   // ---- right-click: open it in an editor, show it in Finder, or copy its path
   const items = await menuOn(links.first());
   check(
@@ -289,7 +318,7 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   // The reply to this message, right after it: not the one before it, which may be saved later.
   const system = await until(() => {
     const { messages } = saved(A);
-    const asked = messages.findLastIndex((m) => m.role === "user" && /^\[\d+\] \/system$/.test(m.text));
+    const asked = messages.findLastIndex((m) => m.role === "user" && /^\[text \d+\] \/system$/.test(m.text));
     const reply = asked >= 0 ? messages[asked + 1] : undefined;
     return reply?.role === "assistant" && reply.text;
   }, 15000);

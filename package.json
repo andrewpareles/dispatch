@@ -19,6 +19,10 @@
     "onlyBuiltDependencies": [
       "electron",
       "node-pty"
-    ]
+    ],
+    "overrides": {
+      "seti-icons>svgo": "-",
+      "seti-icons>@types/svgo": "-"
+    }
   }
 }

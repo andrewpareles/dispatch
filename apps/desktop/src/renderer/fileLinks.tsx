@@ -82,7 +82,12 @@ export function FileLink({ file, line, target, children }: { file: FoundFile; li
     <MenuOn entries={() => fileMenu(file.path, file.relative)}>
       <span className="file-link-wrap">
         <Tip label={`Open ${file.path}`}>
-          <button type="button" className="file-link" onClick={() => target.open(file.path, line)}>
+          {/* In the Files tab beside the chat; ⌘-clicked (Ctrl, off a Mac), in the app the system opens it with. */}
+          <button
+            type="button"
+            className="file-link"
+            onClick={(event) => (api.platform === "darwin" ? event.metaKey : event.ctrlKey) ? void api.openInEditor("system", file.path).catch(() => {}) : target.open(file.path, line)}
+          >
             {children}
           </button>
         </Tip>

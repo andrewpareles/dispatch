@@ -81,6 +81,11 @@ const api: Api = {
   onWorktreeChanged: (listener) => listen("worktree:changed", listener),
   onOpenChat: (listener) => listen("chat:open", listener),
   onChatReply: (listener) => listen("chat:reply", listener),
+  openExternal: (url) => ipcRenderer.invoke("shell:open", url),
+  appUpdate: () => ipcRenderer.invoke("update:get"),
+  onAppUpdate: (listener) => listen("update:changed", listener),
+  installUpdate: () => ipcRenderer.invoke("update:install"),
+  windowDrawn: () => ipcRenderer.send("window:drawn"),
 
   terminalOpen: (cwd) => ipcRenderer.invoke("terminal:open", cwd),
   terminalInput: (cwd, data) => ipcRenderer.send("terminal:input", cwd, data),

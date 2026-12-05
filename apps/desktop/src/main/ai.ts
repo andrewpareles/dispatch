@@ -2,13 +2,13 @@ import { BrowserWindow, ipcMain, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Experimental_Steering as Steering, ModelMessage, UIMessage, UIMessageChunk } from "ai";
-import { callText, itemIds, stopsItem, userCall, weave } from "../shared/spec";
+import { forAgent, itemIds, stopsItem, userCall, weave } from "../shared/spec";
 import { logOf, open, savedLog, specOf } from "../shared/specState";
 import type { AiSettings, ChatMode, ConnectMethod, Effort, Message, ModelOption, Thread } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
 import { createTools, systemPrompt, type NativeTools, type PromptContext, type ToolContext } from "./agent";
 import { ceiling, checkpointMessage, checkpointText, estimate, estimateMessages, hasHistory, isCheckpoint, isOverflow, KEEP, recentText, SHRINK, summarize, summaryRoom, UNKNOWN_WINDOW, type Compaction } from "./compaction";
-import { WAIT_TOOL } from "./agent/user";
+import { ASK_TEXT_TOOL } from "./agent/user";
 import { EnvVars } from "./envVars";
 import { instructionsIn, instructionsPrompt } from "./instructions";
 import { isTaskBranch, taskBranches } from "./branches";
@@ -121,11 +121,13 @@ function askToReply(threadId: string, tries = 4): void {
  */
 export function specSent(threadId: string, message: Message): void {
   const call = userCall(message.text);
-  // Replied about or added to, an item the reply said it finished is open again (see specOf).
-  if ((call.name === "response" || call.name === "add") && call.id !== null) doneIn.get(threadId)?.delete(call.id);
+  // More about an item the reply said it finished: it's open again (see specOf).
+  if (call.name === "text") doneIn.get(threadId)?.delete(call.id);
   const reply = replies.get(threadId);
   if (!reply) {
-    if (!stopsItem(call)) replyTo(threadId);
+    if (forAgent(call) || call.name === "message") replyTo(threadId);
+    // A revoke taken back: a reply, if what it brings back has work left.
+    else if (call.name === "unrevoke") void workLeftOn(threadId, call.id).then((left) => left && replyTo(threadId));
     return;
   }
   void (async () => {
@@ -139,6 +141,12 @@ export function specSent(threadId: string, message: Message): void {
     const [user] = await convertToModelMessages([{ role: "user", parts: (message.parts ?? [{ type: "text", text: message.text }]).map(fileAsText) }]);
     if (user?.role === "user") await steering.steer(user, { id: message.id });
   })();
+}
+
+/** Whether item `id` of a spec chat, as saved, has work left for the agent. */
+async function workLeftOn(threadId: string, id: number): Promise<boolean> {
+  const messages = (await chatStore?.thread(threadId))?.messages ?? [];
+  return specOf(savedLog(messages), false).some((item) => item.id === id && open(item));
 }
 
 /**
@@ -164,34 +172,8 @@ async function settle(threadId: string): Promise<void> {
   if (halted.delete(threadId) || failed.has(threadId)) return;
   const messages = (await chatStore?.thread(threadId))?.messages ?? [];
   const after = messages.slice(messages.map((m) => m.role).lastIndexOf("assistant") + 1);
-  const forAgent = after.some((m) => {
-    const call = m.role === "user" ? userCall(m.text) : null;
-    // A spec's call, but one taking an item out of its hands (a plain message's reply the page asks for).
-    return !!call && call.name !== "message" && !stopsItem(call);
-  });
-  if (forAgent || (wasStopped && specOf(savedLog(messages), false).some(open))) replyTo(threadId);
-}
-
-/**
- * The newest question from before every message was numbered ("[question] …") waiting for an answer: not answered yet (by a
- * saved answer_question call, or this reply's: `answered`), or replied to since ([response …] about it). Its message's ID.
- */
-async function oldQuestion(threadId: string, answered: Set<string>): Promise<string> {
-  const thread = await chatStore?.thread(threadId);
-  if (!thread) throw new Error("Chat not found.");
-  const saved = thread.messages.flatMap((m) =>
-    (m.parts ?? []).flatMap((part) => {
-      const asked = part.type === "tool-answer_question" ? (part as { output?: { question?: unknown } }).output?.question : undefined;
-      return typeof asked === "string" ? [asked] : [];
-    }),
-  );
-  const replied = new Set(specOf(savedLog(thread.messages), true, thread.notesDone).flatMap((i) => (i.question && i.state === "queued" ? [i.key] : [])));
-  const question = [...thread.messages]
-    .reverse()
-    .find((m) => m.role === "user" && userCall(m.text).name === "question" && (!saved.includes(m.id) || replied.has(m.id)) && !answered.has(m.id));
-  if (!question) throw new Error("There's no question with no number to answer: give the item's number.");
-  answered.add(question.id);
-  return question.id;
+  const left = after.some((m) => m.role === "user" && forAgent(userCall(m.text)));
+  if (left || (wasStopped && specOf(savedLog(messages), false).some(open))) replyTo(threadId);
 }
 
 /** Chats with a reply in progress. */
@@ -346,8 +328,6 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       const projectId = thread.projectId;
       const window = BrowserWindow.fromWebContents(event.sender);
       const notify = (what: string) => notifyWaiting(window, id, thread.title, what);
-      // The [question] messages this reply's answered.
-      const answered = new Set<string>();
       const ctx: ToolContext = {
         threadId: id,
         projectId,
@@ -368,7 +348,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         // Its own mode, or the app's.
         ...(await promptContext(thread, thread.mode ?? mode, option.id, window)),
         onItem: (item, status) => {
-          if (status === "working") workingOn.set(id, item);
+          if (status === "in_progress") workingOn.set(id, item);
           else {
             if (workingOn.get(id) === item) workingOn.delete(id);
             doneIn.set(id, new Set([...(doneIn.get(id) ?? []), item]));
@@ -378,9 +358,8 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         // As the spec shows them: the chat as saved, with the reply going where it took in the messages added as it ran.
         specItems: async () => {
           const saved = await chatStore?.thread(id);
-          return saved ? specOf(logOf(saved, live.get(id)?.message ?? null), true, saved.notesDone) : [];
+          return saved ? specOf(logOf(saved, live.get(id)?.message ?? null), true) : [];
         },
-        question: () => oldQuestion(id, answered),
         env: projectId
           ? {
               names: () => envVars.names(projectId),
@@ -605,7 +584,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         },
         tools,
         // A reply ends once it has said it waits on the user; in spec mode, it goes on with the other items.
-        stopWhen: [stepCountIs(MAX_STEPS), ({ steps }) => !ctx.spec && !!steps.at(-1)?.toolResults.some((result) => result.toolName === WAIT_TOOL)],
+        stopWhen: [stepCountIs(MAX_STEPS), ({ steps }) => !ctx.spec && !!steps.at(-1)?.toolResults.some((result) => result.toolName === ASK_TEXT_TOOL)],
         experimental_steering: steering,
         // Its tools may have changed files: the sidebar's counts and the Changes tab catch up now.
         onStepFinish: ({ toolCalls, usage }) => {
@@ -632,9 +611,11 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         originalMessages: resumed ? [resumed] : undefined,
         // Where in the chat it began, messages after that added while it ran; and whether it goes on from the one before.
         messageMetadata: ({ part }) => (part.type === "start" ? { from: thread.messages.length, ...(resumed && { resumes: true }) } : undefined),
-        onEnd: async ({ responseMessage, finishReason }) => {
+        onEnd: async ({ responseMessage, finishReason, isAborted }) => {
           const reply = { ...responseMessage, parts: withCompactions(responseMessage.parts, made, resumed?.parts.length ?? 0) };
-          const saved = await saveReply(thread.id, reply, thread.messages.length, !!resumed, lastUsage);
+          // Ended as the agent ended it: not stopped, failed or out of steps.
+          const finished = !isAborted && !erred && finishReason === "stop";
+          const saved = await saveReply(thread.id, reply, thread.messages.length, !!resumed, finished, lastUsage);
           if (saved && !erred) return;
           failed.add(thread.id);
           if (saved) cut.set(thread.id, saved);
@@ -670,9 +651,10 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
    * Saves the reply's text and finished tool calls after the chat's first `from` messages, which
    * it began from (in place of the last of them, if it went on from it: `resumes`); the ID of the
    * last message it's saved as, or null when there's nothing to save. Messages added while it ran
-   * go where it took them in, between its steps, splitting it, or after it.
+   * go where it took them in, between its steps, splitting it, or after it. Its last piece says
+   * whether it `finished`: ended as the agent ended it.
    */
-  async function saveReply(threadId: string, reply: UIMessage, from: number, resumes: boolean, usage?: number): Promise<string | null> {
+  async function saveReply(threadId: string, reply: UIMessage, from: number, resumes: boolean, finished: boolean, usage?: number): Promise<string | null> {
     // A tool call cut off before its result (the reply was stopped) can't be sent back to a model.
     const parts = reply.parts.filter((part) => {
       if (part.type === "text") return part.text.trim() !== "";
@@ -698,6 +680,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       // How big the chat was as the model last saw it, with the reply's last piece: what the next reply's measured from.
       const newest = [...woven].reverse().find((m) => m.role === "assistant");
       if (newest && usage) newest.usage = usage;
+      if (newest && finished) newest.finished = true;
       thread.messages = [...thread.messages.slice(0, start), ...woven];
       thread.updatedAt = now;
       await store.saveThread(thread);
@@ -823,8 +806,8 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       const turn = prompt.slice(prompt.map((m) => m.role).lastIndexOf("user"));
       const [message] = turn;
       const said = message?.role === "user" ? message.content.map((part) => (part.type === "text" ? part.text : "")).join("") : "";
-      // A spec's item, more for one or a reply to one: its words, past its number.
-      const spoken = said.replace(/^\[(?:response(?: \d+| "[^"]*")?|add to \d+|question|\d+)\] ?/, "");
+      // A spec's item, or more about one: its words, past its number (as an earlier version numbered them too).
+      const spoken = said.replace(/^\[(?:text \d+|response(?: \d+| "[^"]*")?|add to \d+|question|\d+)\] ?/, "");
       if (spoken.trim() === "fail") throw new Error("The mock request failed.");
       // "fail long": as an unreachable API's does, a long error with a host's name in it, a long word.
       if (spoken.trim() === "fail long") throw new Error(`Failed after 3 attempts. Last error: Cannot connect to API: getaddrinfo ENOTFOUND ${"bedrock-runtime.us-east-1.amazonaws.com/".repeat(6)}`);

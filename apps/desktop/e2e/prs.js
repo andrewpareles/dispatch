@@ -450,16 +450,16 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await until(() => ghCalls().filter((c) => c.args[0] === "pr" && c.args[1] === "view").length >= 2);
   check(ghCalls().filter((c) => c.args[0] === "pr" && c.args[1] === "view").length >= 2, "the pull request is fetched again, to show the review");
 
-  // ---- Merge PR asks the worktree's agent, in the chat shown
+  // ---- Merge PR asks the worktree's agent, an item of the shown chat's spec, which shows (a conversation, it's a spec from then on)
   await suggestion.click();
-  await page.locator(".message", { hasText: "Merge PR #7" }).waitFor({ timeout: 5000 });
-  const sent = threads().find((t) => t.id === chat.id)?.messages.at(-1);
-  // A chat's message is saved numbered: "[3] " before it.
-  const said = (message) => message?.text.replace(/^\[\d+\] /, "");
-  check(sent?.role === "user" && said(sent) === "Merge PR #7", "Merge PR sends the agent a message in the chat shown", sent);
+  await page.locator(".messages:not([hidden]) .spec-item", { hasText: "Merge PR #7" }).waitFor({ timeout: 5000 });
+  const sent = threads().find((t) => t.id === chat.id)?.messages.filter((m) => m.role === "user").at(-1);
+  // A chat's message is saved numbered: "[text 3] " before it.
+  const said = (message) => message?.text.replace(/^\[text \d+\] /, "");
+  check(sent?.role === "user" && said(sent) === "Merge PR #7" && threads().find((t) => t.id === chat.id)?.mode === "spec", "Merge PR sends the agent an item of the shown chat's spec, which shows", sent);
   check(attached(sent, "merge-pr.md") === "Merge the pull request with gh.\n", "with the Merge PR skill as a file", sent?.parts);
-  await page.locator(".reply", { hasText: "(mock) got:" }).last().waitFor({ timeout: 10000 });
-  check(true, "and its reply comes");
+  const replied = await until(() => threads().find((t) => t.id === chat.id)?.messages.at(-1)?.text?.includes("(mock) got:"), 10000);
+  check(!!replied, "and its reply comes");
 
   // ---- the side column's tabs: + offers each kind in the middle; one that opens once goes to its tab
   await page.click('.side-tabs button[aria-label="New tab"]');
@@ -508,9 +508,10 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
     return { dx: Math.round((list.left + list.right) / 2 - (body.left + body.right) / 2), dy: Math.round((list.top + list.bottom) / 2 - (body.top + body.bottom) / 2) };
   });
   check(Math.abs(ciCenter.dx) <= 2 && Math.abs(ciCenter.dy) <= 2, "in the middle of the tab", ciCenter);
-  await page.locator(".ci-item").first().click();
+  // As every web link in the app: clicked, beside the chat (a browser tab); ⌘-clicked, in the system's browser.
+  await page.locator(".ci-item").first().click({ modifiers: ["Meta"] });
   const opened = await until(() => app.evaluate(() => globalThis.opened.slice()), 3000);
-  check(JSON.stringify(opened) === JSON.stringify(["https://github.com/acme/demo/actions/workflows/ci.yml?query=branch%3Afeature"]), "clicking one opens its runs in the browser", opened);
+  check(JSON.stringify(opened) === JSON.stringify(["https://github.com/acme/demo/actions/workflows/ci.yml?query=branch%3Afeature"]), "⌘-clicking one opens its runs in the system's browser", opened);
   await shot("light-ci");
 
   await page.click('.side-tabs button[aria-label="New tab"]');

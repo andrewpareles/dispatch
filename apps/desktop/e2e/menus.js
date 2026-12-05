@@ -148,11 +148,11 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   check((await menu.locator(".menu-separator").count()) === 1, "nor a line above Archive: only the one after Open in VS Code");
   await closeMenu();
 
-  // ---- projects: the gear for settings, then ⋯ (everything, as right-clicking), then +
+  // ---- projects: ⋯ (everything, as right-clicking, its settings too), then +
   await project("shop").hover();
-  await project("shop").getByRole("button", { name: "Project settings" }).waitFor({ timeout: 15000 });
+  await project("shop").getByRole("button", { name: "More" }).waitFor({ timeout: 15000 });
   await rows("hovered project");
-  check(same(await buttons(project("shop")), ["Project settings", "More", "New worktree"]), "a project's buttons: the gear, ⋯, + (merging is a task's)", await buttons(project("shop")));
+  check(same(await buttons(project("shop")), ["More", "New worktree"]), "a project's buttons: ⋯, then + (no gear: its settings are in ⋯; merging is a task's)", await buttons(project("shop")));
   const shopRight = await rightClickMenu(project("shop"));
   await rows("right-clicked project");
   await closeMenu();
@@ -173,13 +173,6 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     "choosing from a project's ⋯ doesn't also click the project (which would fold it)",
   );
   check((await page.locator('.settings-nav-item[data-state="active"]').textContent()) === "shop", "S chooses Settings…");
-  await page.keyboard.press("Escape");
-  await page.locator(".modal.settings").waitFor({ state: "detached" });
-  await project("shop").hover();
-  await project("shop").getByRole("button", { name: "Project settings" }).click();
-  await page.locator(".modal.settings").waitFor();
-  await rows("after gear");
-  check((await page.locator('.settings-nav-item[data-state="active"]').textContent()) === "shop", "the gear opens them directly");
   await page.keyboard.press("Escape");
   await page.locator(".modal.settings").waitFor({ state: "detached" });
 

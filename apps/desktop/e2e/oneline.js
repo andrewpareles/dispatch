@@ -76,7 +76,7 @@ fs.writeFileSync(
         role: "assistant",
         text: "",
         createdAt: at + 500,
-        parts: [{ type: "tool-wait_for_user", toolCallId: "call-1", state: "output-available", input: { awaiting: "Review the plan" }, output: { shown: true } }],
+        parts: [{ type: "tool-ask_user_text", toolCallId: "call-1", state: "output-available", input: { awaiting: "Review the plan" }, output: { shown: true } }],
       },
     ],
   }),

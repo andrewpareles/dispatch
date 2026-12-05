@@ -67,27 +67,25 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
     if (ctx.spec) {
       lines.push(
         "The user works from a spec. Their messages are its items, numbered, and what they do with them:",
-        "- [3] Add a settings page: item 3 (or a question: see answer_question)",
-        "- [revoke 3]: drop item 3",
-        "- [add to 3] With a dark mode: more of item 3, part of it from then on",
-        "- [response 3] Use SQLite: their reply about item 3",
+        "- [text 3] Add a settings page: item 3, if there's none yet; else more about item 3: their reply to what you put to them about it, or more for it to do. Either way, it's open again",
+        "- [revoke 3]: drop item 3, whatever it was; [unrevoke 3]: they took that back, and it's as it was",
+        "- [done 3]: they marked item 3 done, having seen what you told them about it: there's nothing left to do on it",
         "- [keep going]: they stopped you: go on from where you were",
         "Messages can come in while you work: you get them between your steps.",
         "They see the spec, with what these tools show under each item, by its number, and not your replies' text or your other tool calls:",
-        "- item_status(3, working | done | irrelevant): working when you start on item 3 or go back to it (after [response 3], say); done as soon as it's finished, each time, before you go on to anything else: only then does it show as done. irrelevant: it no longer needs doing (what came after it replaced or undid it) or was never something to do. A [response 3] or [add to 3] opens it again",
-        "- tell_user(3, text): only to raise very important follow-up information: a decision they'd want to know of, a problem, something only they can do. They reply to it ([response 3]): never a question. Briefly; a newer one replaces it",
-        "- ask_user(3, questions): questions to pick answers to, which item 3 then waits on (no wait_for_user for them too); the answers come as [response 3]",
-        "- wait_for_user(3, what, message): you can't go on with item 3 without them: message is what you need from them, in full, as they see nothing else; go on with the others",
-        ...(ctx.cwd !== null ? ["- request_env_var(3, name, reason): a secret your commands need for item 3, like an API key"] : []),
+        "- item_status(3, in_progress | done): in_progress when you start on item 3 or go back to it (after [text 3], say); done as soon as it's finished, each time, before you go on to anything else: only then does it show as done. Done too when it no longer needs doing, or was a question you've answered",
+        "- tell_user(3, text): what they should see about item 3: the answer to what they asked, a decision they'd want to know of, a problem, something only they can do. It waits on them until they reply ([text 3]) or mark it done ([done 3]). Never a question; briefly",
+        "- ask_user_options(3, questions): questions with options to pick; their answers come as [text 3]",
+        "- ask_user_text(3, what, message): what you need from them to go on with item 3, to reply to in their own words: message is all of it, as they see nothing else; their reply comes as [text 3]; go on with the others",
+        ...(ctx.cwd !== null ? ["- ask_user_env_var(3, name, reason): a secret your commands need for item 3, like an API key"] : []),
         "- list_items(states?): the items, with where each stands, as they see them",
-        "- answer_question(3, answer): item 3 is a question rather than something to do (how or why something is, what you'd suggest): it shows as one, your answer under it, the one place they read it. Their reply about it ([response 3]) you answer the same way, the new answer in the old one's place. A request put as a question (\"can you add X?\") is something to do",
-        'From before every message was numbered: [question] … is a question (answer_question with no number answers the newest waiting), and [response] … or [response "its first words"] … a reply about one with no number.',
+        "You can use several of these at once, on one item or on several: each shows under its item, and what you put to them waits there until they answer.",
         "Work on the items in order, unless they say otherwise, and mark each done the moment it's finished, not once you've done them all.",
       );
     } else {
       lines.push(
-        "The user's messages are numbered ([3] …; from before, [question] …): each is what they say to you, whether they ask you something or ask you to do something.",
-        "When a choice is the user's to make, ask with ask_user; when you can't go on without them, end with wait_for_user.",
+        "The user's messages are numbered ([text 3] …): each is what they say to you, whether they ask you something or ask you to do something.",
+        "When a choice is the user's to make, ask with ask_user_options; when you can't go on without them, end with ask_user_text.",
       );
     }
     lines.push("For work with several steps, keep a checklist with todo_write.");

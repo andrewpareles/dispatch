@@ -24,6 +24,13 @@ your `node_modules`, `.env` and build caches, in a fraction of the time and disk
 | [`apps/website`](apps/website) | Demo site (Vite, React, TypeScript) that replays measured benchmark runs as a race against `git worktree add`. |
 | [`apps/desktop`](apps/desktop) | Electron app (React renderer): a sidebar of projects, each with a folder (a git repository) or none, and their folders' worktrees; a worktree's chats are tabs over the chat, with the chats Claude Code, Codex, OpenCode, Cursor and Copilot had in it (to read). A chat started on "New worktree" creates one with `cow-worktree`. A chat in a project without a folder, or in no project, has no folder: no files, commands or terminal. The project picker suggests repos you've used with Claude Code, Codex or OpenCode. Chats reply through the Vercel AI SDK from any provider in [models.dev](https://models.dev)'s catalog, connected as OpenCode connects them: an API key, or for Amazon Bedrock an AWS profile (SSO included) or access keys, for Google Vertex AI Google Cloud credentials, for Azure the Azure CLI's Entra ID; keys in the environment, Ollama, LM Studio and vLLM running locally, and any OpenAI-compatible API work too. Secrets are encrypted with Electron `safeStorage`. The model works as an agent in the chat's worktree: it reads and edits files, runs shell commands and background tasks, uses the terminal (`node-pty` + xterm.js) and browser panels beside the chat, starts subagents, and reads your other chats. Commands and file changes ask first, unless Settings says not to. A Changes panel shows a worktree's uncommitted diff (`react-diff-view`). Projects and chats are saved as JSON in the OS app-data folder (`~/Library/Application Support/dispatch` on macOS). |
 
+## How a spec works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/spec-model-dark.png">
+  <img alt="How a spec works: each item's buttons and states; what the agent can put under an item, on any number of items at once; your responses going into its Followups; Revoke and Unrevoke" src="docs/spec-model.png" width="720">
+</picture>
+
 ## Setup
 
 You need Node 20.19+, pnpm 9 and Python 3.9+. The copy-on-write path needs macOS with APFS;

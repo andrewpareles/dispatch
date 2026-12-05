@@ -51,7 +51,7 @@
 }
 
 /* A pixel up: its words' lowercase letters' middle on its icon's, in the row's middle. */
-:is(.review-file, .review-history-tab, .changed-file-toggle) > span {
+:is(.review-file, .review-history-tab, .changed-file-toggle) > span:not(.file-icon) {
   position: relative;
   top: -1px;
 }
@@ -228,11 +228,6 @@
 /* An empty file added or deleted: nothing to open. */
 .changed-file-toggle[data-disabled] .changed-file-chevron {
   opacity: 0.4;
-}
-
-.changed-file-icon {
-  flex: none;
-  color: var(--muted);
 }
 
 /*

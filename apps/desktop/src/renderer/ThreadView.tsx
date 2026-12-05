@@ -10,7 +10,7 @@ import type { MainTab } from "./ChatTabs";
 import { api, errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
 import { callText, sentText } from "../shared/spec";
-import { open as workLeft, savedLog, specOf } from "../shared/specState";
+import { interrupted, open as workLeft, savedLog, specOf } from "../shared/specState";
 import { chatFor, messageText, retryReply, uiMessages } from "./chat";
 import { ErrorNote } from "./ErrorNote";
 import { scrollQuietly } from "./scroll";
@@ -31,8 +31,8 @@ interface ThreadViewProps {
   mode: ChatMode;
   /** What shows over the input: the chat, or its worktree's tests. */
   tab: MainTab;
-  /** Shows the chat, or its worktree's tests. */
-  onTab(tab: MainTab): void;
+  /** Shows the chat as its spec, on its Spec tab (what Refresh sends shows there). */
+  onSpec(): void;
   /** Tool calls in this chat waiting for the user. */
   requests: UserRequest[];
   /** Saves the user's message and its files; the reply is asked for after. */
@@ -53,7 +53,7 @@ interface ThreadViewProps {
   agentsRunning?: number;
 }
 
-export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning = 0 }: ThreadViewProps) {
+export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning = 0 }: ThreadViewProps) {
   // Rather than the conversation: on the Tests tab, the worktree's test suites, with how each went when the agent last ran
   // them; in spec mode, what the user asked for, with how far the agent's got with each.
   const tests = tab === "tests";
@@ -84,8 +84,12 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
   // Down to the end of what's shown, as a message goes: the spec's, or the chat's.
   const scrollToBottom = () => (spec ? specScroll : talkScroll).scrollToBottom();
   const replying = status === "submitted" || status === "streaming";
-  // A spec with work left and no reply going (one the user stopped, say): Resume, over the input box, has the agent keep going.
-  const resumable = useMemo(() => spec && !replying && specOf(savedLog(thread.messages), false, thread.notesDone).some(workLeft), [spec, replying, thread.messages, thread.notesDone]);
+  // A spec with work left and no reply going, its last cut short (the user stopped it, say; not one the agent ended): Resume,
+  // over the input box, has the agent keep going.
+  const resumable = useMemo(
+    () => spec && !replying && interrupted(thread.messages) && specOf(savedLog(thread.messages), false).some(workLeft),
+    [spec, replying, thread.messages],
+  );
 
   // A question or a secret answered still asks until its call has the answer (which comes apart from the request's going): the card goes straight to the call's line.
   const [answered, setAnswered] = useState<ReadonlyMap<string, UserRequest>>(() => new Map());
@@ -120,15 +124,6 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
     !(lastPart?.type === "text" && lastPart.text) &&
     !(lastPart && isToolUIPart(lastPart) && (lastPart.state === "input-streaming" || lastPart.state === "input-available"));
 
-  /** Sends a message as a chat does: numbered and saved, then its reply asked for here, where it shows. */
-  const sendAsChat = async (typed: string) => {
-    setError(null);
-    const text = sentText(typed, thread.messages);
-    await onSend(text, []);
-    void scrollToBottom();
-    void sendMessage({ text });
-  };
-
   const instructions = thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} open={instructionsOpen} onOpenChange={setInstructionsOpen} />;
   // Under the chat, or its spec: its branches' agents working, and why the reply failed, with Retry.
   const under = (
@@ -160,8 +155,8 @@ export function ThreadView({ thread, mode, tab, onTab, requests, onSend, onSendS
                   messages={messages}
                   requests={requests}
                   onAnswer={onAnswer}
-                  // Then the chat, where it's seen going out and answered: once it's in it, not a moment before.
-                  onFind={() => void sendAsChat(FIND_TESTS).then(() => onTab("chat"), (err: unknown) => setError(errorMessage(err)))}
+                  // An item of its spec, which shows, where it's seen going out and answered: once it's in it, not a moment before.
+                  onRefresh={() => void onSendSpec(FIND_TESTS, []).then(onSpec, (err: unknown) => setError(errorMessage(err)))}
                   busy={replying}
                 />
               </FileLinks>
@@ -565,7 +560,7 @@ const MessageItem = memo(function MessageItem({
   if (m.role === "user") {
     const files = m.parts.filter((part): part is FileUIPart => part.type === "file");
     // Files alone, with no words: numbered as every message is, but no bubble for the number alone.
-    const text = /^\[\d+\]$/.test(messageText(m).trim()) ? "" : messageText(m);
+    const text = /^\[(?:text )?\d+\]$/.test(messageText(m).trim()) ? "" : messageText(m);
     return (
       <>
         {files.length > 0 && (

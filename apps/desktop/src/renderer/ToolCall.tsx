@@ -7,8 +7,6 @@ import {
   ChevronRight,
   Circle,
   CircleCheck,
-  CircleDot,
-  CircleMinus,
   CircleX,
   FilePen,
   FileText,
@@ -139,12 +137,15 @@ const todos = (i: Input) => {
 };
 /** Tools whose calls are checklists, shown as such. */
 export const TODO_TOOLS = new Set(["todo_write", "TodoWrite", "todowrite"]);
-/** ask_user's first question, and how many more. */
+/** ask_user_options' first question, and how many more. */
 const firstQuestion = (i: Input) => {
   const questions = Array.isArray(i.questions) ? (i.questions as Input[]) : [];
   const first = str(questions[0]?.question) || "Asked you something";
   return questions.length > 1 ? `${first} (+${questions.length - 1} more)` : first;
 };
+const askOptions = (i: Input) => named(MessageCircleQuestion, firstQuestion(i));
+const askText = (i: Input) => named(Hourglass, `Waiting for you: ${str(i.awaiting)}`);
+const askSecret = (i: Input) => named(KeyRound, `Asked for ${str(i.name)}`);
 const webSearch = (query: string) => (query ? step(Search, "Search the web", `for ${clip(query)}`, `for ${query}`) : step(Search, "Search the web", ""));
 
 /** What each tool's calls do, from what they're given. */
@@ -177,15 +178,18 @@ const tools: Record<string, (input: Input) => Step> = {
   list_branches: () => step(GitBranch, "Check", "on the branches"),
   wait_for_branches: () => step(Hourglass, "Wait for", "the branches"),
   message_branch: (i) => step(MessagesSquare, "Message", clip(str(i.branch)), str(i.branch)),
-  wait_for_user: (i) => named(Hourglass, `Waiting for you: ${str(i.awaiting)}`),
-  // Spec mode's: what it's doing with an item.
-  item_status: (i) =>
-    named(
-      i.status === "done" ? CircleCheck : i.status === "irrelevant" ? CircleMinus : CircleDot,
-      i.status === "irrelevant" ? `Item ${String(i.id ?? "")} no longer needed` : `${i.status === "done" ? "Done with" : "Working on"} item ${String(i.id ?? "")}`,
-    ),
-  ask_user: (i) => named(MessageCircleQuestion, firstQuestion(i)),
-  request_env_var: (i) => named(KeyRound, `Asked for ${str(i.name)}`),
+  ask_user_text: askText,
+  // Spec mode's: what it's doing with an item (as an earlier version had it too: working, and irrelevant, done with).
+  item_status: (i) => {
+    const done = i.status === "done" || i.status === "irrelevant";
+    return named(done ? CircleCheck : LoaderCircle, `Item ${String(i.id ?? "")} ${done ? "done" : "in progress"}`);
+  },
+  ask_user_options: askOptions,
+  ask_user_env_var: askSecret,
+  // As an earlier version named them.
+  wait_for_user: askText,
+  ask_user: askOptions,
+  request_env_var: askSecret,
   // Claude Code's
   Bash: run,
   Read: read,
@@ -560,10 +564,14 @@ export function useReply(onSend?: (text: string) => Promise<void>) {
   return { text, setText, send };
 }
 
-/** A line to reply to the agent on: one line at first, then as tall as what's typed. Enter sends it; Shift+Enter is a new line. */
-export function ReplyField({ text, setText, send }: ReturnType<typeof useReply>) {
+/**
+ * A line to reply to the agent on: one line at first, then as tall as what's typed. Enter sends it; Shift+Enter is a new
+ * line. With `onCancel`, Escape closes it, as leaving it empty does.
+ */
+export function ReplyField({ text, setText, send, autoFocus, onCancel }: ReturnType<typeof useReply> & { autoFocus?: boolean; onCancel?(): void }) {
   return (
     <textarea
+      autoFocus={autoFocus}
       className="spec-reply-input"
       aria-label="Reply"
       placeholder="Reply"
@@ -571,10 +579,12 @@ export function ReplyField({ text, setText, send }: ReturnType<typeof useReply>)
       value={text}
       onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => {
+        if (e.key === "Escape" && onCancel) return onCancel();
         if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
         e.preventDefault();
         send();
       }}
+      onBlur={() => !text.trim() && onCancel?.()}
     />
   );
 }
@@ -597,10 +607,10 @@ export function TodoList({ part, pinned = false }: { part: Part; pinned?: boolea
       <Collapsible.Content>
         <ul className="todo-list">
           {steps.map((step, i) => {
-            const Icon = step.status === "completed" ? CircleCheck : step.status === "in_progress" ? CircleDot : step.status === "cancelled" ? CircleX : Circle;
+            const Icon = step.status === "completed" ? CircleCheck : step.status === "in_progress" ? LoaderCircle : step.status === "cancelled" ? CircleX : Circle;
             return (
               <li key={i} className={clsx("todo-step", step.status)}>
-                <Icon size={14} />
+                <Icon size={14} className={clsx(Icon === LoaderCircle && "spin")} />
                 <span>{step.content}</span>
               </li>
             );

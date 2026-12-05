@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { homedir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
-import { itemIds } from "../shared/spec";
+import { callText, itemIds } from "../shared/spec";
 import type { Thread, WorktreesFolder } from "../shared/types";
 
 const defaultWorktreesFolder = () => path.join(homedir(), ".void", "worktrees");
@@ -47,7 +47,7 @@ function asKnown(thread: Thread | null): Thread | null {
   let last = Math.max(0, ...itemIds(thread.messages));
   for (const item of earlier) {
     if (item.started) continue;
-    const text = `[${++last}]${item.text ? ` ${item.text}` : ""}`;
+    const text = callText({ name: "text", id: ++last, text: item.text });
     const files = item.files ?? [];
     thread.messages.push({ id: item.id, role: "user", text, parts: files.length > 0 ? [...files, { type: "text", text }] : undefined, createdAt: item.createdAt });
   }

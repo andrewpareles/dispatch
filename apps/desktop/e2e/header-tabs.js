@@ -1,5 +1,6 @@
 // The chat's header's tabs and the column's: a chat's a spec to begin with, its header Spec and Tests, side by side at the
-// left; the header's right-click menu's View Chat shows its Chat tab (the chat's mode), which has an × that hides it again;
+// left; the Spec tab's right-click menu's View Chat (and nowhere else's) shows its Chat tab (the chat's mode), which has an
+// × that hides it again;
 // tabs are dragged into another order, in the header (kept after a reload) and in the column, without picking a mode; the
 // column's + is as tall as its row, all of it hovered and clicked, its gray as small as before. Replies come from the mock
 // model (--mock-ai).
@@ -116,9 +117,18 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   });
   check(placed.gap === 0 && placed.fromLeft < 20 && placed.spaceAfter > 300, "Tests is beside Spec, at the header's left", placed);
 
-  // ---- View Chat, from the header's right-click menu: Chat shows, with an ×, picked (the chat's mode); not the app's
+  // ---- View Chat, from the Spec tab's right-click menu only: Chat shows, with an ×, picked (the chat's mode); not the app's
   await space.click({ button: "right" });
-  check(same(await menuItems(), ["View Chat"]), "right-clicking the header: View Chat", await menuItems());
+  await page.waitForTimeout(200);
+  const elsewhere = await page.locator(".menu .menu-item").count();
+  await page.keyboard.press("Escape");
+  await page.locator(".main-tab", { hasText: "Tests" }).click({ button: "right" });
+  await page.waitForTimeout(200);
+  const onTests = await page.locator(".menu .menu-item").count();
+  await page.keyboard.press("Escape");
+  check(elsewhere === 0 && onTests === 0, "right-clicking the header's space, or Tests: no menu", { elsewhere, onTests });
+  await page.locator(".main-tab", { hasText: "Spec" }).click({ button: "right" });
+  check(same(await menuItems(), ["View Chat"]), "right-clicking Spec: View Chat", await menuItems());
   await page.locator(".menu .menu-item", { hasText: "View Chat" }).click();
   await headerIs(["Chat*×", "Spec", "Tests"]);
   await until(() => chatMode() === "legacy");
@@ -127,9 +137,9 @@ const appMode = () => readJson("chat-settings.json")?.mode;
     "View Chat shows the Chat tab, with an ×, as the chat (its mode), not new chats'",
     { header: await header(), chat: chatMode(), app: appMode() },
   );
-  await space.click({ button: "right" });
+  await page.locator(".main-tab", { hasText: "Spec" }).click({ button: "right" });
   await page.waitForTimeout(200);
-  check((await page.locator(".menu .menu-item").count()) === 0, "with Chat shown, the header has no menu", await menuItems());
+  check((await page.locator(".menu .menu-item").count()) === 0, "with Chat shown, Spec has no menu", await menuItems());
   await page.keyboard.press("Escape");
 
   // ---- Spec picked: Chat stays, till its × closes it
@@ -155,7 +165,7 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   await until(() => chatMode() === "spec");
   check(
     same(await header(), ["Spec*", "Tests"]) && chatMode() === "spec" && (await page.locator(".messages:not([hidden]) .spec-item").count()) === 1,
-    "right-clicking a tab has View Chat too; Chat closed while shown, the spec shows",
+    "View Chat from Spec again; Chat closed while shown, the spec shows",
     { header: await header(), chat: chatMode() },
   );
 

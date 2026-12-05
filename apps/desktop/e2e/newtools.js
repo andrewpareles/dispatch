@@ -404,11 +404,11 @@ const server = http.createServer((req, res) => {
   check((await notes()).length === 1, "so far one notification: for the change that waited to be allowed", await notes());
   check(JSON.stringify((await notes())[0]) === JSON.stringify({ title: "Read the docs", body: "Allow a file change: Edit notes.txt" }), "named for the chat, saying what it needs", (await notes())[0]);
   await app.evaluate(() => (globalThis.notes = []));
-  await ask(A, tool("wait_for_user", { awaiting: "Review the plan" }));
-  check(JSON.stringify(await notes()) === JSON.stringify([{ title: "Read the docs", body: "Review the plan" }]), "wait_for_user notifies with what it waits for", await notes());
+  await ask(A, tool("ask_user_text", { awaiting: "Review the plan" }));
+  check(JSON.stringify(await notes()) === JSON.stringify([{ title: "Read the docs", body: "Review the plan" }]), "ask_user_text notifies with what it waits for", await notes());
   await ask(A, tool("bash", { command: "echo notified" }), { during: answer("Deny") });
   check(JSON.stringify((await notes())[1]) === JSON.stringify({ title: "Read the docs", body: "Allow a command: echo notified" }), "so does a command waiting to be allowed", await notes());
-  await ask(A, tool("ask_user", { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "This" }, { label: "That" }] }] }), {
+  await ask(A, tool("ask_user_options", { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "This" }, { label: "That" }] }] }), {
     during: async () => {
       await page.locator(".questions").waitFor({ timeout: 15000 });
       await page.click('.questions button:has-text("Skip")');
@@ -425,7 +425,7 @@ const server = http.createServer((req, res) => {
     globalThis.notes = [];
     globalThis.focused = true;
   });
-  await ask(A, tool("wait_for_user", { awaiting: "Check it" }));
+  await ask(A, tool("ask_user_text", { awaiting: "Check it" }));
   check((await notes()).length === 0, "none while the app has focus", await notes());
 
   check(logs.length === 0, "no errors or warnings in the page", logs);

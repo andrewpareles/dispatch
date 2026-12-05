@@ -172,13 +172,15 @@ export interface Message {
   summary?: boolean;
   /** A reply's (its last piece's): the tokens its last call took, input and output, how big the chat was as the model saw it. */
   usage?: number;
+  /** A reply's (its last piece's): it ended as the agent ended it, not stopped, failed or out of steps. */
+  finished?: true;
   createdAt: number;
 }
 
 /**
  * How chats show: legacy, as a conversation; spec, as the user's numbered items (each message
- * "[3] …", and "[revoke 3]", "[add to 3] …", "[response 3] …" on one), each with what the agent
- * showed them about it. The same chat, either way.
+ * "[text 3] …", and more text, "[revoke 3]" or "[done 3]" on one), each with what the agent showed
+ * them about it. The same chat, either way.
  */
 export type ChatMode = "legacy" | "spec";
 
@@ -208,6 +210,13 @@ export type TestState = { state: "passed" } | { state: "failed"; message: string
 export interface Tests {
   suites: Record<string, TestEntry> | null;
   states: Record<string, TestState>;
+}
+
+/** A newer version of the app, found among its GitHub releases. */
+export interface AppUpdate {
+  version: string;
+  /** It's downloaded: it goes in as the app quits, or now, from Update. */
+  downloaded: boolean;
 }
 
 /** A question a reply asks the user, with options to pick from; they can also type their own answer. */
@@ -308,8 +317,6 @@ export interface Thread {
   model?: string;
   /** How it shows and works: a conversation (Chat) or a spec, its own; unset (from before chats had their own), the app's. */
   mode?: ChatMode;
-  /** What the agent told the user about its spec's items (tell_user's calls, by ID) that they marked as done, when notes had Close: no longer shown. */
-  notesDone?: string[];
   messages: Message[];
 }
 
@@ -551,7 +558,7 @@ export interface Api {
   setEffort(model: string, effort: Effort): Promise<AiSettings>;
   /** Legacy chats, or specs. */
   setChatMode(mode: ChatMode): Promise<AiSettings>;
-  /** Spec mode: a new item of the chat's spec (numbered), or an action on one or a reply to it as typed ("[revoke 3]", "[response 3] …"), or [keep going]; or a chat's message ("[question] …") sent while its reply goes. The agent gets it as soon as it can: between the reply's steps, or in a reply of its own. */
+  /** Spec mode: a new item of the chat's spec (numbered), or more text about one, or an action on one, as typed ("[text 3] …", "[revoke 3]", "[done 3]"), or [keep going]; or a chat's message sent while its reply goes. The agent gets it as soon as it can: between the reply's steps, or in a reply of its own. */
   sendSpec(threadId: string, text: string, files: FileUIPart[], known?: KnownThreads): Promise<AppState>;
   /**
    * Answers a tool call that's waiting (see `AppState.requests`): true or false allows or denies
@@ -609,6 +616,15 @@ export interface Api {
   onOpenChat(listener: (threadId: string) => void): () => void;
   /** A chat was saved with a message to reply to (a task's branch's first, or one its task sent it): reply in it. */
   onChatReply(listener: (threadId: string) => void): () => void;
+  /** Opens a web page in the system's browser (a link ⌘-clicked). */
+  openExternal(url: string): Promise<void>;
+  /** A newer version of the app, found among its releases (see updates.ts); null with none, or run from source. */
+  appUpdate(): Promise<AppUpdate | null>;
+  onAppUpdate(listener: (update: AppUpdate | null) => void): () => void;
+  /** Puts the update in now, once it's downloaded: the app quits and opens again as the new version. */
+  installUpdate(): Promise<void>;
+  /** The window has drawn what it first shows, read first (see the renderer's main.tsx): show it. */
+  windowDrawn(): void;
 
   /** Starts the worktree's shell if needed; resolves to what it shows so far, up to output chunk `seq`. */
   terminalOpen(cwd: string): Promise<{ screen: string; seq: number }>;

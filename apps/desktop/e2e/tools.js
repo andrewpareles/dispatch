@@ -116,7 +116,7 @@ const server = http.createServer((req, res) => {
     await page.press(".composer textarea", "Enter");
     if (!threadId) {
       // Sent as a chat's messages are: a question.
-      const created = await until(() => threads().find((t) => t.messages[0]?.text === `[1] ${text}`), "the new chat");
+      const created = await until(() => threads().find((t) => t.messages[0]?.text === `[text 1] ${text}`), "the new chat");
       threadId = created.id;
     }
     if (answer) {

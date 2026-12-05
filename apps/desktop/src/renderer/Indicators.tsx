@@ -5,7 +5,7 @@ import type { WorktreeStatus } from "../shared/types";
 import type { Activity } from "./activity";
 import { Tip } from "./Tip";
 
-/** Orange while it waits on the user, a spinner (the spec items') while a reply's in progress, blue while one's unread; `tip` says more than `label`, if given. */
+/** Orange while it waits on the user, an orange spinner (the spec items') while a reply's in progress, blue while one's unread; `tip` says more than `label`, if given. */
 export function ActivityDot({ activity, label, tip }: { activity: Activity; label: string; tip?: ReactNode }) {
   return (
     <Tip label={tip ?? label}>

@@ -87,18 +87,18 @@ const told = (id, text) => call("tell_user", { id, text }, { output: "Shown to t
 const spec = [
   { role: "user", text: "Plan the app" },
   { role: "assistant", text: "Here is a plan.", parts: [{ type: "text", text: "Here is a plan.", state: "done" }] },
-  ...Array.from({ length: 10 }, (_, i) => ({ role: "user", text: `[${i + 1}] Item ${i + 1}` })),
+  ...Array.from({ length: 10 }, (_, i) => ({ role: "user", text: `[text ${i + 1}] Item ${i + 1}` })),
   {
     role: "assistant",
     text: "",
     parts: [
-      status(1, "working"), call("bash", { command: "npm test" }), told(1, "Should it use **SQLite**?"), status(1, "done"),
-      status(2, "working"), call("ask_user", { id: 2, questions: [{ question: "Which database?", header: "Database", options: [{ label: "SQLite", description: "A file" }, { label: "Postgres" }] }] }, { output: "Shown to the user." }),
-      status(3, "working"), call("wait_for_user", { id: 3, awaiting: "Review the plan" }, { output: { shown: true } }),
-      status(4, "working"), call("ask_user", { id: 4, questions: [{ question: "Tabs or spaces?", header: "Style", options: [{ label: "Tabs" }, { label: "Spaces" }] }] }, { output: "Shown to the user." }),
+      status(1, "in_progress"), call("bash", { command: "npm test" }), told(1, "Should it use **SQLite**?"), status(1, "done"),
+      status(2, "in_progress"), call("ask_user_options", { id: 2, questions: [{ question: "Which database?", header: "Database", options: [{ label: "SQLite", description: "A file" }, { label: "Postgres" }] }] }, { output: "Shown to the user." }),
+      status(3, "in_progress"), call("ask_user_text", { id: 3, awaiting: "Review the plan" }, { output: { shown: true } }),
+      status(4, "in_progress"), call("ask_user_options", { id: 4, questions: [{ question: "Tabs or spaces?", header: "Style", options: [{ label: "Tabs" }, { label: "Spaces" }] }] }, { output: "Shown to the user." }),
     ],
   },
-  { role: "user", text: "[response 4] Tabs or spaces? Tabs" },
+  { role: "user", text: "[text 4] Tabs or spaces? Tabs" },
 ];
 thread("bbbbbbbb-0000-4000-8000-000000000002", "Spec", spec, 2, { mode: "spec" });
 thread("cccccccc-0000-4000-8000-000000000003", "Asks", [{ role: "user", text: "Asks" }], 3);
@@ -240,7 +240,7 @@ const HELPERS = () => {
 
   // ---- questions waiting: the label chip and each radio on the words beside them, each option's background around them
   await open("Asks");
-  await page.fill(".thread-composer textarea", `/tool ask_user ${JSON.stringify({ questions: [{ question: "Which store?", header: "Store", options: [{ label: "Zustand", description: "Small" }, { label: "Redux" }] }] })}`);
+  await page.fill(".thread-composer textarea", `/tool ask_user_options ${JSON.stringify({ questions: [{ question: "Which store?", header: "Store", options: [{ label: "Zustand", description: "Small" }, { label: "Redux" }] }] })}`);
   await page.press(".thread-composer textarea", "Enter");
   await page.locator(".tool-call.asking .questions").waitFor({ timeout: 15000 });
   await themes("questions", async (theme) => {
@@ -294,7 +294,7 @@ const HELPERS = () => {
         buttons.style.visibility = "";
         const left = a.words(text).left;
         out.texts.push(left);
-        for (const el of item.querySelectorAll(":scope > :is(.spec-told, .spec-followup, .spec-waiting, .spec-ask, .spec-reply)")) {
+        for (const el of item.querySelectorAll(":scope > :is(.spec-followups, .spec-told, .spec-waiting, .spec-ask, .spec-reply)")) {
           out.under.push(a.round(el.getBoundingClientRect().left - left));
         }
       }
@@ -305,7 +305,7 @@ const HELPERS = () => {
     check(near(got.numbers), `${theme}: each item's number on its words' baseline`, got.numbers);
     check(near(got.lines) && near(got.sides), `${theme}: an item's background with its icon and words in its middle, its last button as far in from the right as its icon from the left`, { lines: got.lines, sides: got.sides });
     check(near(got.texts), `${theme}: the items' words line up down the spec, one with no number, with one digit and with two`, got.texts);
-    check(got.under.length >= 6 && near(got.under), `${theme}: what's under an item (a note, its reply box, Followup:, a wait's card, questions), lined up with its words`, got.under);
+    check(got.under.length >= 5 && near(got.under), `${theme}: what's under an item (its followups, a note, a card of what it needs, questions, the reply bar), lined up with its words`, got.under);
   });
 
   // ---- the column beside the chat: its tabs; Files' tree and open files; Changes' list and each file's row
@@ -340,7 +340,7 @@ const HELPERS = () => {
           const line = getComputedStyle(t, "::after"), b = t.getBoundingClientRect();
           return a.round(q(".side-tab-main > svg", t).getBoundingClientRect().left - (b.left + parseFloat(line.left)) - (b.right - parseFloat(line.right) - q(".side-tab-close", t).getBoundingClientRect().right));
         }),
-        tree: nodes.flatMap((el) => [...el.querySelectorAll(":scope > svg, .file-node-unsaved")].map((icon) => a.off(icon, q(".file-node-name", el)))),
+        tree: nodes.flatMap((el) => [...el.querySelectorAll(":scope > svg, :scope > .file-icon, .file-node-unsaved")].map((icon) => a.off(icon, q(".file-node-name", el)))),
         // A folder's files and folders with their chevrons under its icon; a row as far in on each side.
         nested: a.round(a.box(q(".file-node-chevron", node("src/util"))).center - a.box(q(".file-node-chevron + svg", node("src"))).center),
         rowSides: a.round(a.box(q(".file-node-chevron", node("src"))).left - a.box(node("src")).left - (a.box(node("src")).right - a.box(q(".file-node-unsaved", node("src"))).right)),
@@ -367,13 +367,13 @@ const HELPERS = () => {
       const header = q(".changed-file-header");
       const buttons = [...header.querySelectorAll(".row-button")];
       return {
-        list: rows.map((r) => a.off(q(".changed-file-icon", r), q(".changed-file-name", r))),
+        list: rows.map((r) => a.off(q(".file-icon", r), q(".changed-file-name", r))),
         inRow: rows.map((r) => a.round(a.words(q(".changed-file-name", r)).xMid - a.box(r).mid)),
         // The Commits tab's count on its words' baseline.
         commits: a.round(a.words(q(".label", tab)).baseline - a.words(q(".review-history-count", tab)).baseline),
         // The Commits tab's words where the files' icons are, and each commit's.
-        columns: [a.words(q(".label", tab)).left - a.box(q(".changed-file-icon", rows[0])).left, a.words(q(".review-scope .label")).left - a.box(q(".changed-file-icon", rows[0])).left].map(a.round),
-        header: [header.querySelector(".changed-file-chevron"), header.querySelector(".changed-file-icon"), ...buttons.map((b) => q("svg", b))].map((icon) => a.off(icon, q(".changed-file-name", header))),
+        columns: [a.words(q(".label", tab)).left - a.box(q(".file-icon", rows[0])).left, a.words(q(".review-scope .label")).left - a.box(q(".file-icon", rows[0])).left].map(a.round),
+        header: [header.querySelector(".changed-file-chevron"), header.querySelector(".file-icon"), ...buttons.map((b) => q("svg", b))].map((icon) => a.off(icon, q(".changed-file-name", header))),
         headerSides: a.round(a.box(q(".changed-file-chevron", header)).left - a.box(header).left - (a.box(header).right - a.box(q("svg", buttons.at(-1))).right)),
       };
     });

@@ -1,6 +1,6 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { ChevronRight, FileText, Folder, FolderOpen, X } from "lucide-react";
+import { ChevronRight, Folder, FolderOpen, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
@@ -11,6 +11,7 @@ import type { FileUIPart } from "ai";
 import type { FileContents } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { ErrorNote } from "./ErrorNote";
+import { FileIcon } from "./FileIcon";
 import { fileQuery, refreshWorktree } from "./queries";
 import { attachmentOf, attachmentText, isAttachment } from "./attachmentFiles";
 import { useConfirm } from "./ConfirmDialog";
@@ -210,7 +211,6 @@ function Explorer({ entries, selected, onOpen }: { entries: Entry[]; selected: s
 
 /** A file or folder in the tree; right-clicking a file opens its menu. */
 function FileNode({ node, style }: NodeRendererProps<Entry>) {
-  const Icon = node.isLeaf ? FileText : node.isOpen ? FolderOpen : Folder;
   const drafts = useDrafts();
   const fileMenu = useFileMenu();
   const unsaved = node.isLeaf ? drafts.has(node.data.path) : [...drafts.keys()].some((file) => file.startsWith(`${node.data.path}/`));
@@ -218,7 +218,7 @@ function FileNode({ node, style }: NodeRendererProps<Entry>) {
     <RightClickMenu entries={node.isLeaf ? fileMenu(node.data.path, node.id) : []} disabled={!node.isLeaf}>
       <div style={style} className={clsx("file-node", node.isSelected && "selected")} data-path={node.id}>
         <ChevronRight size={12} className={clsx("file-node-chevron", node.isOpen && "open", node.isLeaf && "leaf")} />
-        <Icon size={14} />
+        {node.isLeaf ? <FileIcon name={node.data.name} size={14} /> : node.isOpen ? <FolderOpen size={14} /> : <Folder size={14} />}
         <span className="file-node-name">{node.data.name}</span>
         {unsaved && <span className="file-node-unsaved" role="img" aria-label="Unsaved" />}
       </div>

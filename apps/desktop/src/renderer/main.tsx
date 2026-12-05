@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { App } from "./App";
 import { ConfirmProvider } from "./ConfirmDialog";
+import { stateKey, statusQuery } from "./queries";
 import "./styles.css";
 
 // Data only changes through our own calls, which update the cache; git status polls (see queries.ts).
@@ -14,16 +15,34 @@ const queryClient = new QueryClient({
 
 document.documentElement.dataset.platform = api.platform;
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      {/* Tooltips have nothing to click, so close them as soon as the pointer leaves the trigger;
-          otherwise one on a hover-only button can linger after the button hides. */}
-      <Tooltip.Provider delayDuration={400} skipDelayDuration={200} disableHoverableContent>
-        <ConfirmProvider>
-          <App />
-        </ConfirmProvider>
-      </Tooltip.Provider>
-    </QueryClientProvider>
-  </StrictMode>,
-);
+/** How long the window waits for its projects' git status, at most, before it shows without it. */
+const STATUS_WAIT = 4000;
+
+/**
+ * What the window first shows, read before it's drawn: the app's state, then its projects' git status (their changes'
+ * line counts, their pull requests), each until it's read or fails, for a few seconds at most. So the window shows
+ * with them, rather than with them coming in a moment after.
+ */
+async function readFirst(): Promise<void> {
+  const state = await queryClient.fetchQuery({ queryKey: stateKey, queryFn: () => api.getState() }).catch(() => null);
+  const statuses = Promise.allSettled((state?.projects ?? []).map((project) => queryClient.prefetchQuery(statusQuery(project.id))));
+  await Promise.race([statuses, new Promise((wait) => setTimeout(wait, STATUS_WAIT))]);
+}
+
+void readFirst().finally(() => {
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        {/* Tooltips have nothing to click, so close them as soon as the pointer leaves the trigger;
+            otherwise one on a hover-only button can linger after the button hides. */}
+        <Tooltip.Provider delayDuration={400} skipDelayDuration={200} disableHoverableContent>
+          <ConfirmProvider>
+            <App />
+          </ConfirmProvider>
+        </Tooltip.Provider>
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+  // Drawn, the window can show (main.ts): the frame after next, by when this one's painted.
+  requestAnimationFrame(() => requestAnimationFrame(() => api.windowDrawn()));
+});

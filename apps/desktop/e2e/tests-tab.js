@@ -86,8 +86,8 @@ const suites = (...list) => ["test_suites", { suites: list.map(([name, descripti
 const threads = () => fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
 // Sent as a chat's messages are: a question.
 const FIND = "Find this worktree's tests, and record them with test_suites (none, if it has none).";
-/** The message Find tests sends: those words, numbered as every message is. */
-const isFind = (text) => typeof text === "string" && /^\[\d+\] /.test(text) && text.replace(/^\[\d+\] /, "") === FIND;
+/** The message Refresh sends: those words, numbered as every message is. */
+const isFind = (text) => typeof text === "string" && /^\[text \d+\] /.test(text) && text.replace(/^\[text \d+\] /, "") === FIND;
 const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.type === `tool-${name}`).map((p) => (p.state === "output-error" ? `error: ${p.errorText}` : p.state));
 
 (async () => {
@@ -156,21 +156,24 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     atFirst,
   );
   await tab("Tests").click();
-  // Find tests alone, with none cached; Refresh tests at the right of how they went, with some.
-  const find = page.locator(".tests-view :is(.tests-find, .tests-summary) .button");
-  const noneFound = page.locator(".tests-view .tests-find .empty");
+  // Refresh, at the top left on a line of its own; under it, with none looked for yet, to Refresh, and with none found, that.
+  const find = page.locator(".tests-view .tests-refresh .button");
+  const noneFound = page.locator(".tests-view .tests-empty");
   await find.waitFor({ timeout: 5000 }).catch(() => {});
   const empty = {
     header: await header(),
     placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"),
     button: await find.evaluate((el) => ({ text: el.textContent, icon: !!el.querySelector("svg.lucide-refresh-cw"), button: el.classList.contains("button") })).catch(() => null),
+    said: await noneFound.innerText().catch(() => null),
+    // Alone on its line, its left where the line under it starts.
+    placed: await find
+      .evaluate((el) => ({ alone: el.parentElement.children.length === 1, left: Math.round(el.getBoundingClientRect().left - document.querySelector(".tests-view .tests-empty").getBoundingClientRect().left) }))
+      .catch(() => null),
   };
-  // Where it is: how far in from the right of the chat's column, as Refresh tests is with some.
-  const fromRight = (el) => Math.round(el.closest(".messages-inner").getBoundingClientRect().right - el.getBoundingClientRect().right);
-  const findAt = await find.evaluate(fromRight).catch(() => null);
   check(
-    same(empty.header.tabs, ["Chat", "Spec", "Tests*"]) && settingsFile().mode === "legacy" && empty.placeholder === "Ask about the tests" && same(empty.button, { text: "Find tests", icon: true, button: true }) && (await noneFound.count()) === 0,
-    "Tests shows the worktree's tests; with nothing cached in .void yet, a Find tests button, as Refresh looks",
+    same(empty.header.tabs, ["Chat", "Spec", "Tests*"]) && settingsFile().mode === "legacy" && empty.placeholder === "Ask about the tests" && same(empty.button, { text: "Refresh", icon: true, button: true }) &&
+      empty.said === "Refresh to scan for tests." && same(empty.placed, { alone: true, left: 0 }),
+    "Tests shows the worktree's tests; with none looked for yet, Refresh at its top left on a line of its own, and under it, Refresh to scan for tests.",
     { ...empty, settings: settingsFile() },
   );
   await shot("empty");
@@ -180,10 +183,10 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await until(replying, 3000);
   await until(async () => !(await replying()), 20000);
   await until(() => saved().messages.at(-1)?.role === "assistant", 5000);
-  const afterFind = { tabs: (await header()).tabs, shown: await page.locator(".messages .message", { hasText: FIND }).count() };
+  const afterFind = { tabs: (await header()).tabs, shown: await page.locator(".messages:not([hidden]) .spec-item", { hasText: FIND }).count(), mode: saved().mode };
   check(
-    saved().messages[0]?.text === `[1] ${FIND}` && same(afterFind.tabs, ["Chat*", "Spec", "Tests"]) && afterFind.shown === 1,
-    "the button sends the agent a message to find the tests and record them, and shows the chat, where it's seen going out",
+    saved().messages[0]?.text === `[text 1] ${FIND}` && same(afterFind.tabs, ["Spec*", "Tests"]) && afterFind.shown === 1 && afterFind.mode === "spec",
+    "Refresh sends the agent an item of the chat's spec, to find the tests and record them, and shows the spec (Chat goes, a right-click away), where it's seen going out",
     { sent: saved().messages.map((m) => m.text.slice(0, 50)), ...afterFind },
   );
   await tab("Tests").click();
@@ -193,13 +196,13 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await send("/system");
   let system = saved().messages.at(-1).text;
   check(
-    ["The user sees this worktree's test suites in a Tests tab beside the chat", "- test_suites(suites)", "- test_status(suite, passed | failed | cleared, message)", "Nothing's cached yet: when you run tests, find them, and record them with test_suites first (none, if there are none)."].every((line) => system.includes(line)) && !system.includes("item_status"),
+    ["The user sees this worktree's test suites in a Tests tab beside the chat", "- test_suites(suites)", "- test_status(suite, passed | failed | cleared, message)", "Nothing's cached yet: when you run tests, find them, and record them with test_suites first (none, if there are none)."].every((line) => system.includes(line)),
     "the agent's told the user sees the suites in the Tests tab, its two tools to keep it up to date with, and to find the tests first when it runs them",
     system.slice(-900),
   );
 
-  // ---- at the top of the chat, as a conversation: a System prompt line, which opens to the system prompt exactly as the model got it
-  await tab("Chat").click();
+  // ---- at the top of the chat's spec: a System prompt line, which opens to the system prompt exactly as the model got it
+  await tab("Spec").click();
   const promptLine = page.locator(".messages:not([hidden]) > .messages-inner > .system-prompt-card");
   // Whether it first showed empty, to be filled after (as it once did, and jumped).
   await page.evaluate(() => {
@@ -220,7 +223,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const topOfChat = await page.locator(".messages:not([hidden]) > .messages-inner > *").first().evaluate((el) => el.textContent.slice(0, 13));
   check(
     shownPrompt === system && topOfChat === "System prompt",
-    "at the top of the chat as a conversation, a System prompt line opens to the system prompt exactly as the model got it",
+    "at the top of the chat's spec, a System prompt line opens to the system prompt exactly as the model got it",
     { topOfChat, same: shownPrompt === system, shown: shownPrompt.slice(-200) },
   );
   await promptLine.locator(".system-prompt-head").click();
@@ -232,7 +235,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const nothing = { said: await noneFound.innerText().catch(() => null), button: await find.innerText().catch(() => null), cached: read(SUITES), result: saved().messages.at(-1).parts?.find((p) => p.type === "tool-test_suites")?.output };
   await send("/system");
   check(
-    nothing.said === "No tests found" && nothing.button === "Find tests" && same(nothing.cached, {}) && nothing.result === "Recorded that it has no tests." && saved().messages.at(-1).text.includes("None are cached: the worktree had no tests when they were last looked for."),
+    nothing.said === "No tests found" && nothing.button === "Refresh" && same(nothing.cached, {}) && nothing.result === "Recorded that it has no tests." && saved().messages.at(-1).text.includes("None are cached: the worktree had no tests when they were last looked for."),
     "none found, test_suites records that: Tests says No tests found, with the button to look again, and the agent's told none are cached",
     nothing,
   );
@@ -253,7 +256,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const changes = execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: REPO, encoding: "utf8" });
   check(changes === "" && fs.existsSync(path.join(REPO, ".void", ".gitignore")), "git leaves .void's files out of the worktree's changes", changes);
   check(same(await shown(), ["math (Adding and multiplying): -", "strings (Trimming and padding): -", "app (The app opens): -"]), "the chat shows them in that order, a line each, all cleared", await shown());
-  check((await find.innerText()) === "Refresh tests", "under them, always, a button to have the agent find them again: Refresh tests", await find.innerText());
+  check((await find.innerText()) === "Refresh", "over them, always, Refresh, to have the agent find them again", await find.innerText());
 
   // ---- what test_suites refuses: a file that isn't there, a name twice
   await send(tools(suites(["math", "Adding", "test/nope.test.js"]), suites(["a", "A", "README.md"], ["a", "Also A", "README.md"]), suites(["out", "Outside", "../demo-repo/README.md"])));
@@ -277,26 +280,23 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     "how each went, as a word at its line's right, in its color: passed, failed with what failed under it, the rest not run",
     { shown: await shown(), failure, colors },
   );
-  // Over them, as a test run reports: how many passed, failed and haven't run, a bar of each's share, and Refresh tests at the right.
+  // Over them, as a test run reports: how many passed, failed and haven't run, and a bar of each's share; Refresh over that.
   const summary = await page.evaluate(() => {
     const view = document.querySelector(".tests-view");
     const top = (s) => view.querySelector(s).getBoundingClientRect().top;
     return {
       counts: [...view.querySelectorAll(".tests-summary .tests-count")].map((c) => c.textContent),
       bar: [...view.querySelectorAll(".tests-bar > span")].map((b) => `${b.dataset.state} ${b.style.flexGrow}`),
-      refresh: view.querySelector(".tests-summary .button")?.textContent,
-      refreshAt: Math.round(view.closest(".messages-inner").getBoundingClientRect().right - view.querySelector(".tests-summary .button").getBoundingClientRect().right),
-      order: top(".tests-summary") < top(".tests-bar") && top(".tests-bar") < top(".tests"),
+      buttons: view.querySelectorAll(".tests-summary button").length,
+      order: top(".tests-refresh") < top(".tests-summary") && top(".tests-summary") < top(".tests-bar") && top(".tests-bar") < top(".tests"),
       mono: getComputedStyle(view.querySelector(".test-name")).fontFamily.includes("monospace"),
     };
   });
-  const { refreshAt, ...shownSummary } = summary;
   check(
-    same(shownSummary, { counts: ["1 passed", "1 failed", "1 not run"], bar: ["passed 1", "failed 1", "cleared 1"], refresh: "Refresh tests", order: true, mono: true }),
-    "over the suites: 1 passed, 1 failed, 1 not run, a bar of each's share, and Refresh tests at the right; the suites' names as code",
+    same(summary, { counts: ["1 passed", "1 failed", "1 not run"], bar: ["passed 1", "failed 1", "cleared 1"], buttons: 0, order: true, mono: true }),
+    "over the suites: 1 passed, 1 failed, 1 not run, and a bar of each's share, with Refresh over them on its own line; the suites' names as code",
     summary,
   );
-  check(findAt !== null && findAt === refreshAt && refreshAt <= 8, "Find tests, with none cached, was at the right too, where Refresh tests is", { findAt, refreshAt });
   check(same(read(STATES), { math: { state: "passed" }, strings: { state: "failed", message: "trim() kept the spaces" } }), ".void/test-state.json has each one marked, in the suites' order", read(STATES));
   await shot("marked");
 
@@ -354,7 +354,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     { files, plain, overFailure, overLine },
   );
 
-  // ---- Refresh tests, with some cached: the agent's asked to find them again, and the chat shows, where it's seen going out
+  // ---- Refresh, with some cached: the agent's asked to find them again, and the spec shows, where it's seen going out
   const sentBefore = saved().messages.filter((m) => m.role === "user").length;
   await find.click();
   await until(() => saved().messages.filter((m) => m.role === "user").length > sentBefore, 5000);
@@ -362,7 +362,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await until(async () => !(await replying()), 20000);
   await until(() => saved().messages.at(-1)?.role === "assistant", 5000);
   const refreshed = { tabs: (await header()).tabs, sent: saved().messages.filter((m) => m.role === "user").at(-1)?.text };
-  check(same({ ...refreshed, sent: isFind(refreshed.sent) }, { tabs: ["Chat*", "Spec", "Tests"], sent: true }), "Refresh tests asks the agent to find them again, and shows the chat", refreshed);
+  check(same({ ...refreshed, sent: isFind(refreshed.sent) }, { tabs: ["Spec*", "Tests"], sent: true }), "Refresh asks the agent to find them again, and shows the spec", refreshed);
   await tab("Tests").click();
 
   // ---- each chat has its own tab: another chat shows Chat; back on this one, Tests
@@ -370,13 +370,11 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await page.locator(".main-header .main-tab", { hasText: "Chat" }).waitFor();
   const other = (await header()).tabs;
   await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
-  await until(async () => same((await header()).tabs, ["Chat", "Spec", "Tests*"]), 3000);
-  check(same(other, ["Chat*", "Spec", "Tests"]) && same((await header()).tabs, ["Chat", "Spec", "Tests*"]) && (await page.locator(".tests .test-suite").count()) === 3, "each chat keeps the tab it shows: another shows Chat, and this one still Tests", { other, back: (await header()).tabs });
+  await until(async () => same((await header()).tabs, ["Spec", "Tests*"]), 3000);
+  check(same(other, ["Chat*", "Spec", "Tests"]) && same((await header()).tabs, ["Spec", "Tests*"]) && (await page.locator(".tests .test-suite").count()) === 3, "each chat keeps the tab it shows: another (a conversation) shows Chat, and this one still Tests", { other, back: (await header()).tabs });
 
-  // ---- in spec mode, the input on Tests sends what's typed as it is, not as an item of the spec
-  await tab("Chat").click();
-  await toggle.getByText("Spec", { exact: true }).click();
-  await until(() => settingsFile().mode === "spec", 3000);
+  // ---- in spec mode (this chat's, since Refresh), the input on Tests sends what's typed as it is, not as an item of the spec
+  await tab("Spec").click();
   const specTop = () => page.locator(".messages:not([hidden]) > .messages-inner > *").first().evaluate((el) => el.classList.contains("system-prompt-card") && el.textContent).catch(() => null);
   await until(async () => (await specTop()) === "System prompt", 3000);
   check((await specTop()) === "System prompt", "a spec has the System prompt line at its top too", await specTop());
@@ -393,17 +391,15 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     "each chat has its own mode: this one's a spec, another stays a conversation, each saved with its chat",
     { otherShows, back: await active(), savedModes },
   );
-  await tab("Chat").click();
-  await toggle.getByText("Spec", { exact: true }).click();
-  await until(async () => (await active()) === "Spec", 3000);
   await tab("Tests").click();
   await send(tools(mark("readme", "passed")));
   const typed = saved().messages.filter((m) => m.role === "user").at(-1).text;
   await settle(["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]);
-  check(/^\[\d+\] \/tool test_status/.test(typed) && same(read(STATES).readme, { state: "passed" }), "in spec mode, Tests' input sends what's typed as a chat's message, numbered as every message is", typed.slice(0, 40));
-  await tab("Chat").click();
-  await toggle.getByText("Chat", { exact: true }).click();
-  // The chat's a conversation again; new chats still start as specs.
+  check(/^\[text \d+\] \/tool test_status/.test(typed) && same(read(STATES).readme, { state: "passed" }), "in spec mode, Tests' input sends what's typed as a chat's message, numbered as every message is", typed.slice(0, 40));
+  // Shown as a conversation again, from Spec's right-click menu's View Chat; new chats still start as specs.
+  await tab("Spec").click();
+  await tab("Spec").click({ button: "right" });
+  await page.locator(".menu .menu-item", { hasText: "View Chat" }).click();
   await until(() => saved().mode === "legacy", 3000);
   await tab("Tests").click();
 
@@ -479,13 +475,13 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await tab("Spec").click();
   const kept = await page.locator(".new-chat textarea").inputValue().catch(() => null);
   check(
-    same(newChatTabs, ["Spec*", "Tests"]) && same(beforeChat, ["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]) && newChatRefresh === "Refresh tests" && kept === "Kept while Tests shows",
-    "the new chat's page has Spec and Tests; Tests shows the worktree's tests as its .void has them, with Refresh tests under them, and back on Spec, what was typed is still there",
+    same(newChatTabs, ["Spec*", "Tests"]) && same(beforeChat, ["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]) && newChatRefresh === "Refresh" && kept === "Kept while Tests shows",
+    "the new chat's page has Spec and Tests; Tests shows the worktree's tests as its .void has them, with Refresh over them, and back on Spec, what was typed is still there",
     { newChatTabs, beforeChat, newChatRefresh, kept },
   );
   await page.fill(".new-chat textarea", "");
 
-  // ---- a new worktree's page: its folder's tests (none cached there yet: the button), which starts a chat to find them, on its Tests tab
+  // ---- a new worktree's page: its folder's tests (none looked for there yet), Refresh starting a spec to find them
   const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
   const newWorktree = async () => {
     await project.hover();
@@ -498,11 +494,11 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const before = new Set(threads().map((t) => t.id));
   await find.click();
   const started = await until(() => threads().find((t) => !before.has(t.id)), 15000);
-  await until(async () => same((await header()).tabs, ["Chat*", "Spec", "Tests"]) && (await page.locator(".thread-composer").count()) === 1, 10000);
+  await until(async () => same((await header()).tabs, ["Spec*", "Tests"]) && (await page.locator(".thread-composer").count()) === 1, 10000);
   check(
-    started?.messages[0]?.text === `[1] ${FIND}` && started.worktreePath && started.worktreePath !== REPO && same((await header()).tabs, ["Chat*", "Spec", "Tests"]),
-    "on a new worktree's page with none cached, the button starts a chat in a new worktree with the message to find them, shown on Chat",
-    { first: started?.messages[0]?.text, worktree: started?.worktreePath, tabs: (await header()).tabs },
+    started?.messages[0]?.text === `[text 1] ${FIND}` && started.mode === "spec" && started.worktreePath && started.worktreePath !== REPO && same((await header()).tabs, ["Spec*", "Tests"]),
+    "on a new worktree's page with none looked for, Refresh starts a chat in a new worktree, a spec whose first item is to find them, shown on Spec",
+    { first: started?.messages[0]?.text, mode: started?.mode, worktree: started?.worktreePath, tabs: (await header()).tabs },
   );
 
   // ---- with the folder's tests cached: a new worktree's page shows them, each cleared; the new worktree has them, not how they went

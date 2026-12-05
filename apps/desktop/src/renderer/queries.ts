@@ -1,7 +1,7 @@
 import { hashKey, queryOptions, replaceEqualDeep, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
-import type { AgentThread, AiSettings, AppState, BrowserState, ChatMode, Effort, PendingComment, Suggestion, WorktreeStatus } from "../shared/types";
+import type { AgentThread, AiSettings, AppState, AppUpdate, BrowserState, ChatMode, Effort, PendingComment, Suggestion, WorktreeStatus } from "../shared/types";
 import { api } from "./api";
 
 export const stateKey = ["state"] as const;
@@ -140,16 +140,19 @@ export function openWhenRead(client: QueryClient, file: string, open: () => void
   void Promise.allSettled([client.prefetchQuery(fileQuery(file)), language]).finally(() => flushSync(open));
 }
 
+/** Git status of a project's worktrees. */
+export const statusQuery = (projectId: string) => queryOptions({ queryKey: ["status", projectId], queryFn: () => api.getStatus(projectId) });
+
 /** Git status of a project's worktrees (none for null), refreshed every few seconds while the window is visible. */
 export function useProjectStatus(projectId: string | null): Record<string, WorktreeStatus> | undefined {
-  return useQuery({
-    queryKey: ["status", projectId],
-    queryFn: () => api.getStatus(projectId!),
-    enabled: projectId !== null,
-    staleTime: 0,
-    refetchInterval: 5000,
-    refetchOnWindowFocus: true,
-  }).data;
+  return useQuery({ ...statusQuery(projectId ?? ""), enabled: projectId !== null, staleTime: 0, refetchInterval: 5000, refetchOnWindowFocus: true }).data;
+}
+
+/** A newer version of the app, found and downloading, or downloaded (see updates.ts); null with none. */
+export function useAppUpdate(): AppUpdate | null {
+  const client = useQueryClient();
+  useEffect(() => api.onAppUpdate((update) => client.setQueryData(["update"], update)), [client]);
+  return useQuery({ queryKey: ["update"], queryFn: () => api.appUpdate() }).data ?? null;
 }
 
 const noAgentThreads: AgentThread[] = [];

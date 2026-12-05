@@ -4,6 +4,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  seti-icons>svgo: '-'
+  seti-icons>@types/svgo: '-'
+
 importers:
 
   .: {}
@@ -215,6 +219,9 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
+      seti-icons:
+        specifier: ^0.0.4
+        version: 0.0.4
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -3650,6 +3657,9 @@ packages:
   serialize-error@7.0.1:
     resolution: {integrity: sha512-8I8TjW5KMOKsZQTvoxjuSIa7foAwPWGOts+6o7sgjz41/qMD9VQHEDxi6PBvK2l0MXUmqZyNpUK+T2tQaaElvw==}
     engines: {node: '>=10'}
+
+  seti-icons@0.0.4:
+    resolution: {integrity: sha512-DXP6OzUzPtfSHQHKQ++U4mFByATGlN/fs5e43W3EAUtWf1FKauA3Li6Z2SQDB70l1m1Kr0mYzCtP6TsvRYT4Uw==}
 
   shallow-equal@3.1.0:
     resolution: {integrity: sha512-pfVOw8QZIXpMbhBWvzBISicvToTiM5WBF1EeAUZDDSb5Dt29yl4AYbyywbJFSEsRUMr7gJaxqCdr4L3tQf9wVg==}
@@ -8032,6 +8042,8 @@ snapshots:
     dependencies:
       type-fest: 0.13.1
     optional: true
+
+  seti-icons@0.0.4: {}
 
   shallow-equal@3.1.0: {}
 
