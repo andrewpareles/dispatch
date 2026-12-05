@@ -587,7 +587,9 @@ export interface Api {
   tests(worktreePath: string): Promise<Tests>;
   /** The system prompt the chat's next reply would have. */
   systemPrompt(threadId: string): Promise<string>;
-  /** What files and worktrees open in from their menus' first entry (Settings › Editor). */
+  /** The app's own part of every system prompt (Settings › Skills): a spec's in a worktree, its place as placeholders, without the worktree's instructions or tests. */
+  ownSystemPrompt(): Promise<string>;
+  /** What files and worktrees open in from their menus' first entry (Settings › Configurations › Editor). */
   defaultEditor(): Promise<DefaultEditor>;
   setDefaultEditor(id: string): Promise<DefaultEditor>;
   /** The app's skills, as the user has them. */

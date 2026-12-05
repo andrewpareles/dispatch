@@ -95,7 +95,7 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   const openSettings = async () => {
     await page.locator(".sidebar-bottom .row-main").click();
     await settings.waitFor();
-    await page.getByRole("tab", { name: "Worktrees", exact: true }).click();
+    await page.locator(".settings-nav").getByRole("button", { name: "Worktrees", exact: true }).click();
     await folder.waitFor();
   };
   const closeSettings = async () => {

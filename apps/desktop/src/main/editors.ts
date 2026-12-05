@@ -62,7 +62,7 @@ async function openIn(editor: string, file: string): Promise<void> {
   if (error) throw new Error(error);
 }
 
-/** Opened in from a file's or a worktree's menu's first entry, as Settings › Editor has it: VS Code until another's picked. */
+/** Opened in from a file's or a worktree's menu's first entry, as Settings › Configurations › Editor has it: VS Code until another's picked. */
 let chosen = "vscode";
 
 /** An editor's id, or "system": the app the system opens each with. */

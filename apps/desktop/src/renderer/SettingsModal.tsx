@@ -1,6 +1,6 @@
 import { ArchiveRestore, Package, Trash2, Undo2, X } from "lucide-react";
-import { Dialog, Tabs } from "radix-ui";
-import { useState } from "react";
+import { Dialog } from "radix-ui";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AppState } from "../shared/types";
 import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
@@ -14,11 +14,8 @@ import { Tip, TipIf } from "./Tip";
 /** Settings' sections, in its sidebar's order. */
 const SECTIONS = [
   { id: "providers", label: "Providers" },
-  { id: "chat", label: "Chat" },
+  { id: "configurations", label: "Configurations" },
   { id: "skills", label: "Skills" },
-  { id: "appearance", label: "Appearance" },
-  { id: "browser", label: "Browser" },
-  { id: "editor", label: "Editor" },
   { id: "worktree-folder", label: "Worktrees" },
   { id: "archived", label: "Closed chats" },
   { id: "worktrees", label: "Archived worktrees" },
@@ -26,6 +23,13 @@ const SECTIONS = [
 
 /** A section, or a project's ("project:<id>"), listed after them. */
 export type SettingsSection = (typeof SECTIONS)[number]["id"] | `project:${string}`;
+
+interface Section {
+  id: SettingsSection;
+  label: string;
+  project?: boolean;
+  content: ReactNode;
+}
 
 interface SettingsModalProps {
   open: boolean;
@@ -61,10 +65,88 @@ export function SettingsModal({
     .filter((t) => t.archivedAt)
     .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
   const archivedWorktrees = state.projects.flatMap((project) => project.archived.map((worktree) => ({ project, worktree })));
+  // Which project each is in, only when they're in more than one.
+  const chatsProjects = new Set(archived.map((t) => t.projectId)).size > 1;
+  const worktreesProjects = new Set(archivedWorktrees.map(({ project }) => project.id)).size > 1;
   const where = (projectId: string | null, worktreeLabel: string) =>
-    [state.projects.find((p) => p.id === projectId)?.name, worktreeLabel].filter(Boolean).join(" › ");
+    [chatsProjects ? state.projects.find((p) => p.id === projectId)?.name : null, worktreeLabel].filter(Boolean).join(" › ");
   // A project that's gone shows the first section instead.
   const shown = section.startsWith("project:") && !state.projects.some((p) => `project:${p.id}` === section) ? "providers" : section;
+
+  const sections: Section[] = [
+    { id: "providers", label: "Providers", content: <ProviderSettings onUnsavedChange={setUnsaved} /> },
+    {
+      id: "configurations",
+      label: "Configurations",
+      content: (
+        <>
+          <ChatSettings />
+          <AppearanceSettings />
+          <BrowserSettings />
+          <EditorSettings />
+        </>
+      ),
+    },
+    { id: "skills", label: "Skills", content: <SkillsSettings /> },
+    { id: "worktree-folder", label: "Worktrees", content: <WorktreesSettings /> },
+    {
+      id: "archived",
+      label: "Closed chats",
+      content:
+        archived.length === 0 ? (
+          <p className="empty">No closed chats</p>
+        ) : (
+          <ul className="archived">
+            {archived.map((t) => (
+              <li key={t.id}>
+                <span className="label">{t.title}</span>
+                <span className="where">{where(t.projectId, t.worktreeLabel)}</span>
+                <Tip label="Reopen">
+                  <button type="button" className="icon-button" aria-label={`Reopen ${t.title}`} onClick={() => onUnarchive(t.id)}>
+                    <Undo2 size={16} />
+                  </button>
+                </Tip>
+                <Tip label="Delete">
+                  <button type="button" className="icon-button" aria-label={`Delete ${t.title}`} onClick={() => onDelete(t.id)}>
+                    <Trash2 size={16} />
+                  </button>
+                </Tip>
+              </li>
+            ))}
+          </ul>
+        ),
+    },
+    {
+      id: "worktrees",
+      label: "Archived worktrees",
+      content:
+        archivedWorktrees.length === 0 ? (
+          <p className="empty">No archived worktrees</p>
+        ) : (
+          <ul className="archived">
+            {archivedWorktrees.map(({ project, worktree }) => (
+              <li key={`${project.id}:${worktree.path}`}>
+                <span className="label">{worktree.label}</span>
+                {worktreesProjects && <span className="where">{project.name}</span>}
+                <Tip label="Restore">
+                  <button type="button" className="icon-button" aria-label={`Restore ${worktree.label}`} onClick={() => onRestoreWorktree(project.id, worktree.path)}>
+                    <ArchiveRestore size={16} />
+                  </button>
+                </Tip>
+              </li>
+            ))}
+          </ul>
+        ),
+    },
+    ...state.projects.map(
+      (p): Section => ({
+        id: `project:${p.id}`,
+        label: p.name,
+        project: true,
+        content: <ProjectSettings project={p} onRename={(name) => onRenameProject(p.id, name)} onSetFolder={(path) => onSetProjectFolder(p.id, path)} />,
+      }),
+    ),
+  ];
 
   return (
     <Dialog.Root
@@ -89,108 +171,83 @@ export function SettingsModal({
               </Dialog.Close>
             </TipIf>
           </header>
-          <Tabs.Root
-            className="settings-body"
-            orientation="vertical"
-            value={shown}
-            onValueChange={(value) => onSectionChange(value as SettingsSection)}
-          >
-            <Tabs.List className="settings-nav" aria-label="Sections">
-              {SECTIONS.map((s) => (
-                <Tabs.Trigger key={s.id} value={s.id} className="settings-nav-item">
-                  <span className="label">{s.label}</span>
-                </Tabs.Trigger>
-              ))}
-              {state.projects.length > 0 && <span className="settings-nav-label">Projects</span>}
-              {state.projects.map((p) => (
-                <Tabs.Trigger key={p.id} value={`project:${p.id}`} className="settings-nav-item">
-                  <Package size={14} />
-                  <span className="label">{p.name}</span>
-                </Tabs.Trigger>
-              ))}
-            </Tabs.List>
-            {state.projects.map((p) => (
-              <Tabs.Content key={p.id} value={`project:${p.id}`} className="settings-page">
-                <ProjectSettings
-                  project={p}
-                  onRename={(name) => onRenameProject(p.id, name)}
-                  onSetFolder={(path) => onSetProjectFolder(p.id, path)}
-                />
-              </Tabs.Content>
-            ))}
-            {/* Kept while another section's shown, so a sign-in typed there is still there to connect or cancel. */}
-            <Tabs.Content value="providers" className="settings-page" forceMount>
-              <ProviderSettings onUnsavedChange={setUnsaved} />
-            </Tabs.Content>
-            <Tabs.Content value="chat" className="settings-page">
-              <ChatSettings />
-            </Tabs.Content>
-            <Tabs.Content value="skills" className="settings-page">
-              <SkillsSettings />
-            </Tabs.Content>
-            <Tabs.Content value="appearance" className="settings-page">
-              <AppearanceSettings />
-            </Tabs.Content>
-            <Tabs.Content value="browser" className="settings-page">
-              <BrowserSettings />
-            </Tabs.Content>
-            <Tabs.Content value="editor" className="settings-page">
-              <EditorSettings />
-            </Tabs.Content>
-            <Tabs.Content value="worktree-folder" className="settings-page">
-              <WorktreesSettings />
-            </Tabs.Content>
-            <Tabs.Content value="archived" className="settings-page">
-              {archived.length === 0 ? (
-                <p className="empty">No closed chats</p>
-              ) : (
-                <ul className="archived">
-                  {archived.map((t) => (
-                    <li key={t.id}>
-                      <span className="label">{t.title}</span>
-                      <span className="where">{where(t.projectId, t.worktreeLabel)}</span>
-                      <Tip label="Reopen">
-                        <button type="button" className="icon-button" aria-label={`Reopen ${t.title}`} onClick={() => onUnarchive(t.id)}>
-                          <Undo2 size={16} />
-                        </button>
-                      </Tip>
-                      <Tip label="Delete">
-                        <button type="button" className="icon-button" aria-label={`Delete ${t.title}`} onClick={() => onDelete(t.id)}>
-                          <Trash2 size={16} />
-                        </button>
-                      </Tip>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Tabs.Content>
-            <Tabs.Content value="worktrees" className="settings-page">
-              {archivedWorktrees.length === 0 ? (
-                <p className="empty">No archived worktrees</p>
-              ) : (
-                <ul className="archived">
-                  {archivedWorktrees.map(({ project, worktree }) => (
-                    <li key={worktree.path}>
-                      <span className="label">{worktree.label}</span>
-                      <span className="where">{project.name}</span>
-                      <Tip label="Restore">
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={`Restore ${worktree.label}`}
-                          onClick={() => onRestoreWorktree(project.id, worktree.path)}
-                        >
-                          <ArchiveRestore size={16} />
-                        </button>
-                      </Tip>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Tabs.Content>
-          </Tabs.Root>
+          <SettingsPage sections={sections} shown={shown} onShownChange={onSectionChange} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/**
+ * Every section, one under the other in a page that scrolls, each at least half as tall as the page and a line between
+ * them, beside a sidebar of them with the one in view chosen. Choosing one there scrolls to it, as does showing one (as
+ * Settings opens, or for a project's Settings…), and it stays chosen until the page is scrolled from there.
+ */
+function SettingsPage({ sections, shown, onShownChange }: { sections: Section[]; shown: SettingsSection; onShownChange(section: SettingsSection): void }) {
+  const page = useRef<HTMLDivElement>(null);
+  // The section in view, as last scrolled to; another one shown is scrolled to.
+  const inView = useRef<SettingsSection | null>(null);
+  // The one last scrolled to here, and how far down the page that left it: while it's still there, it stays chosen (the
+  // last few can't reach the page's top, where the one in view would be another).
+  const scrolledTo = useRef<{ id: SettingsSection; top: number } | null>(null);
+  const sectionAt = (view: HTMLElement, id: SettingsSection) => view.querySelector<HTMLElement>(`[data-section="${CSS.escape(id)}"]`);
+  const topOf = (view: HTMLElement, el: HTMLElement) => el.getBoundingClientRect().top - view.getBoundingClientRect().top;
+  const scrollTo = (id: SettingsSection) => {
+    const view = page.current;
+    const target = view && sectionAt(view, id);
+    if (!view || !target) return;
+    inView.current = id;
+    view.scrollTop += topOf(view, target);
+    scrolledTo.current = { id, top: topOf(view, target) };
+  };
+  useLayoutEffect(() => {
+    if (shown !== inView.current) scrollTo(shown);
+  }, [shown]);
+  // The last section whose top is above a quarter of the way down the page, or once it's scrolled to its end, the last.
+  const onScroll = () => {
+    const view = page.current;
+    if (!view) return;
+    const pinned = scrolledTo.current && sectionAt(view, scrolledTo.current.id);
+    if (pinned && Math.abs(topOf(view, pinned) - scrolledTo.current!.top) < 1) return;
+    scrolledTo.current = null;
+    const end = view.scrollTop >= view.scrollHeight - view.clientHeight - 1;
+    const line = view.getBoundingClientRect().top + (end ? view.clientHeight : view.clientHeight / 4);
+    let current = sections[0].id;
+    for (const el of view.querySelectorAll<HTMLElement>("[data-section]")) if (el.getBoundingClientRect().top <= line) current = el.dataset.section as SettingsSection;
+    if (current === inView.current) return;
+    inView.current = current;
+    onShownChange(current);
+  };
+
+  return (
+    <div className="settings-body">
+      <nav className="settings-nav" aria-label="Sections">
+        {sections.map((s, i) => (
+          <Fragment key={s.id}>
+            {s.project && !sections[i - 1]?.project && <span className="settings-nav-label">Projects</span>}
+            <button
+              type="button"
+              className="settings-nav-item"
+              data-state={s.id === shown ? "active" : "inactive"}
+              aria-current={s.id === shown || undefined}
+              onClick={() => {
+                scrollTo(s.id);
+                onShownChange(s.id);
+              }}
+            >
+              {s.project && <Package size={14} />}
+              <span className="label">{s.label}</span>
+            </button>
+          </Fragment>
+        ))}
+      </nav>
+      <div className="settings-page" ref={page} onScroll={onScroll}>
+        {sections.map((s) => (
+          <section key={s.id} className="settings-section" data-section={s.id} data-state={s.id === shown ? "active" : "inactive"} aria-label={s.label}>
+            {s.content}
+          </section>
+        ))}
+      </div>
+    </div>
   );
 }

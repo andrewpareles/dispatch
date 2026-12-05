@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
 import clsx from "clsx";
-import { Check, ChevronRight, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Redo2, Reply, Undo2, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Redo2, Reply, Shapes, Undo2, type LucideIcon } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { callText } from "../shared/spec";
@@ -9,6 +9,7 @@ import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
 import { Markdown } from "./Markdown";
 import { Answer, Questions, ReplyField, RequestCard, ToolCall, useReply, type Part } from "./ToolCall";
 import { Tip } from "./Tip";
+import { Widget } from "./Widget";
 import "./SpecView.css";
 
 /** The icon for what an item's line shows of its state (see `shownState`); waiting on the user, it's an orange dot. */
@@ -209,8 +210,17 @@ function Followups({ followups }: { followups: Followup[] }) {
   );
 }
 
-/** One of an item's followups, as it went: what the agent told them (checked, if they marked it done), asked them or asked for, or what they said. */
+/** One of an item's followups, as it went: what the agent told them or drew (checked, if they marked it done), asked them or asked for, or what they said. */
 function Past({ followup }: { followup: Followup }) {
+  if (followup.kind === "visual") {
+    const Icon = followup.done ? Check : Shapes;
+    return (
+      <div className="spec-past visual">
+        <Icon size={13} className="spec-past-icon" />
+        <Widget html={followup.html} />
+      </div>
+    );
+  }
   const [Icon, text]: [LucideIcon, string] =
     followup.kind === "note"
       ? [followup.done ? Check : Info, followup.text]
@@ -241,6 +251,16 @@ function Awaiting({ followup, onSend, onDone }: { followup: Followup; onSend?(te
         <div className="spec-told">
           <Info size={13} className="spec-told-icon" />
           <Markdown text={followup.text} />
+        </div>
+        {onSend && <ReplyBar onSend={onSend} onDone={onDone} />}
+      </>
+    );
+  }
+  if (followup.kind === "visual") {
+    return (
+      <>
+        <div className="spec-visual">
+          <Widget html={followup.html} />
         </div>
         {onSend && <ReplyBar onSend={onSend} onDone={onDone} />}
       </>

@@ -201,33 +201,6 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     system.slice(-900),
   );
 
-  // ---- at the top of the chat's spec: a System prompt line, which opens to the system prompt exactly as the model got it
-  await tab("Spec").click();
-  const promptLine = page.locator(".messages:not([hidden]) > .messages-inner > .system-prompt-card");
-  // Whether it first showed empty, to be filled after (as it once did, and jumped).
-  await page.evaluate(() => {
-    window.__openedEmpty = null;
-    const seen = new MutationObserver(() => {
-      const body = document.querySelector(".messages:not([hidden]) .system-prompt-body");
-      if (body && window.__openedEmpty === null) window.__openedEmpty = !body.querySelector(".system-prompt")?.textContent;
-    });
-    seen.observe(document.body, { childList: true, subtree: true, characterData: true });
-    window.__stopSeeing = () => seen.disconnect();
-  });
-  await promptLine.locator(".system-prompt-head").click();
-  const promptText = page.locator(".messages:not([hidden]) .messages-inner .system-prompt");
-  await until(async () => (await promptText.innerText().catch(() => "")).length > 0, 5000);
-  const openedEmpty = await page.evaluate(() => (window.__stopSeeing(), window.__openedEmpty));
-  check(openedEmpty === false, "it opens with the prompt already in it, at its whole height, not empty and then full", openedEmpty);
-  const shownPrompt = await promptText.innerText();
-  const topOfChat = await page.locator(".messages:not([hidden]) > .messages-inner > *").first().evaluate((el) => el.textContent.slice(0, 13));
-  check(
-    shownPrompt === system && topOfChat === "System prompt",
-    "at the top of the chat's spec, a System prompt line opens to the system prompt exactly as the model got it",
-    { topOfChat, same: shownPrompt === system, shown: shownPrompt.slice(-200) },
-  );
-  await promptLine.locator(".system-prompt-head").click();
-  await tab("Tests").click();
 
   // ---- none found: recorded as such, and Tests says so, with the button to look again; the agent's told
   await send(tools(["test_suites", { suites: [] }]));
@@ -375,9 +348,9 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
 
   // ---- in spec mode (this chat's, since Refresh), the input on Tests sends what's typed as it is, not as an item of the spec
   await tab("Spec").click();
-  const specTop = () => page.locator(".messages:not([hidden]) > .messages-inner > *").first().evaluate((el) => el.classList.contains("system-prompt-card") && el.textContent).catch(() => null);
-  await until(async () => (await specTop()) === "System prompt", 3000);
-  check((await specTop()) === "System prompt", "a spec has the System prompt line at its top too", await specTop());
+  await page.locator(".messages:not([hidden]) .spec").waitFor({ timeout: 3000 });
+  const specTop = await page.locator(".messages:not([hidden]) :is(.system-prompt-card, .instructions)").count();
+  check(specTop === 0, "a spec's System prompt line is only the worktree's AGENTS.md and CLAUDE.md, so with neither, none", specTop);
   // Each chat its own mode: this one's a spec now; another (which went by the app's) stays a conversation; back here, a spec still.
   const active = () => page.locator(".main-header .main-tab[data-state=active]").innerText();
   await page.locator('.tree .row[data-title="Other"] .row-main').click();

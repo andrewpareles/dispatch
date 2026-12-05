@@ -173,10 +173,10 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".menu").count()) === 0, 2000);
 
-  // ---- Settings › Editor picks what the first entry opens files in: VS Code at first, here the system's app
+  // ---- Settings › Configurations › Editor picks what the first entry opens files in: VS Code at first, here the system's app
   await page.locator(".sidebar-bottom .row-main").click();
-  await page.locator(".settings-nav-item", { hasText: /^Editor$/ }).click();
-  const editorPicker = page.locator('.settings-page button[aria-label="Open in"]');
+  await page.locator(".settings-nav-item", { hasText: /^Configurations$/ }).click();
+  const editorPicker = page.locator('.settings-page button[aria-label="Editor"]');
   const atFirst = await editorPicker.innerText();
   await editorPicker.click();
   await page.getByRole("option", { name: "System default" }).click();
@@ -190,7 +190,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await until(() => opened().length > before, 5000);
   check(
     atFirst.includes("VS Code") && firstEntry === "Open in default app" && opened().at(-1) === `${FEATURE}/src/app.ts` && JSON.parse(fs.readFileSync(path.join(DATA, "editor.json"), "utf8")).editor === "system",
-    "Settings › Editor shows VS Code at first; picking System default makes a file's first entry Open in default app, which opens it there, and is kept",
+    "Settings › Configurations › Editor shows VS Code at first; picking System default makes a file's first entry Open in default app, which opens it there, and is kept",
     { atFirst, firstEntry, opened: opened().at(-1) },
   );
 
@@ -351,7 +351,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   // ⋯: the file's menu, Edit file first.
   const appRow = page.locator(".changes .changed-file", { has: page.locator(".changed-file-name", { hasText: /^app\.ts$/ }) });
   await appRow.locator('button[aria-label="More"]').click();
-  // Its menu's first entry now the system's app, as picked in Settings › Editor above.
+  // Its menu's first entry now the system's app, as picked in Settings › Configurations › Editor above.
   const FILE_MENU_NOW = ["Open in default app", ...FILE_MENU.slice(1)];
   check(same(await menuItems(), ["Edit file", ...FILE_MENU_NOW]), "a file's ⋯: Edit file, then Open in default app, Open in, Open in Finder and its path", await menuItems());
   await page.keyboard.press("Escape");

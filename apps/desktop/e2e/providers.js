@@ -162,7 +162,7 @@ async function launch(providerEnv) {
     page.locator(".settings-page .setting:has(.provider-how)").evaluateAll((els) => els.map((el) => [el.querySelector(".setting-label").textContent, el.querySelector(".provider-how").textContent]));
   const openSettings = async () => {
     await page.click('.sidebar-bottom button:has-text("Settings")');
-    await page.getByRole("tab", { name: "Providers" }).click();
+    await page.locator(".settings-nav").getByRole("button", { name: "Providers", exact: true }).click();
   };
   const closeSettings = async () => {
     await page.click('.modal button[aria-label="Close"]');
@@ -185,7 +185,7 @@ async function launch(providerEnv) {
   check(await page.isVisible('.composer button.pill:has-text("Connect a provider")'), "no provider: the reply box offers to connect one");
   await page.click('.composer button.pill:has-text("Connect a provider")');
   await page.locator(".modal.settings").waitFor();
-  check((await page.getByRole("tab", { selected: true }).textContent()) === "Providers", "it opens Settings on Providers");
+  check((await page.locator('.settings-nav-item[aria-current="true"]').textContent()) === "Providers", "it opens Settings on Providers");
   await page.locator(".connect-list [cmdk-item]").first().waitFor();
   const listed = await page.locator(".connect-list [cmdk-group]").evaluateAll((groups) =>
     groups.map((g) => [g.querySelector("[cmdk-group-heading]").textContent, [...g.querySelectorAll("[cmdk-item]")].map((i) => i.textContent)]),

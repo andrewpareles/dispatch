@@ -5,7 +5,7 @@ import { defaultEditorKey, useDefaultEditor, useEditors } from "../fileMenu";
 import { Picker } from "../Picker";
 import "./Settings.css";
 
-/** Settings › Editor: what files and worktrees open in from their menus' first entry: an editor installed, or the system's app for each. */
+/** Settings › Configurations › Editor: what files and worktrees open in from their menus' first entry: an editor installed, or the system's app for each. */
 export function EditorSettings() {
   const client = useQueryClient();
   const preferred = useDefaultEditor();
@@ -19,9 +19,9 @@ export function EditorSettings() {
   if (!options.some((o) => o.value === preferred.id)) options.unshift({ value: preferred.id, label: preferred.name ?? "System default", icon: undefined });
   return (
     <div className="setting">
-      <span className="setting-label">Open in</span>
+      <span className="setting-label">Editor</span>
       <Picker
-        label="Open in"
+        label="Editor"
         value={preferred.id}
         options={options}
         onChange={(next) => void api.setDefaultEditor(next).then((saved) => client.setQueryData(defaultEditorKey, saved))}

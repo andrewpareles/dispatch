@@ -125,6 +125,25 @@ export function userTools(ctx: ToolContext) {
           },
         }),
       }),
+    show_widget: tool({
+      description: ctx.spec
+        ? "Show the user a visual under an item of their spec, when a picture says it better than words: a diagram, a chart, a mockup, options side by side. It's HTML or SVG, drawn in a sandboxed frame as tall as it is, and it waits on them as tell_user's notes do: they reply to it ([text <id>]) or mark it done ([done <id>])."
+        : "Show the user a visual in the chat, when a picture says it better than words: a diagram, a chart, a mockup, options side by side. It's HTML or SVG, drawn in a sandboxed frame as tall as it is, where the call is.",
+      inputSchema: z.object({
+        ...(ctx.spec && { id: itemId }),
+        html: z
+          .string()
+          .min(1)
+          .max(500_000)
+          .describe(
+            "HTML (a fragment: no <html>, <head> or <body>) or an <svg>. Use the app's colors and font, as CSS variables, so it fits light and dark: --text, --muted, --faint, --bg, --sidebar, --bubble, --border, --accent and --on-accent, --busy, --added, --removed, --danger, and --ui-font. Its background is the chat's. Scripts run; libraries load only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com or esm.sh, and nothing else can be fetched. Links open beside the chat",
+          ),
+      }),
+      execute: async (input) => {
+        await known(ctx, input);
+        return "Shown to the user.";
+      },
+    }),
     ...(ctx.spec && {
       [TELL_TOOL]: tool({
         description:

@@ -786,10 +786,10 @@ const savedThreads = () =>
     "Archive takes a worktree with nothing uncommitted out of the sidebar at once; its folder, branch and chats stay",
   );
   await page.locator(".sidebar-bottom .row-main").click();
-  await page.getByRole("tab", { name: "Archived worktrees" }).click();
-  const archivedRow = page.locator(".settings-page .archived li", { hasText: "login-feature" });
+  await page.locator(".settings-nav").getByRole("button", { name: "Archived worktrees", exact: true }).click();
+  const archivedRow = page.locator('.settings-section[data-section="worktrees"] .archived li', { hasText: "login-feature" });
   await archivedRow.waitFor({ timeout: 5000 });
-  check((await archivedRow.textContent()) === "login-featureshop", "Settings lists it under Archived worktrees, with its project", await archivedRow.textContent());
+  check((await archivedRow.textContent()) === "login-feature", "Settings lists it under Archived worktrees (its project unnamed, as it's the only one's there)", await archivedRow.textContent());
   await page.getByRole("button", { name: "Restore login-feature" }).click();
   await page.getByText("No archived worktrees").waitFor({ timeout: 5000 });
   await page.keyboard.press("Escape");
@@ -843,17 +843,18 @@ const savedThreads = () =>
   await page.keyboard.press("Enter");
   await projectRow("newproj").waitFor({ timeout: 15000 });
   check((await page.locator(".tree > .group").last().locator(".row.depth-0 .label").textContent()) === "newproj", "it's named in place, and shows under the other projects");
-  const addFolder = page.getByRole("button", { name: "Add folder…" });
+  const active = page.locator('.settings-section[data-state="active"]');
+  const addFolder = active.getByRole("button", { name: "Add folder…" });
   await addFolder.waitFor({ timeout: 5000 });
   check((await page.locator('.settings-nav-item[data-state="active"]').textContent()) === "newproj", "then its settings open, to give it a folder");
   await pickFolder(newProj);
   await addFolder.click();
-  await page.locator(".project-folder-setting").waitFor();
+  await active.locator(".project-folder-setting").waitFor();
   check(
-    (await page.locator(".project-folder-setting .folder-name").textContent()) === "newproj" &&
-      (await page.locator(".project-folder-setting .folder-path").textContent()) === fs.realpathSync(newProj),
+    (await active.locator(".project-folder-setting .folder-name").textContent()) === "newproj" &&
+      (await active.locator(".project-folder-setting .folder-path").textContent()) === fs.realpathSync(newProj),
     "Add folder… makes the repository its folder",
-    await page.locator(".project-folder-setting").textContent(),
+    await active.locator(".project-folder-setting").textContent(),
   );
   await page.keyboard.press("Escape");
   await page.locator(".modal.settings").waitFor({ state: "detached" });

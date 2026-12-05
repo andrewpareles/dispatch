@@ -12,7 +12,7 @@ const ENGINES: { value: SearchEngine; label: string }[] = [
 
 const engineKey = ["search-engine"] as const;
 
-/** Settings › Browser: what the address bar searches with, when what's typed there isn't an address. */
+/** Settings › Configurations › Search engine: what the browser's address bar searches with, when what's typed there isn't an address. */
 export function BrowserSettings() {
   const client = useQueryClient();
   const engine = useQuery({ queryKey: engineKey, queryFn: api.getSearchEngine }).data;

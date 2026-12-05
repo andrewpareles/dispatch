@@ -21,6 +21,7 @@ import {
   MousePointerClick,
   ScrollText,
   Search,
+  Shapes,
   SquareTerminal,
   Timer,
   Type,
@@ -185,6 +186,7 @@ const tools: Record<string, (input: Input) => Step> = {
     return named(done ? CircleCheck : LoaderCircle, `Item ${String(i.id ?? "")} ${done ? "done" : "in progress"}`);
   },
   ask_user_options: askOptions,
+  show_widget: () => named(Shapes, "Visual"),
   ask_user_env_var: askSecret,
   // As an earlier version named them.
   wait_for_user: askText,

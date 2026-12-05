@@ -96,15 +96,15 @@ async function settled(page) {
   // 2. Settings: connect, disconnect and connect providers with keys (fake encryptor), pick a model.
   await page.click('.composer button.pill:has-text("Connect a provider")'); // opens Settings
   await page.waitForSelector(".modal .connect-list");
-  const tabs = await page.getByRole("tab").allTextContents();
+  const tabs = await page.locator(".settings-nav-item").allTextContents();
   check(
-    JSON.stringify(tabs) === JSON.stringify(["Providers", "Chat", "Skills", "Appearance", "Browser", "Editor", "Worktrees", "Closed chats", "Archived worktrees", "dispatch"]),
+    JSON.stringify(tabs) === JSON.stringify(["Providers", "Configurations", "Skills", "Worktrees", "Closed chats", "Archived worktrees", "dispatch"]),
     "settings: a sidebar of sections, then each project's",
     tabs,
   );
-  check((await page.getByRole("tab", { selected: true }).textContent()) === "Providers", "settings: Connect a provider opens it on Providers");
-  const section = (name) => page.getByRole("tab", { name, exact: true }).click();
-  await section("Chat");
+  check((await page.locator('.settings-nav-item[aria-current="true"]').textContent()) === "Providers", "settings: Connect a provider opens it on Providers");
+  const section = (name) => page.locator(".settings-nav").getByRole("button", { name, exact: true }).click();
+  await section("Configurations");
   check(await page.isVisible("text=Connect a provider to choose a model"), "settings: no models without a provider");
   await shot(app, "2-settings-empty.png");
   await section("Providers");
@@ -123,7 +123,7 @@ async function settled(page) {
   const saved = JSON.parse(keysFile).anthropic;
   check(saved?.hint === "ABCD" && Buffer.from(saved.encrypted, "base64").toString() === anthropicKey, "save key: stored via the fake encryptor");
   check(!keysFile.includes(anthropicKey), "save key: plain key not in the file");
-  await section("Chat");
+  await section("Configurations");
   check(((await page.textContent('button[aria-label="Default model"]')) ?? "").includes("Claude Opus 5.5"), "default model: Claude Opus 5.5");
   await section("Providers");
   const pageKnows = await page.evaluate(async () => JSON.stringify(await window.api.getAiSettings()));
@@ -132,7 +132,7 @@ async function settled(page) {
   await page.click('button[aria-label="Disconnect Anthropic"]');
   await page.waitForSelector(".connect-list");
   check(!("anthropic" in readJson("api-keys.json")), "disconnect: the key removed from the file");
-  await section("Chat");
+  await section("Configurations");
   check(await page.isVisible("text=Connect a provider to choose a model"), "disconnect: models gone");
   await section("Providers");
 
@@ -142,7 +142,7 @@ async function settled(page) {
   await typeKey("OpenAI", "sk-e2e-fake-openai-WXYZ");
   await page.click('button[aria-label="Connect OpenAI"]');
   await page.waitForSelector("text=API key ••••WXYZ");
-  await section("Chat");
+  await section("Configurations");
   await page.click('button[aria-label="Default model"]');
   await page.getByRole("listbox").waitFor();
   const groups = await page.$$eval('[role="listbox"] [role="group"]', (els) =>
@@ -159,9 +159,9 @@ async function settled(page) {
   await section("Providers");
   await page.click('button[aria-label="Disconnect OpenAI"]');
   await typeKey("OpenAI", "sk-e2e-fake-openai-WXYZ");
-  await section("Appearance");
+  await section("Configurations");
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "Providers", selected: true }).waitFor({ timeout: 3000 });
+  await page.locator('.settings-nav-item[aria-current="true"]', { hasText: /^Providers$/ }).waitFor({ timeout: 3000 });
   check((await page.inputValue('input[aria-label="OpenAI API key"]')) === "sk-e2e-fake-openai-WXYZ", "settings: trying to close shows the unsaved key, as typed");
   await page.mouse.click(4, 300); // the overlay, outside the dialog
   await page.click('button[aria-label="Close"]', { force: true }); // force: it's aria-disabled
@@ -193,10 +193,10 @@ async function settled(page) {
   await page.waitForSelector(".modal.settings", { timeout: 5000 });
   check(settingsItem?.label === "Settings…" && settingsItem.accelerator === "CmdOrCtrl+,", "⌘, opens Settings (its menu item)", settingsItem);
 
-  // Appearance: the theme, for the whole app, remembered. (Playwright pins the page to light
+  // Configurations' theme, for the whole app, remembered. (Playwright pins the page to light
   // mode; let the app decide, as it does outside tests.)
   await page.emulateMedia({ colorScheme: null });
-  await section("Appearance");
+  await section("Configurations");
   const pickTheme = async (name) => {
     await page.click('button[aria-label="Theme"]');
     await page.getByRole("option", { name, exact: true }).click();
@@ -217,8 +217,8 @@ async function settled(page) {
   check((await themeSource()) === "system" && readJson("appearance.json").theme === "system", "theme: System follows the system again");
   await page.emulateMedia({ colorScheme: "light" });
 
-  // Browser: the engine its address bar searches with, remembered.
-  await section("Browser");
+  // Configurations' search engine: what the browser's address bar searches with, remembered.
+  await section("Configurations");
   const engine = page.locator('button[aria-label="Search engine"]');
   check((await engine.innerText()) === "Google", "browser: it searches with Google at first", await engine.innerText());
   await engine.click();

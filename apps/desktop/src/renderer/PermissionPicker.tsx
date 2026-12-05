@@ -7,7 +7,7 @@ const OPTIONS = [
 ];
 
 /**
- * Whether commands and file changes wait for the user's OK: the setting in Settings › Chat,
+ * Whether commands and file changes wait for the user's OK: the setting in Settings › Configurations,
  * which applies to replies in progress too. Hidden until there's a model to reply.
  */
 export function PermissionPicker() {

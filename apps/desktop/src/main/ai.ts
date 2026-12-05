@@ -415,6 +415,9 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     return systemPrompt(await promptContext(thread, thread.mode ?? mode, modelId ?? "", null));
   });
 
+  // The app's own part of every system prompt, for Settings: a spec's in a worktree, without the worktree's instructions or tests.
+  ipcMain.handle("ai:own-system-prompt", () => systemPrompt({ cwd: "<worktree>", worktreeLabel: "<branch>", spec: true, branches: null, instructions: null, tests: null }));
+
   async function taskOf(thread: Thread, model: string, window: BrowserWindow | null) {
     if (!thread.projectId || !thread.worktreePath || (await isTaskBranch(store, thread.worktreePath))) return null;
     // A plain folder has no branches to start.

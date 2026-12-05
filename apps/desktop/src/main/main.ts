@@ -39,6 +39,8 @@ import { onTasksChange, runningSubagents, stopAllTasks, stopTasksOf } from "./ta
 import { readTests } from "./tests";
 import { closeTerminals, registerTerminalIpc } from "./terminal";
 import { keepUpdated } from "./updates";
+import { registerWidgetScheme, serveWidgets } from "./widget";
+import { WIDGET_SCHEME } from "../shared/widget";
 
 // `--smoke-test` loads the window without showing it, checks that the UI rendered,
 // saves a screenshot and quits (exit code 1 on failure). `--hidden` only keeps the
@@ -47,6 +49,8 @@ import { keepUpdated } from "./updates";
 startReaper();
 const smokeTest = process.argv.includes("--smoke-test");
 const hidden = smokeTest || process.argv.includes("--hidden");
+// The scheme agents' visuals are served from, which has to be known before the app's ready.
+registerWidgetScheme();
 
 let store: Store;
 
@@ -771,6 +775,10 @@ function createWindow(): BrowserWindow {
     event.preventDefault();
     openOutside(event.url);
   });
+  // An agent's visual (a frame of the page) goes nowhere but its own page: its links open as the app's do (see widget.ts).
+  win.webContents.on("will-frame-navigate", (event) => {
+    if (!event.isMainFrame && !event.url.startsWith(`${WIDGET_SCHEME}:`)) event.preventDefault();
+  });
   handleShortcuts(win, win.webContents, false);
 
   win.loadFile(path.join(__dirname, "..", "renderer", "index.html"));
@@ -814,6 +822,7 @@ app.whenReady().then(async () => {
   // Run from source, Electron's icon would show in the Dock: the app's own, the Void cube.
   if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "build", "icon.png"));
   store = new Store(await dataDir());
+  serveWidgets();
   await registerIpc();
   await registerAppearance(store.dir);
   setMenu();

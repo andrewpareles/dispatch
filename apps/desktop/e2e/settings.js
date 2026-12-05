@@ -1,0 +1,312 @@
+// Settings as one page, in the built app, hidden, with a mock model (--mock-ai): every section one under the other, each
+// at least half as tall as the page, with a line between them; the one at the page's top chosen in its sidebar as it
+// scrolls (and at its end, the last), and one chosen there (or shown, for a project's Settings…) scrolled to and kept
+// chosen, then shown again as Settings opens again. Skills'
+// read-only System prompt, the app's own part of each agent's. The lists of closed chats and archived worktrees naming
+// their projects only when there's more than one. And atop a spec (and its tests), its System prompt: only the
+// worktree's AGENTS.md and CLAUDE.md, as a chat still has the whole of it.
+// Usage: node e2e/settings.js [shots-prefix]
+const { _electron: electron } = require("playwright-core");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const APP = path.join(__dirname, "..");
+const PREFIX = process.argv[2];
+const ELECTRON = require("electron");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const WORK = path.join(TMP, "settings");
+const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin");
+const OUT = path.join(TMP, "shots");
+
+let failures = 0;
+function check(ok, what, got) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got).slice(0, 800)}`}`);
+  if (!ok) failures++;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 10000) {
+  const end = Date.now() + ms;
+  let got;
+  while (Date.now() < end) {
+    got = await fn();
+    if (got) return got;
+    await sleep(100);
+  }
+  return got;
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+fs.rmSync(WORK, { recursive: true, force: true });
+for (const dir of [path.join(DATA, "threads"), BIN, OUT]) fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "spec", autoApprove: true }));
+fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
+const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+const repo = (name, files) => {
+  const dir = path.join(WORK, name);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), text);
+  for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"]]) execFileSync("git", args, { cwd: dir, env });
+  return dir;
+};
+const worktree = (dir, name) => {
+  const at = path.join(WORK, "worktrees", name);
+  execFileSync("git", ["worktree", "add", "-qb", name, at], { cwd: dir, env });
+  return at;
+};
+const SHOP = repo("shop", { "README.md": "# Shop\n", "AGENTS.md": "# Rules\n\n- Keep the cart fast.\n", "CLAUDE.md": "Prefer small commits.\n" });
+const BLOG = repo("blog", { "README.md": "# Blog\n" });
+const SHOP_WT = ["storefront", "checkout", "search"].map((name) => worktree(SHOP, name));
+worktree(BLOG, "drafts");
+fs.writeFileSync(
+  path.join(DATA, "projects.json"),
+  JSON.stringify([
+    { id: "p-shop", name: "shop", path: SHOP },
+    { id: "p-blog", name: "blog", path: BLOG },
+  ]),
+);
+fs.writeFileSync(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: [], worktrees: {}, agentTabs: {}, archivedWorktrees: SHOP_WT.slice(1), branches: {} }));
+const at = Date.now() - 3_600_000;
+const thread = (id, title, projectId, worktreePath, worktreeLabel, mode, messages, extra = {}) =>
+  fs.writeFileSync(
+    path.join(DATA, "threads", `${id}.json`),
+    JSON.stringify({ id, projectId, worktreePath, worktreeLabel, title, mode, createdAt: at, updatedAt: at, readAt: at, messages, ...extra }),
+  );
+const spec = (id) => [
+  { id: `${id}-1`, role: "user", text: "[text 1] Plan the store", createdAt: at },
+  { id: `${id}-2`, role: "assistant", text: "", parts: [{ type: "tool-item_status", toolCallId: `${id}-t`, state: "output-available", input: { id: 1, status: "done" }, output: "Shown to the user." }], createdAt: at + 1, finished: true },
+];
+thread("aaaaaaaa-0000-4000-8000-000000000001", "Plan", "p-shop", SHOP, "main", "spec", spec("s"));
+thread("aaaaaaaa-0000-4000-8000-000000000002", "Talk", "p-shop", SHOP, "main", "legacy", [
+  { id: "c-1", role: "user", text: "Hi", createdAt: at },
+  { id: "c-2", role: "assistant", text: "Hello.", parts: [{ type: "text", text: "Hello." }], createdAt: at + 1, finished: true },
+]);
+thread("aaaaaaaa-0000-4000-8000-000000000003", "Posts", "p-blog", BLOG, "main", "spec", spec("b"));
+thread("aaaaaaaa-0000-4000-8000-000000000004", "Old idea", "p-shop", SHOP_WT[0], "storefront", "spec", [], { archivedAt: at + 10 });
+thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "main", "spec", [], { archivedAt: at + 5 });
+
+(async () => {
+  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA } });
+  const page = await app.firstWindow();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));
+  const logs = [];
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
+  page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
+  const shot = async (name) => {
+    if (!PREFIX) return;
+    await sleep(300);
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
+    fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
+  };
+  await page.waitForSelector(".sidebar");
+  const modal = page.locator(".modal.settings");
+  // Where each section's top is in the page (0: at its top), how tall it is, its line, and which one the sidebar has chosen.
+  const layout = () =>
+    page.evaluate(() => {
+      const view = document.querySelector(".modal.settings .settings-page");
+      const top = view.getBoundingClientRect().top;
+      return {
+        view: view.clientHeight,
+        scrolled: view.scrollTop,
+        end: view.scrollTop >= view.scrollHeight - view.clientHeight - 1,
+        sections: [...view.querySelectorAll(".settings-section")].map((s) => ({
+          id: s.dataset.section,
+          top: Math.round(s.getBoundingClientRect().top - top),
+          exact: s.getBoundingClientRect().top - top,
+          height: Math.round(s.getBoundingClientRect().height),
+          line: getComputedStyle(s).borderTopWidth,
+        })),
+        chosen: [...document.querySelectorAll('.modal.settings .settings-nav-item[data-state="active"]')].map((n) => n.textContent),
+      };
+    });
+  const sectionOf = (got, id) => got.sections.find((s) => s.id === id);
+  const atTop = async (id, label) => until(async () => {
+    const got = await layout();
+    return sectionOf(got, id)?.top === 0 && same(got.chosen, [label]) && got;
+  }, 4000);
+
+  // ---- a project's Settings… as Settings first opens: its section, scrolled to at once (the others above still loading),
+  // and chosen, though at the page's end, where the last is the one in view; the last, as far down as it goes
+  const projectSettings = async (name) => {
+    await page.locator(".tree .row.depth-0", { has: page.locator(`.label:text-is("${name}")`) }).click({ button: "right" });
+    await page.locator('[role="menu"]').waitFor();
+    await page.keyboard.press("s");
+    await modal.waitFor();
+    await sleep(1200);
+    const got = await layout();
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    return got;
+  };
+  let got = await projectSettings("shop");
+  check(got.end && sectionOf(got, "project:p-shop")?.top === 0 && same(got.chosen, ["shop"]), "a project's Settings… opens at its section, chosen, as what's above it loads", got);
+  got = await projectSettings("blog");
+  const blog = sectionOf(got, "project:p-blog");
+  check(got.end && blog?.top > 0 && blog.top + blog.height === got.view && same(got.chosen, ["blog"]), "the last project's: scrolled to the page's end, chosen", got);
+
+  // ---- one page: every section, each at least half as tall as the page, a line above all but the first
+  await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
+  await modal.waitFor();
+  await page.locator(".modal.settings .settings-nav-item", { hasText: /^Providers$/ }).click();
+  got = (await atTop("providers", "Providers")) || (await layout());
+  check(
+    same(got.sections.map((s) => s.id), ["providers", "configurations", "skills", "worktree-folder", "archived", "worktrees", "project:p-shop", "project:p-blog"]),
+    "every section, in the sidebar's order, the projects' last",
+    got.sections.map((s) => s.id),
+  );
+  check(
+    got.sections.every((s) => s.height >= Math.floor(got.view / 2)) && sectionOf(got, "worktree-folder").height === Math.floor(got.view / 2),
+    "each at least half as tall as the page, one with little in it just that",
+    { view: got.view, heights: got.sections.map((s) => s.height) },
+  );
+  check(same(got.sections.map((s) => s.line), ["0px", ...got.sections.slice(1).map(() => "1px")]), "a line between each and the next", got.sections.map((s) => s.line));
+  check(got.sections.every((s) => Math.abs(s.exact - Math.round(s.exact)) < 0.01), "each on a whole pixel, Skills' taller than the page and all", got.sections.map((s) => s.exact));
+  check(got.scrolled === 0 && same(got.chosen, ["Providers"]), "chosen there, Providers is at the page's top", got);
+  await shot("providers");
+
+  // ---- chosen in the sidebar: scrolled to its top, and chosen though the next starts at the page's middle
+  await page.locator(".modal.settings .settings-nav-item", { hasText: /^Archived worktrees$/ }).click();
+  got = await atTop("worktrees", "Archived worktrees");
+  check(!!got, "choosing a section in the sidebar scrolls it to the page's top, and chooses it", got || (await layout()));
+  await shot("archived-worktrees");
+
+  // ---- scrolled by hand: the one at the page's top is chosen, till the next's top is above a quarter of the way down
+  const scrollTo = (id, offset) =>
+    page.evaluate(
+      ([id, offset]) => {
+        const view = document.querySelector(".modal.settings .settings-page");
+        const section = view.querySelector(`[data-section="${id}"]`);
+        view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top + offset * view.clientHeight;
+      },
+      [id, offset],
+    );
+  await scrollTo("skills", -0.2);
+  const chosen = async (label) => until(async () => same((await layout()).chosen, [label]), 3000);
+  check(await chosen("Skills"), "scrolled to where the next section's top is above a quarter of the way down the page: that one's chosen", await layout());
+  await scrollTo("skills", -0.3);
+  check(await chosen("Configurations"), "and where it's below that: the one above", await layout());
+  await page.mouse.move(900, 500);
+  await scrollTo("worktree-folder", 0);
+  check(await chosen("Worktrees"), "scrolled onto the next: chosen", await layout());
+
+  // ---- shown again as it opens again
+  await page.keyboard.press("Escape");
+  await modal.waitFor({ state: "detached" });
+  await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
+  await modal.waitFor();
+  check(!!(await atTop("worktree-folder", "Worktrees")), "opened again, it's at the section last in view", await layout());
+
+  // ---- at the page's end: the last chosen, though it can't reach the page's top; one of the last few chosen there stays so
+  await page.evaluate(() => {
+    const view = document.querySelector(".modal.settings .settings-page");
+    view.scrollTop = view.scrollHeight;
+  });
+  check(await chosen("blog"), "scrolled by hand to the page's end: the last section's chosen", await layout());
+  await page.locator(".modal.settings .settings-nav-item", { hasText: /^Closed chats$/ }).click();
+  check(!!(await atTop("archived", "Closed chats")), "chosen in the sidebar again, back up the page");
+  await page.locator(".modal.settings .settings-nav-item", { hasText: /^shop$/ }).click();
+  await sleep(500);
+  got = await layout();
+  check(got.end && sectionOf(got, "project:p-shop").top === 0 && same(got.chosen, ["shop"]), "one of the last few chosen: scrolled to, the page at its end, and it's chosen, not the last", got);
+  await scrollTo("project:p-shop", -0.3);
+  check(await chosen("Archived worktrees"), "scrolled from there by hand: the one at the page's top chosen again", await layout());
+
+  // ---- Skills' System prompt: the app's own part of each agent's, to read
+  await page.locator(".modal.settings .settings-nav-item", { hasText: /^Skills$/ }).click();
+  const field = page.locator('.modal.settings .skill[data-skill="system-prompt"] textarea');
+  await field.waitFor({ timeout: 5000 });
+  const prompt = await field.inputValue();
+  check(
+    prompt.includes("You are a coding agent in Dispatch") && prompt.includes("You work in the git worktree at <worktree> (<branch>).") && prompt.includes("The user works from a spec.") && prompt.trimEnd().endsWith("Be concise."),
+    "Skills has the System prompt: the app's own part, a spec's, its worktree as placeholders",
+    prompt.slice(0, 300),
+  );
+  check(!prompt.includes("Keep the cart fast") && !prompt.includes("instructions for agents"), "without any worktree's instructions", prompt.slice(-300));
+  check((await field.getAttribute("readonly")) !== null, "read-only");
+  await field.click();
+  await page.keyboard.type("xyz");
+  check((await field.inputValue()) === prompt, "typing in it changes nothing");
+  await field.evaluate((el) => el.closest(".skill").scrollIntoView());
+  await shot("system-prompt");
+
+  // ---- closed chats and archived worktrees: no project named while they're all one project's
+  const where = (section) => page.locator(`.modal.settings [data-section="${section}"] .archived li`).evaluateAll((lis) => lis.map((li) => [li.querySelector(".label").textContent, li.querySelector(".where")?.textContent ?? null]));
+  check(same(await where("archived"), [["Old idea", "storefront"], ["Older idea", "main"]]), "closed chats, all one project's: each with its worktree only", await where("archived"));
+  check(same(await where("worktrees"), [["checkout", null], ["search", null]]), "archived worktrees, all one project's: their names only", await where("worktrees"));
+  await page.keyboard.press("Escape");
+  await modal.waitFor({ state: "detached" });
+  const drafts = page.locator(".tree .row.depth-1", { has: page.locator(".label", { hasText: /^drafts$/ }) });
+  await drafts.click({ button: "right" });
+  await page.locator('[role="menu"]').waitFor();
+  await page.keyboard.press("a");
+  await until(async () => (await drafts.count()) === 0, 5000);
+  await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
+  await modal.waitFor();
+  await page.locator(".modal.settings .settings-nav-item", { hasText: /^Archived worktrees$/ }).click();
+  await until(async () => (await where("worktrees")).length === 3, 5000);
+  check(same(await where("worktrees"), [["checkout", "shop"], ["search", "shop"], ["drafts", "blog"]]), "one of another project's archived too: each with its project", await where("worktrees"));
+  await page.keyboard.press("Escape");
+  await modal.waitFor({ state: "detached" });
+
+  // ---- atop a spec, its System prompt: only the worktree's AGENTS.md and CLAUDE.md
+  await page.locator('.tree .row[data-title="Plan"] .row-main').click();
+  await page.locator(".spec .spec-item").first().waitFor({ timeout: 10000 });
+  const card = page.locator(".messages:not([hidden]) .instructions");
+  await card.waitFor({ timeout: 8000 });
+  check(
+    (await card.locator(".instructions-label").innerText()) === "System prompt" && same(await card.locator(".instructions-file").allInnerTexts(), ["AGENTS.md", "CLAUDE.md"]),
+    "atop a spec: its System prompt, the worktree's AGENTS.md and CLAUDE.md",
+    await card.innerText(),
+  );
+  check((await page.locator(".messages:not([hidden]) .system-prompt-card").count()) === 0, "and not the app's part");
+  await card.locator(".instructions-head").click();
+  await card.locator(".instructions-body").waitFor();
+  const body = await card.locator(".instructions-body").innerText();
+  check(body.includes("Keep the cart fast.") && body.includes("Prefer small commits.") && !body.includes("coding agent"), "opened: just what those files say", body);
+  await shot("spec");
+  await page.locator('.tree .row[data-title="Posts"] .row-main').click();
+  await page.locator(".spec .spec-item").first().waitFor({ timeout: 10000 });
+  await sleep(500);
+  check((await page.locator(".messages:not([hidden]) :is(.instructions, .system-prompt-card)").count()) === 0, "a worktree with neither: no System prompt atop its spec");
+
+  // ---- a chat still has the whole of it, exactly as the model gets it, and the files apart
+  await page.locator('.tree .row[data-title="Talk"] .row-main').click();
+  await page.locator(".messages:not([hidden]) .system-prompt-card").waitFor({ timeout: 8000 });
+  check((await page.locator(".messages:not([hidden]) .instructions .instructions-label").innerText()) === "Instructions", "a chat: its whole system prompt, and the instruction files apart");
+  const TALK = "aaaaaaaa-0000-4000-8000-000000000002";
+  const replying = () => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), TALK);
+  const talk = () => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${TALK}.json`), "utf8"));
+  await page.fill(".thread-composer textarea", "/system");
+  await page.press(".thread-composer textarea", "Enter");
+  await until(replying, 3000);
+  await until(async () => !(await replying()) && talk().messages.at(-1).role === "assistant", 20000);
+  const modelGot = talk().messages.at(-1).text;
+  // Whether it first showed empty, to be filled after (as it once did, and jumped).
+  await page.evaluate(() => {
+    window.__openedEmpty = null;
+    const seen = new MutationObserver(() => {
+      const body = document.querySelector(".messages:not([hidden]) .system-prompt-body");
+      if (body && window.__openedEmpty === null) window.__openedEmpty = !body.querySelector(".system-prompt")?.textContent;
+    });
+    seen.observe(document.body, { childList: true, subtree: true, characterData: true });
+    window.__stopSeeing = () => seen.disconnect();
+  });
+  await page.locator(".messages:not([hidden]) .system-prompt-head").click();
+  const shownPrompt = page.locator(".messages:not([hidden]) .system-prompt");
+  await until(async () => (await shownPrompt.innerText().catch(() => "")).length > 0, 5000);
+  check((await page.evaluate(() => (window.__stopSeeing(), window.__openedEmpty))) === false, "it opens with the prompt already in it, at its whole height, not empty and then full");
+  const whole = await shownPrompt.innerText();
+  check(whole === modelGot, "exactly as the model got it", { shown: whole.slice(-200), got: modelGot.slice(-200) });
+  check(whole.includes("coding agent in Dispatch") && whole.includes("Keep the cart fast."), "the whole: the app's and the worktree's", whole.slice(-200));
+
+  check(logs.length === 0, "no errors or warnings in the page", logs);
+  await app.close();
+  console.log(failures ? `\n${failures} FAILED` : "\nall passed");
+  process.exit(failures ? 1 : 0);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

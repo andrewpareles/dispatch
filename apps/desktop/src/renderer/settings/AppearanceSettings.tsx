@@ -12,7 +12,7 @@ const THEMES: { value: Theme; label: string }[] = [
 
 const themeKey = ["theme"] as const;
 
-/** Settings › Appearance: light, dark, or whatever the system uses; the app switches right away. */
+/** Settings › Configurations › Theme: light, dark, or whatever the system uses; the app switches right away. */
 export function AppearanceSettings() {
   const client = useQueryClient();
   const theme = useQuery({ queryKey: themeKey, queryFn: api.getTheme }).data;

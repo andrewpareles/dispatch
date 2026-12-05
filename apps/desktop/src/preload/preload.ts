@@ -66,6 +66,7 @@ const api: Api = {
   instructions: (worktreePath) => ipcRenderer.invoke("instructions:get", worktreePath),
   tests: (worktreePath) => ipcRenderer.invoke("tests:get", worktreePath),
   systemPrompt: (threadId) => ipcRenderer.invoke("ai:system-prompt", threadId),
+  ownSystemPrompt: () => ipcRenderer.invoke("ai:own-system-prompt"),
   defaultEditor: () => ipcRenderer.invoke("editor:get"),
   setDefaultEditor: (id) => ipcRenderer.invoke("editor:set", id),
   skills: () => ipcRenderer.invoke("skills:list"),

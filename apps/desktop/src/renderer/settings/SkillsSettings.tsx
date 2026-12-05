@@ -6,11 +6,13 @@ import "./Settings.css";
 
 /**
  * Settings › Skills: what the app has an agent do for its buttons (Create PR, Merge PR, merging
- * worktrees), each to change, or reset to the built-in one. Saved when the box loses focus.
+ * worktrees), each to change, or reset to the built-in one. Saved when the box loses focus. Then
+ * the app's own part of every agent's system prompt, to read.
  */
 export function SkillsSettings() {
   const client = useQueryClient();
   const skills = useQuery({ queryKey: ["skills"], queryFn: api.skills });
+  const prompt = useQuery({ queryKey: ["own-system-prompt"], queryFn: api.ownSystemPrompt });
   const done = { onSuccess: (all: Skill[]) => client.setQueryData(["skills"], all) };
   const save = useMutation({ mutationFn: ({ id, content }: { id: SkillId; content: string }) => api.saveSkill(id, content), ...done });
   const reset = useMutation({ mutationFn: (id: SkillId) => api.resetSkill(id), ...done });
@@ -43,6 +45,15 @@ export function SkillsSettings() {
           />
         </section>
       ))}
+      {prompt.data && (
+        <section className="skill" data-skill="system-prompt">
+          <div className="skill-head">
+            <span className="skill-name">System prompt</span>
+          </div>
+          <p className="skill-about">Every agent gets this, then its worktree's AGENTS.md and CLAUDE.md.</p>
+          <textarea className="skill-editor" aria-label="System prompt" value={prompt.data} readOnly spellCheck={false} />
+        </section>
+      )}
     </>
   );
 }

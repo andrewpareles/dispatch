@@ -215,7 +215,7 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange }: ConnectForm
   );
 }
 
-/** Settings › Chat: the default model, and whether to ask before commands and edits. */
+/** In Settings › Configurations: the default model, and whether to ask before commands and edits. */
 export function ChatSettings() {
   const { settings, change, error } = useAiSettingsChange();
   if (!settings) return error ? <ErrorNote>{errorMessage(error)}</ErrorNote> : null;

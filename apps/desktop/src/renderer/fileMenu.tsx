@@ -10,13 +10,13 @@ const noEditors: Editor[] = [];
 
 export const defaultEditorKey = ["default-editor"] as const;
 
-/** What files and worktrees open in from their menus' first entry (Settings › Editor). */
+/** What files and worktrees open in from their menus' first entry (Settings › Configurations › Editor). */
 export const useDefaultEditor = (): DefaultEditor | undefined => useQuery({ queryKey: defaultEditorKey, queryFn: api.defaultEditor, staleTime: Infinity }).data;
 
 /** The installed editors, each with its app's icon. */
 export const useEditors = (): Editor[] => useQuery({ queryKey: ["editors"], queryFn: api.editors, staleTime: Infinity }).data ?? noEditors;
 
-/** A menu's entry opening a file or a folder in the default editor (Settings › Editor's); none while that's read. */
+/** A menu's entry opening a file or a folder in the default editor (Settings › Configurations › Editor's); none while that's read. */
 export function useOpenInDefault(): ((target: string) => MenuEntry[]) {
   const preferred = useDefaultEditor();
   const editors = useEditors();
@@ -39,7 +39,7 @@ export function useOpenInDefault(): ((target: string) => MenuEntry[]) {
 }
 
 /**
- * A file's entries in its menus: Open in the default editor (Settings › Editor's); Open in, beside
+ * A file's entries in its menus: Open in the default editor (Settings › Configurations › Editor's); Open in, beside
  * it the editors installed and then the app the system opens it with; Open in Finder; and copying
  * its path. One that's `gone` (deleted) only has its path to copy.
  */

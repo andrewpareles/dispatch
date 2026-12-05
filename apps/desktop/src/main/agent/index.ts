@@ -78,6 +78,7 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
         "- ask_user_options(3, questions): questions with options to pick; their answers come as [text 3]",
         "- ask_user_text(3, what, message): what you need from them to go on with item 3, to reply to in their own words: message is all of it, as they see nothing else; their reply comes as [text 3]; go on with the others",
         ...(ctx.cwd !== null ? ["- ask_user_env_var(3, name, reason): a secret your commands need for item 3, like an API key"] : []),
+        "- show_widget(3, html): a visual under item 3 (a diagram, a chart, a mockup) when a picture says it better than words; it waits on them as tell_user's notes do",
         "- list_items(states?): the items, with where each stands, as they see them",
         "You can use several of these at once, on one item or on several: each shows under its item, and what you put to them waits there until they answer.",
         "Work on the items in order, unless they say otherwise, and mark each done the moment it's finished, not once you've done them all.",
@@ -86,6 +87,7 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
       lines.push(
         "The user's messages are numbered ([text 3] …): each is what they say to you, whether they ask you something or ask you to do something.",
         "When a choice is the user's to make, ask with ask_user_options; when you can't go on without them, end with ask_user_text.",
+        "When a picture says it better than words (a diagram, a chart, a mockup), draw it with show_widget.",
       );
     }
     lines.push("For work with several steps, keep a checklist with todo_write.");

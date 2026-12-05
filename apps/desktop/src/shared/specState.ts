@@ -22,6 +22,8 @@ export type ItemState = "queued" | "in_progress" | "stopped" | "done" | "revoked
 export type Followup =
   /** What it told them (tell_user); `done`: they marked it done rather than reply to it. */
   | { kind: "note"; key: string; text: string; done?: true }
+  /** A visual it drew for them (show_widget), its HTML or SVG: as a note is, otherwise. */
+  | { kind: "visual"; key: string; html: string; done?: true }
   /** Questions with options to pick (ask_user_options). */
   | { kind: "options"; key: string; questions: Question[] }
   /** What it needs from them to go on (ask_user_text): in a few words, then in full (none from before it had one). */
@@ -80,8 +82,11 @@ export function shownState(item: Item, replying: boolean, asking = false): "revo
 /** Not to be worked on: done, or dropped. */
 export const ended = (item: Item) => item.state === "done" || item.state === "revoked";
 
-/** Work left for the agent: not done or dropped, nor waiting on the user's answer (what it only told them doesn't hold it up). */
-export const open = (item: Item) => !ended(item) && !item.awaiting.some((followup) => followup.kind !== "note");
+/** What the agent only showed the user (told them, or drew), which they mark done or reply to, and which holds nothing up. */
+export const shown = (followup: Followup) => followup.kind === "note" || followup.kind === "visual";
+
+/** Work left for the agent: not done or dropped, nor waiting on the user's answer (what it only showed them doesn't hold it up). */
+export const open = (item: Item) => !ended(item) && !item.awaiting.some((followup) => !shown(followup));
 
 /**
  * Whether the chat's newest reply was cut short: stopped, failed or out of steps, rather than ended as the agent ended it
@@ -200,16 +205,16 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
         item.awaiting = [];
         continue;
       }
-      // Marked done: what the agent told them about it, seen; what it asked them still waits for their answer.
+      // Marked done: what the agent showed them about it, seen; what it asked them still waits for their answer.
       item.state = "done";
-      item.followups.push(...item.awaiting.filter((f) => f.kind === "note").map((f) => ({ ...f, done: true as const })));
-      item.awaiting = item.awaiting.filter((f) => f.kind !== "note");
+      item.followups.push(...item.awaiting.filter(shown).map((f) => ({ ...f, done: true as const })));
+      item.awaiting = item.awaiting.filter((f) => !shown(f));
       continue;
     }
     for (const part of m.parts) {
       if (!isTool(part) || part.state === "input-streaming") continue;
       const name = toolName(part);
-      const input = (part.input ?? {}) as { id?: unknown; status?: unknown; questions?: unknown; awaiting?: unknown; message?: unknown; name?: unknown };
+      const input = (part.input ?? {}) as { id?: unknown; status?: unknown; questions?: unknown; awaiting?: unknown; message?: unknown; name?: unknown; html?: unknown };
       // The item it's about, by its number: what it says about one shows under it, and nothing else does. Said with none in a
       // reply to a message with no number, it's about that message.
       const item = typeof input.id === "number" ? byId.get(input.id) : (answering ?? undefined);
@@ -221,6 +226,8 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
       } else if (name === "tell_user") {
         const text = toldText(part);
         if (text) item.awaiting.push({ kind: "note", key: part.toolCallId, text });
+      } else if (name === "show_widget" && part.state !== "output-error" && typeof input.html === "string" && input.html.trim()) {
+        item.awaiting.push({ kind: "visual", key: part.toolCallId, html: input.html });
       } else if (name === "ask_user_options" && part.state !== "output-error" && Array.isArray(input.questions)) {
         // Asked in a chat, not a spec, its questions wait for their answers in a card of their own, below the items, and once
         // answered there, they're answered: nothing waits under an item.

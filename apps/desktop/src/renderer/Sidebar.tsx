@@ -491,7 +491,7 @@ function PlaceRow({ project, worktree, branch, root, status, unmerged, selected,
   const { actions, renaming, setRenaming } = useContext(TreeContext);
   const openInDefault = useOpenInDefault();
   const merge = () => actions.mergeBranches(project.id, worktree.path);
-  // Its folder, in the default editor (Settings › Editor's).
+  // Its folder, in the default editor (Settings › Configurations › Editor's).
   const openIn = openInDefault(worktree.path);
   // A detached HEAD has no branch to rename, and the repository's own checkout keeps its.
   const renamable = !!worktree.branch && !worktree.isMain;

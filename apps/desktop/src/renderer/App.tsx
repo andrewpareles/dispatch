@@ -773,6 +773,16 @@ export function App() {
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
   }, []);
+  // A link clicked in an agent's visual (see Widget), as the app's own are.
+  useEffect(() => {
+    const onLink = (event: Event) => {
+      const { url, outside } = (event as CustomEvent<{ url: string; outside: boolean }>).detail;
+      if (outside) void api.openExternal(url).catch(report);
+      else actions.openUrl(url);
+    };
+    window.addEventListener("dispatch:open-link", onLink);
+    return () => window.removeEventListener("dispatch:open-link", onLink);
+  }, []);
   // Browser tabs' addresses and titles, for their tabs and toolbars.
   useEffect(() => api.onBrowserState((id, state) => client.setQueryData(["browser", id], state)), [client]);
 

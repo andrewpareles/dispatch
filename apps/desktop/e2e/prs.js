@@ -579,8 +579,15 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await page.locator(".sidebar .row-main", { hasText: "Settings" }).click();
   await page.locator(".settings-nav-item", { hasText: "Skills" }).click();
   await page.locator(".skill").first().waitFor();
-  const skillNames = await page.locator(".skill-name").allInnerTexts();
-  check(JSON.stringify(skillNames) === JSON.stringify(["Create PR", "Merge PR", "Merge branches"]), "Settings has Skills: Create PR, Merge PR, Merge branches", skillNames);
+  const skillNames = await until(async () => {
+    const names = await page.locator(".skill-name").allInnerTexts();
+    return names.length === 4 && names;
+  }, 5000);
+  check(
+    JSON.stringify(skillNames) === JSON.stringify(["Create PR", "Merge PR", "Merge branches", "System prompt"]),
+    "Settings has Skills: Create PR, Merge PR, Merge branches; then the System prompt, to read",
+    await page.locator(".skill-name").allInnerTexts(),
+  );
   const createSkill = page.locator('.skill[data-skill="create-pr"]');
   check(
     (await createSkill.locator(".skill-editor").inputValue()) === "Push this branch and open a pull request for it with gh, with a title and description that sum up its changes.\n" &&

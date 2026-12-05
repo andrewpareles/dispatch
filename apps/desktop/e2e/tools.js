@@ -191,11 +191,11 @@ const server = http.createServer((req, res) => {
   check(!fs.existsSync(path.join(REPO, "denied.txt")), "a denied write doesn't happen");
   check((await reply.locator(".tool-call.failed").count()) === 1 && (await replyText(reply)).includes("declined"), "the model hears it was declined", await replyText(reply));
 
-  // ---- Settings › Chat › "Ask before…", changed while a reply is running
+  // ---- Settings › Configurations › "Ask before…", changed while a reply is running
   /** Turns asking on or off in Settings and closes it; resolves to whether it was on. */
   async function setAsking(on) {
     await page.click('.sidebar-bottom button:has-text("Settings")');
-    await page.getByRole("tab", { name: "Chat", exact: true }).click();
+    await page.locator(".settings-nav").getByRole("button", { name: "Configurations", exact: true }).click();
     const toggle = page.getByRole("switch");
     const was = (await toggle.getAttribute("aria-checked")) === "true";
     if (was !== on) await toggle.click();

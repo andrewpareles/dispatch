@@ -310,7 +310,9 @@ function dialogs() {
   const { box, text, iconOf } = window.__align;
   const alert = document.querySelector(".alert");
   const m = document.querySelector(".modal.settings");
-  const page = m?.querySelector(".settings-page:not([data-state=inactive])");
+  // The section scrolled to: the one at the top of the page of them.
+  const view = m?.querySelector(".settings-page");
+  const page = view && [...view.querySelectorAll(".settings-section")].find((s) => Math.abs(s.getBoundingClientRect().top - view.getBoundingClientRect().top) < 1);
   const folder = page?.querySelector(".project-folder-setting");
   const head = m?.querySelector(".connect-head");
   return {

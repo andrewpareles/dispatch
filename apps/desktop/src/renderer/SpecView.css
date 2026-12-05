@@ -128,6 +128,7 @@
 /* Under the item, lined up with its words (past its icon and number), and with its last button's right edge: its followups, what of them waits on the user, and a bar to reply on. */
 .spec-followups,
 .spec-told,
+.spec-visual,
 .spec-waiting,
 .spec-ask,
 .spec-request,
@@ -236,6 +237,12 @@
 
 .spec-past.theirs {
   color: var(--text);
+}
+
+/* A visual the agent drew, past: as wide as what's left of the line. */
+.spec-past.visual > .widget {
+  flex: 1;
+  min-width: 0;
 }
 
 /* On its words' first line's lowercase letters' middle. */

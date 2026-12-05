@@ -1,6 +1,6 @@
-/* Settings: a sidebar of sections, the chosen one beside it, and its rows */
+/* Settings: a sidebar of its sections, beside a page of them all, and their rows */
 
-/* One size for every section, so switching between them doesn't resize the dialog. */
+/* One size, whatever's in it. */
 .modal.settings {
   width: min(720px, calc(100vw - 48px));
   height: min(480px, calc(100vh - 96px));
@@ -98,15 +98,26 @@
   text-overflow: ellipsis;
 }
 
+/* Every section, one under the other, scrolled: faded at its foot only, as a section scrolled to starts at its top. */
 .settings-page {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 6px 20px 20px 10px;
+  padding: 0 20px 0 10px;
+  animation: fade-end linear both;
+  animation-timeline: scroll(self);
+  animation-range: calc(100% - 24px) 100%;
 }
 
-.settings-page[data-state="inactive"] {
-  display: none;
+/* Each at least half as tall as the page, to a whole pixel so the ones under it start on one; a line between them. */
+.settings-section {
+  box-sizing: border-box;
+  min-height: round(down, 50%, 1px);
+  padding: 6px 0 20px;
+}
+
+.settings-section + .settings-section {
+  border-top: 1px solid var(--border);
 }
 
 .setting {
@@ -346,10 +357,12 @@
   text-overflow: ellipsis;
 }
 
+/* A whole pixel tall a line, so the sections under Skills, taller than the page, start on whole pixels. */
 .skill-about {
   margin: 0;
   color: var(--muted);
   font-size: 12.5px;
+  line-height: 15px;
 }
 
 .skill-editor {

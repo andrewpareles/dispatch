@@ -24,6 +24,7 @@ import { instructionsQuery, useStableCallbacks } from "./queries";
 import { SpecView } from "./SpecView";
 import { FIND_TESTS, TestsView } from "./TestsView";
 import { RequestCard, TODO_TOOLS, TodoList, toldText, ToolGroup, type Part } from "./ToolCall";
+import { Widget } from "./Widget";
 
 interface ThreadViewProps {
   thread: Thread;
@@ -70,7 +71,7 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
   // The tests', each time they show, where they were scrolled when they last did.
   const testsTop = useRef(0);
   const testsScroll = useCallback((scroll: HTMLDivElement | null) => void (scroll && scrollQuietly(scroll, testsTop.current)), []);
-  // The instructions' line, opened or closed over the chat or over its tests, is so over both.
+  // The instructions' line, opened or closed over the chat, its spec or its tests, is so over all three.
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const { messages, status, error: replyError, sendMessage, setMessages, stop } = useChat({ chat: chatFor(thread), throttle: 50 });
   const [busy, setBusy] = useState(false);
@@ -124,7 +125,9 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
     !(lastPart?.type === "text" && lastPart.text) &&
     !(lastPart && isToolUIPart(lastPart) && (lastPart.state === "input-streaming" || lastPart.state === "input-available"));
 
-  const instructions = thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} open={instructionsOpen} onOpenChange={setInstructionsOpen} />;
+  // In a chat, its instruction files, beside its whole system prompt; in a spec and its tests, as its system prompt: all of it that's the user's.
+  const instructions = (label: InstructionsLabel) =>
+    thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} label={label} open={instructionsOpen} onOpenChange={setInstructionsOpen} />;
   // Under the chat, or its spec: its branches' agents working, and why the reply failed, with Retry.
   const under = (
     <>
@@ -148,7 +151,7 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
           {/* One right-click menu for the suites' file links and the tool calls waiting. */}
           <RightClickMenus>
             <div className="messages-inner">
-              {instructions}
+              {instructions("System prompt")}
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
                 <TestsView
                   worktree={thread.worktreePath}
@@ -170,7 +173,7 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
           <RightClickMenus>
             <div className="messages-inner" ref={talkScroll.contentRef}>
               <SystemPromptCard threadId={thread.id} />
-              {instructions}
+              {instructions("Instructions")}
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
                 <MessageList messages={messages} waiting={waiting} onAnswer={answer} onReply={reply} onRun={onRun} pinned={pinned?.toolCallId ?? null} />
               </FileLinks>
@@ -189,8 +192,7 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
         <div className="messages" ref={specScroll.scrollRef} hidden={!spec}>
           <RightClickMenus>
             <div className="messages-inner" ref={specScroll.contentRef}>
-              <SystemPromptCard threadId={thread.id} />
-              {instructions}
+              {instructions("System prompt")}
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
                 <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
               </FileLinks>
@@ -386,15 +388,21 @@ function selecting(scroll: HTMLElement): boolean {
   return !!within && (within.contains(scroll) || scroll.contains(within));
 }
 
-/** At the top of a chat: the instruction files its agent follows (AGENTS.md, CLAUDE.md), which open to show them. */
-function InstructionsCard({ worktree, open, onOpenChange }: { worktree: string; open: boolean; onOpenChange(open: boolean): void }) {
+type InstructionsLabel = "Instructions" | "System prompt";
+
+/**
+ * At the top of a chat, a spec or its tests: the instruction files its agent follows (AGENTS.md, CLAUDE.md), which open to
+ * show them. In a spec and its tests, they're its system prompt, as they're all of it that's the user's (the app's own part
+ * is in Settings › Skills).
+ */
+function InstructionsCard({ worktree, label, open, onOpenChange }: { worktree: string; label: InstructionsLabel; open: boolean; onOpenChange(open: boolean): void }) {
   const files = useQuery({ ...instructionsQuery(worktree), refetchOnWindowFocus: true }).data;
   if (!files?.length) return null;
   return (
     <Collapsible.Root className="instructions" open={open} onOpenChange={onOpenChange}>
       <Collapsible.Trigger className="instructions-head">
-        <BookOpen size={13} />
-        <span className="instructions-label">Instructions</span>
+        {label === "System prompt" ? <ScrollText size={13} /> : <BookOpen size={13} />}
+        <span className="instructions-label">{label}</span>
         {files.map((f) => (
           <span key={f.path} className="instructions-file">
             {f.path}
@@ -414,7 +422,7 @@ function InstructionsCard({ worktree, open, onOpenChange }: { worktree: string; 
   );
 }
 
-/** At the top of a chat, as a conversation or a spec: the system prompt its next reply would have, in a line that opens to it. */
+/** At the top of a chat: the system prompt its next reply would have, the app's and the user's, in a line that opens to it. */
 function SystemPromptCard({ threadId }: { threadId: string }) {
   const [open, setOpen] = useState(false);
   const [prompt, setPrompt] = useState("");
@@ -576,7 +584,7 @@ const MessageItem = memo(function MessageItem({
   }
   // Text, checklists, and other tool calls in a row gathered into one group, and where the chat was compacted; other parts
   // (steps, reasoning) don't show.
-  const shown: ({ key: string; text: string } | { key: string; calls: Part[] } | { key: string; todo: Part } | { key: string; summary: string })[] = [];
+  const shown: ({ key: string; text: string } | { key: string; calls: Part[] } | { key: string; todo: Part } | { key: string; summary: string } | { key: string; widget: string })[] = [];
   m.parts.forEach((part, i) => {
     const last = shown.at(-1);
     const told = isToolUIPart(part) ? toldText(part) : null;
@@ -584,6 +592,9 @@ const MessageItem = memo(function MessageItem({
     else if (part.type === "data-compaction") shown.push({ key: `compaction-${i}`, summary: String((part.data as { summary?: unknown } | undefined)?.summary ?? "") });
     else if (isToolUIPart(part) && getToolName(part) === "tell_user") return;
     else if (part.type === "text" && part.text) shown.push({ key: `text-${i}`, text: part.text });
+    // A visual the agent drew, once it's all there (while it's written, its call's line).
+    else if (isToolUIPart(part) && getToolName(part) === "show_widget" && part.state !== "input-streaming" && part.state !== "output-error" && typeof (part.input as { html?: unknown } | undefined)?.html === "string")
+      shown.push({ key: part.toolCallId, widget: (part.input as { html: string }).html });
     else if (isToolUIPart(part) && isTodo(part)) {
       if (part.toolCallId !== pinned) shown.push({ key: part.toolCallId, todo: part });
     }
@@ -603,6 +614,8 @@ const MessageItem = memo(function MessageItem({
           <TodoList key={item.key} part={item.todo} />
         ) : "summary" in item ? (
           <Compacted key={item.key} summary={item.summary} />
+        ) : "widget" in item ? (
+          <Widget key={item.key} html={item.widget} />
         ) : (
           <ToolGroup key={item.key} calls={item.calls} waiting={waiting} onAnswer={onAnswer} onReply={onReply} />
         ),

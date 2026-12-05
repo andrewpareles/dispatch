@@ -104,6 +104,8 @@ const threads = () =>
     await settings.waitFor({ state: "detached" });
   };
   const activeSection = () => page.locator('.settings-nav-item[data-state="active"]').textContent();
+  // The section of Settings in view.
+  const active = page.locator('.settings-section[data-state="active"]');
   const toggles = () => page.locator(".panel-toggles button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   const projectPicker = page.locator('.new-chat button[aria-label="Project"]');
   /** Sends a message from the composer and waits for the reply to finish, saying `expect`. */
@@ -158,7 +160,7 @@ const threads = () =>
     nav,
   );
   check(
-    (await page.locator(".settings-page input").inputValue()) === "Research" && (await page.getByRole("button", { name: "Add folder…" }).isVisible()),
+    (await active.locator("input").inputValue()) === "Research" && (await active.getByRole("button", { name: "Add folder…" }).isVisible()),
     "showing its name, and no folder yet",
   );
   const saved = readJson("projects.json").find((p) => p.name === "Research");
@@ -200,8 +202,8 @@ const threads = () =>
   await settings.waitFor();
   check((await activeSection()) === "demo", "its ⋯'s Settings… opens the project's settings", await activeSection());
   check(
-    (await page.locator(".project-folder-setting .folder-name").textContent()) === "demo-repo" &&
-      (await page.locator(".project-folder-setting .folder-path").textContent()) === MAIN,
+    (await active.locator(".project-folder-setting .folder-name").textContent()) === "demo-repo" &&
+      (await active.locator(".project-folder-setting .folder-path").textContent()) === MAIN,
     "its folder, by name and path",
   );
   await closeSettings();
@@ -275,9 +277,9 @@ const threads = () =>
   await projectSettings("Research");
   await settings.waitFor();
   await pickFolder(path.join(OTHER, "README.md").replace("/README.md", ""));
-  await page.getByRole("button", { name: "Add folder…" }).click();
-  await page.locator(".project-folder-setting").waitFor();
-  const name = page.locator(".settings-page input");
+  await active.getByRole("button", { name: "Add folder…" }).click();
+  await active.locator(".project-folder-setting").waitFor();
+  const name = active.locator("input");
   await name.fill("Launch");
   await name.press("Enter");
   await page.waitForFunction(() => [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === "Launch"));
@@ -301,10 +303,10 @@ const threads = () =>
   await projectSettings("Launch");
   await settings.waitFor();
   await pickFolder(MAIN);
-  await page.getByRole("button", { name: "Remove folder" }).click();
-  await page.getByRole("button", { name: "Add folder…" }).click();
-  await page.locator(".settings-page .error").waitFor();
-  check((await page.locator(".settings-page .error").textContent()) === "That folder is already demo’s.", "a folder is one project's at a time", await page.locator(".settings-page .error").textContent());
+  await active.getByRole("button", { name: "Remove folder" }).click();
+  await active.getByRole("button", { name: "Add folder…" }).click();
+  await active.locator(".error").waitFor();
+  check((await active.locator(".error").textContent()) === "That folder is already demo’s.", "a folder is one project's at a time", await active.locator(".error").textContent());
   await closeSettings();
   check((await heading("Launch").locator(".caret").count()) === 0 && !("path" in readJson("projects.json").find((p) => p.id === saved.id)), "× took its folder away");
 
@@ -333,8 +335,8 @@ const threads = () =>
   await page.keyboard.press("Enter");
   await settings.waitFor({ timeout: 5000 });
   await pickFolder(EMPTY);
-  await page.getByRole("button", { name: "Add folder…" }).click();
-  await page.locator(".project-folder-setting").waitFor();
+  await active.getByRole("button", { name: "Add folder…" }).click();
+  await active.locator(".project-folder-setting").waitFor();
   await closeSettings();
   const newWorktree = async () => {
     await heading("Sketches").hover();
