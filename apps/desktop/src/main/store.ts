@@ -24,7 +24,7 @@ export interface Layout {
   worktrees: Record<string, string[]>;
   /** See `AppState.agentTabs`. */
   agentTabs: Record<string, boolean>;
-  /** Worktrees archived out of the sidebar, by path; they're still on disk. */
+  /** Worktrees archived out of the sidebar, by the path they go back to: their folders in .archived beside it (archiveFolder), or still there if archived before archiving moved them. */
   archivedWorktrees: string[];
   /** Branches tasks started: each one's worktree path -> its task's. */
   branches: Record<string, string>;

@@ -153,7 +153,7 @@ export interface Project {
   defaultBranch: string | null;
   /** Its folder's other worktrees: the repository's own checkout isn't one of them. */
   worktrees: Worktree[];
-  /** Worktrees archived out of the sidebar; they're still on disk. */
+  /** Worktrees archived out of the sidebar, their folders moved out of the way (into .archived, beside where they were) until restored. */
   archived: Worktree[];
 }
 

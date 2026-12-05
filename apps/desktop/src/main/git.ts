@@ -1,6 +1,6 @@
 import { app } from "electron";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, stat } from "node:fs/promises";
+import { mkdir, readdir, rmdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { getSystemErrorMessage } from "node:util";
 import type { Worktree, WorktreesFolder } from "../shared/types";
@@ -147,10 +147,41 @@ export async function mainWorktreePath(dir: string): Promise<string> {
 export async function deleteWorktree(repo: string, worktree: Worktree): Promise<void> {
   try {
     await exec("git", ["worktree", "remove", "--force", worktree.path], { cwd: repo });
+    await leftArchive(worktree.path);
     if (worktree.branch) await exec("git", ["branch", "-D", worktree.branch], { cwd: repo });
   } catch (err) {
     throw new Error((err as { stderr?: string }).stderr?.trim() || (err as Error).message);
   }
+}
+
+/** Where an archived worktree's folder goes, out of the way: into .archived, beside it (on its volume, so it's a rename). */
+export function archiveFolder(worktree: string): string {
+  return path.join(path.dirname(worktree), ".archived", path.basename(worktree));
+}
+
+/** Where a folder in .archived goes back to, as it was archived from there; null for any other folder. */
+export function archivedFrom(folder: string): string | null {
+  const dir = path.dirname(folder);
+  return path.basename(dir) === ".archived" ? path.join(path.dirname(dir), path.basename(folder)) : null;
+}
+
+/** Moves a worktree's folder, as git does (which keeps track of where it is), to `to`: not over anything there but an empty folder. */
+export async function moveWorktree(repo: string, from: string, to: string): Promise<void> {
+  // git moves it into a folder that's there, rather than in its place.
+  await rmdir(to).catch(() => undefined);
+  if (existsSync(to)) throw new Error(`There’s already a folder at ${to}.`);
+  try {
+    await mkdir(path.dirname(to), { recursive: true });
+    await exec("git", ["worktree", "move", from, to], { cwd: repo });
+  } catch (err) {
+    throw new Error((err as { stderr?: string }).stderr?.trim().replace(/^fatal: /, "") || (err as Error).message);
+  }
+  await leftArchive(from);
+}
+
+/** A folder gone from .archived: that goes too, once it's empty. */
+async function leftArchive(folder: string): Promise<void> {
+  if (archivedFrom(folder)) await rmdir(path.dirname(folder)).catch(() => undefined);
 }
 
 /** Renames a worktree's branch; git says why if it can't (a name that isn't allowed, or is taken). */

@@ -1144,6 +1144,7 @@ export function App() {
         onUnarchive={(threadId) => update(() => api.archiveThread(threadId, false)).catch(report)}
         onDelete={actions.remove}
         onRestoreWorktree={actions.restoreWorktree}
+        onDeleteWorktree={actions.deleteWorktree}
         onRenameProject={actions.renameProject}
         onSetProjectFolder={actions.setProjectFolder}
       />

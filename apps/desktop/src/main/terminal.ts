@@ -157,6 +157,14 @@ export async function closeTerminals(): Promise<void> {
   );
 }
 
+/** Ends a worktree's shell, by a hangup, as its folder goes: archived (moved away) or deleted. */
+export function closeTerminal(cwd: string): void {
+  void sessions.get(cwd)?.then(
+    (s) => s.pty.kill("SIGHUP"),
+    () => undefined,
+  );
+}
+
 function folder(value: unknown): string {
   if (typeof value !== "string" || !path.isAbsolute(value) || !existsSync(value)) throw new Error("No such folder.");
   return value;

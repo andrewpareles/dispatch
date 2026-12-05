@@ -22,7 +22,7 @@ import { handleShortcuts } from "./shortcuts";
 import { registerBrowserIpc } from "./browser";
 import { registerEditorIpc } from "./editors";
 import { ciConfigs } from "./ci";
-import { createWorktree, deleteWorktree, hasCommit, listWorktrees, projectRoot, renameBranch, worktreesOf } from "./git";
+import { archivedFrom, archiveFolder, createWorktree, deleteWorktree, hasCommit, listWorktrees, moveWorktree, projectRoot, renameBranch, worktreesOf } from "./git";
 import { forgetPullRequests, pullRequest, repoPullRequests } from "./github";
 import { fileContents, findFiles, listFiles, saveFile } from "./files";
 import { instructionsIn } from "./instructions";
@@ -37,7 +37,7 @@ import { Store, type Layout, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
 import { onTasksChange, runningSubagents, stopAllTasks, stopTasksOf } from "./tasks";
 import { readTests } from "./tests";
-import { closeTerminals, registerTerminalIpc } from "./terminal";
+import { closeTerminal, closeTerminals, registerTerminalIpc } from "./terminal";
 import { keepUpdated } from "./updates";
 import { registerWidgetScheme, serveWidgets } from "./widget";
 import { WIDGET_SCHEME } from "../shared/widget";
@@ -76,15 +76,29 @@ async function dataDir(): Promise<string> {
   return DATA_DIR;
 }
 
-/** Its folder's worktrees as git lists them, plus any a chat still points at after git forgot them (or the folder went). */
-async function projectWorktrees(project: StoredProject, threads: Thread[]): Promise<{ git: boolean; worktrees: Worktree[] }> {
+/**
+ * Its folder's worktrees as git lists them, plus any a chat still points at after git forgot them (or the folder went); and
+ * whether each is archived: marked so (or its task is), or its folder moved into .archived beside where it was, whose path
+ * it's under, where it goes back to. Unless another's there now: that one isn't archived, whatever was marked there.
+ */
+async function projectWorktrees(project: StoredProject, threads: Thread[], layout: Layout): Promise<{ git: boolean; worktrees: Worktree[]; archived(w: Worktree): boolean }> {
   const { git, worktrees } = project.path ? await worktreesOf(project.path) : { git: false, worktrees: [] as Worktree[] };
+  const away = new Set<string>();
+  const taken = new Set<string>();
+  for (const w of worktrees) {
+    const from = archivedFrom(w.path);
+    if (!from) continue;
+    if (worktrees.some((other) => other.path === from)) taken.add(from);
+    else w.path = from;
+    away.add(w.path);
+  }
   for (const t of threads) {
     if (t.projectId === project.id && t.worktreePath !== null && !worktrees.some((w) => w.path === t.worktreePath)) {
       worktrees.push({ path: t.worktreePath, label: t.worktreeLabel, branch: null, isMain: false });
     }
   }
-  return { git, worktrees };
+  const marked = archivedWorktrees(layout);
+  return { git, worktrees, archived: (w) => away.has(w.path) || (marked.has(w.path) && !taken.has(w.path)) };
 }
 
 /** Whether the sidebar has a worktree: not the repository's own checkout, unless chats are in it (with no commit to branch from, they go there). */
@@ -110,8 +124,8 @@ function markBranches(worktrees: Worktree[], layout: Layout): void {
 /** The project's worktrees in the sidebar (a task's branches marked its), but archived ones. */
 async function shownWorktrees(project: StoredProject): Promise<Worktree[]> {
   const [threads, layout] = await Promise.all([store.threads(), store.layout()]);
-  const archived = archivedWorktrees(layout);
-  const shown = (await projectWorktrees(project, threads)).worktrees.filter((w) => listed(project, threads)(w) && !archived.has(w.path));
+  const { worktrees, archived } = await projectWorktrees(project, threads, layout);
+  const shown = worktrees.filter((w) => listed(project, threads)(w) && !archived(w));
   markBranches(shown, layout);
   return shown;
 }
@@ -137,10 +151,12 @@ function loadState(): Promise<AppState> {
     const ordered = arrange(stored, (p) => p.id, layout.projects, true);
     layout.projects = keep(layout.projects, ordered.order);
 
-    const archived = archivedWorktrees(layout);
     const projects = await Promise.all(
       ordered.items.map(async (project): Promise<Project> => {
-        const [{ git, worktrees: all }, defaultBranch] = await Promise.all([projectWorktrees(project, threads), project.path ? defaultBranchOf(project.path) : null]);
+        const [{ git, worktrees: all, archived: isArchived }, defaultBranch] = await Promise.all([
+          projectWorktrees(project, threads, layout),
+          project.path ? defaultBranchOf(project.path) : null,
+        ]);
         const worktrees = all.filter(listed(project, threads));
         markBranches(worktrees, layout);
         worktrees.sort((a, b) => a.label.localeCompare(b.label));
@@ -152,8 +168,8 @@ function loadState(): Promise<AppState> {
           path: project.path ?? null,
           git,
           defaultBranch,
-          worktrees: arranged.items.filter((w) => !archived.has(w.path)),
-          archived: arranged.items.filter((w) => archived.has(w.path)),
+          worktrees: arranged.items.filter((w) => !isArchived(w)),
+          archived: arranged.items.filter(isArchived),
         };
       }),
     );
@@ -351,15 +367,17 @@ async function registerIpc(): Promise<void> {
     return store.saveWorktreesFolder(folder);
   });
 
-  /** A worktree that can be deleted (not the main one), with its chats. */
+  /** A worktree that can be deleted (not the main one), with its chats; an archived one's, as git lists it, its folder in .archived. */
   async function deletable(projectId: unknown, worktreePath: unknown) {
     const project = (await store.projects()).find((p) => p.id === projectId);
     if (!project) throw new Error("Project not found.");
-    const worktree = project.path ? (await worktreesOf(project.path)).worktrees.find((w) => w.path === worktreePath) : undefined;
+    if (typeof worktreePath !== "string") throw new Error("Worktree not found.");
+    const listed = project.path ? (await worktreesOf(project.path)).worktrees : [];
+    const worktree = listed.find((w) => w.path === worktreePath) ?? listed.find((w) => w.path === archiveFolder(worktreePath));
     if (worktree?.isMain) throw new Error("The main worktree can't be deleted.");
     const chats = (await store.threads()).filter((t) => t.projectId === project.id && t.worktreePath === worktreePath);
     if (!worktree && chats.length === 0) throw new Error("Worktree not found.");
-    return { project, worktree, chats, label: worktree?.label ?? chats[0].worktreeLabel };
+    return { project, worktree, chats, path: worktreePath, label: worktree?.label ?? chats[0].worktreeLabel };
   }
 
   ipcMain.handle("worktree:deletion", async (_event, projectId: unknown, worktreePath: unknown) => {
@@ -375,18 +393,26 @@ async function registerIpc(): Promise<void> {
   });
 
   handleState("worktree:delete", 2, async (_event, projectId: unknown, worktreePath: unknown) => {
-    const { project, worktree, chats } = await deletable(projectId, worktreePath);
+    const { project, worktree, chats, path: where } = await deletable(projectId, worktreePath);
+    closeTerminal(where);
     const failure = worktree && project.path ? await deleteWorktree(project.path, worktree).then(() => null, (err: Error) => err) : null;
     // The chats go with the folder; if it's still there, they stay.
     const remaining = project.path ? await listWorktrees(project.path).catch(() => null) : [];
-    const deleted = remaining !== null && !remaining.some((w) => w.path === worktreePath);
+    const deleted = remaining !== null && !remaining.some((w) => w.path === (worktree?.path ?? where));
     if (deleted) {
       for (const t of chats) stopChat(t.id);
       await Promise.all(chats.map((t) => store.deleteThread(t.id)));
-      // A task's branches are tasks of their own once it's gone; a branch is no longer its task's.
+      // A task's branches are tasks of their own once it's gone (archived still, if it was); a branch is no longer its task's.
       await serialized(async () => {
         const layout = await store.layout();
-        for (const [branch, task] of Object.entries(layout.branches)) if (branch === worktreePath || task === worktreePath) delete layout.branches[branch];
+        // One whose folder was in .archived was marked archived at the path it went back to.
+        const home = worktree ? archivedFrom(worktree.path) : null;
+        const archived = !!home || layout.archivedWorktrees.includes(where);
+        for (const [branch, task] of Object.entries(layout.branches)) {
+          if (task === where && archived && !layout.archivedWorktrees.includes(branch)) layout.archivedWorktrees.push(branch);
+          if (branch === where || task === where) delete layout.branches[branch];
+        }
+        layout.archivedWorktrees = layout.archivedWorktrees.filter((p) => p !== where && p !== home);
         await store.saveLayout(layout);
       });
     }
@@ -668,19 +694,54 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
+  // Archiving a worktree moves its folder out of the way, into .archived beside it, and restoring it moves it back; a task's
+  // branches go, and come back, with it. One whose folder isn't there to move (gone, or archived before archiving moved them)
+  // is only marked. All of it at once, as one change to the state: what's asked for meanwhile waits for it.
   handleState("worktree:archive", 3, async (_event, projectId: unknown, worktreePath: unknown, archived: unknown) => {
-    const project = (await store.projects()).find((p) => p.id === projectId);
-    if (!project || typeof worktreePath !== "string" || typeof archived !== "boolean") throw new Error("No such worktree.");
-    // The main worktree is the repository itself.
-    if (project.path && path.resolve(worktreePath) === path.resolve(project.path)) throw new Error("The default working tree stays.");
+    if (typeof worktreePath !== "string" || typeof archived !== "boolean") throw new Error("No such worktree.");
     await serialized(async () => {
+      const project = (await store.projects()).find((p) => p.id === projectId);
+      if (!project) throw new Error("No such worktree.");
+      // The main worktree is the repository itself.
+      if (project.path && path.resolve(worktreePath) === path.resolve(project.path)) throw new Error("The default working tree stays.");
+      const repo = project.path;
       const layout = await store.layout();
-      const others = layout.archivedWorktrees.filter((p) => p !== worktreePath);
+      const branchesOf = (task: string) => Object.keys(layout.branches).filter((branch) => layout.branches[branch] === task);
+      // Where each one's folder is, as git lists it: at its path, or in .archived beside it.
+      const folders = repo ? (await worktreesOf(repo)).worktrees.map((w) => w.path) : [];
+      const folderOf = (w: string) => [w, archiveFolder(w)].find((folder) => folders.includes(folder));
+      const away = (w: string) => !!archivedFrom(folderOf(w) ?? "");
+      // The worktree asked for is moved, or it's not archived (or restored) at all; its branches, as best they can be.
+      const orBranch = (asked: boolean) => (err: unknown) => {
+        if (asked) throw err;
+      };
+      let moving: string[];
+      if (archived) {
+        moving = [worktreePath, ...branchesOf(worktreePath)];
+        // Nothing left going in them: their chats' replies and what those started, and their terminals.
+        for (const t of await store.threads()) if (t.projectId === project.id && moving.includes(t.worktreePath ?? "")) stopChat(t.id);
+        for (const w of moving) {
+          closeTerminal(w);
+          const folder = folderOf(w);
+          // A branch that can't be moved is archived where it is.
+          if (repo && folder && !archivedFrom(folder)) await moveWorktree(repo, folder, archiveFolder(folder)).catch(orBranch(w === worktreePath));
+        }
+      } else {
+        // A branch shows under its task: with that archived, it's the task that comes back.
+        const task = layout.branches[worktreePath];
+        const back = task && (layout.archivedWorktrees.includes(task) || away(task)) ? task : worktreePath;
+        moving = [back, ...branchesOf(back)];
+        for (const w of moving) {
+          const folder = folderOf(w);
+          const home = folder && archivedFrom(folder);
+          // A branch that can't be moved back stays archived.
+          if (repo && home) await moveWorktree(repo, folder, home).catch(orBranch(w === back));
+        }
+      }
+      const others = layout.archivedWorktrees.filter((p) => !moving.includes(p));
       layout.archivedWorktrees = archived ? [...others, worktreePath] : others;
       await store.saveLayout(layout);
     });
-    // Its chats put away with it.
-    if (archived) for (const t of await store.threads()) if (t.projectId === projectId && t.worktreePath === worktreePath) stopChat(t.id);
     return loadState();
   });
 

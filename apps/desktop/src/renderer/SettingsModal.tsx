@@ -42,6 +42,8 @@ interface SettingsModalProps {
   onDelete(threadId: string): void;
   /** Puts an archived worktree back in the sidebar. */
   onRestoreWorktree(projectId: string, worktreePath: string): void;
+  /** Deletes an archived worktree, once the user's sure. */
+  onDeleteWorktree(projectId: string, worktreePath: string): void;
   onRenameProject(projectId: string, name: string): void;
   /** Resolves to why the folder can't be the project's, if it can't. */
   onSetProjectFolder(projectId: string, path?: string | null): Promise<string | undefined>;
@@ -56,6 +58,7 @@ export function SettingsModal({
   onUnarchive,
   onDelete,
   onRestoreWorktree,
+  onDeleteWorktree,
   onRenameProject,
   onSetProjectFolder,
 }: SettingsModalProps) {
@@ -131,6 +134,11 @@ export function SettingsModal({
                 <Tip label="Restore">
                   <button type="button" className="icon-button" aria-label={`Restore ${worktree.label}`} onClick={() => onRestoreWorktree(project.id, worktree.path)}>
                     <ArchiveRestore size={16} />
+                  </button>
+                </Tip>
+                <Tip label="Delete">
+                  <button type="button" className="icon-button" aria-label={`Delete ${worktree.label}`} onClick={() => onDeleteWorktree(project.id, worktree.path)}>
+                    <Trash2 size={16} />
                   </button>
                 </Tip>
               </li>

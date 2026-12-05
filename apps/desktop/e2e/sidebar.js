@@ -776,14 +776,21 @@ const savedThreads = () =>
     "and its project is highlighted instead, not New chat",
   );
 
-  // ---- archiving a worktree takes it out of the sidebar; Settings puts it back
+  // ---- archiving a worktree takes it out of the sidebar, its folder moved into .archived beside it; Settings puts it back
   const loginRow = worktreeRow(/^login-feature$/);
+  const loginAway = path.join(WORK, ".archived", "shop-login");
+  const listedAt = () => git(shop, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice("worktree ".length));
   const orderBefore = await page.locator(".tree .row.depth-1 .label").allTextContents();
   await archive(loginRow);
   await loginRow.waitFor({ state: "detached", timeout: 5000 });
   check(
-    fs.existsSync(login) && worktreeBranches(shop).includes("login-feature") && fs.existsSync(threadFile("Add login")) && (await alert.count()) === 0,
-    "Archive takes a worktree with nothing uncommitted out of the sidebar at once; its folder, branch and chats stay",
+    (await savedSoon(() => !fs.existsSync(login) && fs.existsSync(path.join(loginAway, "login.txt")))) &&
+      listedAt().includes(loginAway) &&
+      worktreeBranches(shop).includes("login-feature") &&
+      fs.existsSync(threadFile("Add login")) &&
+      (await alert.count()) === 0,
+    "Archive takes a worktree with nothing uncommitted out of the sidebar at once, its folder moved into .archived beside it (as git has it); its branch and chats stay",
+    { listed: listedAt(), there: fs.existsSync(login) },
   );
   await page.locator(".sidebar-bottom .row-main").click();
   await page.locator(".settings-nav").getByRole("button", { name: "Archived worktrees", exact: true }).click();
@@ -798,6 +805,11 @@ const savedThreads = () =>
     JSON.stringify(await page.locator(".tree .row.depth-1 .label").allTextContents()) === JSON.stringify(orderBefore),
     "Restore puts it back in the sidebar, in its place",
     await page.locator(".tree .row.depth-1 .label").allTextContents(),
+  );
+  check(
+    fs.existsSync(path.join(login, "login.txt")) && listedAt().includes(login) && !fs.existsSync(path.join(WORK, ".archived")),
+    "and its folder back where it was, the emptied .archived gone",
+    listedAt(),
   );
   // With uncommitted changes, it asks first.
   fs.writeFileSync(path.join(login, "wip.txt"), "work in progress\n");
@@ -819,7 +831,42 @@ const savedThreads = () =>
   await archive(loginRow);
   await alert.getByRole("button", { name: "Archive" }).click();
   await loginRow.waitFor({ state: "detached", timeout: 5000 });
-  check(fs.existsSync(path.join(login, "wip.txt")), "Archive archives it, its changes still in its folder");
+  check(await savedSoon(() => fs.existsSync(path.join(loginAway, "wip.txt"))), "Archive archives it, its changes moved with its folder");
+
+  // ---- an archived worktree deleted from Settings, once the user's sure
+  await page.locator(".sidebar-bottom .row-main").click();
+  await page.locator(".settings-nav").getByRole("button", { name: "Archived worktrees", exact: true }).click();
+  await archivedRow.waitFor({ timeout: 5000 });
+  await archivedRow.hover();
+  await shot("archived-worktrees.png", { x: 0, y: 0, width: 1200, height: 780 });
+  await page.getByRole("button", { name: "Delete login-feature" }).click();
+  await alert.waitFor({ timeout: 5000 });
+  const deleteAsk = await alertText();
+  check(
+    deleteAsk.title === "Delete “login-feature”?" &&
+      deleteAsk.detail === "This worktree has the login-feature branch, and its 2 chats. Are you sure you want to delete them? This is irreversible." &&
+      JSON.stringify(deleteAsk.buttons) === JSON.stringify(["Cancel", "Delete"]),
+    "an archived worktree's Delete, beside Restore, asks first",
+    deleteAsk,
+  );
+  await shot("delete-archived-worktree.png", { x: 0, y: 0, width: 1200, height: 780 });
+  await alert.getByRole("button", { name: "Cancel" }).click();
+  await alert.waitFor({ state: "detached" });
+  check((await archivedRow.count()) === 1 && fs.existsSync(loginAway) && fs.existsSync(threadFile("Add login")), "Cancel keeps it");
+  await page.getByRole("button", { name: "Delete login-feature" }).click();
+  await alert.getByRole("button", { name: "Delete" }).click();
+  await page.getByText("No archived worktrees").waitFor({ timeout: 15000 });
+  check(
+    !fs.existsSync(path.join(WORK, ".archived")) &&
+      !listedAt().includes(loginAway) &&
+      git(shop, "branch", "--list", "login-feature") === "" &&
+      !fs.existsSync(threadFile("Add login")) &&
+      !fs.existsSync(threadFile("Old idea")),
+    "Delete deletes its folder, its branch and its chats (closed ones too)",
+    listedAt(),
+  );
+  await page.keyboard.press("Escape");
+  await page.locator(".modal.settings").waitFor({ state: "detached" });
 
   // ---- right-clicking empty space: New project, named in place, then given a folder in its settings
   await projectRow("shop").click(); // collapse both, so there's empty space to click
