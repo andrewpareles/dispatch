@@ -19,9 +19,10 @@ const WORK = path.join(TMP, "tasks");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const REPO = path.join(WORK, "demo");
-const TASK = path.join(WORK, "demo-task");
-const OTHER = path.join(WORK, "demo-other");
 const HOME = path.join(WORK, "home"); // new worktrees go in its .void/worktrees
+// The task: a worktree where Dispatch makes them, its own (so it can be archived).
+const TASK = path.join(HOME, ".void", "worktrees", "demo", "demo-task");
+const OTHER = path.join(WORK, "demo-other");
 const OUT = path.join(TMP, "shots");
 
 let failures = 0;

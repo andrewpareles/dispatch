@@ -27,9 +27,9 @@
   margin-top: 5px;
 }
 
-.tool-call-head > .caret,
-.tool-group-head > .caret {
-  margin-top: 8px;
+.tool-call-head > .tool-call-chevron,
+.tool-group-head > .tool-call-chevron {
+  margin-top: 6px;
 }
 
 button.tool-call-head:hover,
@@ -43,6 +43,17 @@ button.tool-call-head:hover,
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.tool-call-chevron {
+  flex: none;
+  color: var(--faint);
+  transition: transform 0.15s;
+}
+
+.tool-call[data-state="open"] > .tool-call-head > .tool-call-chevron,
+.tool-group[data-state="open"] > .tool-group-head > .tool-call-chevron {
+  transform: rotate(90deg);
 }
 
 .tool-call.failed .tool-call-title {
@@ -307,6 +318,13 @@ button.tool-call-head:hover,
 }
 
 /* A checklist an agent keeps: each step with its state; the one being done a spinner in the spec items' orange, done ones checked and quieter. */
+.todo[data-state="open"] > .tool-call-head > .tool-call-chevron,
+.compacted[data-state="open"] > .tool-call-head > .tool-call-chevron,
+.instructions[data-state="open"] > .instructions-head > .tool-call-chevron,
+.system-prompt-card[data-state="open"] > .system-prompt-head > .tool-call-chevron {
+  transform: rotate(90deg);
+}
+
 .todo-list {
   display: flex;
   flex-direction: column;
@@ -403,9 +421,9 @@ button.tool-call-head:hover,
   margin-top: 4px;
 }
 
-.instructions-head > .caret,
-.system-prompt-head > .caret {
-  margin-top: 7px;
+.instructions-head > .tool-call-chevron,
+.system-prompt-head > .tool-call-chevron {
+  margin-top: 5px;
 }
 
 .instructions-file {

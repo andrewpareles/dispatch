@@ -95,7 +95,7 @@
 
 /* One line until it's clicked open; then all of it. Its words can be selected. */
 .spec-text {
-  flex: 0 1 auto;
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--text);
@@ -110,11 +110,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Its caret, right after its words, on their first line's lowercase letters' middle, as its state icon is. */
-.spec-line > .caret {
-  margin-top: 7px;
-}
-
 /* Its buttons: shown while its line is hovered; hanging into the room under its words' line, in the middle of its background, which they don't make taller. */
 .spec-buttons {
   position: relative;
@@ -122,7 +117,7 @@
   flex: none;
   align-items: center;
   gap: 1px;
-  margin: -1px 0 -4px auto;
+  margin: -1px 0 -4px;
   visibility: hidden;
 }
 
@@ -217,6 +212,14 @@
 
 .spec-followups-head:hover {
   color: var(--text);
+}
+
+.spec-followups-chevron {
+  transition: transform 0.15s;
+}
+
+.spec-followups[data-state="open"] .spec-followups-chevron {
+  transform: rotate(90deg);
 }
 
 .spec-followups-list {

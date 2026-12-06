@@ -45,6 +45,8 @@ git(FRONT, "add", ".");
 git(FRONT, "commit", "-qm", "front");
 git(MAIN, "worktree", "add", "-q", "--detach", LOOSE);
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-shop", name: "shop", path: MAIN }]));
+// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: WORK }));
 fs.mkdirSync(path.join(DATA, "threads"));
 const chatId = randomUUID();
 const chatFile = path.join(DATA, "threads", `${chatId}.json`);

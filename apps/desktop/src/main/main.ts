@@ -9,7 +9,7 @@ import {
   type MenuItemConstructorOptions,
 } from "electron";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
@@ -106,6 +106,19 @@ function listed(project: StoredProject, threads: Thread[]): (w: Worktree) => boo
   return (w) => !w.isMain || threads.some((t) => t.projectId === project.id && t.worktreePath === w.path);
 }
 
+/** Whether a worktree is Dispatch's own: in a folder it makes worktrees in (`Worktree.own`). */
+async function ownWorktrees(): Promise<(worktreePath: string) => boolean> {
+  const roots = (await store.ownWorktreeFolders()).flatMap((folder) => {
+    const resolved = path.resolve(folder);
+    try {
+      return [resolved, realpathSync(resolved)];
+    } catch {
+      return [resolved];
+    }
+  });
+  return (worktreePath) => roots.some((root) => worktreePath.startsWith(root + path.sep));
+}
+
 /** Archived worktrees: those archived, and a task's branches with it. */
 function archivedWorktrees(layout: Layout): Set<string> {
   const archived = new Set(layout.archivedWorktrees);
@@ -150,6 +163,7 @@ function loadState(): Promise<AppState> {
     // New projects go under the others, in the order they were added (as projects.json has them).
     const ordered = arrange(stored, (p) => p.id, layout.projects, true);
     layout.projects = keep(layout.projects, ordered.order);
+    const own = await ownWorktrees();
 
     const projects = await Promise.all(
       ordered.items.map(async (project): Promise<Project> => {
@@ -159,6 +173,7 @@ function loadState(): Promise<AppState> {
         ]);
         const worktrees = all.filter(listed(project, threads));
         markBranches(worktrees, layout);
+        for (const w of worktrees) if (!w.isMain && own(w.path)) w.own = true;
         worktrees.sort((a, b) => a.label.localeCompare(b.label));
         const arranged = arrange(worktrees, (w) => w.path, layout.worktrees[project.id]);
         layout.worktrees[project.id] = keep(layout.worktrees[project.id], arranged.order);
@@ -702,8 +717,9 @@ async function registerIpc(): Promise<void> {
     await serialized(async () => {
       const project = (await store.projects()).find((p) => p.id === projectId);
       if (!project) throw new Error("No such worktree.");
-      // The main worktree is the repository itself.
+      // The main worktree is the repository itself; another app's worktree is that app's to put away.
       if (project.path && path.resolve(worktreePath) === path.resolve(project.path)) throw new Error("The default working tree stays.");
+      if (archived && !(await ownWorktrees())(worktreePath)) throw new Error("Only worktrees Dispatch made can be archived.");
       const repo = project.path;
       const layout = await store.layout();
       const branchesOf = (task: string) => Object.keys(layout.branches).filter((branch) => layout.branches[branch] === task);

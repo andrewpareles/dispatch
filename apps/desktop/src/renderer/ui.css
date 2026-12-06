@@ -329,7 +329,7 @@ textarea.input {
   text-overflow: ellipsis;
 }
 
-/* What a click opens or closes: a small triangle after its words, pointing right while it's closed and down while it's open. */
+/* A project's caret: a small triangle after its name, pointing right while it's closed and down while it's open. */
 .caret {
   flex: none;
   color: var(--faint);
@@ -337,8 +337,7 @@ textarea.input {
   transition: transform 0.15s;
 }
 
-.caret.open,
-[data-state="open"] > .caret {
+.caret.open {
   transform: rotate(180deg);
 }
 

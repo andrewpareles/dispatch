@@ -500,8 +500,9 @@ function PlaceRow({ project, worktree, branch, root, status, unmerged, selected,
     ...openIn,
     ...(unmerged > 0 || openIn.length > 0 ? ["separator" as const] : []),
     ...(renamable ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }, "separator" as const] : []),
-    // Putting it away, then for good (not the repository's own checkout: that's the project's folder).
-    { label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) },
+    // Putting it away, if it's Dispatch's own (another app's is that app's to put away), then for good (not the repository's own
+    // checkout: that's the project's folder).
+    ...(worktree.own ? [{ label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) }] : []),
     ...(worktree.isMain ? [] : [{ label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true }]),
   ];
   const chats = useMemo(() => threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path), [threads, project.id, worktree.path]);

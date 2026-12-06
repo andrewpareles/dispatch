@@ -1,8 +1,8 @@
 import type { UIMessage } from "ai";
 import clsx from "clsx";
-import { Check, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Reply, Shapes, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Pencil, Shapes, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Collapsible } from "radix-ui";
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { callText } from "../shared/spec";
 import { isTool, logOf, shownState, specOf, type Followup, type Item } from "../shared/specState";
 import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
@@ -11,7 +11,6 @@ import { Answer, Questions, ReplyField, RequestCard, ToolCall, useReply, type Pa
 import { Tip } from "./Tip";
 import { Widget } from "./Widget";
 import "./SpecView.css";
-import { Caret } from "./ui/Caret";
 
 /** The icon for what an item's line shows of its state (see `shownState`); waiting on the user, it's an orange dot. */
 const ICONS: Record<Exclude<ReturnType<typeof shownState>, "awaiting">, { icon: LucideIcon; label: string }> = {
@@ -109,18 +108,6 @@ interface SpecRowProps {
 function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowProps) {
   // All of its words, rather than a line.
   const [open, setOpen] = useState(false);
-  // Whether there's more of them than its line shows (cut short, or lines of their own): then it has a caret to open them.
-  const words = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState(false);
-  useLayoutEffect(() => {
-    const el = words.current;
-    if (!el || open) return;
-    const measure = () => setMore(el.scrollWidth > el.clientWidth || item.text.includes("\n"));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [item.text, open]);
   // The bar to reply on, once its Reply button opens it.
   const [replyOpen, setReplyOpen] = useState(false);
   const shown = shownState(item, replying, asks.length > 0);
@@ -154,7 +141,6 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
           <span className="spec-state spec-dot" role="img" aria-label="Waiting on you" />
         )}
         <div
-          ref={words}
           className={clsx("spec-text", open && "expanded")}
           role="button"
           tabIndex={0}
@@ -167,17 +153,16 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
         >
           {item.text}
         </div>
-        {(more || open) && <Caret open={open} />}
-        {/* Whatever its state: Reply and Revoke; revoked, Unrevoke alone. */}
+        {/* Whatever its state: Revoke, then Reply; revoked, Unrevoke alone. */}
         <span className="spec-buttons">
-          {send && (
-            <ItemButton label="Reply" onClick={() => setReplyOpen(true)}>
-              <Reply size={14} />
-            </ItemButton>
-          )}
           {id !== null && (
             <ItemButton label={revoked ? "Unrevoke" : "Revoke"} onClick={() => void onSend(callText({ name: revoked ? "unrevoke" : "revoke", id })).catch(() => {})}>
               {revoked ? <Undo2 size={14} /> : <Trash2 size={14} />}
+            </ItemButton>
+          )}
+          {send && (
+            <ItemButton label="Reply" onClick={() => setReplyOpen(true)}>
+              <Pencil size={14} />
             </ItemButton>
           )}
         </span>
@@ -213,8 +198,8 @@ function Followups({ followups }: { followups: Followup[] }) {
   return (
     <Collapsible.Root className="spec-followups">
       <Collapsible.Trigger className="spec-followups-head">
+        <ChevronRight size={12} className="spec-followups-chevron" />
         Followups
-        <Caret />
       </Collapsible.Trigger>
       <Collapsible.Content className="spec-followups-list">
         {followups.map((followup) => (

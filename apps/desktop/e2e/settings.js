@@ -69,6 +69,8 @@ fs.writeFileSync(
   ]),
 );
 fs.writeFileSync(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: [], worktrees: {}, agentTabs: {}, archivedWorktrees: SHOP_WT.slice(1), branches: {} }));
+// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: WORK }));
 const at = Date.now() - 3_600_000;
 const thread = (id, title, projectId, worktreePath, worktreeLabel, mode, messages, extra = {}) =>
   fs.writeFileSync(

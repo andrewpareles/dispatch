@@ -1,7 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import { useQuery } from "@tanstack/react-query";
 import { getToolName, isToolUIPart, type FileUIPart, type UIMessage } from "ai";
-import { BookOpen, FoldVertical, LoaderCircle, Play, ScrollText } from "lucide-react";
+import { BookOpen, ChevronRight, FoldVertical, LoaderCircle, Play, ScrollText } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
@@ -25,7 +25,6 @@ import { SpecView } from "./SpecView";
 import { FIND_TESTS, TestsView } from "./TestsView";
 import { RequestCard, TODO_TOOLS, TodoList, toldText, ToolGroup, type Part } from "./ToolCall";
 import { Widget } from "./Widget";
-import { Caret } from "./ui/Caret";
 
 interface ThreadViewProps {
   thread: Thread;
@@ -409,7 +408,7 @@ function InstructionsCard({ worktree, label, open, onOpenChange }: { worktree: s
             {f.path}
           </span>
         ))}
-        <Caret />
+        <ChevronRight size={12} className="tool-call-chevron" />
       </Collapsible.Trigger>
       <Collapsible.Content className="instructions-body">
         {files.map((f) => (
@@ -445,7 +444,7 @@ function SystemPromptCard({ threadId }: { threadId: string }) {
       <Collapsible.Trigger className="system-prompt-head">
         <ScrollText size={13} />
         <span>System prompt</span>
-        <Caret />
+        <ChevronRight size={12} className="tool-call-chevron" />
       </Collapsible.Trigger>
       <Collapsible.Content className="system-prompt-body">
         <pre className="system-prompt">{prompt}</pre>
@@ -463,7 +462,7 @@ function Compacted({ summary }: { summary: string }) {
       <Collapsible.Trigger className="tool-call-head">
         <FoldVertical size={13} />
         <span className="tool-call-title">Compacted</span>
-        <Caret />
+        <ChevronRight size={12} className="tool-call-chevron" />
       </Collapsible.Trigger>
       <Collapsible.Content className="compacted-summary">
         <Markdown text={summary} />

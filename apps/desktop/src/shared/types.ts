@@ -10,6 +10,8 @@ export interface Worktree {
   isMain: boolean;
   /** A branch a task started: the task's worktree path. A task (any other worktree) has none. */
   task?: string;
+  /** Made by Dispatch: in a folder it makes worktrees in. Only these can be archived; other apps' are theirs to put away. */
+  own?: boolean;
 }
 
 /**

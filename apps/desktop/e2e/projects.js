@@ -364,8 +364,8 @@ const threads = () =>
   const folderMenu = await page.getByRole("menuitem").allInnerTexts();
   await page.keyboard.press("Escape");
   check(
-    folderMenu.some((t) => t.startsWith("Archive")) && !folderMenu.some((t) => /^(Rename|Delete)/.test(t)),
-    "its menu can't rename the folder's branch or delete the folder",
+    !folderMenu.some((t) => /^(Archive|Rename|Delete)/.test(t)),
+    "its menu can't archive the folder (it isn't Dispatch's own), rename its branch or delete it",
     folderMenu,
   );
   const sidePanel = page.locator('.panel-toggles button[aria-label="Side panel"]');

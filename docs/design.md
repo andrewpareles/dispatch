@@ -143,9 +143,9 @@ shown. Rows in a list are 2 apart.
 
 ### Caret — `Caret`
 
-Whatever a click opens or closes (a project, a spec item whose words are cut short, a run of tool calls, a test suite,
-Followups) has the projects' caret right after its words (`ui/Caret.tsx`): a triangle 8 wide in `--faint`, pointing right
-while it's closed and down while it's open. Nothing that doesn't open has one.
+A project in the sidebar has a caret right after its name (`ui/Caret.tsx`): a triangle 8 wide in `--faint`, pointing right
+while it's collapsed and down while it's open. In a chat, what opens (a run of tool calls, the system prompt, Followups)
+has a chevron instead, 12 wide in `--faint`, turning down as it opens.
 
 ### Section label — `.section-label`
 

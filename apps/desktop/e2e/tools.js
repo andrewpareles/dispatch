@@ -150,7 +150,7 @@ const server = http.createServer((req, res) => {
     window.copied = [];
     navigator.clipboard.writeText = async (text) => void window.copied.push(text);
   });
-  check((await reply.locator(".caret").count()) === 0 && (await reply.locator(".tool-call-body").count()) === 0, "a call with only text to show doesn't open to it");
+  check((await reply.locator(".tool-call-chevron").count()) === 0 && (await reply.locator(".tool-call-body").count()) === 0, "a call with only text to show doesn't open to it");
   await reply.locator(".tool-call-head").click({ button: "right" });
   const callMenu = await page.locator(".menu .menu-item .label").allInnerTexts();
   await page.locator(".menu .menu-item", { hasText: "Copy output" }).click();
@@ -165,7 +165,7 @@ const server = http.createServer((req, res) => {
   await reply.locator(".tool-group-head").click();
   const rowTitles = await reply.locator(".tool-call-title").allTextContents();
   check(JSON.stringify(rowTitles) === JSON.stringify(["Read README.md", "Read app.txt", "Looked for **/*.txt"]), "opened, a line for each, files by their names", rowTitles);
-  check((await reply.locator(".tool-group-body .caret").count()) === 0 && (await reply.locator(".tool-group-body .tool-call-body").count()) === 0, "with no raw text to open to");
+  check((await reply.locator(".tool-group-body .tool-call-chevron").count()) === 0 && (await reply.locator(".tool-group-body .tool-call-body").count()) === 0, "with no raw text to open to");
   const looks = await reply.locator(".tool-group-head").evaluate((el) => ({ border: getComputedStyle(el).borderTopWidth, background: getComputedStyle(el).backgroundColor }));
   check(looks.border === "0px" && looks.background === "rgba(0, 0, 0, 0)", "a plain line: no box around it", looks);
 

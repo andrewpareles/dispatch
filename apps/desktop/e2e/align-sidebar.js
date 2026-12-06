@@ -117,6 +117,8 @@ write(
 );
 // A project's env variable, saved as the fake encryptor (--mock-ai) keeps it.
 write(path.join(DATA, "env-vars.json"), JSON.stringify({ "p-demo": { DATABASE_URL: Buffer.from("secret").toString("base64") } }));
+// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: WORK }));
 write(
   path.join(DATA, "projects.json"),
   JSON.stringify([

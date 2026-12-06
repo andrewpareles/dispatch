@@ -43,6 +43,8 @@ const X = add("x", "x");
 
 fs.mkdirSync(path.join(DATA, "threads"), { recursive: true });
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p", name: "shop", path: repo }]));
+// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: path.join(WORK, "worktrees") }));
 fs.writeFileSync(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: ["p"], worktrees: {}, agentTabs: {}, archivedWorktrees: [W], branches: { [B1]: T, [B2]: T } }));
 const chat = (id, worktreePath, title) =>
   fs.writeFileSync(

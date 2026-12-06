@@ -80,6 +80,8 @@ fs.mkdirSync(plain, { recursive: true });
 fs.mkdirSync(path.join(DATA, "threads"), { recursive: true });
 // Its chats show as conversations (Chat), not specs.
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
+// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: WORK }));
 fs.writeFileSync(
   path.join(DATA, "projects.json"),
   JSON.stringify([

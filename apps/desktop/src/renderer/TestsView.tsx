@@ -7,7 +7,6 @@ import type { RequestAnswer, TestGroup, TestState, TestSuite, UserRequest } from
 import { FileLink, useFileLinks } from "./fileLinks";
 import { testsQuery } from "./queries";
 import { Requests } from "./SpecView";
-import { Caret } from "./ui/Caret";
 import { EmptyState } from "./ui/EmptyState";
 import "./TestsView.css";
 
@@ -117,7 +116,6 @@ function GroupRow({ name, group, stateOf }: { name: string; group: TestGroup; st
           <span className="test-name">{name}</span>
           <span className="test-description">{group.description}</span>
         </button>
-        <Caret open={open} />
         <StateWord state={rolled} />
       </div>
       {open && (
@@ -141,7 +139,6 @@ function SuiteRow({ name, suite, state }: { name: string; suite: TestSuite; stat
           <span className="test-name">{name}</span>
           <span className="test-description">{suite.description}</span>
         </button>
-        <Caret open={open} />
         <StateWord state={state} />
       </div>
       {state?.state === "failed" && <div className="test-failure">{state.message}</div>}

@@ -92,18 +92,12 @@
 /* How it went, as a word, at the line's right. */
 .test-state {
   flex: none;
-  margin-left: auto;
   line-height: var(--leading-md);
-}
-
-/* Its caret, 8 after its words (the line's gap less 4), on their lowercase letters' middle. */
-.test-line > .caret {
-  margin: 6px 0 0 -4px;
 }
 
 /* Its name, then what it tests: one line until it's clicked open. */
 .test-text {
-  flex: 0 1 auto;
+  flex: 1;
   min-width: 0;
   padding: 0;
   overflow: hidden;

@@ -195,6 +195,11 @@ export class Store {
     return { path: chosen ?? defaultWorktreesFolder(), custom: chosen !== null };
   }
 
+  /** The folders Dispatch makes worktrees in: the one chosen in Settings, and the default one (as it may have been before). */
+  async ownWorktreeFolders(): Promise<string[]> {
+    return [...new Set([(await this.worktreesFolder()).path, defaultWorktreesFolder()])];
+  }
+
   /** Keeps the folder chosen; null, or the default folder itself, goes back to the default. */
   async saveWorktreesFolder(folder: string | null): Promise<WorktreesFolder> {
     const custom = folder !== null && path.resolve(folder) !== defaultWorktreesFolder();

@@ -200,12 +200,12 @@ const HELPERS = () => {
       const group = q(".messages .tool-group");
       return {
         icons: heads.map((h) => a.off(q(":scope > svg", h), q(".tool-call-title, .tool-group-title", h))),
-        chevrons: heads.filter((h) => q(".caret", h)).map((h) => a.off(q(".caret", h), q(".tool-call-title, .tool-group-title", h))),
+        chevrons: heads.filter((h) => q(".tool-call-chevron", h)).map((h) => a.off(q(".tool-call-chevron", h), q(".tool-call-title, .tool-group-title", h))),
         // A run's lines' icons under its title's words; its rule under its icon's middle.
         runLines: [...group.querySelectorAll(".tool-group-body .tool-call-head > svg:first-child")].map((svg) => a.round(a.box(svg).left - a.words(q(".tool-group-title", group)).left)),
         rule: a.round(q(".tool-group-body", group).getBoundingClientRect().left + 0.5 - a.box(q(".tool-group-head > svg", group)).center),
         steps: [...document.querySelectorAll(".pinned-plan .todo-step")].map((s) => a.off(q(":scope > svg", s), q(":scope > span", s))),
-        instructions: ["svg:first-child", ".instructions-file", ".caret"].map((s) => a.off(q(`.instructions-head ${s}`), q(".instructions-label"))),
+        instructions: ["svg:first-child", ".instructions-file", ".tool-call-chevron"].map((s) => a.off(q(`.instructions-head ${s}`), q(".instructions-label"))),
         sentFile: a.off(q(".messages .file-chip svg"), q(".messages .file-chip-name")),
         sentFileInChip: a.centered(q(".messages .file-chip"), q(".messages .file-chip svg")),
         runButton: a.off(q(".messages .run-button svg"), q(".messages .code-block code")),
