@@ -2,8 +2,8 @@
 // its tabs side by side at the left: Chat (with an × that hides it) and Spec, the chat mode, then Tests, always there, each chat's own;
 // on Tests, the chat's worktree's test suites, as its .void/tests.json caches them, a line each with
 // how it went (.void/test-state.json, which git leaves out, as it does tests.json), cleared at first;
-// with none cached, a button, as Refresh looks, that has the agent find them and shows the chat,
-// and with none found, that, and the button to look again; the agent's
+// with none cached, or none found, the tab empty (EmptyState): that, in its middle, with Refresh under it, which has the
+// agent find them and shows the chat; with some, their counts with Refresh at their right; the agent's
 // test_suites recording them and test_status marking each passed, failed with what failed, or
 // cleared, and what each refuses; what the agent's told; a suite's files, once its line's clicked;
 // the input sending as it does in a chat, in spec mode too; nothing else of the agent's replies;
@@ -156,24 +156,30 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     atFirst,
   );
   await tab("Tests").click();
-  // Refresh, at the top left on a line of its own; under it, with none looked for yet, to Refresh, and with none found, that.
-  const find = page.locator(".tests-view .tests-refresh .button");
-  const noneFound = page.locator(".tests-view .tests-empty");
+  // With none looked for yet, the tab's empty: that, in its middle, and Refresh under it; with none found, that.
+  const find = page.locator(".tests-view .tests-refresh");
+  const noneFound = page.locator(".tests-view .empty-state p");
   await find.waitFor({ timeout: 5000 }).catch(() => {});
   const empty = {
     header: await header(),
     placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"),
     button: await find.evaluate((el) => ({ text: el.textContent, icon: !!el.querySelector("svg.lucide-refresh-cw"), button: el.classList.contains("button") })).catch(() => null),
     said: await noneFound.innerText().catch(() => null),
-    // Alone on its line, its left where the line under it starts.
+    // Under the line, both in the middle of the column.
     placed: await find
-      .evaluate((el) => ({ alone: el.parentElement.children.length === 1, left: Math.round(el.getBoundingClientRect().left - document.querySelector(".tests-view .tests-empty").getBoundingClientRect().left) }))
+      .evaluate((el) => {
+        const button = el.getBoundingClientRect();
+        const line = document.querySelector(".tests-view .empty-state p").getBoundingClientRect();
+        const column = document.querySelector(".messages-inner").getBoundingClientRect();
+        const middle = (r) => r.left + r.width / 2;
+        return { under: button.top >= line.bottom, centered: Math.abs(middle(button) - middle(line)) <= 1 && Math.abs(middle(line) - middle(column)) <= 1 };
+      })
       .catch(() => null),
   };
   check(
     same(empty.header.tabs, ["Chat", "Spec", "Tests*"]) && settingsFile().mode === "legacy" && empty.placeholder === "Ask about the tests" && same(empty.button, { text: "Refresh", icon: true, button: true }) &&
-      empty.said === "Refresh to scan for tests." && same(empty.placed, { alone: true, left: 0 }),
-    "Tests shows the worktree's tests; with none looked for yet, Refresh at its top left on a line of its own, and under it, Refresh to scan for tests.",
+      empty.said === "Not scanned for tests yet" && same(empty.placed, { under: true, centered: true }),
+    "Tests shows the worktree's tests; with none looked for yet, it's empty: Not scanned for tests yet, in its middle, and Refresh under it",
     { ...empty, settings: settingsFile() },
   );
   await shot("empty");
@@ -229,7 +235,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const changes = execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: REPO, encoding: "utf8" });
   check(changes === "" && fs.existsSync(path.join(REPO, ".void", ".gitignore")), "git leaves .void's files out of the worktree's changes", changes);
   check(same(await shown(), ["math (Adding and multiplying): -", "strings (Trimming and padding): -", "app (The app opens): -"]), "the chat shows them in that order, a line each, all cleared", await shown());
-  check((await find.innerText()) === "Refresh", "over them, always, Refresh, to have the agent find them again", await find.innerText());
+  check((await find.innerText()) === "Refresh", "at their counts' right, always, Refresh, to have the agent find them again", await find.innerText());
 
   // ---- what test_suites refuses: a file that isn't there, a name twice
   await send(tools(suites(["math", "Adding", "test/nope.test.js"]), suites(["a", "A", "README.md"], ["a", "Also A", "README.md"]), suites(["out", "Outside", "../demo-repo/README.md"])));
@@ -253,21 +259,26 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     "how each went, as a word at its line's right, in its color: passed, failed with what failed under it, the rest not run",
     { shown: await shown(), failure, colors },
   );
-  // Over them, as a test run reports: how many passed, failed and haven't run, and a bar of each's share; Refresh over that.
+  // Over them, as a test run reports: how many passed, failed and haven't run, Refresh at their right; a bar of each's share under them.
   const summary = await page.evaluate(() => {
     const view = document.querySelector(".tests-view");
-    const top = (s) => view.querySelector(s).getBoundingClientRect().top;
+    const box = (s) => view.querySelector(s).getBoundingClientRect();
+    const middle = (s) => box(s).top + box(s).height / 2;
     return {
       counts: [...view.querySelectorAll(".tests-summary .tests-count")].map((c) => c.textContent),
       bar: [...view.querySelectorAll(".tests-bar > span")].map((b) => `${b.dataset.state} ${b.style.flexGrow}`),
       buttons: view.querySelectorAll(".tests-summary button").length,
-      order: top(".tests-refresh") < top(".tests-summary") && top(".tests-summary") < top(".tests-bar") && top(".tests-bar") < top(".tests"),
+      order:
+        Math.abs(middle(".tests-refresh") - middle(".tests-summary")) <= 1 &&
+        box(".tests-refresh").left > box(".tests-summary").right &&
+        box(".tests-head").bottom <= box(".tests-bar").top &&
+        box(".tests-bar").bottom <= box(".tests").top,
       mono: getComputedStyle(view.querySelector(".test-name")).fontFamily.includes("monospace"),
     };
   });
   check(
     same(summary, { counts: ["1 passed", "1 failed", "1 not run"], bar: ["passed 1", "failed 1", "cleared 1"], buttons: 0, order: true, mono: true }),
-    "over the suites: 1 passed, 1 failed, 1 not run, and a bar of each's share, with Refresh over them on its own line; the suites' names as code",
+    "over the suites: 1 passed, 1 failed, 1 not run, Refresh at their right, and a bar of each's share under them; the suites' names as code",
     summary,
   );
   check(same(read(STATES), { math: { state: "passed" }, strings: { state: "failed", message: "trim() kept the spaces" } }), ".void/test-state.json has each one marked, in the suites' order", read(STATES));

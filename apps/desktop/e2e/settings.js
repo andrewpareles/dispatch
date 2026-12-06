@@ -173,7 +173,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   check(!!got, "choosing a section in the sidebar scrolls it to the page's top, and chooses it", got || (await layout()));
   await shot("archived-worktrees");
 
-  // ---- scrolled by hand: the one at the page's top is chosen, till the next's top is above a quarter of the way down
+  // ---- scrolled by hand: the one across the page's middle is chosen
   const scrollTo = (id, offset) =>
     page.evaluate(
       ([id, offset]) => {
@@ -183,11 +183,11 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
       },
       [id, offset],
     );
-  await scrollTo("skills", -0.2);
+  await scrollTo("skills", -0.45);
   const chosen = async (label) => until(async () => same((await layout()).chosen, [label]), 3000);
-  check(await chosen("Skills"), "scrolled to where the next section's top is above a quarter of the way down the page: that one's chosen", await layout());
-  await scrollTo("skills", -0.3);
-  check(await chosen("Configurations"), "and where it's below that: the one above", await layout());
+  check(await chosen("Skills"), "scrolled to where the next section's top is just above the page's middle: that one's chosen", await layout());
+  await scrollTo("skills", -0.55);
+  check(await chosen("Configurations"), "and where it's just below it: the one above", await layout());
   await page.mouse.move(900, 500);
   await scrollTo("worktree-folder", 0);
   check(await chosen("Worktrees"), "scrolled onto the next: chosen", await layout());
@@ -211,8 +211,8 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   await sleep(500);
   got = await layout();
   check(got.end && sectionOf(got, "project:p-shop").top === 0 && same(got.chosen, ["shop"]), "one of the last few chosen: scrolled to, the page at its end, and it's chosen, not the last", got);
-  await scrollTo("project:p-shop", -0.3);
-  check(await chosen("Archived worktrees"), "scrolled from there by hand: the one at the page's top chosen again", await layout());
+  await scrollTo("project:p-shop", -0.55);
+  check(await chosen("Archived worktrees"), "scrolled from there by hand: the one across the page's middle chosen again", await layout());
 
   // ---- Skills' System prompt: the app's own part of each agent's, to read
   await page.locator(".modal.settings .settings-nav-item", { hasText: /^Skills$/ }).click();

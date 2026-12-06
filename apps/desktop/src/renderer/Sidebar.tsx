@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Bot, Download, GitBranch, LoaderCircle, MessageSquare, Plus, Settings, SquarePen, Triangle } from "lucide-react";
+import { Bot, Download, GitBranch, LoaderCircle, MessageSquare, Plus, Settings, SquarePen } from "lucide-react";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppState, Project, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { chatActivity, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
@@ -32,6 +32,7 @@ import { useAppUpdate, useProjectStatus } from "./queries";
 import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import type { Target } from "./target";
 import { Tip } from "./Tip";
+import { Caret } from "./ui/Caret";
 
 export interface SidebarActions {
   /** New chat: to a new chat there is, if there's one, rather than another. */
@@ -267,8 +268,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
           </RightClickMenu>
         </DndContext>
         <div className="sidebar-bottom">
-          <UpdateRow />
-          <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} />
+          <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} end={<UpdateButton />} />
         </div>
       </nav>
     </TreeContext.Provider>
@@ -708,7 +708,7 @@ function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected,
       <button type="button" className="row-main" aria-expanded={expanded} aria-current={selected || undefined} {...dragProps} onClick={onClick} onDoubleClick={onDoubleClick}>
         {icon}
         <span className={clsx("label", heading && "heading")}>{label}</span>
-        {expanded !== undefined && <Triangle size={8} fill="currentColor" className={clsx("caret", expanded && "open")} aria-hidden />}
+        {expanded !== undefined && <Caret open={expanded} />}
       </button>
       {end}
       {buttons && <span className="row-buttons">{buttons}</span>}
@@ -716,23 +716,30 @@ function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected,
   );
 }
 
-/** A newer version of the app, found: Update puts it in, once it's downloaded (a spinner till then), and opens the app again as it. */
-function UpdateRow() {
+/**
+ * A newer version of the app, found: a small round button at Settings' right that puts it in, once it's downloaded (a
+ * spinner till then), and opens the app again as it.
+ */
+function UpdateButton() {
   const update = useAppUpdate();
   const [updating, setUpdating] = useState(false);
   if (!update) return null;
+  const label = `Update to ${update.version}`;
   return (
-    <div className="update-row">
-      <Row
-        icon={updating ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
-        label="Update"
+    <Tip label={label}>
+      <button
+        type="button"
+        className="update-button"
+        aria-label={label}
         onClick={() => {
           if (updating) return;
           setUpdating(true);
           void api.installUpdate().catch(() => setUpdating(false));
         }}
-      />
-    </div>
+      >
+        {updating ? <LoaderCircle size={12} className="spin" /> : <Download size={12} strokeWidth={2.5} />}
+      </button>
+    </Tip>
   );
 }
 

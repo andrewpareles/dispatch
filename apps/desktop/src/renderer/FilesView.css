@@ -22,12 +22,11 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: var(--control-sm);
   margin: 0 6px;
-  padding-right: 8px;
-  border-radius: 5px;
-  color: var(--muted);
-  font-size: 12.5px;
+  padding-right: var(--inset-row);
+  border-radius: var(--radius-sm);
+  color: var(--text);
   white-space: nowrap;
   cursor: default;
 }
@@ -84,17 +83,15 @@
   min-width: 0;
 }
 
-.file-editor-pane > .empty,
-.file-editor-pane > .error-note,
-.file-editor-pane > div > .empty {
-  margin: 16px;
+.file-editor-pane > .error-note {
+  margin: var(--inset);
 }
 
 /* The open files, one tab each; the one in front underlined, as the column's tabs are. */
 .file-tabs {
   display: flex;
   flex: none;
-  height: 32px;
+  height: calc(var(--tab-bar) + 1px);
   overflow-x: auto;
   border-bottom: 1px solid var(--border);
   scrollbar-width: none;
@@ -139,7 +136,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
 }
 
@@ -169,7 +166,7 @@
   height: 18px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: none;
   color: var(--faint);
   visibility: hidden;

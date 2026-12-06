@@ -210,7 +210,7 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   check(await until(inView, 3000), "and goes back to its line");
   await links.nth(3).click();
   await until(async () => (await fileTabs()).includes("logo.png *"));
-  check((await page.locator(".file-editor-pane .empty").innerText()) === "Binary file", "a binary file says so");
+  check((await page.locator(".file-editor-pane .empty-state p").innerText()) === "Binary file", "a binary file says so");
   // The tab follows the file as it changes.
   await links.nth(1).click();
   fs.appendFileSync(path.join(FEATURE, "README.md"), "Added since.\n");

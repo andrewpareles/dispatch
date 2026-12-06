@@ -990,7 +990,7 @@ export function App() {
                 <ChatPane>
                   <Group orientation="vertical" className="chat-split">
                     <Panel id="conversation" minSize="160px" className="conversation">
-                      <header className="main-header">
+                      <header className="bar main-header">
                         <MainTabs
                           tabs={headerTabs}
                           view={mainTab === "tests" ? "tests" : shownMode === "spec" ? "spec" : "chat"}
@@ -1116,7 +1116,7 @@ export function App() {
                   <>
                     <Separator className="split-handle" />
                     <Panel id="side" defaultSize="45%" minSize="280px">
-                      <Suspense fallback={<div className="side-tabs">{toggles}</div>}>
+                      <Suspense fallback={<div className="bar side-tabs">{toggles}</div>}>
                         <SidePanel
                           panes={panes}
                           toggles={toggles}

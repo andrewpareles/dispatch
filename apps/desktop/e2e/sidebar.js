@@ -578,9 +578,9 @@ const savedThreads = () =>
   await shortcut("B", "meta", "alt");
   // The column comes back on a new tab: Changes, from it.
   await page.locator(".side-new-option", { hasText: "Changes" }).click();
-  await page.locator(".side .empty").waitFor({ timeout: 10000 }).catch(() => {});
+  await page.locator(".side .empty-state").waitFor({ timeout: 10000 }).catch(() => {});
   check(
-    (await page.locator(".side .empty").textContent().catch(() => null)) === "No changes" && (await page.locator(".side .changed-file").count()) === 0,
+    (await page.locator(".side .empty-state p").textContent().catch(() => null)) === "No changes" && (await page.locator(".side .changed-file").count()) === 0,
     "with nothing changed since it left main, the Changes tab says so, with no empty file in it",
   );
   await shortcut("B", "meta", "alt");

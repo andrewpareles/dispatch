@@ -426,12 +426,12 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => (await bar.count()) === 0, 3000);
   const afterAdd = { state: await stateOf(1), closed: (await bar.count()) === 0, words: await item(1).locator(".spec-text").textContent() };
   check(
-    same(entries, ["Reply lucide-reply", "Revoke lucide-undo-2"]) && replyTip === "Reply" && focused && placeholder === "Reply" && userTexts().at(-1) === added && afterAdd.closed && !afterAdd.words.includes("dark mode"),
+    same(entries, ["Reply lucide-reply", "Revoke lucide-trash"]) && replyTip === "Reply" && focused && placeholder === "Reply" && userTexts().at(-1) === added && afterAdd.closed && !afterAdd.words.includes("dark mode"),
     "a done item's buttons, Reply (its tooltip) and Revoke, as every item's: Reply opens a bar under it, focused; Enter sends [text 1] …, the bar closes, and the item's words stay its own",
     { entries, replyTip, focused, placeholder, sent: userTexts().at(-1), afterAdd },
   );
   check(afterAdd.state === "queued", "more about a done item: back in line", afterAdd.state);
-  check(heights[0] === 28 && heights[1] === 46, "the bar is one line at first, and a line taller for each line typed", heights);
+  check(heights[0] === 28 && heights[1] === 48, "the bar is one line at first, and a line taller for each line typed", heights);
   await until(async () => !(await replying()), 15000);
   {
     const followups = item(1).locator(".spec-followups");
@@ -455,7 +455,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => (await stateOf(4)) === "in_progress", 10000);
   await item(4).locator(".spec-line").hover();
   const working = await item(4).locator(".spec-buttons button").evaluateAll((els) => els.map((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").classList[1]}`));
-  check(same(working, ["Reply lucide-reply", "Revoke lucide-undo-2"]), "an item in progress: Reply and its undo (Revoke), no Pause or Resume", working);
+  check(same(working, ["Reply lucide-reply", "Revoke lucide-trash"]), "an item in progress: Reply and its undo (Revoke), no Pause or Resume", working);
   await item(4).getByRole("button", { name: "Revoke" }).hover();
   const undoTip = await page.locator(".tooltip").innerText({ timeout: 3000 }).catch(() => null);
   const revokedAt = Date.now();

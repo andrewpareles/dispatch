@@ -16,8 +16,8 @@
   border: 0;
   background: none;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
   text-align: left;
 }
 
@@ -27,9 +27,9 @@
   margin-top: 5px;
 }
 
-.tool-call-head > .tool-call-chevron,
-.tool-group-head > .tool-call-chevron {
-  margin-top: 6px;
+.tool-call-head > .caret,
+.tool-group-head > .caret {
+  margin-top: 8px;
 }
 
 button.tool-call-head:hover,
@@ -43,17 +43,6 @@ button.tool-call-head:hover,
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.tool-call-chevron {
-  flex: none;
-  color: var(--faint);
-  transition: transform 0.15s;
-}
-
-.tool-call[data-state="open"] > .tool-call-head > .tool-call-chevron,
-.tool-group[data-state="open"] > .tool-group-head > .tool-call-chevron {
-  transform: rotate(90deg);
 }
 
 .tool-call.failed .tool-call-title {
@@ -75,8 +64,8 @@ button.tool-call-head:hover,
   margin-top: 6px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 12.5px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
 }
 
 .tool-call-note,
@@ -110,7 +99,7 @@ button.tool-call-head:hover,
 .tool-call.asking {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .tool-call.asking > .tool-call-head {
@@ -132,17 +121,12 @@ button.tool-call-head:hover,
   padding: 8px 10px;
   border-top: 1px solid var(--border);
   background: var(--bubble);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .approval-label {
   flex: 1;
   color: var(--muted);
-}
-
-.approval .button {
-  height: 26px;
-  padding: 0 12px;
 }
 
 /* ask_user's questions: each with its options, and a box for an answer of one's own. */
@@ -166,8 +150,8 @@ button.tool-call-head:hover,
   gap: 6px;
   margin: 0 0 8px;
   color: var(--text);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
 }
 
 /* A chip over the question. */
@@ -176,11 +160,11 @@ button.tool-call-head:hover,
   max-width: 140px;
   padding: 0 6px;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--bubble);
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
   line-height: 15px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -198,7 +182,7 @@ button.tool-call-head:hover,
   align-items: flex-start;
   gap: 8px;
   padding: 3px 9px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .question-option > :is(.radio, .checkbox) {
@@ -217,27 +201,27 @@ button.tool-call-head:hover,
 
 .question-option-label {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 19px;
 }
 
 .question-option-description {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 17px;
 }
 
 .question-other,
 .secret-input {
-  height: 28px;
+  height: var(--control-md);
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   outline: 0;
   background: var(--input);
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: auto;
   user-select: text;
 }
@@ -266,11 +250,6 @@ button.tool-call-head:hover,
 }
 
 .request-buttons .button,
-.secret-row .button {
-  height: 26px;
-  padding: 0 12px;
-}
-
 /* request_env_var's hidden field. */
 .secret {
   display: flex;
@@ -284,7 +263,7 @@ button.tool-call-head:hover,
 .secret-reason {
   margin: 0;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .secret-row {
@@ -297,14 +276,13 @@ button.tool-call-head:hover,
 .secret-input {
   flex: 1;
   min-width: 0;
-  height: 26px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .secret-note {
   margin: 0;
   color: var(--faint);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 /* ask_user's answers, once given. */
@@ -314,7 +292,7 @@ button.tool-call-head:hover,
   gap: 6px;
   margin: 0;
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .tool-call-answers dt {
@@ -329,13 +307,6 @@ button.tool-call-head:hover,
 }
 
 /* A checklist an agent keeps: each step with its state; the one being done a spinner in the spec items' orange, done ones checked and quieter. */
-.todo[data-state="open"] > .tool-call-head > .tool-call-chevron,
-.compacted[data-state="open"] > .tool-call-head > .tool-call-chevron,
-.instructions[data-state="open"] > .instructions-head > .tool-call-chevron,
-.system-prompt-card[data-state="open"] > .system-prompt-head > .tool-call-chevron {
-  transform: rotate(90deg);
-}
-
 .todo-list {
   display: flex;
   flex-direction: column;
@@ -343,9 +314,9 @@ button.tool-call-head:hover,
   margin: 6px 0 2px;
   padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   list-style: none;
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 19px;
 }
 
@@ -364,7 +335,7 @@ button.tool-call-head:hover,
 }
 
 .todo-step.in_progress {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .todo-step.in_progress > svg {
@@ -391,7 +362,7 @@ button.tool-call-head:hover,
   gap: 4px;
   margin: 0;
   padding: 8px 10px 8px 26px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .tool-call-links a {
@@ -416,7 +387,7 @@ button.tool-call-head:hover,
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
 }
 
@@ -432,9 +403,9 @@ button.tool-call-head:hover,
   margin-top: 4px;
 }
 
-.instructions-head > .tool-call-chevron,
-.system-prompt-head > .tool-call-chevron {
-  margin-top: 5px;
+.instructions-head > .caret,
+.system-prompt-head > .caret {
+  margin-top: 7px;
 }
 
 .instructions-file {
@@ -442,10 +413,10 @@ button.tool-call-head:hover,
   margin-top: 2px;
   padding: 0 6px;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--bubble);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   line-height: 17px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -461,7 +432,7 @@ button.tool-call-head:hover,
   padding: 10px 14px;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 /* Radix keeps a closed collapsible's body in the page, hidden: the display rules above mustn't show it. */
@@ -474,19 +445,19 @@ button.tool-call-head:hover,
 .instructions-path {
   margin: 0 0 4px;
   color: var(--faint);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 
 .instructions-body .markdown {
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 /* The system prompt as the model gets it, its lines as they are. */
 .system-prompt {
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   line-height: 17px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -515,6 +486,6 @@ button.tool-call-head:hover,
   margin: 6px 0 2px;
   padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 13px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-md);
 }

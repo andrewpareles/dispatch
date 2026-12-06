@@ -31,8 +31,8 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 3px 4px 6px 8px;
-  border-radius: 8px;
+  padding: 3px 3px 6px 8px;
+  border-radius: var(--radius-sm);
 }
 
 /* A click opens or closes it: the pointer over all of it, its words and buttons too. */
@@ -77,7 +77,7 @@
   min-width: var(--spec-id);
   margin-top: 1px;
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   line-height: 18px;
   text-align: right;
@@ -95,7 +95,7 @@
 
 /* One line until it's clicked open; then all of it. Its words can be selected. */
 .spec-text {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--text);
@@ -110,6 +110,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Its caret, right after its words, on their first line's lowercase letters' middle, as its state icon is. */
+.spec-line > .caret {
+  margin-top: 7px;
+}
+
 /* Its buttons: shown while its line is hovered; hanging into the room under its words' line, in the middle of its background, which they don't make taller. */
 .spec-buttons {
   position: relative;
@@ -117,7 +122,7 @@
   flex: none;
   align-items: center;
   gap: 1px;
-  margin-bottom: -3px;
+  margin: -1px 0 -4px auto;
   visibility: hidden;
 }
 
@@ -139,7 +144,7 @@
 /* A secret its reply waits for, on a gray rounded background as its questions are. */
 .spec-request .secret {
   border-top: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 /* Its questions, or what it waits for, all on one gray rounded background, its buttons too: one thing to answer. */
@@ -147,7 +152,7 @@
 .spec-waiting .questions {
   overflow: hidden;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bubble);
 }
 
@@ -168,8 +173,8 @@
   overflow-y: auto;
   align-self: stretch;
   min-width: 0;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
 }
 
 /* What the agent told the user about it: dimmed, after an ⓘ, over the bar to reply on. */
@@ -191,7 +196,7 @@
   max-height: 200px;
   min-width: 0;
   overflow-y: auto;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 
@@ -205,21 +210,13 @@
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
   cursor: pointer;
 }
 
 .spec-followups-head:hover {
   color: var(--text);
-}
-
-.spec-followups-chevron {
-  transition: transform 0.15s;
-}
-
-.spec-followups[data-state="open"] .spec-followups-chevron {
-  transform: rotate(90deg);
 }
 
 .spec-followups-list {
@@ -257,7 +254,7 @@
   max-height: 200px;
   min-width: 0;
   overflow-y: auto;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 
@@ -273,17 +270,17 @@
   display: block;
   flex: 1;
   min-width: 0;
-  min-height: 28px;
+  min-height: var(--control-md);
   max-height: 160px;
-  padding: 4px 10px;
+  padding: 3px 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   outline: 0;
   background: var(--input);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
   field-sizing: content;
   resize: none;
 }
@@ -296,11 +293,11 @@
 .spec-waiting .spec-reply-input,
 .secret .spec-reply-input {
   width: 100%;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-size: 12.5px;
+  padding: 5px 8px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 
 .spec-mark-done {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }

@@ -294,7 +294,7 @@ const server = http.createServer((req, res) => {
   await page.click('.side-tabs button[aria-label="New tab"]');
   await page.click('.side-new-option:has-text("Changes")');
   l = await settleTabs(["Panes", "Changes"]);
-  const changesShown = await until(async () => (await page.locator(".side-body .changes, .side-body .empty").count()) === 1);
+  const changesShown = await until(async () => (await page.locator(".side-body .changes, .side-body .empty-state").count()) === 1);
   check(same(l.tabs, ["Panes", "Changes"]) && l.shown === "Changes" && changesShown, "+ then Changes: the changes, at the end, in front", l);
   await showTab("Panes");
 

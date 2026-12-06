@@ -421,8 +421,8 @@ function checkSidebar(theme, rows) {
   );
   check(pixels.length === 0, at("the rows' icons, dots, carets and buttons are on whole pixels"), pixels);
   // A row's end: its next step and its ⋯ the row buttons' size, as far apart as a project's buttons.
-  const sizes = rows.flatMap((r) => (r.action ? [`${named(r)} ${r.action.box.w}×${r.action.box.h}`] : [])).filter((s) => !s.endsWith(" 22×22"));
-  check(sizes.length === 0, at("a row's next step is as big as its buttons (22px)"), sizes);
+  const sizes = rows.flatMap((r) => (r.action ? [`${named(r)} ${r.action.box.w}×${r.action.box.h}`] : [])).filter((s) => !s.endsWith(" 24×24"));
+  check(sizes.length === 0, at("a row's next step is as big as its buttons (24px)"), sizes);
   const feature = rows.find((r) => r.name === "feature");
   const project = rows.find((r) => r.name === "demo");
   const centers = [feature.action.box.cx, feature.buttons[0].box.cx];
@@ -473,7 +473,7 @@ function checkBars(theme, { header, side }, open) {
       off.push(...offPixels([[`${b.label}`, b.box, b.look ? "ywh" : "xywh"], [`${b.label}'s icon`, b.svg, b.look ? "ywh" : "xywh"], [`${b.label}'s look`, b.look, "ywh"]]));
       off.push(...offBy([[`${b.label}: room over − under`, b.box.y - top, bottom - b.box.b, 0.01], [`${b.label}'s icon off its middle`, b.svg.cy, b.box.cy, 0.01], [`${b.label}'s icon off its middle across`, b.svg.cx, b.box.cx, 0.01]]));
       // The + after the column's tabs: as tall as the bar, what shows of it a tab's ×'s size, in its middle.
-      if (b.look ? b.look.w !== 18 || b.look.h !== 18 || b.box.h !== bottom - top : b.box.w !== 26 || b.box.h !== 26) off.push(`${b.label}: ${b.box.w}×${b.box.h}${b.look ? `, showing ${b.look.w}×${b.look.h}` : ""}`);
+      if (b.look ? b.look.w !== 18 || b.look.h !== 18 || b.box.h !== bottom - top : b.box.w !== 28 || b.box.h !== 28) off.push(`${b.label}: ${b.box.w}×${b.box.h}${b.look ? `, showing ${b.look.w}×${b.look.h}` : ""}`);
     }
   }
   if (side) off.push(...offBy([["column's top row's height − header's", side.box.h, header.box.h, 0.01]]));

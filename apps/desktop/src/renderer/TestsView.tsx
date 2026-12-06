@@ -7,6 +7,8 @@ import type { RequestAnswer, TestGroup, TestState, TestSuite, UserRequest } from
 import { FileLink, useFileLinks } from "./fileLinks";
 import { testsQuery } from "./queries";
 import { Requests } from "./SpecView";
+import { Caret } from "./ui/Caret";
+import { EmptyState } from "./ui/EmptyState";
 import "./TestsView.css";
 
 /** What Refresh asks the agent. */
@@ -29,11 +31,11 @@ interface TestsViewProps {
 }
 
 /**
- * The Tests tab: Refresh, at its top left on a line of its own, which has the agent find the tests (again). Then, as a test
- * run reports: how many passed, failed and haven't run, with a bar of each's share; then the worktree's suites, as its
- * .void/tests.json caches them, a line each, its name, what it tests and, at its right, how it went when the agent last ran
- * it, with what failed under it. With none found, that there are none; with none looked for yet, to Refresh. Then what
- * waits on the user.
+ * The Tests tab: over the suites, how many passed, failed and haven't run, as a test run reports them, and at the right
+ * Refresh, which has the agent find the tests again; a bar of each's share under them. Then the worktree's suites, as its
+ * .void/tests.json caches them, a line each: its name, what it tests and, at its right, how it went when the agent last ran
+ * it, with what failed under it. With none, the tab's empty (none found, or none looked for yet), Refresh in its middle.
+ * Then what waits on the user.
  */
 export function TestsView({ worktree, fresh, messages, requests, onAnswer, onRefresh, busy }: TestsViewProps) {
   const tests = useQuery({ ...testsQuery(worktree ?? ""), enabled: worktree !== null, refetchOnWindowFocus: true }).data;
@@ -46,25 +48,26 @@ export function TestsView({ worktree, fresh, messages, requests, onAnswer, onRef
   for (const [name, entry] of suites ?? []) for (const path of "suites" in entry ? Object.keys(entry.suites).map((child) => `${name}/${child}`) : [name]) counts[shownOf(stateOf(path))]++;
   // Nothing while they're read.
   const read = worktree === null || tests !== undefined;
+  const refresh = (look: string) => (
+    <button type="button" className={clsx("button tests-refresh", look)} disabled={busy} onClick={onRefresh}>
+      <RefreshCw size={14} />
+      Refresh
+    </button>
+  );
   return (
     <div className="tests-view">
-      {read && (
-        <div className="tests-refresh">
-          <button type="button" className="button" disabled={busy} onClick={onRefresh}>
-            <RefreshCw size={13} />
-            Refresh
-          </button>
-        </div>
-      )}
       {any && (
         <>
-          {/* As a test run reports them: how many passed, failed and haven't run, and a bar of each's share. */}
-          <div className="tests-summary">
-            {SHOWN.filter((state) => counts[state] > 0).map((state) => (
-              <span key={state} className="tests-count" data-state={state}>
-                {counts[state]} {LABELS[state]}
-              </span>
-            ))}
+          {/* As a test run reports them: how many passed, failed and haven't run; Refresh at the right; a bar of each's share. */}
+          <div className="tests-head">
+            <div className="tests-summary">
+              {SHOWN.filter((state) => counts[state] > 0).map((state) => (
+                <span key={state} className="tests-count" data-state={state}>
+                  {counts[state]} {LABELS[state]}
+                </span>
+              ))}
+            </div>
+            {refresh("ghost small")}
           </div>
           <div className="tests-bar">
             {SHOWN.filter((state) => counts[state] > 0).map((state) => (
@@ -78,7 +81,7 @@ export function TestsView({ worktree, fresh, messages, requests, onAnswer, onRef
           </ol>
         </>
       )}
-      {!any && read && <p className="tests-empty">{suites?.length === 0 ? "No tests found" : "Refresh to scan for tests."}</p>}
+      {!any && read && <EmptyState action={refresh("")}>{suites?.length === 0 ? "No tests found" : "Not scanned for tests yet"}</EmptyState>}
       <Requests messages={messages} requests={requests} onAnswer={onAnswer} />
     </div>
   );
@@ -114,6 +117,7 @@ function GroupRow({ name, group, stateOf }: { name: string; group: TestGroup; st
           <span className="test-name">{name}</span>
           <span className="test-description">{group.description}</span>
         </button>
+        <Caret open={open} />
         <StateWord state={rolled} />
       </div>
       {open && (
@@ -137,6 +141,7 @@ function SuiteRow({ name, suite, state }: { name: string; suite: TestSuite; stat
           <span className="test-name">{name}</span>
           <span className="test-description">{suite.description}</span>
         </button>
+        <Caret open={open} />
         <StateWord state={state} />
       </div>
       {state?.state === "failed" && <div className="test-failure">{state.message}</div>}

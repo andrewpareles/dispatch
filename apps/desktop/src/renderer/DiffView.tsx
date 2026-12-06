@@ -18,6 +18,7 @@ import { ago } from "./time";
 import { Tip } from "./Tip";
 import "./DiffView.css";
 import "./tokens.css";
+import { EmptyState } from "./ui/EmptyState";
 
 /** Files with more changed lines than this start collapsed, so the pane opens quickly. */
 const LARGE = 1000;
@@ -146,7 +147,7 @@ export function DiffView({ cwd, projectId, onEdit, onOpenPr }: { cwd: string; pr
           {error ? (
             <ErrorNote onRetry={() => void refetch()}>{errorMessage(error)}</ErrorNote>
           ) : !files ? null : files.length === 0 ? (
-            <p className="empty">{scope === "uncommitted" ? "No uncommitted changes" : "No changes"}</p>
+            <EmptyState>{scope === "uncommitted" ? "No uncommitted changes" : "No changes"}</EmptyState>
           ) : (
             <div className="changes" ref={scroller}>
               {files.map((file) => {
@@ -209,14 +210,14 @@ function History({ commits, prs, scope, onShow, onOpenPr }: { commits: CommitSum
     </button>
   );
   const tab = (value: string, label: string, count: number) => (
-    <Tabs.Trigger value={value} className="review-history-tab">
+    <Tabs.Trigger value={value} className="tab review-history-tab">
       <span className="label">{label}</span>
-      <span className="review-history-count">{count}</span>
+      <span className="count review-history-count">{count}</span>
     </Tabs.Trigger>
   );
   return (
     <Tabs.Root className="review-history" defaultValue="commits">
-      <Tabs.List className="review-history-tabs">
+      <Tabs.List className="tab-bar review-history-tabs">
         {tab("commits", "Commits", commits.length)}
         {tab("prs", "Past PRs", prs.length)}
       </Tabs.List>

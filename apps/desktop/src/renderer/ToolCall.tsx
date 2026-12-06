@@ -4,7 +4,6 @@ import {
   Bot,
   Camera,
   Check,
-  ChevronRight,
   Circle,
   CircleCheck,
   CircleX,
@@ -33,6 +32,7 @@ import { useState, type ReactNode } from "react";
 import type { Question, RequestAnswer, UserRequest } from "../shared/types";
 import { MenuOn, type MenuEntry } from "./RightClickMenu";
 import "./ToolCall.css";
+import { Caret } from "./ui/Caret";
 
 export type Part = ToolUIPart | DynamicToolUIPart;
 type Input = Record<string, unknown>;
@@ -299,7 +299,7 @@ export function ToolGroup({ calls, waiting, onAnswer, onReply }: ToolGroupProps)
             <Collapsible.Trigger className="tool-group-head">
               {busy ? <LoaderCircle size={13} className="spin" /> : <Wrench size={13} />}
               <span className="tool-group-title">{busy ? "Running tools" : "Ran tools"}</span>
-              <ChevronRight size={12} className="tool-call-chevron" />
+              <Caret />
             </Collapsible.Trigger>
             {/* Closed, it has no body, rather than Radix's hidden one: a long chat has hundreds of groups. */}
             {open && (
@@ -348,7 +348,7 @@ export function ToolCall({ part, request, onAnswer, onReply }: ToolCallProps) {
     <>
       {running(part) && !request ? <LoaderCircle size={13} className="spin" /> : <Icon size={13} />}
       <span className="tool-call-title">{title}</span>
-      {opens && <ChevronRight size={12} className="tool-call-chevron" />}
+      {opens && <Caret />}
     </>
   );
   return (
@@ -604,7 +604,7 @@ export function TodoList({ part, pinned = false }: { part: Part; pinned?: boolea
       <Collapsible.Trigger className="tool-call-head">
         <ListTodo size={13} />
         <span className="tool-call-title">{title}</span>
-        <ChevronRight size={12} className="tool-call-chevron" />
+        <Caret />
       </Collapsible.Trigger>
       <Collapsible.Content>
         <ul className="todo-list">

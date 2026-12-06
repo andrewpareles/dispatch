@@ -1,8 +1,8 @@
 /* Assistant replies, rendered from Markdown */
 
 .markdown {
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
   overflow-wrap: anywhere;
   cursor: auto;
   user-select: text;
@@ -30,17 +30,17 @@
 .markdown h3,
 .markdown h4 {
   margin: 20px 0 8px;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
   line-height: 1.4;
 }
 
 .markdown h1 {
-  font-size: 18px;
+  font-size: var(--text-2xl);
 }
 
 .markdown h2 {
-  font-size: 16px;
+  font-size: var(--text-xl);
 }
 
 .markdown ul,
@@ -58,17 +58,17 @@
 
 .markdown code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: var(--bubble);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
 }
 
 .markdown pre {
   overflow-x: auto;
   padding: 10px 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--sidebar);
 }
 
@@ -99,7 +99,7 @@
 
 .markdown th {
   background: var(--sidebar);
-  font-weight: 600;
+  font-weight: var(--weight-bold);
 }
 
 .markdown hr {
@@ -124,7 +124,7 @@
   height: 24px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--muted);
 }

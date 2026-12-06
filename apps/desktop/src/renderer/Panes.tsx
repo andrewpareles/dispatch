@@ -155,7 +155,7 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
     list.current?.querySelector(".side-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [panes.shown]);
   return (
-    <Tabs.Root className="side-tabs" value={panes.shown ?? ""} activationMode="manual" onValueChange={actions.show}>
+    <Tabs.Root className="bar side-tabs" value={panes.shown ?? ""} activationMode="manual" onValueChange={actions.show}>
       <Tabs.List
         ref={list}
         className="side-tab-list"
@@ -240,9 +240,9 @@ function NewTab({
           {group.map((kind) => {
             const { label, icon: Icon } = KINDS[kind];
             return (
-              <button key={kind} type="button" className="side-new-option" onPointerEnter={() => onRead(kind)} onFocus={() => onRead(kind)} onClick={() => onChoose(kind)}>
+              <button key={kind} type="button" className="list-item large side-new-option" onPointerEnter={() => onRead(kind)} onFocus={() => onRead(kind)} onClick={() => onChoose(kind)}>
                 <Icon size={16} />
-                {label}
+                <span className="label">{label}</span>
               </button>
             );
           })}

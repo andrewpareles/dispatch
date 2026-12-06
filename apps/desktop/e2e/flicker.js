@@ -419,7 +419,7 @@ function installRecorder() {
 
   // What each kind of tab beside the chat shows, once it's drawn: a terminal, its shell's lines.
   const KINDS = [["changes", "Changes"], ["files", "Files"], ["terminal", "Terminal"], ["browser", "Browser"], ["pr", "PR"], ["ci", "CI"]];
-  const VIEWS = { changes: ".review .review-lines > *", files: ".files .file-tree .file-node", terminal: ".terminal-view .xterm-rows", browser: ".browser-view .browser-viewport .empty", pr: ".pr-choose .pr-choose-input", ci: ".ci, .ci-empty" };
+  const VIEWS = { changes: ".review .review-lines > *", files: ".files .file-tree .file-node", terminal: ".terminal-view .xterm-rows", browser: ".browser-view .browser-viewport .empty-state", pr: ".pr-choose .pr-choose-input", ci: ".ci, > .empty-state" };
   const front = (kind) => [
     ([kind, view]) =>
       document.querySelector(".side-tab.selected")?.dataset.sideTab === kind &&
@@ -460,7 +460,7 @@ function installRecorder() {
     for (const file of ["README.md", "AGENTS.md"]) await show(`${label}: ${file}, opened from the tree beside the chat`, await click(page.locator(`.file-node[data-path="${file}"]`)), editing(file));
     const closed = (file) => !document.querySelector('[aria-label="Close AGENTS.md"]') && document.querySelector(".file-tab.selected .label")?.textContent === file && !!document.querySelector(".file-editor .cm-content .cm-line");
     await show(`${label}: the file in front's ×, the one before it in front`, await click(page.locator('.file-tab button[aria-label="Close AGENTS.md"]')), [closed, "README.md"]);
-    await show(`${label}: ⌘W, on the file in front`, () => shortcut("W", "meta"), () => !document.querySelector(".file-tab") && !!document.querySelector(".file-editor-pane .empty"));
+    await show(`${label}: ⌘W, on the file in front`, () => shortcut("W", "meta"), () => !document.querySelector(".file-tab") && !!document.querySelector(".file-editor-pane .empty-state"));
     // Each tab closed while it's in front: its × (the browser's, ⌘W), the one after it in front; the last, a new tab in its place.
     await (await click(sideTab("changes")))();
     await page.waitForFunction(...front("changes"));
@@ -698,7 +698,7 @@ function installRecorder() {
   await (await click(tabButton("Tests")))();
   await page.waitForFunction(...testsShown(3));
   await sleep(300);
-  await arrive("Refresh, on a chat's Tests tab: its spec, the item going out in it", await click(page.locator(".tests-view .tests-refresh .button")), itemGoing(FIND), streaming);
+  await arrive("Refresh, on a chat's Tests tab: its spec, the item going out in it", await click(page.locator(".tests-view .tests-refresh")), itemGoing(FIND), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
   // On the new chat page's Tests tab: a chat, a spec, with it going out.
   await shortcut("N", "meta");
@@ -706,7 +706,7 @@ function installRecorder() {
   await (await click(tabButton("Tests")))();
   await page.waitForFunction(...testsShown(3));
   await sleep(300);
-  await arrive("Refresh, on the new chat page's Tests tab: its chat's spec, the item going out in it", await click(page.locator(".tests-view .tests-refresh .button")), itemGoing(FIND), streaming);
+  await arrive("Refresh, on the new chat page's Tests tab: its chat's spec, the item going out in it", await click(page.locator(".tests-view .tests-refresh")), itemGoing(FIND), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
 
   // A new worktree's page, from its project's +; its chat, sent: it shows with its row, a spec, its message the first item.

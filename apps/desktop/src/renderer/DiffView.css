@@ -19,9 +19,8 @@
   min-width: 0;
 }
 
-.review-lines > .empty,
 .review-lines > .error-note {
-  margin: 16px;
+  margin: var(--inset);
 }
 
 /* The files changed; picking one goes to its lines. */
@@ -33,16 +32,16 @@
 .review-file {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  height: 26px;
-  padding: 0 8px;
+  height: var(--control-md);
+  padding: 0 var(--inset-row);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-md);
   text-align: left;
 }
 
@@ -64,43 +63,11 @@
   overflow: hidden;
 }
 
-/* As the chat's tabs are: the one shown in the words' color, underlined. Their names end in … where the column's too narrow for them. */
-.review-history-tabs {
-  display: flex;
-  flex: none;
-  height: 34px;
-  padding: 0 6px;
-}
-
+/* The shared tabs; their names end in … where the column's too narrow for them. */
 .review-history-tab {
-  position: relative;
-  display: flex;
   flex: 0 1 auto;
-  align-items: center;
-  gap: 6px;
   min-width: 0;
   padding: 0 8px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-}
-
-.review-history-tab:hover,
-.review-history-tab[data-state="active"] {
-  color: var(--text);
-}
-
-.review-history-tab[data-state="active"]::after {
-  position: absolute;
-  right: 6px;
-  bottom: 0;
-  left: 6px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
-  content: "";
 }
 
 .review-history-tab > .label {
@@ -109,10 +76,9 @@
   text-overflow: ellipsis;
 }
 
-.review-history-count {
-  flex: none;
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
+/* Its count's number on its words' baseline: the count keeps its place, not lifted as words beside icons are. */
+.review-history-tab > span.count {
+  top: 0;
 }
 
 .review-history-list {
@@ -123,7 +89,7 @@
 }
 
 .review-history-list > .empty {
-  margin: 8px;
+  padding: 4px var(--inset-row);
 }
 
 /* A pull request's icon, in its state's color, before its title (which ends in … if it's long). */
@@ -138,15 +104,15 @@
   flex-direction: column;
   justify-content: center;
   width: 100%;
-  min-height: 30px;
-  padding: 5px 8px;
+  min-height: var(--control-md);
+  padding: 4px var(--inset-row);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
   text-align: left;
 }
 
@@ -159,8 +125,8 @@
 
 .review-scope-detail {
   color: var(--faint);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 
 .review-scope:hover {
@@ -172,7 +138,7 @@
 }
 
 .changes {
-  --diff-font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --diff-font-family: var(--font-mono);
   --diff-text-color: var(--text);
   --diff-selection-background-color: rgb(47 111 237 / 0.25);
   /* A line added or removed has one color across its numbers and its code; translucent, so it reads on light and dark alike. */
@@ -183,7 +149,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 /* A file's row, which stays in view while its lines scroll under it; its ⋯ as far in from the right as its chevron from the left. */
@@ -195,9 +161,9 @@
   align-items: center;
   gap: 2px;
   height: 28px;
-  padding-right: 6px;
+  padding-right: 5px;
   background: var(--sidebar);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .changed-file-toggle {

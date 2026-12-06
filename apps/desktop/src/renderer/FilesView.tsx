@@ -21,6 +21,7 @@ import { RightClickMenu } from "./RightClickMenu";
 import type { FilesTab } from "./sideTabs";
 import "./FilesView.css";
 import "./tokens.css";
+import { EmptyState } from "./ui/EmptyState";
 
 // CodeMirror loads once the Files tab first shows, so the first file opened draws at once; its languages, as files need them.
 const CodeEditor = lazyWithPreload(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -91,7 +92,7 @@ export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps)
     <>
       <FileTabs tab={tab} name={inWorktree} onShow={onShow} onClose={onClose} />
       {!tab.active ? (
-        <p className="empty">No file open</p>
+        <EmptyState>No file open</EmptyState>
       ) : isAttachment(tab.active) ? (
         <AttachmentView key={tab.active} file={attachmentOf(tab.active)} />
       ) : (
@@ -159,7 +160,7 @@ function AttachmentView({ file }: { file: FileUIPart | null }) {
       </div>
     );
   }
-  if (text === null) return <p className="empty">Binary file</p>;
+  if (text === null) return <EmptyState>Binary file</EmptyState>;
   return (
     <div className="file-editor">
       <Suspense fallback={null}>
@@ -271,8 +272,8 @@ function OpenFile({ file, line, at, error: saveError }: { file: string; line: nu
   const draft = useDrafts().get(file) ?? null;
   if (error) return <ErrorNote onRetry={() => void refetch()}>{errorMessage(error)}</ErrorNote>;
   if (!data) return null;
-  if (data.kind === "binary") return <p className="empty">Binary file</p>;
-  if (data.kind === "too-big") return <p className="empty">Too big to show ({Math.round(data.size / 1024 / 1024)} MB)</p>;
+  if (data.kind === "binary") return <EmptyState>Binary file</EmptyState>;
+  if (data.kind === "too-big") return <EmptyState>Too big to show ({Math.round(data.size / 1024 / 1024)} MB)</EmptyState>;
   return (
     <div className="file-editor">
       <Suspense fallback={null}>

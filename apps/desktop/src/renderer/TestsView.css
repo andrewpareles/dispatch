@@ -5,6 +5,11 @@
   display: contents;
 }
 
+/* With its suites empty, the column fills the tab, so the empty state's in its middle (the view is display: contents). */
+.messages-inner:has(> .tests-view > .empty-state) {
+  min-height: 100%;
+}
+
 .tests {
   display: flex;
   flex-direction: column;
@@ -14,21 +19,27 @@
   list-style: none;
 }
 
-/* Over the suites: how many passed, failed and haven't run, each in its color; Refresh tests at the right. */
+/* Over the suites: how many passed, failed and haven't run, each in its color, in line with the suites' names; Refresh at the right. */
+.tests-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: var(--control-md);
+  padding-left: var(--inset-row);
+}
+
 .tests-summary {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 0 4px 8px 8px;
-  font-size: 12.5px;
 }
-
 
 /* Each's share of the suites, as a bar under the counts. */
 .tests-bar {
   display: flex;
   height: 4px;
-  margin: 0 4px 10px 8px;
+  margin: 0 var(--inset-row) 4px;
   overflow: hidden;
   border-radius: 2px;
 }
@@ -64,14 +75,14 @@
   background: var(--border);
 }
 
-/* A suite's line: its name and what it tests, how it went at its right; gray where a click opens it. */
+/* A suite's line, a list item: its name and what it tests, how it went at its right; gray where a click opens it. */
 .test-line {
   position: relative;
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 3px 8px 4px;
-  border-radius: 8px;
+  padding: 4px var(--inset-row);
+  border-radius: var(--radius-sm);
 }
 
 .test-line:hover {
@@ -81,13 +92,18 @@
 /* How it went, as a word, at the line's right. */
 .test-state {
   flex: none;
-  font-size: 12.5px;
-  line-height: 19px;
+  margin-left: auto;
+  line-height: var(--leading-md);
+}
+
+/* Its caret, 8 after its words (the line's gap less 4), on their lowercase letters' middle. */
+.test-line > .caret {
+  margin: 6px 0 0 -4px;
 }
 
 /* Its name, then what it tests: one line until it's clicked open. */
 .test-text {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   padding: 0;
   overflow: hidden;
@@ -95,7 +111,7 @@
   background: none;
   color: var(--text);
   font: inherit;
-  line-height: 19px;
+  line-height: var(--leading-md);
   text-align: left;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -121,30 +137,29 @@
 
 /* Its name as code is, as a test run prints it; what it tests after it. */
 .test-name {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
 }
 
 .test-description {
-  margin-left: 10px;
+  margin-left: 8px;
   color: var(--muted);
 }
 
 /* Under it: once it's opened, its files, lined up with its name; what failed, in a block of its color, as a test run prints it. */
 .test-failure,
 .test-files {
-  margin: 2px 4px 8px 8px;
-  font-size: 12.5px;
-  line-height: 18px;
+  margin: 2px var(--inset-row) 8px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 
 .test-failure {
-  padding: 5px 10px;
-  border-radius: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--removed) 10%, transparent);
   color: var(--removed);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   cursor: auto;
@@ -158,24 +173,4 @@
   overflow-wrap: anywhere;
   cursor: auto;
   user-select: text;
-}
-
-/* With none cached, or none found: a button to have the agent find them, at the right, where Refresh tests is with some; with none found, that, at the left. */
-/* Refresh, at the top left on a line of its own. */
-.tests-refresh {
-  display: flex;
-  margin: 3px 4px 10px 8px;
-}
-
-.tests-refresh > .button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* None found, or none looked for yet: said under Refresh. */
-.tests-empty {
-  margin: 0 4px 0 8px;
-  color: var(--muted);
-  font-size: 12.5px;
 }

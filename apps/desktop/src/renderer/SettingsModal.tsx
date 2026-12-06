@@ -105,13 +105,13 @@ export function SettingsModal({
                 <span className="label">{t.title}</span>
                 <span className="where">{where(t.projectId, t.worktreeLabel)}</span>
                 <Tip label="Reopen">
-                  <button type="button" className="icon-button" aria-label={`Reopen ${t.title}`} onClick={() => onUnarchive(t.id)}>
-                    <Undo2 size={16} />
+                  <button type="button" className="icon-button small" aria-label={`Reopen ${t.title}`} onClick={() => onUnarchive(t.id)}>
+                    <Undo2 size={14} />
                   </button>
                 </Tip>
                 <Tip label="Delete">
-                  <button type="button" className="icon-button" aria-label={`Delete ${t.title}`} onClick={() => onDelete(t.id)}>
-                    <Trash2 size={16} />
+                  <button type="button" className="icon-button small" aria-label={`Delete ${t.title}`} onClick={() => onDelete(t.id)}>
+                    <Trash2 size={14} />
                   </button>
                 </Tip>
               </li>
@@ -132,13 +132,13 @@ export function SettingsModal({
                 <span className="label">{worktree.label}</span>
                 {worktreesProjects && <span className="where">{project.name}</span>}
                 <Tip label="Restore">
-                  <button type="button" className="icon-button" aria-label={`Restore ${worktree.label}`} onClick={() => onRestoreWorktree(project.id, worktree.path)}>
-                    <ArchiveRestore size={16} />
+                  <button type="button" className="icon-button small" aria-label={`Restore ${worktree.label}`} onClick={() => onRestoreWorktree(project.id, worktree.path)}>
+                    <ArchiveRestore size={14} />
                   </button>
                 </Tip>
                 <Tip label="Delete">
-                  <button type="button" className="icon-button" aria-label={`Delete ${worktree.label}`} onClick={() => onDeleteWorktree(project.id, worktree.path)}>
-                    <Trash2 size={16} />
+                  <button type="button" className="icon-button small" aria-label={`Delete ${worktree.label}`} onClick={() => onDeleteWorktree(project.id, worktree.path)}>
+                    <Trash2 size={14} />
                   </button>
                 </Tip>
               </li>
@@ -211,7 +211,7 @@ function SettingsPage({ sections, shown, onShownChange }: { sections: Section[];
   useLayoutEffect(() => {
     if (shown !== inView.current) scrollTo(shown);
   }, [shown]);
-  // The last section whose top is above a quarter of the way down the page, or once it's scrolled to its end, the last.
+  // The section across the page's middle (the last whose top is above it, not on it), or once it's scrolled to its end, the last.
   const onScroll = () => {
     const view = page.current;
     if (!view) return;
@@ -219,9 +219,9 @@ function SettingsPage({ sections, shown, onShownChange }: { sections: Section[];
     if (pinned && Math.abs(topOf(view, pinned) - scrolledTo.current!.top) < 1) return;
     scrolledTo.current = null;
     const end = view.scrollTop >= view.scrollHeight - view.clientHeight - 1;
-    const line = view.getBoundingClientRect().top + (end ? view.clientHeight : view.clientHeight / 4);
+    const line = view.getBoundingClientRect().top + (end ? view.clientHeight : view.clientHeight / 2);
     let current = sections[0].id;
-    for (const el of view.querySelectorAll<HTMLElement>("[data-section]")) if (el.getBoundingClientRect().top <= line) current = el.dataset.section as SettingsSection;
+    for (const el of view.querySelectorAll<HTMLElement>("[data-section]")) if (el.getBoundingClientRect().top < line) current = el.dataset.section as SettingsSection;
     if (current === inView.current) return;
     inView.current = current;
     onShownChange(current);

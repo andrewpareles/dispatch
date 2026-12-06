@@ -63,11 +63,11 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggest
             {thread.agent === "claude" && (
               <button
                 type="button"
-                className="button"
+                className="button large"
                 disabled={!data}
                 onClick={() => data && void chatFile(thread, data.messages).then(onContinue)}
               >
-                Continue in Void
+                Continue in Dispatch
               </button>
             )}
           </div>

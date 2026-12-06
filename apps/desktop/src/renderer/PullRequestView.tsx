@@ -115,12 +115,12 @@ function PullRequestPage({ url, projectId }: { url: string; projectId: string | 
       </header>
       {/* Where a review happens, as on GitHub: the files, with their comments. */}
       <Tabs.Root className="pr-tabs" defaultValue="files">
-        <Tabs.List className="pr-tab-list">
-          <Tabs.Trigger value="conversation" className="pr-tab">
-            Conversation <span className="pr-tab-count">{pr.conversation.length}</span>
+        <Tabs.List className="tab-bar pr-tab-list">
+          <Tabs.Trigger value="conversation" className="tab pr-tab">
+            Conversation <span className="count">{pr.conversation.length}</span>
           </Tabs.Trigger>
-          <Tabs.Trigger value="files" className="pr-tab">
-            Files changed <span className="pr-tab-count">{files.length}</span>
+          <Tabs.Trigger value="files" className="tab pr-tab">
+            Files changed <span className="count">{files.length}</span>
           </Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="conversation" className="pr-tab-content">

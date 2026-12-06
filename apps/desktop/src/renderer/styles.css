@@ -1,105 +1,3 @@
-:root {
-  color-scheme: light dark;
-  --bg: #ffffff;
-  --sidebar: #f6f5f3;
-  --hover: rgb(0 0 0 / 0.045);
-  --selected: rgb(0 0 0 / 0.08);
-  --text: #1b1a18;
-  --muted: #6f6962;
-  --faint: #9a948c;
-  --border: #e8e4de;
-  --input: #ffffff;
-  --bubble: #f2f0ec;
-  --accent: #0f766e;
-  --on-accent: #ffffff;
-  --danger: #b42318;
-  --on-danger: #ffffff;
-  --busy: #ea7a0c;
-  --unread: #2f6fed;
-  --added: #1a7f37;
-  --removed: #cf222e;
-  --pr: #b45309;
-  --unmerged: #ca8a04;
-  --merged: #1a7f37;
-  --tooltip: #262422;
-  --on-tooltip: #f4f2ee;
-  --scrollbar: rgb(0 0 0 / 0.16);
-  --scrollbar-hover: rgb(0 0 0 / 0.3);
-  /* Pull requests, in GitHub's colors: open, merged, closed, a review to submit; and the suggestion over the input box. */
-  --pr-open: #1a7f37;
-  --pr-merged: #8250df;
-  --pr-closed: #cf222e;
-  --pr-review: #9a6700;
-  --banner-create: #1f883d;
-  --banner-review: #9a6700;
-  --banner-merge: #8250df;
-  --on-banner: #ffffff;
-  /* Files' icons (FileIcon), in VS Code's colors for its Seti icons. */
-  --seti-blue: #498ba7;
-  --seti-grey: #455155;
-  --seti-grey-light: #627379;
-  --seti-green: #7fae42;
-  --seti-orange: #cc6d2e;
-  --seti-pink: #dd4b78;
-  --seti-purple: #9068b0;
-  --seti-red: #b8383d;
-  --seti-white: #bfc2c1;
-  --seti-yellow: #b7b73b;
-  --seti-ignore: #3b4b52;
-  --ui-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-family: var(--ui-font);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #191817;
-    --sidebar: #131211;
-    --hover: rgb(255 255 255 / 0.05);
-    --selected: rgb(255 255 255 / 0.09);
-    --text: #efede9;
-    --muted: #a19b93;
-    --faint: #6f6a63;
-    --border: #2b2926;
-    --input: #211f1d;
-    --bubble: #2a2826;
-    --accent: #2dd4bf;
-    --on-accent: #06302a;
-    --danger: #f97066;
-    --on-danger: #2b0b08;
-    --busy: #f59a3c;
-    --unread: #5b93ff;
-    --added: #3fb950;
-    --removed: #f85149;
-    --pr: #d29922;
-    --unmerged: #e3b341;
-    --merged: #3fb950;
-    --tooltip: #3a3835;
-    --on-tooltip: #f4f2ee;
-    --scrollbar: rgb(255 255 255 / 0.16);
-    --scrollbar-hover: rgb(255 255 255 / 0.3);
-    --pr-open: #3fb950;
-    --pr-merged: #a371f7;
-    --pr-closed: #f85149;
-    --pr-review: #d29922;
-    --banner-create: #238636;
-    --banner-review: #9e6a03;
-    --banner-merge: #8957e5;
-    --seti-blue: #519aba;
-    --seti-grey: #4d5a5e;
-    --seti-grey-light: #6d8086;
-    --seti-green: #8dc149;
-    --seti-orange: #e37933;
-    --seti-pink: #f55385;
-    --seti-purple: #a074c4;
-    --seti-red: #cc3e44;
-    --seti-white: #d4d7d6;
-    --seti-yellow: #cbcb41;
-    --seti-ignore: #41535b;
-  }
-}
-
 * {
   box-sizing: border-box;
 }
@@ -117,7 +15,7 @@
 
 ::-webkit-scrollbar-thumb {
   border: 2.5px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: var(--scrollbar) padding-box;
 }
 
@@ -263,7 +161,7 @@ textarea,
 }
 
 .sidebar-top {
-  padding: 0 8px 10px;
+  padding: 0 8px 8px;
 }
 
 .tree {
@@ -273,23 +171,23 @@ textarea,
 }
 
 .tree > .group + .group {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 /* Lifted while being dragged. */
 .group.dragging {
   position: relative;
   z-index: 2;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--sidebar);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.14);
+  box-shadow: var(--shadow-sm);
 }
 
 .row {
   display: flex;
   align-items: center;
-  height: 28px;
-  border-radius: 7px;
+  height: var(--control-md);
+  border-radius: var(--radius-sm);
 }
 
 /*
@@ -308,25 +206,25 @@ textarea,
 /* A task's branch, under its task: its icon under the task's name. */
 .row.depth-2 > .row-main,
 .row.depth-2 > .row-edit {
-  padding-left: 28px;
+  padding-left: 30px;
 }
 
 /* An agent working in a branch, under it: its icon under the branch's name. */
 .row.depth-3 > .row-main,
 .row.depth-3 > .row-edit {
-  padding-left: 48px;
+  padding-left: 52px;
 }
 
 .row-main {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   height: 100%;
   padding: 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: none;
   text-align: left;
 }
@@ -371,8 +269,8 @@ textarea,
 /* Projects read as small section headings, with the expand caret after the name. */
 .label.heading {
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
 }
 
 /* A project with no folder (or Chats) whose chats are shown. */
@@ -380,23 +278,12 @@ textarea,
   color: var(--text);
 }
 
-.caret {
-  flex: none;
-  color: var(--faint);
-  transform: rotate(90deg);
-  transition: transform 0.15s;
-}
-
-.caret.open {
-  transform: rotate(180deg);
-}
-
 /* A name typed in place of a row's label: a new project's, or a project's or branch's new one. */
 .row-edit {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   height: 100%;
   padding: 0 4px 0 8px;
@@ -418,7 +305,7 @@ textarea,
   margin-left: -7px;
   padding: 0 6px 3px;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   outline: 0;
   background: var(--input);
   color: var(--text);
@@ -429,8 +316,8 @@ textarea,
 
 .row-input.heading {
   padding-bottom: 2px;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
 }
 
 .row-input::placeholder {
@@ -494,7 +381,7 @@ textarea,
   flex: none;
   align-items: center;
   gap: 1px;
-  margin-right: 3px;
+  margin-right: 2px;
   visibility: hidden;
 }
 
@@ -507,11 +394,11 @@ textarea,
 .row-button {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--control-sm);
+  height: var(--control-sm);
   padding: 0; /* buttons' default side padding pushes an icon this wide off center */
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: none;
   color: var(--muted);
 }
@@ -542,7 +429,7 @@ textarea,
   margin-right: 1px;
   padding: 1px 5px 0;
   gap: 3px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -563,8 +450,8 @@ textarea,
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--control-sm);
+  height: var(--control-sm);
   margin-right: 1px;
   color: var(--pr-open);
 }
@@ -603,435 +490,23 @@ textarea,
   padding: 8px;
 }
 
-/* A newer version of the app to update to, over Settings: in the accent color. */
-.update-row .row-main {
-  color: var(--accent);
-}
-
-/* Menus, tooltips (Radix) */
-
-.menu {
-  z-index: 50;
-  min-width: 160px;
-  max-width: 360px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--input);
-  color: var(--text);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.16);
-  font-size: 13px;
-}
-
-/* A long menu's entries, scrolling inside it (up to 420px, or the room there is), under its border and shadow, which stay put. */
-.menu-scroll {
-  max-height: calc(min(420px, var(--radix-dropdown-menu-content-available-height)) - 10px);
-  overflow-y: auto;
-}
-
-.select-menu {
-  min-width: var(--radix-select-trigger-width);
-  max-width: min(360px, var(--radix-select-content-available-width));
-  max-height: var(--radix-select-content-available-height);
-}
-
-.menu-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  white-space: nowrap;
-  padding: 0 28px 0 10px;
-  border-radius: 6px;
-  outline: none;
-  user-select: none;
-}
-
-.menu-item > svg {
-  flex: none;
-  color: var(--muted);
-}
-
-/* An app's own icon before its name, e.g. an editor's under Open in. */
-.menu-icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-/* An entry that opens more beside it. */
-.menu-item:has(.menu-sub-chevron) {
-  padding-right: 8px;
-}
-
-.menu-sub-chevron {
-  margin-left: auto;
-  padding-left: 16px;
-  box-sizing: content-box;
-}
-
-.menu-item[data-state="open"]:not([data-highlighted]) {
-  background: var(--hover);
-}
-
-/* What's picked in the menu an entry opens, before its chevron: e.g. Effort's level. */
-.menu-value {
-  margin-left: auto;
-  padding-left: 16px;
-  color: var(--faint);
-}
-
-.menu-value + .menu-sub-chevron {
-  margin-left: 0;
-  padding-left: 6px;
-}
-
-/* A word on what a menu's choices do, over them. Lines of whole pixels, so the entries under it start on one. */
-.menu-note {
-  padding: 6px 10px 4px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 17px;
-  white-space: normal;
-}
-
-/* A choice's tag after its name, e.g. the effort a model recommends. */
-.menu-badge {
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: var(--bubble);
-  color: var(--muted);
-  font-size: 11px;
-}
-
-/* The model menu, and how hard the model thinks beside it. */
-.model-menu {
-  min-width: 220px;
-}
-
-.effort-menu {
-  width: 290px;
-}
-
-/* An entry's key: pressed while the menu is open, it chooses it. */
-.menu-key {
-  margin-left: auto;
-  padding-left: 20px;
-  color: var(--faint);
-  font: inherit;
-  font-size: 12px;
-}
-
-.menu-item:has(.menu-key) {
-  padding-right: 10px;
-}
-
-.menu-item.danger .menu-key {
-  color: inherit;
-  opacity: 0.6;
-}
-
-.menu-item[data-highlighted] {
-  background: var(--selected);
-}
-
-.menu-item.danger {
-  color: var(--danger);
-}
-
-/* Radix marks a disabled entry with the attribute; cmdk marks every entry, "false" when it's not. */
-.menu-item[data-disabled]:not([data-disabled="false"]) {
-  color: var(--faint);
-}
-
-.menu-check {
-  position: absolute;
-  right: 8px;
-  display: inline-flex;
-}
-
-.menu-separator {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--border);
-}
-
-/* A whole pixel tall, so the entries under it start on one. */
-.menu-label {
-  padding: 6px 10px 2px;
-  color: var(--faint);
-  font-size: 11px;
-  line-height: 16px;
-}
-
-/* A searched list (cmdk): its search, then its entries in groups, as a menu's. */
-.command {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.command-input {
-  height: 30px;
-  margin-bottom: 4px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  outline: 0;
-  background: var(--input);
-  color: var(--text);
-  font: inherit;
-}
-
-.command-input::placeholder {
-  color: var(--faint);
-}
-
-.command-list {
-  max-height: min(360px, 50vh);
-  overflow-y: auto;
-}
-
-.command [cmdk-group-heading] {
-  padding: 6px 10px 2px;
-  color: var(--faint);
-  font-size: 11px;
-  line-height: 16px;
-}
-
-.command [cmdk-item][data-selected="true"] {
-  background: var(--selected);
-}
-
-.command-empty,
-.command [cmdk-loading] {
-  padding: 8px 10px;
-  color: var(--muted);
-}
-
-/* Radio buttons and checkboxes (Radix's), in a question's options and a provider's ways of signing in. */
-.radio,
-.checkbox {
+/* A newer version of the app, ready: a small round button at Settings' right, in the words' color, that puts it in. */
+.update-button {
   display: grid;
   flex: none;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
+  width: 22px;
+  height: 22px;
+  margin-right: 3px;
   padding: 0;
-  border: 1px solid var(--faint);
-  background: var(--input);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--text);
+  color: var(--bg);
 }
 
-.radio {
-  border-radius: 50%;
-}
-
-.checkbox {
-  border-radius: 4px;
-  color: var(--on-accent);
-}
-
-.radio[data-state="checked"] {
-  border-color: var(--accent);
-}
-
-.checkbox[data-state="checked"] {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-
-.radio-dot {
-  display: block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-
-.tooltip {
-  z-index: 60;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--tooltip);
-  color: var(--on-tooltip);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
-  font-size: 12px;
-  line-height: 16px; /* whole pixels: 24px tall with its padding */
-}
-
-/* A keyboard shortcut after a tooltip's text. */
-.tip-keys {
-  margin-left: 8px;
-  opacity: 0.6;
-}
-
-/* A tooltip listing things, a line each, with a quieter detail after each. */
-.tip-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-width: 320px;
-}
-
-.tip-list > * {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.tip-detail {
-  opacity: 0.6;
-}
-
-/* Settings (Radix Dialog) */
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgb(0 0 0 / 0.32);
-}
-
-.button {
-  flex: none;
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: none;
-  color: var(--text);
-  font: inherit;
-}
-
-.button:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.button:disabled {
-  opacity: 0.4;
-}
-
-.button.primary,
-.button.danger {
-  border-color: transparent;
-  font-weight: 500;
-}
-
-.button.primary {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.button.danger {
-  background: var(--danger);
-  color: var(--on-danger);
-}
-
-.button.primary:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.08);
-}
-
-.button.danger:hover:not(:disabled) {
-  background: var(--danger);
-  filter: brightness(1.08);
-}
-
-/* Confirmations and notices (Radix AlertDialog): over everything, Settings included. */
-.alert-overlay {
-  z-index: 50;
-}
-
-/* Centered on whole pixels, whatever the window's size and its own: a half pixel off blurs its edges and text. */
-.alert {
-  position: fixed;
-  top: round(50%, 1px);
-  left: round(50%, 1px);
-  z-index: 51;
-  width: min(400px, calc(100vw - 48px));
-  padding: 20px 20px 16px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  outline: none;
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 24px 64px rgb(0 0 0 / 0.24);
-  transform: translate(round(-50%, 1px), round(-50%, 1px));
-}
-
-/* Lines of whole pixels, so its buttons sit on whole pixels. */
-.alert-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-  overflow-wrap: anywhere;
-}
-
-.alert-description {
-  margin: 6px 0 0;
-  color: var(--muted);
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
-
-.alert-buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 20px;
-}
-
-.alert-buttons .button {
-  height: 30px;
-  padding: 0 14px;
-}
-
-/* Centered on whole pixels, as an alert is. */
-.modal {
-  position: fixed;
-  top: round(50%, 1px);
-  left: round(50%, 1px);
-  z-index: 41;
-  display: flex;
-  flex-direction: column;
-  width: min(560px, calc(100vw - 48px));
-  max-height: min(640px, calc(100vh - 96px));
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  outline: none;
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 24px 64px rgb(0 0 0 / 0.24);
-  transform: translate(round(-50%, 1px), round(-50%, 1px));
-}
-
-/* Its title in line with its sections' names under it. */
-.modal-header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 14px 4px 22px;
-}
-
-/* A pixel up, as words beside icons are: the middle of its lowercase letters on the close button's middle. */
-.modal-title {
-  position: relative;
-  top: -1px;
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-}
-
-.empty {
-  margin: 0;
-  color: var(--faint);
+.update-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 82%, var(--bg));
 }
 
 .archived {
@@ -1044,9 +519,9 @@ textarea,
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
-  padding: 0 2px 0 8px;
-  border-radius: 7px;
+  height: var(--control-lg);
+  padding: 0 4px 0 var(--inset-row);
+  border-radius: var(--radius-sm);
 }
 
 .archived li:hover {
@@ -1062,33 +537,9 @@ textarea,
   min-width: 0;
   overflow: hidden;
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.icon-button {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--muted);
-}
-
-.icon-button:hover {
-  background: var(--selected);
-  color: var(--text);
-}
-
-.icon-button[aria-disabled="true"],
-.icon-button[aria-disabled="true"]:hover {
-  background: none;
-  color: var(--faint);
 }
 
 /* Main area */
@@ -1131,7 +582,7 @@ textarea,
 
 /* Under the input box: the worktree's chats from other agents, each to go on with here; their icons and heading in line with its text, as the pills under it have theirs. */
 .new-chat-agents {
-  margin-top: 14px;
+  margin-top: 16px;
   padding: 0 8px;
 }
 
@@ -1140,36 +591,20 @@ textarea,
   display: flex;
   flex-direction: column;
   gap: 2px;
-  height: 158px;
+  height: 148px;
   overflow-y: auto;
 }
 
-/* A whole pixel tall, so the chats under it sit on whole pixels. */
+/* Over them, a section label; each a list item, quiet until it's pointed at. */
 .new-chat-agents-head {
-  margin: 0 0 4px;
-  padding: 0 8px;
-  color: var(--faint);
-  font-size: 12px;
-  line-height: 17px;
+  margin-bottom: 4px;
 }
 
 .new-chat-agent {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
   color: var(--muted);
-  font: inherit;
-  text-align: left;
 }
 
 .new-chat-agent:hover {
-  background: var(--hover);
   color: var(--text);
 }
 
@@ -1207,11 +642,11 @@ textarea,
   height: 28px;
   padding: 0 12px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-full);
   background: var(--banner-create);
   color: var(--on-banner);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
   white-space: nowrap;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.16);
 }
@@ -1247,7 +682,7 @@ textarea,
   padding: 5px 5px 5px 15px;
   background: var(--input);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.04),
     0 4px 16px rgb(0 0 0 / 0.05);
@@ -1274,7 +709,7 @@ textarea,
   border: 0;
   outline: 0;
   background: none;
-  font-size: 14px;
+  font-size: var(--text-lg);
   line-height: 21px;
   resize: none;
   cursor: auto;
@@ -1316,43 +751,12 @@ textarea,
   top: -1px;
 }
 
-.pill {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 260px;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--muted);
-}
-
-.pill:hover,
-.pill[data-state="open"] {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.pill svg {
-  flex: none;
-}
-
-.pill-label {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .send {
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: var(--control-lg);
+  height: var(--control-lg);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1369,58 +773,6 @@ textarea,
   color: var(--faint);
 }
 
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* What went wrong, where it did (ErrorNote): an ⚠ and the words, in a faint box of the danger color; Retry at its right. */
-.error-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 7px 8px 7px 10px;
-  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--danger) 6%, transparent);
-  color: var(--danger);
-  font-size: 13px;
-  line-height: 18px;
-}
-
-/* On its words' first line's middle. */
-.error-note-icon {
-  flex: none;
-  margin-top: 2px;
-}
-
-.error-note > .error {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  cursor: auto;
-  user-select: text;
-}
-
-/* As tall as its words' line, the box around them as it is. */
-.error-note > .button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  margin: -3px 0;
-  padding: 0 10px;
-}
-
 /* In the input box, over what's typed: a line of its own, across it, as far in from the right as from the left. All of the
    line, with what it's moved left: the text goes under it, not squeezed in beside it. */
 .composer-error {
@@ -1435,7 +787,7 @@ textarea,
   gap: 6px;
   margin: 10px 4px 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 /* Thread */
@@ -1497,9 +849,9 @@ textarea,
   align-self: flex-end;
   max-width: 85%;
   padding: 10px 14px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--bubble);
-  font-size: 14px;
+  font-size: var(--text-lg);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1533,11 +885,11 @@ textarea,
   gap: 6px;
   min-width: 0;
   max-width: 100%;
-  height: 30px;
+  height: var(--control-md);
   padding: 0 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bubble);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: default;
 }
 
@@ -1583,7 +935,7 @@ textarea,
   max-width: 120px;
   height: 56px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   object-fit: cover;
 }
 
@@ -1606,7 +958,7 @@ textarea,
   margin-right: -4px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: none;
   color: var(--muted);
 }
@@ -1636,12 +988,6 @@ textarea,
   position: relative;
   display: flex;
   justify-content: center;
-}
-
-.agent-continue .button {
-  height: 32px;
-  padding: 0 16px;
-  border-radius: 16px;
 }
 
 /* What the user sent while the reply went that it hasn't taken in yet: over the input box, apart from the chat, in its column, dimmed. */

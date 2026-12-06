@@ -1,3 +1,6 @@
+// The design tokens and components first, so each screen's own styles (imported with it) place them.
+import "./tokens.css";
+import "./ui.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Tooltip } from "radix-ui";
 import { StrictMode } from "react";

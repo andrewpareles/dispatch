@@ -502,12 +502,12 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
     "it lists each CI file: a workflow by its name (or its file's), with a link to its runs on this branch; GitLab's has none, the repository being on GitHub",
     ci,
   );
-  const ciCenter = await page.evaluate(() => {
+  const ciPlace = await page.evaluate(() => {
     const body = document.querySelector(".side-body").getBoundingClientRect();
     const list = document.querySelector(".ci-list").getBoundingClientRect();
-    return { dx: Math.round((list.left + list.right) / 2 - (body.left + body.right) / 2), dy: Math.round((list.top + list.bottom) / 2 - (body.top + body.bottom) / 2) };
+    return { left: Math.round(list.left - body.left), top: Math.round(list.top - body.top), right: Math.round(body.right - list.right) };
   });
-  check(Math.abs(ciCenter.dx) <= 2 && Math.abs(ciCenter.dy) <= 2, "in the middle of the tab", ciCenter);
+  check(ciPlace.left === 6 && ciPlace.top === 6 && ciPlace.right === 6, "a list at the top of the tab, as wide as it, 6 in from its edges", ciPlace);
   // As every web link in the app: clicked, beside the chat (a browser tab); ⌘-clicked, in the system's browser.
   await page.locator(".ci-item").first().click({ modifiers: ["Meta"] });
   const opened = await until(() => app.evaluate(() => globalThis.opened.slice()), 3000);

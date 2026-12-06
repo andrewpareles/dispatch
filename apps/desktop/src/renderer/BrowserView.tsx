@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { api } from "./api";
 import { useBrowserState } from "./queries";
 import { Tip } from "./Tip";
+import { EmptyState } from "./ui/EmptyState";
 
 const blank = (url: string | undefined) => !url || url === "about:blank";
 
@@ -50,7 +51,7 @@ export function BrowserView({ id, visible }: { id: string; visible: boolean }) {
   return (
     <div className="browser-view">
       <form
-        className="pane-header browser-bar"
+        className="bar pane-header browser-bar"
         onSubmit={(e) => {
           e.preventDefault();
           if (!address.trim()) return;
@@ -60,16 +61,16 @@ export function BrowserView({ id, visible }: { id: string; visible: boolean }) {
         }}
       >
         <BarButton label="Back" disabled={!page?.canGoBack} onClick={() => api.browserBack(id)}>
-          <ArrowLeft size={14} />
+          <ArrowLeft size={16} />
         </BarButton>
         <BarButton label="Forward" disabled={!page?.canGoForward} onClick={() => api.browserForward(id)}>
-          <ArrowRight size={14} />
+          <ArrowRight size={16} />
         </BarButton>
         <BarButton label="Reload" disabled={blank(page?.url)} onClick={() => api.browserReload(id)}>
-          {page?.loading ? <LoaderCircle size={14} className="spin" /> : <RotateCw size={14} />}
+          {page?.loading ? <LoaderCircle size={16} className="spin" /> : <RotateCw size={16} />}
         </BarButton>
         <input
-          className="browser-address"
+          className="input browser-address"
           aria-label="Address"
           placeholder="Search or enter a URL"
           value={address}
@@ -83,7 +84,7 @@ export function BrowserView({ id, visible }: { id: string; visible: boolean }) {
         />
       </form>
       <div className="browser-viewport" ref={viewport}>
-        {blank(page?.url) && <p className="empty">Pages you or the agent open show here.</p>}
+        {blank(page?.url) && <EmptyState>Pages you or the agent open show here</EmptyState>}
       </div>
     </div>
   );

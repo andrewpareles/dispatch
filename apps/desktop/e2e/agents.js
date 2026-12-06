@@ -416,7 +416,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     }),
   );
   check(suggestionLogos.length === 4 && suggestionLogos.every((t) => t.logo === logos[agentOf[t.title]]), "each has its agent's logo", suggestionLogos);
-  check((await page.locator(".new-chat-agents-head").innerText()) === "Or, continue these in Void", "under the header: Or, continue these in Void", await page.locator(".new-chat-agents-head").innerText());
+  check((await page.locator(".new-chat-agents-head").innerText()) === "Or, continue these in Dispatch", "under the header: Or, continue these in Dispatch", await page.locator(".new-chat-agents-head").innerText());
   check(
     suggestionLogos.every((t) => (agentOf[t.title] === "claude" ? t.fill === "rgb(217, 119, 87)" : t.fill === t.color)),
     "Claude’s in its orange, the others in the color of the text around them",
@@ -432,7 +432,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
       return { bottom: Math.round(box.bottom - shown.top), half: Math.round(shown.height / 2), top: Math.round(box.top), listTop: Math.round(list.top), listHeight: Math.round(list.height) };
     });
   const unattached = await placed();
-  check(Math.abs(unattached.bottom - unattached.half) <= 1 && unattached.listHeight === 158, "the new chat's input box ends halfway down the page; the list under it is as tall as five, with four in it", unattached);
+  check(Math.abs(unattached.bottom - unattached.half) <= 1 && unattached.listHeight === 148, "the new chat's input box ends halfway down the page; the list under it is as tall as five, with four in it", unattached);
   await page.locator(".new-chat-agent", { hasText: "Add the feature flag" }).click();
   await page.locator(".composer .file-chip").waitFor({ timeout: 10000 });
   const attached = await placed();

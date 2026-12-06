@@ -175,7 +175,7 @@ fs.writeFileSync(
   const nav = page.locator(".settings-nav-item", { hasText: PROJECT.slice(0, 20) });
   const navHeight = await nav.evaluate((el) => el.getBoundingClientRect().height);
   const navLabel = await line(nav.locator(".label"));
-  check(navHeight === 30 && navLabel.oneLine && navLabel.cut && navLabel.ellipsis, "in Settings' sidebar, a long project name is one line, cut with an ellipsis", { navHeight, navLabel });
+  check(navHeight === 28 && navLabel.oneLine && navLabel.cut && navLabel.ellipsis, "in Settings' sidebar, a long project name is one line, cut with an ellipsis", { navHeight, navLabel });
   const short = await line(page.locator(".settings-nav-item", { hasText: "slammys" }).locator(".label"));
   check(!short.cut, "a short one isn't cut", short);
   const sections = await page.locator(".settings-nav-item .label").evaluateAll((els) => els.slice(0, 5).map((el) => el.scrollWidth > el.clientWidth));

@@ -1,4 +1,4 @@
-// "Continue in Void" under a Claude Code chat: a new chat in its worktree with the chat attached as
+// "Continue in Dispatch" under a Claude Code chat: a new chat in its worktree with the chat attached as
 // Markdown, which the model gets as text. Fixtures sit where each agent keeps them, under a stand-in
 // home folder; replies come from the mock model (--mock-ai).
 // Usage: node e2e/continue.js [shots-prefix]
@@ -149,7 +149,7 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
       }),
     );
   const tab = (title) => page.locator(`.tree .row[data-title="${title}"]`);
-  const continueButton = page.getByRole("button", { name: "Continue in Void" });
+  const continueButton = page.getByRole("button", { name: "Continue in Dispatch" });
   const chips = () => page.locator(".composer .file-chip-name").allTextContents();
   const send = page.locator('.composer button[aria-label="Send"]');
   const shot = async (name) => {
@@ -189,9 +189,9 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
     "the chat shows what was typed, not Claude Code's summary of the log before",
     view,
   );
-  check(await continueButton.isVisible(), "Continue in Void under a Claude Code chat");
+  check(await continueButton.isVisible(), "Continue in Dispatch under a Claude Code chat");
   const placed = await page.evaluate(() => {
-    const button = [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue in Void").getBoundingClientRect();
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue in Dispatch").getBoundingClientRect();
     const messages = document.querySelector(".messages").getBoundingClientRect();
     const chat = document.querySelector(".conversation").getBoundingClientRect();
     return { below: button.top >= messages.bottom - 1, bottomGap: chat.bottom - button.bottom, centered: Math.abs(button.left + button.width / 2 - (messages.left + messages.width / 2)) < 2 };

@@ -1,5 +1,5 @@
 // Rows' ⋯ menus match their right-click menus, with every action and its key; keys choose
-// entries; renaming a branch or project in place; the project gear; Continue in Void from a
+// entries; renaming a branch or project in place; the project gear; Continue in Dispatch from a
 // Claude Code tab; icons in the new chat's pickers. Replies come from the mock model.
 // Usage: node e2e/menus.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");

@@ -1,0 +1,207 @@
+# Dispatch's design
+
+One set of pieces for the whole desktop app. Every screen is built from the tokens and components below; a screen that
+needs something they don't have adds it here first, then uses it. The tokens are in `apps/desktop/src/renderer/tokens.css`,
+the components in `apps/desktop/src/renderer/ui.css` (and, where they share markup, `apps/desktop/src/renderer/ui/`).
+
+## Principles
+
+- **Quiet.** Text and alignment carry the layout, not boxes. A border or a fill marks something you can act on, something
+  floating over the page (a menu, a dialog), or a block of content (code, a tool call). Nothing else gets one.
+- **One way to do each thing.** A pane's actions are in its bar, at the right. Nothing to show is said the same way in
+  every pane. A choice from a list looks like a menu's choices, wherever the list is.
+- **On the grid.** Sizes and spaces are multiples of 4 (2 for a nudge). Icons sit on the middle of their words' lowercase
+  letters, and everything sits on whole pixels.
+- **Few words.** No labels that repeat what's visible, no descriptions nobody needs. Tooltips name icon buttons.
+- **No focus rings.**
+
+## Tokens
+
+### Color
+
+Each color is a role, light and dark. Use the role, never a value. Agents' visuals get the same names (`Widget.tsx`), so
+they're kept.
+
+| Role | For |
+| --- | --- |
+| `--bg` | The page: the chat, panes, dialogs |
+| `--sidebar` | The sidebar |
+| `--input` | What floats over the page (menus, popovers) and fields |
+| `--bubble` | Fills in the page: the user's messages, counts, a request's buttons' strip |
+| `--hover` | A control or row pointed at |
+| `--selected` | The row or tab shown; a menu's highlighted item; a pressed toggle; a button pointed at in a row that is |
+| `--border` | Every line and outline |
+| `--text` | Text |
+| `--muted` | Secondary text: details, descriptions, inactive tabs, icons in rows, empty states |
+| `--faint` | Hints: placeholders, keys, timestamps, section labels |
+| `--accent`, `--on-accent` | The one primary action on a screen; the outline of a field being typed in |
+| `--danger`, `--on-danger` | Deleting; errors |
+| `--added`, `--removed` | Lines added and removed; tests passed and failed |
+| `--busy`, `--unread` | Waiting on the user, or a reply going; something new |
+
+Pull requests (`--pr-*`, `--banner-*`), files' icons (`--seti-*`) and code (`--tok-*`) keep their own colors: GitHub's,
+VS Code's and GitHub's.
+
+### Type
+
+The system font, `--ui-font`; code in `--font-mono`. Six sizes, each with its line for text that wraps. One line of text
+in a row is centered by the row on the page's 1.45, which, with words beside icons lifted 1px, puts its lowercase letters
+on the icons' middle.
+
+| Size | Px / line | For |
+| --- | --- | --- |
+| `--text-xs` | 11 / 16 | Section labels, counts |
+| `--text-sm` | 12 / 16 | Secondary lines: paths, details, tooltips, keys, code in the UI |
+| `--text-md` | 13 / 20 | Everything else: rows, menus, buttons, fields, settings |
+| `--text-lg` | 14 / 22 | Reading: messages and the input box |
+| `--text-xl` | 15 / 22 | Titles: a dialog's, Settings', a pull request's; a message's second heading |
+| `--text-2xl` | 18 / 26 | A message's first heading |
+
+Weights: 400; `--weight-medium` (500) for a section label, a bar's title, a primary or danger button; `--weight-bold`
+(600) for titles and headings.
+
+### Corners
+
+| Radius | Px | For |
+| --- | --- | --- |
+| `--radius-xs` | 4 | Inside something rounded: a menu's items, a tab's ×, a button in a row, inline code |
+| `--radius-sm` | 6 | Controls and rows: buttons, fields, pills, list items, tooltips |
+| `--radius-md` | 8 | Blocks and what floats: menus, tool calls, code, notes |
+| `--radius-lg` | 12 | Dialogs, the input box, the user's messages |
+| `--radius-full` | round | Counts, dots, a pull request's state |
+
+### Heights
+
+| Height | Px | For |
+| --- | --- | --- |
+| `--bar` | 36 (and its 1px line) | The bars across the top of the chat and each pane |
+| `--tab-bar` | 32 (and its 1px line) | Tabs inside a pane: a pull request's, Changes' history, open files |
+| `--control-lg` | 32 | A dialog's buttons, Send, the New tab's choices, Settings' list items |
+| `--control-md` | 28 | Buttons, fields, pills, icon buttons, list items, menu items |
+| `--control-sm` | 24 | Small buttons and icon buttons: in a row, in a note, a pane's actions beside a list |
+
+Icons are lucide's: 16 in bars and icon buttons, 14 in rows, menus and buttons with words, 12 for a × or a chevron. A
+setting's row is 36.
+
+### Space
+
+Content in a pane is inset `--inset` (16); a row's words are `--inset-row` (8) in from its edge, so a list's words line
+up with a bar's title. Between buttons with words, 8; icon buttons, 2 to 4; groups of rows, 12; rows in a list, 2.
+
+### Elevation
+
+`--shadow-sm` for something dragged, `--shadow-md` for menus and tooltips, `--shadow-lg` for dialogs. Anything raised has
+a 1px `--border` too.
+
+## Components
+
+### Button — `.button`
+
+28 tall, `--radius-sm`, 12 in, its icon (14) 6 before its words.
+
+- `.button`: outlined in `--border`; `--hover` when pointed at. The default.
+- `.button.primary`: `--accent`. One on a screen, for what it's for.
+- `.button.danger`: `--danger`. Only to confirm deleting.
+- `.button.ghost`: no outline, words in `--muted` until pointed at. Actions in a bar, or over a list.
+- `.small` (24 tall, 8 in) beside a list or in a note; `.large` (32, 14 in) in a dialog or alone under a chat.
+
+Disabled: 40%.
+
+### Icon button — `.icon-button`
+
+28 square (`.small`: 24), `--radius-sm`, its icon in `--muted`; `--hover` and `--text` when pointed at; `--selected` while
+pressed (`.on`) or its menu's open. Always named by a tooltip (`Tip`).
+
+### Field — `.input`
+
+28 tall, `--radius-sm`, outlined in `--border` on `--input`, 8 in, `--text-md`; its placeholder `--faint`; its outline
+`--accent` while it's typed in. Growing to more lines, its padding keeps one line 28 tall.
+
+### Pill — `.pill`
+
+A picker's button where there's no room for a field (the model, the effort, a worktree): 28 tall, `--radius-sm`, its
+icon and words in `--muted`; `--hover` when pointed at or open.
+
+### Bar — `.bar`
+
+Across the top of the chat and each pane: 36 tall over its 1px `--border`. Its tabs, or its title (`.bar-title`, 500)
+and a detail (`.bar-detail`, `--muted`), at the left; its actions (`.bar-actions`: icon buttons and ghost buttons, 4
+apart) at the right. Where nothing's in it, it moves the window.
+
+### Tabs — `.tab`, `.tab-bar`
+
+Words (and an icon) in `--muted`, `--text` when pointed at or shown; the one shown underlined 2px. A bar's tabs are its
+height; a pane's own, in a `.tab-bar`, are 32 over its line. A tab that closes has its × (18 square) at its right while
+it's pointed at. A count after a tab's words is a `.count`.
+
+### List item — `.list-item`
+
+Every list's rows are these, as the sidebar's (`.row`) and a menu's are: 28 tall (`.compact` 24, `.large` 32),
+`--radius-sm`, its words 8 in, an icon (14, `--muted`) 8 before them, a detail after them (`.list-detail`, `--text-sm`
+in `--muted`), buttons at its right (`.icon-button.small`). `--hover` when pointed at; `--selected` when it's the one
+shown. Rows in a list are 2 apart.
+
+### Caret — `Caret`
+
+Whatever a click opens or closes (a project, a spec item whose words are cut short, a run of tool calls, a test suite,
+Followups) has the projects' caret right after its words (`ui/Caret.tsx`): a triangle 8 wide in `--faint`, pointing right
+while it's closed and down while it's open. Nothing that doesn't open has one.
+
+### Section label — `.section-label`
+
+Over a group of rows, naming it: `--text-xs` 500 in `--faint`, 8 in.
+
+### Count — `.count`
+
+A number after words (a tab's, a menu choice's tag): 18 tall, `--radius-full`, `--text-xs` in `--muted` on `--bubble`.
+
+### Menu — `.menu`
+
+Radix's menus, selects and context menus, and cmdk's lists: on `--input`, outlined, `--radius-md`, `--shadow-md`, 4 in.
+Its items (`.menu-item`) are list items with `--radius-xs` corners, `--selected` when highlighted, a key that picks one at
+the right in `--faint`. Groups are split by `.menu-separator`, and named, if they need it, by a `.menu-label` (a section
+label).
+
+### Tooltip — `.tooltip`
+
+`--text-sm` on `--tooltip`, 4 by 8 in, `--radius-sm`, `--shadow-md`; a shortcut after its words at 60%.
+
+### Dialog — `.alert`, `.modal`
+
+Radix's. Centered on whole pixels, on `--bg`, outlined, `--radius-lg`, `--shadow-lg`, over a dimmed page. An alert is
+400 wide, 20 in: its title (`--text-xl`, 600), what it's asking (`--muted`), then its buttons at the right, 32 tall,
+Cancel first. Settings is a modal: its sections down its left as list items, then one page of them.
+
+### Empty — `EmptyState`, `.empty`
+
+Nothing to show in a pane: `<EmptyState>` (`ui/EmptyState.tsx`): one line in `--muted` in the pane's middle, and under
+it, 12 down, the one button that would fill it, if there is one. Nothing in a list inside a page (Settings' closed chats):
+`.empty`, the line alone where the list would be.
+
+### Note — `.note`, `.error-note`
+
+Something to know where it happened: `--radius-md`, 6 by 10 in. An error (`ErrorNote`) is in `--danger` on a wash of it,
+Retry at its right as a small button.
+
+### Block — `.block`
+
+Content set apart in the page (a tool call, a todo list, a pull request's comment): outlined, `--radius-md`; a head 28
+tall with its icon (14) and words in `--muted`.
+
+## Layouts
+
+- **The window**: the sidebar at the left; the chat, with its bar; the panes beside and under it, each with its bar. The
+  bars line up across the window.
+- **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
+- **Nothing in a pane**: `EmptyState`, in its middle.
+- **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right.
+- **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
+- **Settings**: its sections down the left as list items; each setting a row 36 tall: its name (104 wide), then its
+  control. Its sections' list follows the page: the one across its middle is chosen.
+- **An update, ready**: a small round button at the right of the sidebar's Settings row, in `--text` with the page's
+  color for its icon, named by its tooltip.
+
+## Checking a change
+
+Its sizes, corners and type are tokens; it uses the components above; its words sit on whole pixels; it looks right light
+and dark. After a build, `node apps/desktop/scripts/tour.js <folder>` captures every screen, light and dark, to look over.
