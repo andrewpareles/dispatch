@@ -1,6 +1,6 @@
 // The site's hero, as the big-screen concept "Monolith" (brand/void-logo/hero/monolith.html): a night sky with a milky
 // band rising left to right and stars, a low camera, and the cube enormous and solid, the icon's band and smudge on its
-// faces, rising out of the bottom of the hero; its edges soft, caught by the light at its near top corner. Every sixteen
+// faces, rising out of the bottom of the hero; its edges plain, thin white lines. Every sixteen
 // seconds the asteroid flies straight away from us, at the 33.6° its smudge has on the icon: seen from here it heads for
 // the point its flight vanishes at, smaller, dimmer and slower the farther it gets, never quite reaching it, its tail the
 // stretch of flight just behind it. As the page scrolls, the cube rises a little faster than the page. Runs only while the
@@ -148,16 +148,14 @@ export function mountMonolith(canvas) {
       grain: 0.85,
       stars: 1.3,
       band: 1.5,
-      outline: 0.55,
-      hairLum: 215,
+      // its edges plain, thin and white: a line a little over a pixel of the page wide, wherever it is, on every edge seen,
+      // the silhouette's too
+      hair: 0,
+      hairPx: 1.2 * dpr,
+      hairLum: 255,
+      outline: 1,
       gain: 0.95,
       seed: 11,
-      // soft edges, caught by the light at the near top corner (the camera's side, x and z at 1) and fading down and
-      // away from it
-      soft: true,
-      softWidth: 0.012,
-      glint: [1, 1, 1],
-      glintReach: 1.35,
     };
     cube.draw(state);
   }

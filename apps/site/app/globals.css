@@ -164,13 +164,8 @@ h1 {
 }
 
 .marks {
-  display: block;
   width: 150px;
   height: 150px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
 }
 
 .marks img {
