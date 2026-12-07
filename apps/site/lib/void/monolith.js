@@ -14,6 +14,11 @@ const PARALLAX = 0.1; // how far the cube rises, as a share of the scroll
 // leftward), over SWING seconds, easing to a stop.
 const REST = Math.PI / 4 + 0.05;
 const SWING = 4;
+// On a wide screen the cube's left side is BESIDE of the way across (the copy ends at 46%) and its right side OVER of the
+// width past the right edge; its foot at least FOOT of the height past the bottom edge.
+const BESIDE = 0.52;
+const OVER = 0.015;
+const FOOT = 0.06;
 // The asteroid: it appears COMET_AT seconds into each loop and flies straight away from us at an even speed, its depth
 // 1 + RECEDE·t after t seconds (1: as near as it comes); its tail is the last TAIL seconds of its flight.
 const COMET_AT = 2;
@@ -26,8 +31,8 @@ function smooth(a, b, x) {
 }
 
 /**
- * How high and how low the cube (-1 to 1) reaches on screen, in clip units for a lens of focal length 1 (they scale with
- * it), seen from eye toward target: its highest and lowest corners.
+ * How far up, down, left and right the cube (-1 to 1) reaches on screen, in clip units for a lens of focal length 1 and
+ * a square screen (they scale with the one and shrink across with the other), seen from eye toward target: its corners'.
  */
 function reach(eye, target) {
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -37,23 +42,26 @@ function reach(eye, target) {
     return [a[0] / l, a[1] / l, a[2] / l];
   };
   const back = norm(sub(eye, target));
-  const right = norm([back[2], 0, -back[0]]); // up × back, up being +y
-  const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
-  let top = -Infinity;
-  let bottom = Infinity;
+  const side = norm([back[2], 0, -back[0]]); // up × back, up being +y
+  const up = [back[1] * side[2] - back[2] * side[1], back[2] * side[0] - back[0] * side[2], back[0] * side[1] - back[1] * side[0]];
+  const r = { top: -Infinity, bottom: Infinity, left: Infinity, right: -Infinity };
   for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
     const d = sub([x, y, z], eye);
-    const v = dot(d, up) / -dot(d, back);
-    top = Math.max(top, v);
-    bottom = Math.min(bottom, v);
+    const depth = -dot(d, back);
+    const v = dot(d, up) / depth;
+    const u = dot(d, side) / depth;
+    r.top = Math.max(r.top, v);
+    r.bottom = Math.min(r.bottom, v);
+    r.left = Math.min(r.left, u);
+    r.right = Math.max(r.right, u);
   }
-  return [top, bottom];
+  return r;
 }
 
 /**
  * Mounts the hero on canvas (sized by CSS); returns a function that stops it. topAt, if given, says how far down the
- * canvas (CSS px) the cube's top should be on a wide screen; the cube then reaches from there to a little past the
- * bottom edge.
+ * canvas (CSS px) the cube's top should be on a wide screen; the cube then reaches from just right of the middle
+ * (BESIDE of the width, by the copy) to a little past the right edge (OVER of the width), and past the bottom edge.
  */
 export function mountMonolith(canvas, { topAt } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true });
@@ -137,13 +145,16 @@ export function mountMonolith(canvas, { topAt } = {}) {
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const tt = ((t % T) + T) % T;
+    const roof = narrow ? null : (topAt?.() ?? null); // where the cube's top is, CSS px down the canvas, beside the copy
     // the asteroid, high over the cube: where it appears, and the point its flight vanishes at, 0.36 of the width on at
-    // 33.6°. At depth z it's 1/z of the way from that point back to where it appeared, 1/z its size there; its tail
+    // 33.6°, or short of that so the point stays clear above the cube's top (nor is the end of its trail hidden behind
+    // it). At depth z it's 1/z of the way from that point back to where it appeared, 1/z its size there; its tail
     // reaches back to where it was TAIL seconds before (nearer, so wider), and it dims as it goes, to nothing to speak
     // of by the loop's end, when it starts again
     const ang = (33.6 * Math.PI) / 180;
     const start = [(narrow ? 0.55 : 0.5) * W, 0.06 * H];
-    const vanish = [start[0] + Math.cos(ang) * 0.36 * W, start[1] + Math.sin(ang) * 0.36 * W];
+    const fly = roof == null ? 0.36 * W : Math.min(0.36 * W, Math.max(0.1 * W, ((roof * H) / h - 0.07 * H - start[1]) / Math.sin(ang)));
+    const vanish = [start[0] + Math.cos(ang) * fly, start[1] + Math.sin(ang) * fly];
     const at = (z) => [vanish[0] + (start[0] - vanish[0]) / z, vanish[1] + (start[1] - vanish[1]) / z];
     const ct = tt - COMET_AT;
     const z = 1 + RECEDE * Math.max(ct, 0);
@@ -169,10 +180,10 @@ export function mountMonolith(canvas, { topAt } = {}) {
     const dist = 6.4;
     const eye = [Math.sin(yaw) * dist, -0.32, Math.cos(yaw) * dist];
     // the camera aims off to the left so the cube sits right of center. Beside the copy, its top is level with the
-    // copy's name (topAt) and it reaches a little past the bottom edge (both from the camera's rest, so its swing doesn't
-    // change its size); without topAt, its middle is the hero's. On a narrow screen, under the copy, it
-    // rises from the bottom edge (lower on a phone held upright). As the page scrolls the lens shifts up, so the cube
-    // rises a little faster than the page, at a share of the scroll
+    // copy's name (roof), it reaches from by the copy to a little past the right edge, and past the bottom edge (all from
+    // the camera's rest, so its swing doesn't change its size); without roof, its middle is the hero's. On a narrow
+    // screen, under the copy, it rises from the bottom edge (lower on a phone held upright). As the page scrolls the lens
+    // shifts up, so the cube rises a little faster than the page, at a share of the scroll
     const low = h > w ? 0.24 : 0;
     const rise = reduced ? 0 : (PARALLAX * Math.min(Math.max(window.scrollY, 0), h) * dpr * 2) / H;
     let aim = [0, 0.55, 0];
@@ -182,14 +193,17 @@ export function mountMonolith(canvas, { topAt } = {}) {
       aim = [0, 0, 0];
       fov = 0.68;
       shift = [0.5 * (h / w) * 1.6, -0.04 + rise]; // seen from below its middle, it looks a touch high
-      const at = topAt?.();
-      if (at != null) {
-        const [t1, b1] = reach([Math.sin(REST) * dist, -0.32, Math.cos(REST) * dist], aim);
-        const top = 1 - (2 * at) / h;
-        const bottom = -1.12; // 6% of the height under the bottom edge
-        const f = (top - bottom) / (t1 - b1);
+      if (roof != null) {
+        const r = reach([Math.sin(REST) * dist, -0.32, Math.cos(REST) * dist], aim);
+        const aspect = W / H;
+        const top = 1 - (2 * roof) / h;
+        const left = 2 * BESIDE - 1;
+        const right = 1 + 2 * OVER;
+        // as big as reaching from left to right takes, or bigger if its foot would show (on a squarer screen), its left
+        // side kept by the copy, so then it runs further off the right
+        const f = Math.max((aspect * (right - left)) / (r.right - r.left), (top + 1 + 2 * FOOT) / (r.top - r.bottom));
         fov = 2 * Math.atan(1 / f);
-        shift[1] = top - f * t1 + rise;
+        shift = [left - (f * r.left) / aspect, top - f * r.top + rise];
       }
     }
     const state = {

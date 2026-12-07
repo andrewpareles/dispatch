@@ -146,16 +146,13 @@ function build() {
     const r = 0.2 + Math.pow(order(d), 0.85) * 1.55;
     push(p, Math.exp(0.45 * gauss()) * 0.2, d * 0.85, -1, 1, r, nearestArm(r, phiOf(p)) + gauss() * (0.1 + 0.08 * r), gauss() * 0.02);
   }
-  // the asteroid: a tight knot at its place inside → a small companion cluster at its own azimuth
+  // the asteroid: a tight knot at its place inside → a small comet on its own orbit round the galaxy, lying across the
+  // screen as it goes round (its galaxy height carries its offset across the screen instead: the shader's comet)
   for (let k = 0; k < nAst; k++) {
     const along = -Math.abs(gauss()) * ROCK.tail * 0.5 + gauss() * 0.01;
     const p = ROCK.p.map((v, j) => v + ROCK.dir[j] * along + gauss() * ROCK.width * 0.5); // full enough across not to thin to a sliver as it turns
-    const rr = Math.abs(gauss()) * 0.075;
-    const th = rand() * 2 * Math.PI;
     const phi = phiOf(ROCK.p);
-    const cx = 1.5 * Math.cos(phi) + rr * Math.cos(th);
-    const cz = 1.5 * Math.sin(phi) + rr * Math.sin(th);
-    push(p, Math.exp(0.4 * gauss()) * 0.75, 0.2, -1, 2, Math.hypot(cx, cz), Math.atan2(cz, cx), gauss() * 0.05);
+    push(p, Math.exp(0.4 * gauss()) * 0.75, 0.2, -1, 2, 1.5 + gauss() * 0.012, phi + gauss() * 0.01, gauss() * 0.06);
   }
   // the edges → the bulge
   const corners = [];
@@ -220,9 +217,13 @@ void main() {
   da = atan(sin(da), cos(da));
   float r = mix(rc, aGal.x, sr);
   float ang = ac + da * sa + 0.9 * sin(3.14159265 * s) * (0.6 + 0.4 * seed) * (1.2 - min(r, 1.2));
-  float h = mix(pc.y, aGal.z, sh);
+  // the asteroid's comet, round the galaxy: its stars carry an offset across the screen (aGal.z) in place of a height,
+  // so it lies flat however its orbit is seen
+  bool comet = kind > 1.5 && kind < 2.5;
+  float h = mix(pc.y, comet ? 0.0 : aGal.z, sh);
   vec3 local = vec3(r * cos(ang), h, r * sin(ang));
   vec3 p = uCube * local;
+  if (comet) p.xy += s * vec2(aGal.z, (seed - 0.5) * 0.022);
 
   // light: on the cube, the face's tone (and faint if it faces away); in the galaxy, its own glow
   float facing; float tone;
