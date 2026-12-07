@@ -1,0 +1,82 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { FiDownload, FiGithub } from "react-icons/fi";
+import { UAParser } from "ua-parser-js";
+
+const REPO = "https://github.com/andrewpareles/dispatch";
+/** The latest release: where Download goes until the visitor's platform is known, and for one with no app (a phone). */
+const LATEST = `${REPO}/releases/latest`;
+
+/**
+ * The app for each platform and chip, as CI publishes it to every release (.github/workflows/release.yml, by
+ * apps/desktop/electron-builder.yml's artifact names). A Mac whose chip the browser doesn't say gets the universal app,
+ * which runs on both; Windows' one installer puts in the app for the PC's chip, whichever it is.
+ */
+const FILES = {
+  "mac-arm64": "Dispatch-arm64.dmg",
+  "mac-x64": "Dispatch-x64.dmg",
+  mac: "Dispatch-universal.dmg",
+  windows: "Dispatch-Setup.exe",
+  "linux-arm64": "Dispatch-arm64.AppImage",
+  linux: "Dispatch-x64.AppImage",
+} as const;
+
+type Platform = "mac" | "windows" | "linux";
+
+/** The browser's own word on its chip (Chrome, Edge and their kin), if it gives one: "arm64" or "x64". */
+async function hintedChip(): Promise<"arm64" | "x64" | null> {
+  const hints = (navigator as Navigator & { userAgentData?: { getHighEntropyValues(keys: string[]): Promise<{ architecture?: string; bitness?: string }> } }).userAgentData;
+  if (!hints?.getHighEntropyValues) return null;
+  try {
+    const { architecture, bitness } = await hints.getHighEntropyValues(["architecture", "bitness"]);
+    if (architecture === "arm" && bitness !== "32") return "arm64";
+    if (architecture === "x86" && bitness !== "32") return "x64";
+  } catch {}
+  return null;
+}
+
+/** The visitor's platform, from the user agent (ua-parser-js): null for one Dispatch doesn't run on. */
+function platformOf(os: string | undefined): Platform | null {
+  if (!os) return null;
+  if (/^Mac OS/i.test(os)) return "mac";
+  if (/^Windows/i.test(os)) return "windows";
+  if (/android|chrom|ios|harmony|tizen|kai/i.test(os)) return null;
+  if (/linux|ubuntu|debian|fedora|mint|arch|centos|suse|gentoo|manjaro|elementary|pop|zorin|kali|red ?hat|mageia|deepin|slackware|nixos/i.test(os)) return "linux";
+  return null;
+}
+
+/**
+ * The download for a browser with this user agent, and the chip it hints at, if it does: the app for its platform and chip,
+ * or the latest release's page. touch: whether its screen takes touches, as an iPad's does (it says it's a Mac).
+ */
+export function downloadFor(userAgent: string, hinted: "arm64" | "x64" | null, touch = false): string {
+  const { os, cpu } = new UAParser(userAgent).getResult();
+  const platform = platformOf(os.name);
+  if (!platform || (platform === "mac" && touch)) return LATEST;
+  const said = cpu.architecture === "arm64" ? "arm64" : cpu.architecture === "amd64" ? "x64" : null;
+  const chip = hinted ?? (platform === "mac" ? null : said); // a Mac's user agent always says Intel, so only a hint counts there
+  const file =
+    platform === "mac" ? (chip ? FILES[`mac-${chip}`] : FILES.mac) : platform === "linux" && chip === "arm64" ? FILES["linux-arm64"] : FILES[platform];
+  return `${LATEST}/download/${file}`;
+}
+
+/** Download, for the visitor's platform and chip once they're known; and the code on GitHub. */
+export default function Downloads() {
+  const [href, setHref] = useState(LATEST);
+  useEffect(() => {
+    void hintedChip().then((hinted) => setHref(downloadFor(navigator.userAgent, hinted, navigator.maxTouchPoints > 1)), () => {});
+  }, []);
+  return (
+    <div className="downloads">
+      <a className="button primary" href={href}>
+        Download
+        <FiDownload aria-hidden="true" />
+      </a>
+      <a className="button" href={REPO}>
+        GitHub
+        <FiGithub aria-hidden="true" />
+      </a>
+    </div>
+  );
+}

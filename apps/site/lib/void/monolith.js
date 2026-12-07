@@ -1,25 +1,35 @@
-// The site's hero, as the big-screen concept "Monolith, through" (brand/void-logo/hero/monolith-through.html):
-// a night sky with a milky band rising left to right, a low camera, and the cube enormous, glass, rising out of the
-// bottom of the hero with the icon's band as a soft haze through its inside and stars at depth. Every sixteen seconds
-// the asteroid crosses the sky, at the 33.6° its smudge has on the icon. As the page scrolls, the cube sinks at a
-// share of the scroll, so it falls behind the page a little. Runs only while the hero is on screen; with reduced
-// motion it is one still, as the concept's rest.
-import { createCube, createInterior, fullscreen, I3 } from './gl-cube.js';
+// The site's hero, as the big-screen concept "Monolith" (brand/void-logo/hero/monolith.html): a night sky with a milky
+// band rising left to right and stars, a low camera, and the cube enormous and solid, the icon's band and smudge on its
+// faces, rising out of the bottom of the hero; its edges soft, caught by the light at its near top corner. Every sixteen
+// seconds the asteroid flies straight away from us, at the 33.6° its smudge has on the icon: seen from here it heads for
+// the point its flight vanishes at, smaller, dimmer and slower the farther it gets, never quite reaching it, its tail the
+// stretch of flight just behind it. As the page scrolls, the cube rises a little faster than the page. Runs only while the
+// hero is on screen; with reduced motion it is one still, as the concept's rest.
+import { createCube, fullscreen, I3 } from './gl-cube.js';
 
 const T = 16; // the loop, seconds
-const PARALLAX = 0.3; // how far the cube sinks, as a share of the scroll
+const PARALLAX = 0.1; // how far the cube rises, as a share of the scroll
+// The asteroid: it appears COMET_AT seconds into each loop and flies straight away from us at an even speed, its depth
+// 1 + RECEDE·t after t seconds (1: as near as it comes); its tail is the last TAIL seconds of its flight.
+const COMET_AT = 2;
+const RECEDE = 0.3;
+const TAIL = 1.6;
+
+function smooth(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
 
 /** Mounts the hero on canvas (sized by CSS); returns a function that stops it. */
 export function mountMonolith(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: true });
   if (!gl) return () => {};
-  const cube = createCube(gl, { layerSize: 8 }); // the faces carry no band or asteroid here, so their layers can be tiny
-  const inside = createInterior(gl, { stars: 1600 });
+  const cube = createCube(gl);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const sky = fullscreen(gl, `#version 300 es
     precision highp float;
-    uniform vec2 uRes; uniform float uDpr, uT, uAst; uniform vec2 uA0, uA1; uniform vec2 uGlow;
+    uniform vec2 uRes; uniform float uDpr, uT, uLife, uBright, uWH, uWE; uniform vec2 uHead, uEnd; uniform vec2 uGlow;
     out vec4 o;
     uint pcg(uint v){ uint s=v*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
     float h(ivec2 p, uint k){ return float(pcg(uint(p.x)*1597334677u ^ pcg(uint(p.y)^k)))/4294967295.0; }
@@ -55,18 +65,17 @@ export function mountMonolith(canvas) {
         st += (0.12 + 1.1*b) * tw * exp(-d*d/(2.0*r*r));
       }
       c += vec3(0.95, 0.93, 0.9) * st * 0.7;
-      // the asteroid: a streak with a bright head, tail behind it along its path
-      if (uAst > 0.0) {
-        vec2 a = mix(uA0, uA1, uAst);
-        vec2 v = normalize(uA1 - uA0);
-        vec2 d = p - a;
-        float along = dot(d, v), side = dot(d, vec2(-v.y, v.x));
-        float L = 0.11 * uRes.y, Wd = 0.0042 * uRes.y;
-        float tail = along < 0.0 ? exp(-pow(along / L, 2.0) * 1.4) * (1.0 + along / (L * 3.0)) : exp(-pow(along / (Wd * 1.4), 2.0));
-        float body = tail * exp(-side * side / (2.0 * Wd * Wd * (1.0 + max(0.0, -along) / L)));
-        float head = exp(-dot(d, d) / (2.0 * pow(Wd * 1.5, 2.0)));
-        float life = smoothstep(0.0, 0.08, uAst) * smoothstep(1.0, 0.86, uAst);
-        c += vec3(0.86, 0.84, 0.8) * (0.55 * max(body, 0.0) + 0.9 * head) * life;
+      // the asteroid: its head at uHead (uWH wide); its tail the stretch of its flight behind it, from the head back to
+      // uEnd, widening to uWE there (nearer us), fading from the head; all of it uBright for how far away it is
+      if (uLife > 0.0) {
+        vec2 seg = uEnd - uHead;
+        vec2 d = p - uHead;
+        float q = clamp(dot(d, seg) / max(dot(seg, seg), 1e-4), 0.0, 1.0);
+        vec2 off = d - seg * q;
+        float w = mix(uWH, uWE, q);
+        float tail = pow(1.0 - q, 1.7) * exp(-dot(off, off) / (2.0 * w * w)) * sqrt(uWH / w);
+        float head = exp(-dot(d, d) / (2.0 * pow(uWH * 1.5, 2.0)));
+        c += vec3(0.86, 0.84, 0.8) * (0.55 * tail + 0.9 * head) * uLife * uBright;
       }
       o = vec4(c, 1.0);
     }`);
@@ -94,19 +103,30 @@ export function mountMonolith(canvas) {
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const tt = ((t % T) + T) % T;
-    // the asteroid crosses between 3 s and 12 s of each loop, high over the cube, at 33.6°
+    // the asteroid, high over the cube: where it appears, and the point its flight vanishes at, 0.36 of the width on at
+    // 33.6°. At depth z it's 1/z of the way from that point back to where it appeared, 1/z its size there; its tail
+    // reaches back to where it was TAIL seconds before (nearer, so wider), and it dims as it goes, to nothing to speak
+    // of by the loop's end, when it starts again
     const ang = (33.6 * Math.PI) / 180;
-    const ax = (narrow ? 0.55 : 0.5) * W, ay = 0.06 * H;
-    const len = 0.62 * W;
-    const a0 = [ax, ay], a1 = [ax + Math.cos(ang) * len, ay + Math.sin(ang) * len];
-    const ast = tt > 3 && tt < 12 ? (tt - 3) / 9 : 0;
+    const start = [(narrow ? 0.55 : 0.5) * W, 0.06 * H];
+    const vanish = [start[0] + Math.cos(ang) * 0.36 * W, start[1] + Math.sin(ang) * 0.36 * W];
+    const at = (z) => [vanish[0] + (start[0] - vanish[0]) / z, vanish[1] + (start[1] - vanish[1]) / z];
+    const ct = tt - COMET_AT;
+    const z = 1 + RECEDE * Math.max(ct, 0);
+    const zEnd = Math.max(z - RECEDE * TAIL, 0.35);
+    const wide = 0.0042 * 1.25 * H;
+    const head = at(z);
+    const end = at(zEnd);
     gl.useProgram(sky.prog);
     gl.uniform2f(sky.u('uRes'), W, H);
     gl.uniform1f(sky.u('uDpr'), dpr);
     gl.uniform1f(sky.u('uT'), tt);
-    gl.uniform1f(sky.u('uAst'), ast);
-    gl.uniform2f(sky.u('uA0'), a0[0], a0[1]);
-    gl.uniform2f(sky.u('uA1'), a1[0], a1[1]);
+    gl.uniform1f(sky.u('uLife'), ct > 0 ? smooth(0, 1, ct) * smooth(T, T - 1.5, tt) : 0); // by then a far, faint dot
+    gl.uniform1f(sky.u('uBright'), 1 / z);
+    gl.uniform1f(sky.u('uWH'), Math.max(wide / z, 0.6 * dpr));
+    gl.uniform1f(sky.u('uWE'), Math.max(wide / zEnd, 0.6 * dpr));
+    gl.uniform2f(sky.u('uHead'), head[0], head[1]);
+    gl.uniform2f(sky.u('uEnd'), end[0], end[1]);
     gl.uniform2f(sky.u('uGlow'), (narrow ? 0.8 : 0.74) * W, 1.02 * H);
     sky.draw();
 
@@ -115,27 +135,31 @@ export function mountMonolith(canvas) {
     const dist = 6.4;
     const eye = [Math.sin(yaw) * dist, -0.32, Math.cos(yaw) * dist];
     // the camera aims off to the left so the cube sits right of center and rises from the bottom edge (lower on a
-    // phone held upright, under the copy); as the page scrolls the lens shifts down, so the cube sinks behind the
-    // hero's edge at a share of the scroll
+    // phone held upright, under the copy); as the page scrolls the lens shifts up, so the cube rises a little faster
+    // than the page, at a share of the scroll
     const low = h > w ? 0.24 : 0;
-    const sink = reduced ? 0 : (PARALLAX * Math.min(Math.max(window.scrollY, 0), h) * dpr * 2) / H;
+    const rise = reduced ? 0 : (PARALLAX * Math.min(Math.max(window.scrollY, 0), h) * dpr * 2) / H;
     const state = {
       R: I3,
       width: W,
       height: H,
-      camera: { kind: 'persp', eye, target: [0, 0.55, 0], fov: narrow ? 0.62 : 0.5, shift: [narrow ? 0.62 : 0.5 * (h / w) * 1.6, -0.32 - low - sink] },
+      camera: { kind: 'persp', eye, target: [0, 0.55, 0], fov: narrow ? 0.62 : 0.5, shift: [narrow ? 0.62 : 0.5 * (h / w) * 1.6, -0.32 - low + rise] },
       cells: 520,
       grain: 0.85,
-      stars: 0,
-      band: 0,
-      asteroid: 0,
+      stars: 1.3,
+      band: 1.5,
       outline: 0.55,
-      hairLum: 200,
-      gain: 0.9,
+      hairLum: 215,
+      gain: 0.95,
       seed: 11,
+      // soft edges, caught by the light at the near top corner (the camera's side, x and z at 1) and fading down and
+      // away from it
+      soft: true,
+      softWidth: 0.012,
+      glint: [1, 1, 1],
+      glintReach: 1.35,
     };
     cube.draw(state);
-    inside.draw({ ...state, starGain: 1.2, lineGain: 1.05 });
   }
 
   // reduced motion: one still, the concept's rest, redrawn on resize

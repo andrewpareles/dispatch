@@ -16,9 +16,11 @@ in vec2 aUV;
 in float aFace;
 uniform mat4 uMVP;
 out vec2 vUV;
+out vec3 vPos;
 flat out int vFace;
 void main() {
   vUV = aUV;
+  vPos = aPos;
   vFace = int(aFace + 0.5);
   gl_Position = uMVP * vec4(aPos, 1.0);
 }`;
@@ -28,6 +30,7 @@ precision highp float;
 precision highp int;
 precision highp sampler2DArray;
 in vec2 vUV;
+in vec3 vPos;               // in the cube's own coordinates, [-1,1]^3
 flat in int vFace;
 uniform sampler2DArray uLayers; // r: band 0..1, g: asteroid light / 200
 uniform float uTone[6];
@@ -46,6 +49,10 @@ uniform uint uSeed;
 uniform float uLinesOnly;   // 1: draw just the hairlines, as coverage in alpha, for overlaying
 uniform vec3 uLineColor;
 uniform vec2 uLineFade;     // lines-only: fade in across this span of window x (device px)
+uniform float uSoft;        // 1: soft edges in place of hairlines: a fine core and a glow into the face, caught by the light
+uniform float uSoftW;       // soft edges: the glow's width, in face widths
+uniform vec3 uGlint;        // soft edges: where the light catches them most (cube coordinates)
+uniform float uGlintR;      // soft edges: how far along them from there it reaches (cube units)
 out vec4 outColor;
 
 uint pcg(uint v) {
@@ -128,12 +135,31 @@ void main() {
   }
 
   lum *= uGain;
+  // the same light without its grain (or stars), for under soft edges
+  float plain = (tone + ${BAND_LUM.toFixed(1)} * band + ast) * uGain;
 
   // hairlines: each face draws its half of a shared edge; the silhouette gets the outline weight
   vec4 dist = vec4(uv.x / pu, (1.0 - uv.x) / pu, uv.y / pv, (1.0 - uv.y) / pv); // px to each edge
   vec4 hw = max(vec4(0.5 * uHair) / vec4(pu, pu, pv, pv), vec4(0.48));
   vec4 cov = clamp(hw - dist + 0.5, 0.0, 1.0);
   vec4 wgt = max(uEdge[f], uOutline[f]);
+  if (uSoft > 0.5 && uLinesOnly < 0.5) {
+    // soft edges, as a bevel catching light: a fine core and a glow falling off into the face, brightest where the light
+    // catches them (uGlint) and fading along them from there, so no edge is one flat line
+    // (dist is a little under 0 on pixels the edge only partly covers, which multisampling shades from outside the face:
+    // at 0 there, as pow() of a negative is undefined and would flicker as the edge moves across pixels)
+    vec4 gw = max(vec4(uSoftW) / vec4(pu, pu, pv, pv), vec4(1.0));
+    vec4 dd = max(dist, vec4(0.0));
+    float g = length(vPos - uGlint) / uGlintR;
+    float lit = exp(-g * g);
+    vec4 prof = (0.04 + 0.2 * lit) * clamp(vec4(0.5) - dd + 0.5, 0.0, 1.0) + (0.1 + 0.55 * lit) * exp(-pow(dd / gw, vec4(1.4)));
+    float e = max(max(prof.x * wgt.x, prof.y * wgt.y), max(prof.z * wgt.z, prof.w * wgt.w));
+    // the grain smoothed away under the glow, so the edge stays steady as the grain drifts past it
+    lum = mix(lum, plain, clamp(e * 1.6, 0.0, 0.85));
+    lum = mix(lum, uHairLum, clamp(e, 0.0, 1.0));
+    outColor = vec4(clamp(lum / 255.0 * uTint, 0.0, 1.0), 1.0);
+    return;
+  }
   float line = max(max(cov.x * wgt.x, cov.y * wgt.y), max(cov.z * wgt.z, cov.w * wgt.w));
   if (uLinesOnly > 0.5) {
     float fx = uLineFade.y > uLineFade.x ? smoothstep(uLineFade.x, uLineFade.y, gl_FragCoord.x) : 1.0;
@@ -206,7 +232,7 @@ export function createCube(gl, { layerSize = 256 } = {}) {
   const prog = program(gl, VS, FS);
   const loc = (n) => gl.getUniformLocation(prog, n);
   const U = {};
-  for (const n of ['uMVP', 'uLayers', 'uHair', 'uHairLum', 'uGrain', 'uCells', 'uStars', 'uBand', 'uAst', 'uGain', 'uTint', 'uSeed', 'uLinesOnly', 'uLineColor', 'uLineFade']) U[n] = loc(n);
+  for (const n of ['uMVP', 'uLayers', 'uHair', 'uHairLum', 'uGrain', 'uCells', 'uStars', 'uBand', 'uAst', 'uGain', 'uTint', 'uSeed', 'uLinesOnly', 'uLineColor', 'uLineFade', 'uSoft', 'uSoftW', 'uGlint', 'uGlintR']) U[n] = loc(n);
   U.uTone = loc('uTone[0]');
   U.uEdge = loc('uEdge[0]');
   U.uOutline = loc('uOutline[0]');
@@ -273,6 +299,8 @@ export function createCube(gl, { layerSize = 256 } = {}) {
    * s.light (world), s.ambient, s.diffuse; s.hair (face widths), s.hairLum, s.outline (0..1);
    * s.grain, s.cells, s.stars, s.band, s.asteroid, s.gain, s.tint [r,g,b], s.seed;
    * s.linesOnly: draw only the hairlines (color s.lineColor, coverage in alpha) — blend it over something else.
+   * s.soft: soft edges in place of hairlines (s.softWidth, in face widths; s.glint, where the light catches them, in cube
+   * coordinates; s.glintReach, how far along them it reaches).
    */
   function draw(s) {
     const R = s.R ?? I3;
@@ -344,6 +372,10 @@ export function createCube(gl, { layerSize = 256 } = {}) {
     gl.uniform1f(U.uLinesOnly, s.linesOnly ? 1 : 0);
     gl.uniform3fv(U.uLineColor, s.lineColor ?? [1, 1, 1]);
     gl.uniform2fv(U.uLineFade, s.lineFade ?? [0, 0]);
+    gl.uniform1f(U.uSoft, s.soft ? 1 : 0);
+    gl.uniform1f(U.uSoftW, s.softWidth ?? 0.008);
+    gl.uniform3fv(U.uGlint, s.glint ?? [1, 1, 1]);
+    gl.uniform1f(U.uGlintR, s.glintReach ?? 1.2);
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
     gl.frontFace(gl.CCW);

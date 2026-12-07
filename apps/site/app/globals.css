@@ -156,40 +156,21 @@ h1 {
   }
 }
 
-/* Below the hero's edge: the screenshot. */
-.below {
-  display: flex;
-  justify-content: center;
-  padding: 72px 20px 80px;
-}
-
-.shot {
-  width: 100%;
-  max-width: 1200px;
-  height: auto;
-}
-
-/* At the bottom: the cube in one of five renderings, cutting to the next. */
+/* Under the hero's edge: the cube in one of five renderings, cutting to the next, on the page itself. */
 .foot {
   display: flex;
   justify-content: center;
-  padding: 0 20px 88px;
+  padding: 150px 20px 96px;
 }
 
 .marks {
   display: block;
-  width: 180px;
-  height: 180px;
+  width: 150px;
+  height: 150px;
   padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #ffffff;
+  border: 0;
+  background: none;
   cursor: pointer;
-}
-
-.marks[data-ground="dark"] {
-  background: var(--bg);
 }
 
 .marks img {
