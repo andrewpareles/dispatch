@@ -18,7 +18,7 @@ import {
 /**
  * The app, drawn in HTML as its window looks (apps/desktop: its tokens, sidebar and Spec view), with specs at work: worktrees
  * in the sidebar replying (a spinner), waiting on the user (an orange dot) or unread (a blue one), each with its changes'
- * line counts; one open on its Spec, items done, in the works, paused and one asking something; beside it, its Changes pane (its
+ * line counts; one open on its Spec, items done, in the works and one asking something; beside it, its Changes pane (its
  * files, and under them which changes it shows: all, the uncommitted ones, or a commit's). Still, but for the spinners.
  */
 export default function AppPreview() {
@@ -32,14 +32,13 @@ export default function AppPreview() {
         </div>
         <Row icon={<LuSquarePen />} label="New chat" />
         <div className="ap-group">
-          dispatch <LuChevronDown className="ap-caret" />
+          desktop-app <LuChevronDown className="ap-caret" />
         </div>
         <Row icon={<Spinner />} label="checkout-flow" counts={[128, 14]} />
         <Row icon={<Dot kind="waiting" />} label="spec-tests" counts={[37, 0]} />
         <Row icon={<Spinner />} label="auth-refresh" counts={[214, 23]} selected />
         <Row icon={<Dot kind="unread" />} label="onboarding-copy" counts={[9, 2]} />
         <Row icon={<Spinner />} label="billing-webhooks" counts={[201, 36]} />
-        <Row icon={<LuMessageSquare />} label="flaky-ci" />
         <div className="ap-group">
           site <LuChevronDown className="ap-caret" />
         </div>
@@ -69,14 +68,13 @@ export default function AppPreview() {
               </div>
             </div>
           </Item>
-          <Item n={4} state="working" text="Make it so settings > account signs out on all devices">
+          <Item n={4} state="working" text="Make it so logout signs out on all devices now">
             <div className="ap-now">
               <LuCornerDownRight /> Editing <code>src/auth/session.ts</code>
             </div>
           </Item>
           <Item n={5} state="done" text="Are we using supabase for this?" />
           <Item n={6} state="working" text="Migrate to supabase" />
-          <Item n={7} state="paused" text="Sessions older than 30 days ask for the password again." />
         </div>
         <div className="ap-composer">
           <div className="ap-input">

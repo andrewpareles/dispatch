@@ -1,6 +1,7 @@
 // The site's hero, as the big-screen concept "Monolith" (brand/void-logo/hero/monolith.html): a night sky with a milky
 // band rising left to right and stars, a low camera, and the cube enormous and solid, the icon's band and smudge on its
-// faces, rising out of the bottom of the hero; its edges plain, thin white lines. Every sixteen
+// faces, rising out of the bottom of the hero; its edges plain, thin white lines. As the page loads the camera swings a
+// few degrees round it, turning it leftward, and stays there. Every sixteen
 // seconds the asteroid flies straight away from us, at the 33.6° its smudge has on the icon: seen from here it heads for
 // the point its flight vanishes at, smaller, dimmer and slower the farther it gets, never quite reaching it, its tail the
 // stretch of flight just behind it. As the page scrolls, the cube rises a little faster than the page. Runs only while the
@@ -9,6 +10,10 @@ import { createCube, fullscreen, I3 } from './gl-cube.js';
 
 const T = 16; // the loop, seconds
 const PARALLAX = 0.1; // how far the cube rises, as a share of the scroll
+// The camera's swing as the page loads: from 45° round the cube to REST (its turn to the camera's right turning the cube
+// leftward), over SWING seconds, easing to a stop.
+const REST = Math.PI / 4 + 0.05;
+const SWING = 4;
 // The asteroid: it appears COMET_AT seconds into each loop and flies straight away from us at an even speed, its depth
 // 1 + RECEDE·t after t seconds (1: as near as it comes); its tail is the last TAIL seconds of its flight.
 const COMET_AT = 2;
@@ -159,13 +164,13 @@ export function mountMonolith(canvas, { topAt } = {}) {
     gl.uniform2f(sky.u('uGlow'), (narrow ? 0.8 : 0.74) * W, 1.02 * H);
     sky.draw();
 
-    // a low camera; it drifts a few degrees around the cube and back each loop
-    const yaw = Math.PI / 4 + 0.05 * Math.sin((2 * Math.PI * tt) / T);
+    // a low camera; it swings round to its rest as the page loads (t: seconds since then), and stays
+    const yaw = Math.PI / 4 + (REST - Math.PI / 4) * Math.sin((Math.PI / 2) * Math.min(t / SWING, 1));
     const dist = 6.4;
     const eye = [Math.sin(yaw) * dist, -0.32, Math.cos(yaw) * dist];
     // the camera aims off to the left so the cube sits right of center. Beside the copy, its top is level with the
-    // copy's name (topAt) and it reaches a little past the bottom edge (both kept from the camera's resting angle, so the
-    // drift doesn't change its size); without topAt, its middle is the hero's. On a narrow screen, under the copy, it
+    // copy's name (topAt) and it reaches a little past the bottom edge (both from the camera's rest, so its swing doesn't
+    // change its size); without topAt, its middle is the hero's. On a narrow screen, under the copy, it
     // rises from the bottom edge (lower on a phone held upright). As the page scrolls the lens shifts up, so the cube
     // rises a little faster than the page, at a share of the scroll
     const low = h > w ? 0.24 : 0;
@@ -179,7 +184,7 @@ export function mountMonolith(canvas, { topAt } = {}) {
       shift = [0.5 * (h / w) * 1.6, -0.04 + rise]; // seen from below its middle, it looks a touch high
       const at = topAt?.();
       if (at != null) {
-        const [t1, b1] = reach([Math.sin(Math.PI / 4) * dist, -0.32, Math.cos(Math.PI / 4) * dist], aim);
+        const [t1, b1] = reach([Math.sin(REST) * dist, -0.32, Math.cos(REST) * dist], aim);
         const top = 1 - (2 * at) / h;
         const bottom = -1.12; // 6% of the height under the bottom edge
         const f = (top - bottom) / (t1 - b1);

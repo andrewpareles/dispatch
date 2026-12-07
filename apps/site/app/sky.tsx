@@ -15,8 +15,9 @@ export default function Sky() {
       const canvas = ref.current;
       const name = document.querySelector<HTMLElement>(".copy h1");
       if (gone || !canvas) return;
-      const caps = name ? 0.25 * parseFloat(getComputedStyle(name).fontSize) : 0; // its capitals' top, under its line's
-      stop = mountMonolith(canvas, { topAt: () => (name ? name.getBoundingClientRect().top - canvas.getBoundingClientRect().top + caps : null) });
+      // its capitals' top: a quarter of its size under its line's (the size grows with the screen)
+      const caps = () => (name ? 0.25 * parseFloat(getComputedStyle(name).fontSize) : 0);
+      stop = mountMonolith(canvas, { topAt: () => (name ? name.getBoundingClientRect().top - canvas.getBoundingClientRect().top + caps() : null) });
     });
     return () => {
       gone = true;

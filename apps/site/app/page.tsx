@@ -1,5 +1,5 @@
 import Sky from "./sky";
-import Marks from "./marks";
+import Stardust from "./mark";
 import Downloads from "./downloads";
 import AppPreview from "./app-preview";
 import Showcase from "./showcase";
@@ -26,7 +26,7 @@ export default function Home() {
         </Showcase>
       </section>
       <footer className="foot">
-        <Marks />
+        <Stardust />
       </footer>
     </main>
   );
