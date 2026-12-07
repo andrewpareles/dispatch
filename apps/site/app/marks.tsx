@@ -29,6 +29,7 @@ const MARKS: Mark[] = [
   { name: "glass galaxy", still: "/marks/glass-galaxy.webp", clip: { video: "/marks/glass-galaxy.mp4", size: 131 } },
 ];
 
+const SHUTTER = 3000; // ms a still shows before the cut to the next
 const TUMBLE = 4600; // ms
 
 /** Each still a cube tumbles with, as pixels, fetched once. */
@@ -68,14 +69,15 @@ const centered = (size: number) => ({ width: size, height: size, left: (150 - si
 
 /**
  * A small mark that cuts from one rendering to the next every 3 s, in an order shuffled each visit. Clicked, the one
- * showing plays once, from rest back to rest, and then the next comes up, to be clicked in turn. With reduced motion
- * nothing moves on its own.
+ * showing plays once, from rest back to rest, stays for half of that, and then the next comes up, to be clicked in turn.
+ * With reduced motion nothing moves on its own.
  */
 export default function Marks() {
   const [order, setOrder] = useState(MARKS);
   const [i, setI] = useState(0);
   // still: showing, clickable; starting: clicked, its first frame on the way; playing: moving
   const [phase, setPhase] = useState<"still" | "starting" | "playing">("still");
+  const [dwell, setDwell] = useState(SHUTTER); // how long this still stays: half as long once it has played
   const [reduced, setReduced] = useState(false);
   const [tumbles, setTumbles] = useState(0); // a cube's clicks: each starts its tumble
   const videos = useRef(new Map<string, HTMLVideoElement>());
@@ -87,17 +89,27 @@ export default function Marks() {
     setOrder(shuffled(MARKS));
   }, []);
 
+  // played, it rests for half the usual time before the next
+  const played = () => {
+    setPhase("still");
+    setDwell(SHUTTER / 2);
+  };
+  // it couldn't play: straight on to the next
   const next = () => {
     setPhase("still");
+    setDwell(SHUTTER);
     setI((n) => (n + 1) % MARKS.length);
   };
 
-  // still, the next one after 3 s
+  // still, the next one once its time is up
   useEffect(() => {
     if (phase !== "still" || reduced) return;
-    const id = setTimeout(() => setI((n) => (n + 1) % MARKS.length), 3000);
+    const id = setTimeout(() => {
+      setDwell(SHUTTER);
+      setI((n) => (n + 1) % MARKS.length);
+    }, dwell);
     return () => clearTimeout(id);
-  }, [i, phase, reduced]);
+  }, [i, phase, dwell, reduced]);
 
   // the one showing gets ready to play at once: its film loads, or its still's pixels
   useEffect(() => {
@@ -128,7 +140,7 @@ export default function Marks() {
         const s = Math.min(1, (now - t0) / TUMBLE);
         draw(s);
         if (s < 1) raf = requestAnimationFrame(step);
-        else next();
+        else played();
       };
       raf = requestAnimationFrame(step);
     }, next);
@@ -168,7 +180,7 @@ export default function Marks() {
               preload={n === i ? "auto" : "none"}
               style={centered(k.clip.size)}
               onPlaying={() => setPhase("playing")}
-              onEnded={next}
+              onEnded={played}
             />
           ) : (
             <>
