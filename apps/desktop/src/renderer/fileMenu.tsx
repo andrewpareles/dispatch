@@ -28,7 +28,7 @@ export function useOpenInDefault(): ((target: string) => MenuEntry[]) {
       return [
         {
           label: preferred.name ? `Open in ${preferred.name}` : "Open in default app",
-          icon: icon ? <img className="menu-icon" src={icon} alt="" /> : preferred.name ? undefined : <ExternalLink size={16} strokeWidth={1.75} />,
+          icon: icon ? <img className="menu-icon" src={icon} alt="" /> : preferred.name ? undefined : <ExternalLink size={16} />,
           run: () =>
             void api.openInEditor(preferred.id, target).catch((err: unknown) => confirm({ title: `Couldn’t open it in ${preferred.name ?? "its app"}`, description: errorMessage(err) })),
         },
@@ -70,7 +70,7 @@ export function useFileMenu(): (file: string, relative: string, gone?: boolean) 
               }),
             ),
             ...(editors.length > 0 ? ["separator" as const] : []),
-            { label: "System default", icon: <ExternalLink size={16} strokeWidth={1.75} />, run: () => open("system", "its app") },
+            { label: "System default", icon: <ExternalLink size={16} />, run: () => open("system", "its app") },
           ],
         },
         { label: "Open in Finder", run: () => void api.revealFile(file) },

@@ -52,10 +52,6 @@
   margin-top: 4px;
 }
 
-.markdown a {
-  color: var(--accent);
-}
-
 .markdown code {
   padding: 1px 5px;
   border-radius: var(--radius-xs);
@@ -134,25 +130,16 @@
   color: var(--text);
 }
 
-/* A file a reply mentions, underlined: clicking opens it beside the chat. In `code` it keeps code's look; otherwise a link's. */
+/* A file a reply mentions, a link (.link): clicking opens it beside the chat. In `code` it keeps code's look. */
 .file-link {
   display: inline;
   padding: 0;
   border: 0;
   background: none;
-  color: inherit;
   font: inherit;
   text-align: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--faint);
-  text-underline-offset: 3px;
-  cursor: pointer;
 }
 
-.file-link:hover {
-  text-decoration-color: currentColor;
-}
-
-.file-link:not(:has(> code)) {
-  color: var(--accent);
+.file-link:has(> code) {
+  color: inherit;
 }

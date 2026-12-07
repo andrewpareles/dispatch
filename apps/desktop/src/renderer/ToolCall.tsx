@@ -663,7 +663,7 @@ function Output({ output }: { output: unknown }) {
       <ul className="tool-call-links">
         {(results as Input[]).map((r, i) => (
           <li key={i}>
-            <a href={str(r.url)} target="_blank" rel="noreferrer">
+            <a className="link" href={str(r.url)} target="_blank" rel="noreferrer">
               {str(r.title) || str(r.url)}
             </a>
           </li>

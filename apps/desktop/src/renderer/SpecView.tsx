@@ -1,8 +1,7 @@
 import type { UIMessage } from "ai";
 import clsx from "clsx";
-import { Check, ChevronRight, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Pencil, Shapes, Trash2, Undo2, type LucideIcon } from "lucide-react";
-import { Collapsible } from "radix-ui";
-import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Check, ChevronDown, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Pencil, Shapes, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { Fragment, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { callText } from "../shared/spec";
 import { isTool, logOf, shownState, specOf, type Followup, type Item } from "../shared/specState";
 import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
@@ -33,9 +32,9 @@ interface SpecViewProps {
 }
 
 /**
- * Spec mode: the chat as what the user asked for, an item a line, with what's become of each; under it,
- * its followups (what the agent put to them about it, and what they said back), which open from a line,
- * then what of those waits on them (what it told them, its questions, what it needs from them, a secret
+ * Spec mode: the chat as what the user asked for, an item a line, with what's become of each, which opens (all its words,
+ * and under them its followups: what the agent put to them about it, and what they said back) and closes, animated; then
+ * what of those waits on them (what it told them, its questions, what it needs from them, a secret
  * its reply waits for), and a bar to reply on. Then what waits on them that's about no item (a command
  * to allow, say).
  */
@@ -105,8 +104,29 @@ interface SpecRowProps {
   onSend(text: string): Promise<void>;
 }
 
+/**
+ * An item's words as they show: no more than one line break in a row, a run of blank lines showing as one break. The rest of
+ * each run stays in its words, unseen and taking no room, so selecting and copying them has every break.
+ */
+function oneBreak(text: string): ReactNode {
+  // Runs of two or more breaks (blank lines with only spaces in them too), at the odd places.
+  return text.split(/(\n(?:[ \t]*\n)+)/).map((part, i) =>
+    i % 2 === 0 ? (
+      part
+    ) : (
+      <Fragment key={i}>
+        {"\n"}
+        <span className="spec-breaks">{part.slice(1)}</span>
+      </Fragment>
+    ),
+  );
+}
+
+/** How far a press on an item's line moves, in pixels, before it's a drag (selecting some of its words) rather than a click. */
+const DRAG = 4;
+
 function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowProps) {
-  // All of its words, rather than a line.
+  // All of its words, rather than a line, and its followups under them.
   const [open, setOpen] = useState(false);
   // The bar to reply on, once its Reply button opens it.
   const [replyOpen, setReplyOpen] = useState(false);
@@ -118,21 +138,20 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
   const send = !repliable || revoked ? undefined : (text: string) => onSend(callText(id !== null ? { name: "text", id, text } : { name: "reply", text }));
   // Marked done (what the agent told them seen), from under what it told them.
   const done = id === null ? undefined : () => void onSend(callText({ name: "done", id })).catch(() => {});
-  // Whether the press a click on its line ends began on its words: only such a press selects some of them.
-  const pressedWords = useRef(false);
-  // A click on its line opens its words, and closes them unless it selected some of them (they can be selected); not one on
-  // its buttons or in its menu (whose clicks come here too).
+  // Where the press a click on its line ends began.
+  const pressedAt = useRef({ x: 0, y: 0 });
+  // A click on its line opens its words, or closes them, whatever's selected. A drag across them (selecting some) only opens
+  // them, so what it selected stays put. Not a click on its buttons or in its menu (whose clicks come here too).
   const toggle = (event: MouseEvent<HTMLDivElement>) => {
     const line = event.currentTarget;
     if (!line.contains(event.target as Node) || (event.target as Element).closest(".spec-buttons")) return;
-    const selection = window.getSelection();
-    const selected = pressedWords.current && !!selection && !selection.isCollapsed && line.contains(selection.anchorNode);
-    setOpen((was) => !was || selected);
+    const dragged = Math.hypot(event.clientX - pressedAt.current.x, event.clientY - pressedAt.current.y) >= DRAG;
+    setOpen((was) => !was || dragged);
   };
   const state = shown === "awaiting" ? null : ICONS[shown];
   return (
     <li className="spec-item" data-state={item.state}>
-      <div className="spec-line" onMouseDown={(event) => (pressedWords.current = !!(event.target as Element).closest(".spec-text"))} onClick={toggle}>
+      <div className="spec-line" onMouseDown={(event) => (pressedAt.current = { x: event.clientX, y: event.clientY })} onClick={toggle}>
         {/* Its number, then its state: one with no number keeps the number's room, so its state and words line up with the others'. */}
         <span className="spec-id">{id}</span>
         {state ? (
@@ -151,7 +170,7 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
             setOpen(!open);
           }}
         >
-          {item.text}
+          {oneBreak(item.text)}
         </div>
         {/* Whatever its state: Revoke, then Reply; revoked, Unrevoke alone. */}
         <span className="spec-buttons">
@@ -166,8 +185,10 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
             </ItemButton>
           )}
         </span>
+        {/* At its very right, down while it's closed and up while it's open; a click on it is one on its line. */}
+        <ChevronDown size={12} className={clsx("spec-chevron", open && "open")} aria-hidden />
       </div>
-      {item.followups.length > 0 && <Followups followups={item.followups} />}
+      {item.followups.length > 0 && <Followups followups={item.followups} open={open} />}
       {item.awaiting.map((followup) => (
         <Awaiting key={followup.key} followup={followup} onSend={send} onDone={done} />
       ))}
@@ -193,20 +214,19 @@ function ItemButton({ label, onClick, children }: { label: string; onClick(): vo
   );
 }
 
-/** An item's followups (what's been put to the user about it, and what they said), under a line that opens them. */
-function Followups({ followups }: { followups: Followup[] }) {
+/**
+ * An item's followups (what's been put to the user about it, and what they said): shown while the item's open, as all its
+ * words are, opening and closing with them; never on their own. Closed, they're there but take no room, and can't be reached.
+ */
+function Followups({ followups, open }: { followups: Followup[]; open: boolean }) {
   return (
-    <Collapsible.Root className="spec-followups">
-      <Collapsible.Trigger className="spec-followups-head">
-        <ChevronRight size={12} className="spec-followups-chevron" />
-        Followups
-      </Collapsible.Trigger>
-      <Collapsible.Content className="spec-followups-list">
+    <div className={clsx("spec-followups", open && "open")} inert={!open}>
+      <div className="spec-followups-list">
         {followups.map((followup) => (
           <Past key={followup.key} followup={followup} />
         ))}
-      </Collapsible.Content>
-    </Collapsible.Root>
+      </div>
+    </div>
   );
 }
 

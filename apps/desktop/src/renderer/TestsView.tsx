@@ -7,6 +7,7 @@ import type { RequestAnswer, TestGroup, TestState, TestSuite, UserRequest } from
 import { FileLink, useFileLinks } from "./fileLinks";
 import { testsQuery } from "./queries";
 import { Requests } from "./SpecView";
+import { TipIf } from "./Tip";
 import { EmptyState } from "./ui/EmptyState";
 import "./TestsView.css";
 
@@ -23,8 +24,9 @@ interface TestsViewProps {
   /** Tool calls in this chat waiting for the user. */
   requests: UserRequest[];
   onAnswer(id: string, answer: RequestAnswer): void;
-  /** Asks the agent to find the worktree's tests and record them (FIND_TESTS). */
-  onRefresh(): void;
+  /** Asks the chat's agent to find the worktree's tests and record them (FIND_TESTS). None before there's a chat (a new
+   * chat's page, or another agent's chat), where Refresh is disabled and says to start one. */
+  onRefresh?(): void;
   /** A reply's going, which the button waits for. */
   busy?: boolean;
 }
@@ -47,11 +49,14 @@ export function TestsView({ worktree, fresh, messages, requests, onAnswer, onRef
   for (const [name, entry] of suites ?? []) for (const path of "suites" in entry ? Object.keys(entry.suites).map((child) => `${name}/${child}`) : [name]) counts[shownOf(stateOf(path))]++;
   // Nothing while they're read.
   const read = worktree === null || tests !== undefined;
+  // With no chat to ask, disabled, its tooltip saying why (aria-disabled, so it can still be pointed at).
   const refresh = (look: string) => (
-    <button type="button" className={clsx("button tests-refresh", look)} disabled={busy} onClick={onRefresh}>
-      <RefreshCw size={14} />
-      Refresh
-    </button>
+    <TipIf label={onRefresh ? undefined : "Start a chat to refresh"}>
+      <button type="button" className={clsx("button tests-refresh", look)} disabled={busy} aria-disabled={!onRefresh || undefined} onClick={onRefresh}>
+        <RefreshCw size={14} />
+        Refresh
+      </button>
+    </TipIf>
   );
   return (
     <div className="tests-view">

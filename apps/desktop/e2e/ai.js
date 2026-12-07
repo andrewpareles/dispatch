@@ -205,7 +205,7 @@ async function settled(page) {
   const themeSource = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
   await pickTheme("Dark");
   await page.waitForFunction(() => matchMedia("(prefers-color-scheme: dark)").matches);
-  check((await background()) === "rgb(25, 24, 23)", "theme: Dark turns the app dark", await background());
+  check((await background()) === "rgb(20, 20, 22)", "theme: Dark turns the app dark", await background());
   await page.waitForTimeout(300);
   check((await themeSource()) === "dark" && readJson("appearance.json").theme === "dark", "theme: for the whole app (menus, dialogs too), and remembered");
   await shot(app, "3c-settings-dark.png");

@@ -336,7 +336,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
     rows.map((r) => [r.name, r.iconColor]),
   );
   check(
-    row("notes.txt").color === "rgb(26, 127, 55)" && row(".gitkeep").color === "rgb(207, 34, 46)" && row("app.ts").color === "rgb(27, 26, 24)",
+    row("notes.txt").color === "rgb(26, 127, 55)" && row(".gitkeep").color === "rgb(207, 34, 46)" && row("app.ts").color === "rgb(24, 24, 27)",
     "a new file's name green, a deleted one's red, a changed one's as text",
     rows.map((r) => [r.name, r.type, r.color]),
   );

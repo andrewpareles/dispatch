@@ -22,6 +22,10 @@ the components in `apps/desktop/src/renderer/ui.css` (and, where they share mark
 Each color is a role, light and dark. Use the role, never a value. Agents' visuals get the same names (`Widget.tsx`), so
 they're kept.
 
+The grays are cool and neutral, and the accent is the text's own color (black on light, white on dark), so the only
+colors on a screen are the ones that mean something: green and red for added and removed, orange for waiting, blue for
+new, and GitHub's for pull requests.
+
 | Role | For |
 | --- | --- |
 | `--bg` | The page: the chat, panes, dialogs |
@@ -34,7 +38,7 @@ they're kept.
 | `--text` | Text |
 | `--muted` | Secondary text: details, descriptions, inactive tabs, icons in rows, empty states |
 | `--faint` | Hints: placeholders, keys, timestamps, section labels |
-| `--accent`, `--on-accent` | The one primary action on a screen; the outline of a field being typed in |
+| `--accent`, `--on-accent` | The one primary action on a screen; links; what's checked or on; the outline of a field being typed in |
 | `--danger`, `--on-danger` | Deleting; errors |
 | `--added`, `--removed` | Lines added and removed; tests passed and failed |
 | `--busy`, `--unread` | Waiting on the user, or a reply going; something new |
@@ -80,8 +84,8 @@ Weights: 400; `--weight-medium` (500) for a section label, a bar's title, a prim
 | `--control-md` | 28 | Buttons, fields, pills, icon buttons, list items, menu items |
 | `--control-sm` | 24 | Small buttons and icon buttons: in a row, in a note, a pane's actions beside a list |
 
-Icons are lucide's: 16 in bars and icon buttons, 14 in rows, menus and buttons with words, 12 for a × or a chevron. A
-setting's row is 36.
+Icons are lucide's, their lines 1.75 wide (`LucideProvider`, in `main.tsx`): 16 in bars and icon buttons, 14 in rows,
+menus and buttons with words, 12 for a × or a chevron. A setting's row is 36.
 
 ### Space
 
@@ -105,7 +109,8 @@ a 1px `--border` too.
 - `.button.ghost`: no outline, words in `--muted` until pointed at. Actions in a bar, or over a list.
 - `.small` (24 tall, 8 in) beside a list or in a note; `.large` (32, 14 in) in a dialog or alone under a chat.
 
-Disabled: 40%.
+Disabled: 40%. One whose tooltip says why (Tests' Refresh before there's a chat) is `aria-disabled` instead, so it can
+still be pointed at.
 
 ### Icon button — `.icon-button`
 
@@ -144,8 +149,10 @@ shown. Rows in a list are 2 apart.
 ### Caret — `Caret`
 
 A project in the sidebar has a caret right after its name (`ui/Caret.tsx`): a triangle 8 wide in `--faint`, pointing right
-while it's collapsed and down while it's open. In a chat, what opens (a run of tool calls, the system prompt, Followups)
-has a chevron instead, 12 wide in `--faint`, turning down as it opens.
+while it's collapsed and down while it's open. In a chat, what opens (a run of tool calls, the system prompt) has a
+chevron instead, 12 wide in `--faint`, turning down as it opens. A spec's item has its chevron at its very right, pointing
+down, turning up as it opens; opening shows all its words and its followups (no line of their own), its height growing to
+theirs in 0.15s, and closing shrinks it back the same way.
 
 ### Section label — `.section-label`
 
@@ -154,6 +161,11 @@ Over a group of rows, naming it: `--text-xs` 500 in `--faint`, 8 in.
 ### Count — `.count`
 
 A number after words (a tab's, a menu choice's tag): 18 tall, `--radius-full`, `--text-xs` in `--muted` on `--bubble`.
+
+### Link — `.link`
+
+Words in `--accent`, underlined in `--faint` 3px under them, the line in their color when pointed at: a reply's links,
+the files it names, a search's results.
 
 ### Menu — `.menu`
 
@@ -194,7 +206,8 @@ tall with its icon (14) and words in `--muted`.
   bars line up across the window.
 - **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
 - **Nothing in a pane**: `EmptyState`, in its middle.
-- **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right.
+- **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
+  chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
 - **Settings**: its sections down the left as list items; each setting a row 36 tall: its name (104 wide), then its
   control. Its sections' list follows the page: the one across its middle is chosen.

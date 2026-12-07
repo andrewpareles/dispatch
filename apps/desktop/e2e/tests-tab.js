@@ -8,7 +8,8 @@
 // cleared, and what each refuses; what the agent's told; a suite's files, once its line's clicked;
 // the input sending as it does in a chat, in spec mode too; nothing else of the agent's replies;
 // and before there's a chat, on the new chat's page, the tests of the worktree it's in as cached, or
-// of the folder a new worktree's made from, each cleared, as the new one has them (not their states).
+// of the folder a new worktree's made from, each cleared, as the new one has them (not their states), with Refresh
+// disabled there ("Start a chat to refresh").
 // Usage: node e2e/tests-tab.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -456,6 +457,16 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await settle(["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]);
   const beforeChat = await shown();
   const newChatRefresh = await find.innerText().catch(() => null);
+  // With no chat to ask yet, Refresh is disabled: dimmed, its tooltip saying to start one, and clicked, nothing starts.
+  const refreshOff = await find.evaluate((el) => ({ aria: el.getAttribute("aria-disabled"), opacity: getComputedStyle(el).opacity })).catch(() => null);
+  await find.hover();
+  const refreshTip = await page.locator(".tooltip").innerText({ timeout: 3000 }).catch(() => null);
+  const chatsBefore = threads().length;
+  // Forced: Playwright waits for an aria-disabled button to be enabled; a person just clicks it.
+  await find.click({ force: true });
+  await sleep(1000);
+  const startedNone = threads().length === chatsBefore && (await page.locator(".new-chat").count()) === 1;
+  await page.mouse.move(0, 0);
   await tab("Spec").click();
   const kept = await page.locator(".new-chat textarea").inputValue().catch(() => null);
   check(
@@ -463,9 +474,14 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     "the new chat's page has Spec and Tests; Tests shows the worktree's tests as its .void has them, with Refresh over them, and back on Spec, what was typed is still there",
     { newChatTabs, beforeChat, newChatRefresh, kept },
   );
+  check(
+    refreshOff?.aria === "true" && refreshOff.opacity === "0.4" && refreshTip === "Start a chat to refresh" && startedNone,
+    "before there's a chat, Refresh is disabled: dimmed, its tooltip \"Start a chat to refresh\", and clicked, no chat starts",
+    { refreshOff, refreshTip, startedNone },
+  );
   await page.fill(".new-chat textarea", "");
 
-  // ---- a new worktree's page: its folder's tests (none looked for there yet), Refresh starting a spec to find them
+  // ---- a new worktree's page: its folder's tests (none looked for there yet), and Refresh disabled there too
   const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
   const newWorktree = async () => {
     await project.hover();
@@ -476,14 +492,17 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await tab("Tests").click();
   await find.waitFor({ timeout: 5000 }).catch(() => {});
   const before = new Set(threads().map((t) => t.id));
-  await find.click();
-  const started = await until(() => threads().find((t) => !before.has(t.id)), 15000);
-  await until(async () => same((await header()).tabs, ["Spec*", "Tests"]) && (await page.locator(".thread-composer").count()) === 1, 10000);
+  const unscanned = await page.locator(".tests-view .empty-state p").innerText().catch(() => null);
+  const off = await find.getAttribute("aria-disabled").catch(() => null);
+  await find.click({ force: true });
+  await sleep(1000);
+  const startedNew = threads().some((t) => !before.has(t.id));
   check(
-    started?.messages[0]?.text === `[text 1] ${FIND}` && started.mode === "spec" && started.worktreePath && started.worktreePath !== REPO && same((await header()).tabs, ["Spec*", "Tests"]),
-    "on a new worktree's page with none looked for, Refresh starts a chat in a new worktree, a spec whose first item is to find them, shown on Spec",
-    { first: started?.messages[0]?.text, mode: started?.mode, worktree: started?.worktreePath, tabs: (await header()).tabs },
+    unscanned === "Not scanned for tests yet" && off === "true" && !startedNew && (await page.locator(".new-chat").count()) === 1,
+    "on a new worktree's page with none looked for, Refresh is disabled too: clicked, no chat starts",
+    { unscanned, off, startedNew },
   );
+  await tab("Spec").click();
 
   // ---- with the folder's tests cached: a new worktree's page shows them, each cleared; the new worktree has them, not how they went
   fs.mkdirSync(path.join(MAIN, ".void"), { recursive: true });

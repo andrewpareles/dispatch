@@ -59,7 +59,7 @@ const components: Components = {
         {children}
       </FileLink>
     ) : (
-      <a href={href} {...props}>
+      <a href={href} {...props} className="link">
         {children}
       </a>
     );

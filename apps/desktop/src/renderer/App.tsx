@@ -9,7 +9,7 @@ import type { AgentThread, AiSettings, AppCommand, AppState, ChatMode, Project, 
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
 import { agentKey, MainTabs, NEW_TAB, PastChats, placeTabs, useMainTabOrder, type MainTab, type MainView, type Tab } from "./ChatTabs";
-import { FIND_TESTS, TestsView } from "./TestsView";
+import { TestsView } from "./TestsView";
 import { FileLinks } from "./fileLinks";
 import { KEPT_CHATS, KeptChats } from "./KeptChats";
 import { PopupBoundary } from "./popups";
@@ -1054,7 +1054,8 @@ export function App() {
                         <>
                           {mainTab === "tests" && (
                             // Before there's a chat (or for another agent's), the tests of the worktree it's in, as cached; for a
-                            // new worktree, those of the folder it's made from, each cleared, as it will have them.
+                            // new worktree, those of the folder it's made from, each cleared, as it will have them. Refresh
+                            // waits for a chat, to ask its agent.
                             <div className="thread">
                               <div className="messages">
                                 <div className="messages-inner">
@@ -1065,7 +1066,6 @@ export function App() {
                                       messages={[]}
                                       requests={[]}
                                       onAnswer={actions.answer}
-                                      onRefresh={() => void startChat(place ?? noProject, FIND_TESTS, { spec: true }).catch(report)}
                                     />
                                   </FileLinks>
                                 </div>

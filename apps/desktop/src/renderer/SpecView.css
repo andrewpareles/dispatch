@@ -15,7 +15,7 @@
   --spec-id: 23px;
 }
 
-/* Its items, room between each. */
+/* Its items, room between each. An item opening or closing animates its height, to and from its content's (auto). */
 .spec {
   display: flex;
   flex-direction: column;
@@ -23,9 +23,10 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  interpolate-size: allow-keywords;
 }
 
-/* Its icon and its words' lowercase letters in the middle of its background (they sit low in their line, so less room over it than under); its last button as far in from the right as its icon from the left. */
+/* Its icon and its words' lowercase letters in the middle of its background (they sit low in their line, so less room over it than under); its arrow as far in from the right as its number from the left. */
 .spec-line {
   position: relative;
   display: flex;
@@ -93,21 +94,37 @@
   color: var(--added);
 }
 
-/* One line until it's clicked open; then all of it. Its words can be selected. */
+/* One line until it's clicked open; then all of it, its height growing to its words'. Closing, its height shrinks back to a
+   line before its words are one line again (white-space waits for it). Its words can be selected. */
 .spec-text {
   flex: 1;
   min-width: 0;
+  height: 19px;
   overflow: hidden;
   color: var(--text);
   line-height: 19px;
   white-space: nowrap;
+  overflow-wrap: anywhere;
   text-overflow: ellipsis;
   user-select: text;
+  transition: height 0.15s, white-space 0s 0.15s allow-discrete;
 }
 
 .spec-text.expanded {
+  height: auto;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  transition: height 0.15s;
+}
+
+/* A run of blank lines in its words, past its first break: unseen, taking no room, and out of its lines, but still there to
+   select and copy. */
+.spec-breaks {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: pre;
 }
 
 /* Its buttons: shown while its line is hovered; hanging into the room under its words' line, in the middle of its background, which they don't make taller. */
@@ -125,8 +142,20 @@
   visibility: visible;
 }
 
-/* Under the item, lined up with its words (past its icon and number), and with its last button's right edge: its followups, what of them waits on the user, and a bar to reply on. */
-.spec-followups,
+/* Its arrow, at its very right: its middle on its words' lowercase letters', as its state's is, and as far in from the right as
+   its number from the left. Pointing down while it's closed; up while it's open. */
+.spec-chevron {
+  flex: none;
+  margin: 5px 5px 0 0;
+  color: var(--faint);
+  transition: transform 0.15s;
+}
+
+.spec-chevron.open {
+  transform: rotate(180deg);
+}
+
+/* Under the item, lined up with its words (past its icon and number): what of its followups waits on the user, and a bar to reply on. */
 .spec-told,
 .spec-visual,
 .spec-waiting,
@@ -196,37 +225,34 @@
 }
 
 /* Its followups: a line that opens them, as they went, each after an icon for what it was; what the user said, as text is. */
-.spec-followups-head {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  cursor: pointer;
+/* Its followups, under its words and lined up with them: no room while it's closed; opening, their height grows to theirs as
+   its words' does. */
+.spec-followups {
+  height: 0;
+  margin: 0 4px 0 calc(38px + var(--spec-id));
+  overflow: hidden;
+  transition: height 0.15s;
 }
 
-.spec-followups-head:hover {
-  color: var(--text);
-}
-
-.spec-followups-chevron {
-  transition: transform 0.15s;
-}
-
-.spec-followups[data-state="open"] .spec-followups-chevron {
-  transform: rotate(90deg);
+.spec-followups.open {
+  height: auto;
 }
 
 .spec-followups-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 6px;
+  padding: 2px 0 8px;
+}
+
+/* Opening and closing at once, for those who'd rather nothing moved. */
+@media (prefers-reduced-motion: reduce) {
+  .spec-text,
+  .spec-text.expanded,
+  .spec-followups,
+  .spec-chevron {
+    transition: none;
+  }
 }
 
 .spec-past {

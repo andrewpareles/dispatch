@@ -702,14 +702,6 @@ function installRecorder() {
   await sleep(300);
   await arrive("Refresh, on a chat's Tests tab: its spec, the item going out in it", await click(page.locator(".tests-view .tests-refresh")), itemGoing(FIND), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
-  // On the new chat page's Tests tab: a chat, a spec, with it going out.
-  await shortcut("N", "meta");
-  await page.waitForSelector(".new-chat");
-  await (await click(tabButton("Tests")))();
-  await page.waitForFunction(...testsShown(3));
-  await sleep(300);
-  await arrive("Refresh, on the new chat page's Tests tab: its chat's spec, the item going out in it", await click(page.locator(".tests-view .tests-refresh")), itemGoing(FIND), streaming);
-  await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
 
   // A new worktree's page, from its project's +; its chat, sent: it shows with its row, a spec, its message the first item.
   const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });

@@ -287,10 +287,12 @@ const HELPERS = () => {
         const buttons = q(".spec-buttons", item);
         buttons.style.visibility = "visible";
         for (const b of buttons.querySelectorAll(".row-button")) out.buttons.push(a.off(q("svg", b), text));
-        const last = [...buttons.querySelectorAll(".row-button svg")].at(-1);
-        // Its background: its icon and words' lowercase letters in the middle, its last button as far in as its number's room, at its left.
+        // Its arrow, at its very right, on its words' lowercase letters' middle too.
+        const arrow = q(".spec-chevron", item);
+        out.icons.push(a.off(arrow, text));
+        // Its background: its icon and words' lowercase letters in the middle, its arrow as far in from the right as its number from the left.
         out.lines.push(a.centered(line, q(".spec-state", item)), a.round(a.words(text).xMid - a.box(line).mid));
-        if (last) out.sides.push(a.round(a.box(q(".spec-id", item)).left - a.box(line).left - (a.box(line).right - a.box(last).right)));
+        out.sides.push(a.round(a.box(q(".spec-id", item)).left - a.box(line).left - (a.box(line).right - a.box(arrow).right)));
         buttons.style.visibility = "";
         const left = a.words(text).left;
         out.texts.push(left);
@@ -301,9 +303,9 @@ const HELPERS = () => {
       out.texts = out.texts.map((t) => a.round(t - out.texts[2]));
       return out;
     });
-    check(near(got.icons) && near(got.buttons), `${theme}: each item's state icon and buttons on its words' lowercase letters' middle, and a note's ⓘ on its own words'`, { icons: got.icons, buttons: got.buttons });
+    check(near(got.icons) && near(got.buttons), `${theme}: each item's state icon, arrow and buttons on its words' lowercase letters' middle, and a note's ⓘ on its own words'`, { icons: got.icons, buttons: got.buttons });
     check(near(got.numbers), `${theme}: each item's number on its words' baseline`, got.numbers);
-    check(near(got.lines) && near(got.sides), `${theme}: an item's background with its icon and words in its middle, its last button as far in from the right as its icon from the left`, { lines: got.lines, sides: got.sides });
+    check(near(got.lines) && near(got.sides) && got.sides.length === got.texts.length, `${theme}: an item's background with its icon and words in its middle, its arrow as far in from the right as its number from the left`, { lines: got.lines, sides: got.sides });
     check(near(got.texts), `${theme}: the items' words line up down the spec, one with no number, with one digit and with two`, got.texts);
     check(got.under.length >= 5 && near(got.under), `${theme}: what's under an item (its followups, a note, a card of what it needs, questions, the reply bar), lined up with its words`, got.under);
   });

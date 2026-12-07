@@ -135,7 +135,7 @@ export function Composer({
           </button>
         ) : (
           <button type="submit" className="send" disabled={!ready} aria-label="Send">
-            {busy ? <LoaderCircle size={16} className="spin" /> : <CircleArrowUp size={22} strokeWidth={1.75} />}
+            {busy ? <LoaderCircle size={16} className="spin" /> : <CircleArrowUp size={22} />}
           </button>
         )}
       </div>

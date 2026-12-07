@@ -6,7 +6,7 @@ import { readJson, writeJson } from "./store";
 const THEMES: readonly string[] = ["system", "light", "dark"] satisfies Theme[];
 
 /** The window's color behind the page, matching the page's background (--bg). */
-export const windowBackground = () => (nativeTheme.shouldUseDarkColors ? "#191817" : "#ffffff");
+export const windowBackground = () => (nativeTheme.shouldUseDarkColors ? "#141416" : "#ffffff");
 
 /**
  * Light, dark, or whatever the system uses. Electron's theme source decides it for the whole

@@ -146,8 +146,10 @@ const BOX = '<div id="box" style="height:140px;background:var(--accent);color:va
   await shot("spec");
   await item.locator(".spec-reply button", { hasText: "Mark as done" }).click();
   await until(async () => (await item.locator(".spec-state.spec-dot").count()) === 0, 5000);
-  await item.locator(".spec-followups-head").click();
-  check((await item.locator(".spec-followups-list iframe.widget").count()) === 1 && (await item.locator(".spec-visual").count()) === 0, "marked done, it's in the item's followups", await item.locator(".spec-followups-list iframe.widget").count());
+  // Opened (its arrow), its followups show.
+  await item.locator(".spec-chevron").click();
+  await sleep(300);
+  check((await item.locator(".spec-followups.open .spec-followups-list iframe.widget").count()) === 1 && (await item.locator(".spec-visual").count()) === 0, "marked done, it's in the item's followups, which show once it's opened", await item.locator(".spec-followups-list iframe.widget").count());
   const sent = saved(SPEC).messages.filter((m) => m.role === "user").map((m) => m.text);
   check(sent.at(-1) === "[done 1]", "Mark as done sends [done 1]", sent.at(-1));
 

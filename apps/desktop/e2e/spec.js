@@ -7,7 +7,9 @@
 // it's hovered itself, opening its words wherever it's clicked; what the agent puts to the user under
 // an item by its number (tell_user, dimmed, over a bar to reply on with Mark as done beside it;
 // ask_user_options and ask_user_text, each on a gray card of its own), several at once, and nothing
-// else of its replies; once answered or marked done, in the item's Followups, which open from a line;
+// else of its replies; once answered or marked done, in the item's followups, which show while it's open
+// (its arrow at its right, turned up), opening and closing animated with all its words; its words with no more than
+// one line break in a row showing, though every one's there to copy;
 // a question answered as any item is; every message numbered; its buttons, Reply and Revoke; messages
 // reaching a reply while it runs, between its steps; Stop, and once a reply's cut short with items
 // left, Resume over the input box (not once one ends as the agent ended it), which has the agent keep
@@ -156,6 +158,11 @@ const status = (id, state) => ["item_status", { id, status: state }];
   const stateOf = (n) => item(n).getAttribute("data-state", { timeout: 2000 }).catch(() => null);
   /** What's under an item's line, in order, by class: what it shows, the line to reply on. */
   const under = (n) => item(n).evaluate((el) => [...el.children].slice(1).map((c) => c.classList[0]));
+  /** Opens or closes item n from its arrow, as the user would, and waits out its animation. */
+  const setOpen = async (n, open) => {
+    if ((await item(n).locator(".spec-text").getAttribute("aria-expanded")) !== String(open)) await item(n).locator(".spec-chevron").click();
+    await sleep(300);
+  };
   /** An item's state as its line shows it: its icon's label, or none. */
   const shownState = (n) => item(n).locator(".spec-state").evaluate((el) => ({ label: el.getAttribute("aria-label"), spin: el.classList.contains("spin") }));
   const add = async (text) => {
@@ -313,21 +320,50 @@ const status = (id, state) => ["item_status", { id, status: state }];
       "Mark as done sends [done 3], and no reply starts: the item's done, a check, and what it told them is no longer under it but in its followups",
       marked,
     );
+    // Its followups show while it's open, as all its words do: closed at first, they take no room and can't be reached.
     const followups = item(3).locator(".spec-followups");
-    const closedAtFirst = (await followups.getAttribute("data-state")) === "closed" && (await followups.locator(".spec-past").count()) === 0;
-    await followups.locator(".spec-followups-head").click();
+    const arrow = item(3).locator(".spec-chevron");
+    const closedAtFirst = await followups.evaluate((el) => ({ open: el.classList.contains("open"), height: el.getBoundingClientRect().height, inert: el.inert }));
+    // Each frame for a while: the followups' height, and how its words wrap.
+    const frames = () =>
+      item(3).evaluate(
+        (li) =>
+          new Promise((done) => {
+            const box = li.querySelector(".spec-followups"), text = li.querySelector(".spec-text");
+            const seen = [], start = performance.now();
+            const step = () => {
+              seen.push({ h: Math.round(box.getBoundingClientRect().height), ws: getComputedStyle(text).whiteSpace });
+              if (performance.now() - start < 400) requestAnimationFrame(step);
+              else done(seen);
+            };
+            requestAnimationFrame(step);
+          }),
+      );
+    const [, opening] = await Promise.all([arrow.click(), frames()]);
+    const opened = await followups.evaluate((el) => ({ open: el.classList.contains("open"), inert: el.inert, height: Math.round(el.getBoundingClientRect().height), content: el.scrollHeight }));
+    const up = await arrow.evaluate((el) => el.classList.contains("open") && getComputedStyle(el).transform.startsWith("matrix(-1"));
     const past = await followups.locator(".spec-past").evaluateAll((els) => els.map((el) => `${el.querySelector("svg").classList[1]} ${el.textContent}`));
     check(
-      closedAtFirst && (await followups.locator(".spec-followups-head").innerText()) === "Followups" && same(past, ["lucide-check Seen between steps"]),
-      "its followups: a line, Followups, closed at first; opened, what the agent told them, checked as marked done",
-      { closedAtFirst, past },
+      !closedAtFirst.open && closedAtFirst.height === 0 && closedAtFirst.inert && opened.open && !opened.inert && opened.height > 0 && opened.height === opened.content &&
+        opening.some((f) => f.h > 0 && f.h < opened.height) && opening.at(-1).ws === "pre-wrap" && up && (await item(3).locator(".spec-followups-head").count()) === 0 &&
+        !(await followups.innerText()).includes("Followups") &&
+        same(past, ["lucide-check Seen between steps"]),
+      "its followups show while it's open, with all its words: closed at first, they take no room; opened from its arrow at its right (which turns up), they grow to their height, animated, with no line or name of their own, and show what the agent told them, checked as marked done",
+      { closedAtFirst, opening: opening.map((f) => f.h), opened, up, past },
+    );
+    // Closed: they shrink back to nothing, animated, its words wrapped until they have, then one line again.
+    const [, closing] = await Promise.all([arrow.click(), frames()]);
+    check(
+      closing.some((f) => f.h > 0 && f.h < opened.height) && closing.filter((f) => f.h > 0).every((f) => f.ws === "pre-wrap") && closing.at(-1).h === 0 && closing.at(-1).ws === "nowrap",
+      "closed, they shrink back to nothing, animated, its words staying wrapped until then, and one line after",
+      closing,
     );
   }
 
   // ---- an item's followups, in the order they went: what the agent told them, and what they said back
   {
     const followups = item(1).locator(".spec-followups");
-    await followups.locator(".spec-followups-head").click();
+    await setOpen(1, true);
     const past = await followups.locator(".spec-past").evaluateAll((els) => els.map((el) => ({ icon: el.querySelector("svg").classList[1], theirs: el.classList.contains("theirs"), text: el.textContent })));
     check(
       same(past.slice(0, 2), [
@@ -337,7 +373,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
       "item 1's followups: what the agent told them, then their reply, theirs in the words' color",
       past,
     );
-    await followups.locator(".spec-followups-head").click();
+    await setOpen(1, false);
   }
 
   // ---- the spec is its items: nothing else of the agent's replies, their text or other tool calls
@@ -350,22 +386,24 @@ const status = (id, state) => ["item_status", { id, status: state }];
   const idle = await shownState(1).catch(() => null);
   check(idle?.label === "Done", "done, an item says so with no reply going", idle);
 
-  // ---- the pointer over all of an item's line, its words too, which can be selected: selecting some opens it and doesn't
-  // close it; a click closes it, on its number though some are selected. The items have room between them.
+  // ---- the pointer over all of an item's line, its words too, which can be selected: a click opens it or closes it, whatever's
+  // selected; a drag across its words (selecting some) opens it, and never closes it. The items have room between them.
   {
     const words = item(1).locator(".spec-text");
     const open = () => words.getAttribute("aria-expanded");
     const unselect = () => page.evaluate(() => window.getSelection().removeAllRanges());
     const selection = () => page.evaluate(() => window.getSelection().toString());
-    // Across its first line's words.
-    const drag = async () => {
+    // A press on its first line's words that moves right by `by` before it lets go: a few pixels or more, a drag (selecting
+    // some of them); less, a click.
+    const press = async (by) => {
       const box = await words.boundingBox();
       await page.mouse.move(box.x + 4, box.y + 9);
       await page.mouse.down();
-      await page.mouse.move(box.x + Math.min(160, box.width - 4), box.y + 9, { steps: 8 });
+      await page.mouse.move(box.x + 4 + by, box.y + 9, { steps: 8 });
       await page.mouse.up();
       return selection();
     };
+    const drag = async () => press(Math.min(156, (await words.boundingBox()).width - 8));
     const cursors = await item(1)
       .locator(".spec-line")
       .evaluate((el) => [el, ...el.querySelectorAll(".spec-id, .spec-state, .spec-text, button")].map((e) => `${e.className.baseVal ?? e.className} ${getComputedStyle(e).cursor}`));
@@ -378,26 +416,27 @@ const status = (id, state) => ["item_status", { id, status: state }];
     await unselect();
     const again = await drag();
     const afterAgain = await open();
-    await item(1).locator(".spec-id").click({ force: true });
-    const afterNumber = { open: await open(), kept: await selection() };
-    await unselect();
-    await words.dblclick({ position: { x: 12, y: 9 } });
-    const doubled = { open: await open(), word: await selection() };
-    await words.dblclick({ position: { x: 12, y: 9 } });
-    const doubledOpen = { open: await open(), word: await selection() };
-    await unselect();
-    await words.click();
+    // A click on the words it selected closes it, though they're selected.
+    const kept = await selection();
+    const box = await words.boundingBox();
+    await page.mouse.click(box.x + 40, box.y + 9);
     const afterClick = await open();
+    // A press that moves 2px, as a click can: a click, so it opens; one on its number closes it again.
+    await press(2);
+    const afterShaky = await open();
+    await item(1).locator(".spec-id").click({ force: true });
+    const afterNumber = await open();
+    await unselect();
     if (was === "true") await words.click();
     const room = await page.evaluate(() => {
       const [a, b] = [...document.querySelectorAll(".messages:not([hidden]) .spec > .spec-item")].map((el) => el.getBoundingClientRect());
       return Math.round(b.top - a.bottom);
     });
     check(
-      cursors.length >= 5 && cursors.every((c) => c.endsWith(" pointer")) && closed === "false" && selected.length > 3 && afterDrag === "true" && again.length > 3 && afterAgain === "true" && afterNumber.open === "false" &&
-        doubled.open === "true" && doubled.word.trim().length > 0 && doubledOpen.open === "true" && doubledOpen.word.trim().length > 0 && afterClick === "false" && room >= 8,
-      "the pointer over all of an item's line, its words and buttons too; selecting some of its words opens it, and doesn't close it; a click on its number closes it though some are selected; a double-click selects a word and leaves it open; a click closes it; 8px between items",
-      { cursors, was, closed, selected, afterDrag, again, afterAgain, afterNumber, doubled, doubledOpen, afterClick, room },
+      cursors.length >= 5 && cursors.every((c) => c.endsWith(" pointer")) && closed === "false" && selected.length > 3 && afterDrag === "true" && again.length > 3 && afterAgain === "true" &&
+        kept.length > 3 && afterClick === "false" && afterShaky === "true" && afterNumber === "false" && room >= 8,
+      "the pointer over all of an item's line, its words and buttons too; a drag across its words selects some and opens it, and doesn't close it; a click closes it, on words it selected too; a press that moves 2px is a click; a click on its number closes it; 8px between items",
+      { cursors, was, closed, selected, afterDrag, again, afterAgain, kept, afterClick, afterShaky, afterNumber, room },
     );
   }
 
@@ -435,9 +474,9 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => !(await replying()), 15000);
   {
     const followups = item(1).locator(".spec-followups");
-    await followups.locator(".spec-followups-head").click();
+    await setOpen(1, true);
     const last = await followups.locator(".spec-past").last().evaluate((el) => ({ theirs: el.classList.contains("theirs"), text: el.textContent }));
-    await followups.locator(".spec-followups-head").click();
+    await setOpen(1, false);
     check(last.theirs && last.text.includes("With a dark mode") && last.text.includes("and a light one"), "and it's in the item's followups, last", last);
   }
   await item(1).locator(".spec-line").hover();
@@ -503,9 +542,9 @@ const status = (id, state) => ["item_status", { id, status: state }];
   );
   {
     const followups = item(5).locator(".spec-followups");
-    await followups.locator(".spec-followups-head").click();
+    await setOpen(5, true);
     const past = await followups.locator(".spec-past").evaluateAll((els) => els.map((el) => el.textContent));
-    await followups.locator(".spec-followups-head").click();
+    await setOpen(5, false);
     check(same(past, ["Which database?", "SQLite"]), "in its followups: the question, then the answer alone, not after the question again", past);
   }
 
@@ -787,12 +826,41 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(() => saved().messages.at(-1)?.role === "assistant" && saved().messages.at(-1).text.includes("spec"), 15000);
   const system = saved().messages.at(-1).text;
   check(
-    ["- [text 3] Add a settings page: item 3, if there's none yet", "- [revoke 3]: drop item 3", "- [done 3]: they marked item 3 done", "- [keep going]: they stopped you", "item_status(3, in_progress | done)", "tell_user(3, text)", "ask_user_options(3, questions)", "ask_user_text(3, what, message)", "ask_user_env_var(3, name, reason)", "list_items(states?)", "You can use several of these at once", "mark each done the moment it's finished"].every((line) => system.includes(line)) &&
+    ["- [text 3] Add a settings page: item 3, if there's none yet", "- [revoke 3]: drop item 3", "- [done 3]: they marked item 3 done", "- [keep going]: they stopped you", "item_status(3, in_progress | done)", "tell_user(3, text)", "ask_user_options(3, questions)", "ask_user_text(3, what, message)", "ask_user_env_var(3, name, reason)", "list_items(states?)", "You can use several of these at once", "mark each done the moment it's finished", "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it"].every((line) => system.includes(line)) &&
       !["answer_question", "[add to", "[response", "irrelevant"].some((gone) => system.includes(gone)),
     "the system prompt lists the messages and what shows under each item",
     system.slice(-900),
   );
   await until(async () => !(await replying()), 15000);
+
+  // ---- an item's words: a run of blank lines shows as one line break; selecting them still has every break
+  {
+    const words = "First line\n\n\n\nSecond line";
+    await add(words);
+    const last = page.locator(".messages:not([hidden]) .spec > .spec-item").last();
+    await last.locator(".spec-text", { hasText: "Second line" }).waitFor({ timeout: 5000 });
+    // Its reply over and saved, so what comes next (Legacy picked) isn't held up behind it.
+    await until(async () => !(await replying()) && saved().messages.at(-1)?.role === "assistant", 15000);
+    if ((await last.locator(".spec-text").getAttribute("aria-expanded")) !== "true") await last.locator(".spec-chevron").click();
+    await sleep(300);
+    const got = await last.locator(".spec-text").evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const selected = selection.toString();
+      selection.removeAllRanges();
+      return { height: Math.round(el.getBoundingClientRect().height), line: parseFloat(getComputedStyle(el).lineHeight), text: el.textContent, selected };
+    });
+    await last.locator(".spec-chevron").click();
+    await sleep(300);
+    check(
+      got.height === 2 * got.line && got.text === words && got.selected === words,
+      "an item's words show no more than one line break in a row (its run of blank lines, one break), and selecting them has every break",
+      got,
+    );
+  }
 
   // ---- Legacy again: the same chat, as the conversation it is
   await toggle.getByText("Chat", { exact: true }).click();

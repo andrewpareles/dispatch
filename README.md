@@ -28,7 +28,7 @@ your `node_modules`, `.env` and build caches, in a fraction of the time and disk
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/spec-model-dark.png">
-  <img alt="How a spec works: each item's buttons and states; what the agent can put under an item, on any number of items at once; your responses going into its Followups; Revoke and Unrevoke" src="docs/spec-model.png" width="720">
+  <img alt="How a spec works: each item's buttons and states; what the agent can put under an item, on any number of items at once; your responses going into its followups, which show while it's open; Revoke and Unrevoke" src="docs/spec-model.png" width="720">
 </picture>
 
 ## Setup

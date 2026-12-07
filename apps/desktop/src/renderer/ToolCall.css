@@ -260,7 +260,6 @@ button.tool-call-head:hover,
   background: var(--bubble);
 }
 
-.request-buttons .button,
 /* request_env_var's hidden field. */
 .secret {
   display: flex;
@@ -384,7 +383,6 @@ button.tool-call-head:hover,
 }
 
 .tool-call-links a {
-  color: var(--accent);
   overflow-wrap: anywhere;
 }
 

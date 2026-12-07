@@ -82,6 +82,7 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
         "- list_items(states?): the items, with where each stands, as they see them",
         "You can use several of these at once, on one item or on several: each shows under its item, and what you put to them waits there until they answer.",
         "Work on the items in order, unless they say otherwise, and mark each done the moment it's finished, not once you've done them all.",
+        "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it (tell_user, ask_user_options, ask_user_text or show_widget): leave none in progress, or without a word from you.",
       );
     } else {
       lines.push(

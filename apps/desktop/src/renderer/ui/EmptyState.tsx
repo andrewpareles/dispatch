@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 export function EmptyState({ children, action, icon: Icon }: { children: ReactNode; action?: ReactNode; icon?: LucideIcon }) {
   return (
     <div className="empty-state">
-      {Icon && <Icon size={24} strokeWidth={1.75} />}
+      {Icon && <Icon size={24} />}
       <p>{children}</p>
       {action}
     </div>

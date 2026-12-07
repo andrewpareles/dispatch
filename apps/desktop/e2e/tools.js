@@ -277,7 +277,7 @@ const server = http.createServer((req, res) => {
   const darkText = await termText();
   await page.evaluate(() => window.api.setTheme("system"));
   await page.emulateMedia({ colorScheme: "light" });
-  check(lightText === "rgb(27, 26, 24)" && darkText === "rgb(239, 237, 233)", "the terminal follows the theme", { lightText, darkText });
+  check(lightText === "rgb(24, 24, 27)" && darkText === "rgb(236, 236, 239)", "the terminal follows the theme", { lightText, darkText });
   ({ reply } = await ask(tool("read_terminal", {})));
   check((await replyText(reply)).includes("typed-by-user"), "read_terminal sees what the user ran too", await replyText(reply));
 
