@@ -155,12 +155,12 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   await page.locator(".modal.settings .settings-nav-item", { hasText: /^Providers$/ }).click();
   got = (await atTop("providers", "Providers")) || (await layout());
   check(
-    same(got.sections.map((s) => s.id), ["providers", "configurations", "skills", "new-projects", "worktree-folder", "archived", "worktrees", "project:p-shop", "project:p-blog"]),
+    same(got.sections.map((s) => s.id), ["providers", "configurations", "skills", "archived", "worktrees", "projects", "project:p-shop", "project:p-blog"]),
     "every section, in the sidebar's order, the projects' last",
     got.sections.map((s) => s.id),
   );
   check(
-    got.sections.every((s) => s.height >= Math.floor(got.view / 2)) && sectionOf(got, "worktree-folder").height === Math.floor(got.view / 2),
+    got.sections.every((s) => s.height >= Math.floor(got.view / 2)) && sectionOf(got, "projects").height === Math.floor(got.view / 2),
     "each at least half as tall as the page, one with little in it just that",
     { view: got.view, heights: got.sections.map((s) => s.height) },
   );
@@ -191,15 +191,15 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   await scrollTo("skills", -0.55);
   check(await chosen("Configurations"), "and where it's just below it: the one above", await layout());
   await page.mouse.move(900, 500);
-  await scrollTo("worktree-folder", 0);
-  check(await chosen("Worktrees"), "scrolled onto the next: chosen", await layout());
+  await scrollTo("archived", 0);
+  check(await chosen("Closed chats"), "scrolled onto the next: chosen", await layout());
 
   // ---- shown again as it opens again
   await page.keyboard.press("Escape");
   await modal.waitFor({ state: "detached" });
   await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
   await modal.waitFor();
-  check(!!(await atTop("worktree-folder", "Worktrees")), "opened again, it's at the section last in view", await layout());
+  check(!!(await atTop("archived", "Closed chats")), "opened again, it's at the section last in view", await layout());
 
   // ---- at the page's end: the last chosen, though it can't reach the page's top; one of the last few chosen there stays so
   await page.evaluate(() => {
@@ -214,10 +214,12 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   got = await layout();
   check(got.end && sectionOf(got, "project:p-shop").top === 0 && same(got.chosen, ["shop"]), "one of the last few chosen: scrolled to, the page at its end, and it's chosen, not the last", got);
   await scrollTo("project:p-shop", -0.55);
-  check(await chosen("Archived worktrees"), "scrolled from there by hand: the one across the page's middle chosen again", await layout());
+  check(await chosen("Projects"), "scrolled from there by hand: the one across the page's middle chosen again", await layout());
 
   // ---- Skills' System prompt: the app's own part of each agent's, to read
   await page.locator(".modal.settings .settings-nav-item", { hasText: /^Skills$/ }).click();
+  // Each skill's its name at first: opened, its box.
+  await page.locator('.modal.settings .skill[data-skill="system-prompt"] .skill-trigger').click();
   const field = page.locator('.modal.settings .skill[data-skill="system-prompt"] textarea');
   await field.waitFor({ timeout: 5000 });
   const prompt = await field.inputValue();

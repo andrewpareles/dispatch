@@ -211,8 +211,11 @@ tall with its icon (14) and words in `--muted`.
 - **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
   chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
-- **Settings**: its sections down the left as list items; each setting a row 36 tall: its name (104 wide), then its
-  control. Its sections' list follows the page: the one across its middle is chosen.
+- **Settings**: its sections down the left as list items, Projects last over each project's own; each section on the page
+  under its title (`--text-lg`, 600), its rows undivided; each setting a row 36 tall: its name (104 wide; 150 where the
+  names are longer, as in Providers and Projects), then its control. Its sections' list follows the page: the one across
+  its middle is chosen. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to
+  its words and its box; no lines between skills.
 - **An update, ready**: a small round button beside the sidebar's Settings row, not in it, in `--text` with the page's
   color for its icon, named by its tooltip.
 - **The Welcome screen**: the first run, until an email's given; always dark. The cube in dots with the V through it (the

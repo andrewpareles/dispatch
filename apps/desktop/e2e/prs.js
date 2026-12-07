@@ -591,6 +591,8 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
     await page.locator(".skill-name").allInnerTexts(),
   );
   const createSkill = page.locator('.skill[data-skill="create-pr"]');
+  // Each its name at first: opened, its box.
+  await createSkill.locator(".skill-trigger").click();
   check(
     (await createSkill.locator(".skill-editor").inputValue()) === "Push this branch and open a pull request for it with gh, with a title and description that sum up its changes.\n" &&
       (await createSkill.locator("button", { hasText: "Reset" }).count()) === 0,
@@ -598,7 +600,8 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   );
   await shot("light-skills");
   await createSkill.locator(".skill-editor").fill("Open a draft pull request for this branch with gh.");
-  await createSkill.locator(".skill-name").click();
+  // Out of the box: it's saved.
+  await createSkill.locator(".skill-about").click();
   const skillFile = path.join(DATA, "skills", "create-pr.md");
   await until(() => fs.existsSync(skillFile));
   check(fs.existsSync(skillFile) && fs.readFileSync(skillFile, "utf8") === "Open a draft pull request for this branch with gh.\n", "a changed one is kept as a Markdown file", fs.existsSync(skillFile) && fs.readFileSync(skillFile, "utf8"));
@@ -632,6 +635,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await page.locator(".settings-nav-item", { hasText: "Skills" }).click();
   await createSkill.locator("button", { hasText: "Reset" }).click();
   await until(async () => !fs.existsSync(skillFile) && (await createSkill.locator("button", { hasText: "Reset" }).count()) === 0, 3000);
+  await createSkill.locator(".skill-trigger").click();
   check(
     !fs.existsSync(skillFile) && (await createSkill.locator(".skill-editor").inputValue()).startsWith("Push this branch") && (await createSkill.locator("button", { hasText: "Reset" }).count()) === 0,
     "Reset puts the built-in one back",

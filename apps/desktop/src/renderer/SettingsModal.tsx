@@ -1,14 +1,13 @@
 import { ArchiveRestore, Package, Trash2, Undo2, X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AppState } from "../shared/types";
 import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { BrowserSettings } from "./settings/BrowserSettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { SkillsSettings } from "./settings/SkillsSettings";
-import { NewProjectsSettings } from "./settings/NewProjectsSettings";
-import { WorktreesSettings } from "./settings/WorktreesSettings";
+import { ProjectsSettings } from "./settings/ProjectsSettings";
 import { Tip, TipIf } from "./Tip";
 
 /** Settings' sections, in its sidebar's order. */
@@ -16,10 +15,9 @@ const SECTIONS = [
   { id: "providers", label: "Providers" },
   { id: "configurations", label: "Configurations" },
   { id: "skills", label: "Skills" },
-  { id: "new-projects", label: "New projects" },
-  { id: "worktree-folder", label: "Worktrees" },
   { id: "archived", label: "Closed chats" },
   { id: "worktrees", label: "Archived worktrees" },
+  { id: "projects", label: "Projects" },
 ] as const;
 
 /** A section, or a project's ("project:<id>"), listed after them. */
@@ -91,8 +89,6 @@ export function SettingsModal({
       ),
     },
     { id: "skills", label: "Skills", content: <SkillsSettings /> },
-    { id: "new-projects", label: "New projects", content: <NewProjectsSettings /> },
-    { id: "worktree-folder", label: "Worktrees", content: <WorktreesSettings /> },
     {
       id: "archived",
       label: "Closed chats",
@@ -147,6 +143,8 @@ export function SettingsModal({
           </ul>
         ),
     },
+    // Then Projects, over each project's own.
+    { id: "projects", label: "Projects", content: <ProjectsSettings /> },
     ...state.projects.map(
       (p): Section => ({
         id: `project:${p.id}`,
@@ -231,28 +229,27 @@ function SettingsPage({ sections, shown, onShownChange }: { sections: Section[];
   return (
     <div className="settings-body">
       <nav className="settings-nav" aria-label="Sections">
-        {sections.map((s, i) => (
-          <Fragment key={s.id}>
-            {s.project && !sections[i - 1]?.project && <span className="settings-nav-label">Projects</span>}
-            <button
-              type="button"
-              className="settings-nav-item"
-              data-state={s.id === shown ? "active" : "inactive"}
-              aria-current={s.id === shown || undefined}
-              onClick={() => {
-                scrollTo(s.id);
-                onShownChange(s.id);
-              }}
-            >
-              {s.project && <Package size={14} />}
-              <span className="label">{s.label}</span>
-            </button>
-          </Fragment>
+        {sections.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className="settings-nav-item"
+            data-state={s.id === shown ? "active" : "inactive"}
+            aria-current={s.id === shown || undefined}
+            onClick={() => {
+              scrollTo(s.id);
+              onShownChange(s.id);
+            }}
+          >
+            {s.project && <Package size={14} />}
+            <span className="label">{s.label}</span>
+          </button>
         ))}
       </nav>
       <div className="settings-page" ref={page} onScroll={onScroll}>
         {sections.map((s) => (
           <section key={s.id} className="settings-section" data-section={s.id} data-state={s.id === shown ? "active" : "inactive"} aria-label={s.label}>
+            <h2 className="settings-section-title">{s.label}</h2>
             {s.content}
           </section>
         ))}

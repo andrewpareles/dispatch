@@ -81,6 +81,12 @@ export async function signInToGitHub(onCode: (code: string, url: string) => void
   await gh(["auth", "setup-git", "--hostname", "github.com"]);
 }
 
+/** Signs the GitHub CLI out of github.com, as Settings' Disconnect does: the app then asks to sign in again. */
+export async function signOutOfGitHub(): Promise<void> {
+  const login = await gh(["config", "get", "user", "--host", "github.com"]).then((out) => out.trim(), () => "");
+  await gh(["auth", "logout", "--hostname", "github.com", ...(login ? ["--user", login] : [])]);
+}
+
 /** A GitHub repository's name for a project's: the letters, digits, - _ and . GitHub allows, anything else a hyphen. */
 export function repoName(name: string): string {
   const cleaned = name

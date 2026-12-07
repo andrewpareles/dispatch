@@ -119,6 +119,7 @@ const api: Api = {
   gitHubAccount: () => ipcRenderer.invoke("github:account"),
   signInToGitHub: () => ipcRenderer.invoke("github:sign-in"),
   cancelGitHubSignIn: () => ipcRenderer.invoke("github:cancel-sign-in"),
+  signOutOfGitHub: () => ipcRenderer.invoke("github:sign-out"),
   onGitHubCode: (listener) => listen("github:code", listener),
 };
 

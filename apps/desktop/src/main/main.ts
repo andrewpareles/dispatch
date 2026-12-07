@@ -23,7 +23,7 @@ import { registerBrowserIpc } from "./browser";
 import { registerEditorIpc } from "./editors";
 import { ciConfigs } from "./ci";
 import { archivedFrom, archiveFolder, createWorktree, deleteWorktree, hasCommit, listWorktrees, moveWorktree, projectRoot, renameBranch, worktreesOf } from "./git";
-import { createProjectRepo, forgetPullRequests, gitHubAccount, pullRequest, repoName, repoPullRequests, signInToGitHub } from "./github";
+import { createProjectRepo, forgetPullRequests, gitHubAccount, pullRequest, repoName, repoPullRequests, signInToGitHub, signOutOfGitHub } from "./github";
 import { fileContents, findFiles, listFiles, saveFile } from "./files";
 import { instructionsIn } from "./instructions";
 import { branchName, userMessage } from "./messages";
@@ -403,6 +403,10 @@ async function registerIpc(): Promise<void> {
     return gitHubAccount();
   });
   ipcMain.handle("github:cancel-sign-in", () => signingIn?.abort());
+  ipcMain.handle("github:sign-out", async () => {
+    await signOutOfGitHub();
+    return gitHubAccount();
+  });
 
   // Where new worktrees go: a folder the user picks, or (null) the default one again.
   ipcMain.handle("worktrees-folder:get", () => store.worktreesFolder());

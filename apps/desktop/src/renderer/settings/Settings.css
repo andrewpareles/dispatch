@@ -48,17 +48,8 @@
   background: var(--selected);
 }
 
-/* A whole pixel tall, so the projects under it sit on whole pixels. */
-.settings-nav-label {
-  padding: 12px var(--inset-row) 4px;
-  color: var(--faint);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  line-height: var(--leading-xs);
-}
-
 /* A project's folder, or the one new projects or worktrees go in: its name, then its path, cut short from the end. */
-:is(.project-folder-setting, .projects-folder-setting, .worktrees-folder-setting) {
+:is(.project-folder-setting, .folder-setting) {
   display: flex;
   flex: 1;
   align-items: center;
@@ -66,7 +57,7 @@
   min-width: 0;
 }
 
-:is(.project-folder-setting, .projects-folder-setting, .worktrees-folder-setting) > svg {
+:is(.project-folder-setting, .folder-setting) > svg {
   flex: none;
   color: var(--muted);
 }
@@ -75,7 +66,7 @@
  * Its icon and remove button a pixel down, on the middle of the name's lowercase letters: the
  * words can't go up instead, as they'd leave the row's label and other rows' inputs.
  */
-:is(.project-folder-setting, .projects-folder-setting, .worktrees-folder-setting) > :is(svg, .icon-button) {
+:is(.project-folder-setting, .folder-setting) > :is(svg, .icon-button) {
   position: relative;
   top: 1px;
 }
@@ -119,6 +110,14 @@
 
 .settings-section + .settings-section {
   border-top: 1px solid var(--border);
+}
+
+/* Its name, over what's in it: on the line its first row's words would be on, 8 over them. */
+.settings-section-title {
+  margin: 8px 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-lg);
 }
 
 .setting {
@@ -224,7 +223,8 @@
 }
 
 .setting:has(.provider-how) > .setting-label,
-.connect .setting-label {
+.connect .setting-label,
+.projects-settings .setting-label {
   width: 150px;
 }
 
@@ -342,22 +342,50 @@
 }
 
 /* Settings › Skills: each skill's instructions, in a box that grows with them. */
+/* A skill: its name, which opens it to its words and its box, its Reset at the right once it's changed. No lines between them. */
 .skill {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 0 16px;
-}
-
-.skill + .skill {
-  border-top: 1px solid var(--border);
 }
 
 .skill-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: 36px;
+}
+
+.skill-trigger {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.skill-chevron {
+  flex: none;
+  color: var(--faint);
+  transition: transform 0.15s;
+}
+
+.skill[data-state="open"] .skill-chevron {
+  transform: rotate(90deg);
+}
+
+/* Under its name, lined up with it (past the chevron). */
+.skill-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 0 12px 18px;
 }
 
 .skill-name {

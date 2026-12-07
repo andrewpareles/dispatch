@@ -4,6 +4,7 @@
 // default, or one chosen), its first commit pushed, a spinner after its name meanwhile. A folder there already, or GitHub
 // refusing, says so, and leaves nothing made. Replies come from the mock model (--mock-ai); a stand-in GitHub CLI, first on
 // PATH, plays GitHub, with a bare repository for each one made.
+// Settings › Projects disconnects GitHub (the CLI signed out), and signing in again reconnects it.
 // Usage: node e2e/github.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -61,6 +62,7 @@ case "$1 $2" in
     touch "$S/signed-in"
     echo "Authentication complete." >&2 ;;
   "auth setup-git") touch "$S/setup-git" ;;
+  "auth logout") rm -f "$S/signed-in" "$S/approved" ;;
   "api user") echo '{"login":"octo","id":7,"name":"Octo Cat"}' ;;
   "repo create")
     sleep 0.8
@@ -156,35 +158,62 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
     calls(),
   );
 
-  // ---- Settings › New projects: where they go (by default, for data of its own as here, a folder in it), and the account
+  // ---- Settings › Projects: titled, its rows undivided: where new projects go (by default, for data of its own as here, a
+  // folder in it), where new worktrees go, and the GitHub account
   const settings = page.locator(".modal.settings");
   const active = page.locator('.settings-section[data-state="active"]');
-  await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
-  await settings.waitFor();
-  await page.locator(".modal.settings .settings-nav-item", { hasText: /^New projects$/ }).click();
-  await until(async () => (await active.getAttribute("data-section")) === "new-projects", 3000);
+  const openProjects = async () => {
+    await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
+    await settings.waitFor();
+    await page.locator(".modal.settings .settings-nav-item", { hasText: /^Projects$/ }).click();
+    await until(async () => (await active.getAttribute("data-section")) === "projects", 3000);
+  };
+  await openProjects();
+  const row = (label) => active.locator(".setting", { has: page.locator(`.setting-label:text-is("${label}")`) });
   const shown = async () => ({
-    name: await active.locator(".projects-folder-setting .folder-name").textContent(),
-    path: await active.locator(".projects-folder-setting .folder-path").textContent(),
-    account: await active.locator(".setting-value").textContent(),
-    reset: await active.getByRole("button", { name: "Reset" }).count(),
+    title: await active.locator(".settings-section-title").textContent(),
+    labels: await active.locator(".setting-label").allTextContents(),
+    name: await row("New project folder").locator(".folder-name").textContent(),
+    path: await row("New project folder").locator(".folder-path").textContent(),
+    worktrees: await row("New worktree folder").locator(".folder-name").textContent(),
+    account: await row("GitHub").locator(".setting-value").textContent(),
+    reset: await row("New project folder").getByRole("button", { name: "Reset" }).count(),
+    lines: await active.evaluate((el) => [...el.querySelectorAll(".setting")].filter((r) => getComputedStyle(r).borderTopWidth !== "0px").length),
   });
   const before = await shown();
   check(
-    before.name === "projects" && before.path === path.join(DATA, "projects") && before.account === "octo" && before.reset === 0,
-    "Settings › New projects: the folder they go in, the default (for data of its own, as the tests have, a folder in it), and the GitHub account",
+    before.title === "Projects" && same(before.labels, ["New project folder", "New worktree folder", "GitHub"]) && before.lines === 0 &&
+      before.name === "projects" && before.path === path.join(DATA, "projects") && before.worktrees === "worktrees" && before.account === "octo" && before.reset === 0,
+    "Settings › Projects, titled, its rows undivided: the new project folder (the default: for data of its own, as the tests have, a folder in it), the new worktree folder, and the GitHub account",
     before,
   );
   await shot("settings");
   await app.evaluate(({ dialog }, dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
   }, CHOSEN);
-  await active.getByRole("button", { name: "Choose folder…" }).click();
-  await until(async () => (await active.locator(".projects-folder-setting .folder-path").textContent()) === CHOSEN, 3000);
+  await row("New project folder").getByRole("button", { name: "Choose folder…" }).click();
+  await until(async () => (await row("New project folder").locator(".folder-path").textContent()) === CHOSEN, 3000);
   const after = await shown();
   check(after.name === "Code" && after.path === CHOSEN && after.reset === 1, "Choose folder…: another, with Reset to go back", after);
-  await page.keyboard.press("Escape");
-  await settings.waitFor({ state: "detached" });
+
+  // ---- Disconnect: asked first; then the GitHub CLI's signed out, and the app's the page to sign in on again
+  await row("GitHub").getByRole("button", { name: "Disconnect" }).click();
+  const asked = page.getByRole("alertdialog");
+  await asked.waitFor({ timeout: 5000 });
+  const question = { title: await asked.locator(".alert-title").textContent(), action: await asked.getByRole("button", { name: "Disconnect" }).count() };
+  await asked.getByRole("button", { name: "Disconnect" }).click();
+  await signIn.waitFor({ timeout: 10000 });
+  check(
+    question.title === "Disconnect GitHub?" && question.action === 1 && calls().some((c) => c === "auth logout --hostname github.com --user octo") && (await page.locator(".sidebar").count()) === 0,
+    "Disconnect asks first; then the GitHub CLI's signed out, and the app's the page to sign in on",
+    { question, calls: calls().slice(-3) },
+  );
+  // Signed in again: the app, as it was.
+  await signIn.getByRole("button", { name: "Sign in with GitHub" }).click();
+  await signIn.locator(".sign-in-code").waitFor({ timeout: 10000 });
+  fs.writeFileSync(path.join(GH, "approved"), "");
+  await page.locator(".sidebar").waitFor({ timeout: 15000 });
+  check((await signIn.count()) === 0 && fs.existsSync(path.join(GH, "signed-in")), "and signing in again brings it back");
 
   // ---- a new project: a folder of its name there, its README committed, a private repository of the name on GitHub, pushed
   const heading = (name) => page.locator(".tree .row.depth-0", { has: page.locator(`.label:text-is("${name}")`) });
