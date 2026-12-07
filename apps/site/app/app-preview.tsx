@@ -5,18 +5,21 @@ import {
   LuChevronDown,
   LuCirclePause,
   LuCornerDownRight,
+  LuFileDiff,
   LuLoaderCircle,
   LuMessageSquare,
   LuPanelRight,
+  LuPlus,
   LuSettings,
   LuSquarePen,
+  LuX,
 } from "react-icons/lu";
 
 /**
  * The app, drawn in HTML as its window looks (apps/desktop: its tokens, sidebar and Spec view), with specs at work: worktrees
  * in the sidebar replying (a spinner), waiting on the user (an orange dot) or unread (a blue one), each with its changes'
- * line counts; one open on its Spec, items done, in the works, paused and one asking something; beside it, its changes and its
- * tests running. Still, but for the spinners.
+ * line counts; one open on its Spec, items done, in the works, paused and one asking something; beside it, its Changes pane (its
+ * files, and under them which changes it shows: all, the uncommitted ones, or a commit's). Still, but for the spinners.
  */
 export default function AppPreview() {
   return (
@@ -90,24 +93,37 @@ export default function AppPreview() {
 
       <aside className="ap-side">
         <div className="ap-bar">
-          <span className="ap-tab active">Changes</span>
-          <span className="ap-tab">Terminal</span>
+          <span className="ap-tab active">
+            <LuFileDiff /> Changes <LuX className="ap-close" />
+          </span>
+          <LuPlus className="ap-bar-icon ap-add" />
         </div>
         <ul className="ap-files">
-          <File name="refresh.ts" dir="src/auth" counts={[64, 12]} />
-          <File name="rotate.ts" dir="src/auth" counts={[48, 0]} />
-          <File name="keychain.ts" dir="src/auth" counts={[31, 4]} />
-          <File name="session.ts" dir="src/auth" counts={[0, 7]} />
-          <File name="rotate.test.ts" dir="test/auth" counts={[71, 0]} />
+          <File name="refresh.ts" counts={[64, 12]} />
+          <File name="rotate.ts" counts={[48, 0]} />
+          <File name="keychain.ts" counts={[31, 4]} />
+          <File name="session.ts" counts={[0, 7]} />
+          <File name="rotate.test.ts" counts={[71, 0]} />
         </ul>
-        <div className="ap-tests">
-          <div className="ap-tests-head">pnpm test auth</div>
-          <Test state="pass" name="renews before expiry" />
-          <Test state="pass" name="expired → sign in" />
-          <Test state="pass" name="returns to the page" />
-          <Test state="pass" name="emails a new device" />
-          <Test state="run" name="revokes reused family" />
-          <Test state="run" name="rotates every refresh" />
+        <div className="ap-history">
+          <div className="ap-history-tabs">
+            <span className="ap-tab active">
+              Commits <span className="ap-count">2</span>
+            </span>
+            <span className="ap-tab">
+              Past PRs <span className="ap-count">0</span>
+            </span>
+          </div>
+          <div className="ap-scope selected">All changes</div>
+          <div className="ap-scope">Uncommitted changes</div>
+          <div className="ap-scope">
+            <span>Send an expired session to sign in</span>
+            <span className="ap-scope-detail">a3f9c21 · sam · 4m</span>
+          </div>
+          <div className="ap-scope">
+            <span>Renew the refresh token before it expires</span>
+            <span className="ap-scope-detail">7be0d14 · sam · 9m</span>
+          </div>
         </div>
       </aside>
     </div>
@@ -156,21 +172,13 @@ function Item({ n, state, text, children }: { n: number; state: "done" | "workin
   );
 }
 
-function File({ name, dir, counts }: { name: string; dir: string; counts: [number, number] }) {
+/** A changed file, as the Changes pane lists it: its type's badge (TypeScript's, in Seti's blue), its name, its counts. */
+function File({ name, counts }: { name: string; counts: [number, number] }) {
   return (
     <li>
+      <span className="ap-file-type">TS</span>
       <span className="ap-file-name">{name}</span>
-      <span className="ap-file-dir">{dir}</span>
       <Counts counts={counts} />
     </li>
-  );
-}
-
-function Test({ state, name }: { state: "pass" | "run"; name: string }) {
-  return (
-    <div className={`ap-test ${state}`}>
-      {state === "pass" ? <LuCheck /> : <Spinner />}
-      <span>{name}</span>
-    </div>
   );
 }

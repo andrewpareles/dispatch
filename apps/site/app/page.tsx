@@ -2,6 +2,7 @@ import Sky from "./sky";
 import Marks from "./marks";
 import Downloads from "./downloads";
 import AppPreview from "./app-preview";
+import Showcase from "./showcase";
 
 export default function Home() {
   return (
@@ -20,7 +21,9 @@ export default function Home() {
         </div>
       </header>
       <section className="showcase">
-        <AppPreview />
+        <Showcase>
+          <AppPreview />
+        </Showcase>
       </section>
       <footer className="foot">
         <Marks />
