@@ -15,12 +15,12 @@ const MARKS = [
   { src: "/marks/smoked-obsidian-on-dark.webp", name: "smoked obsidian" },
 ];
 
-/** A small mark that cuts from one rendering to the next, with no transition, every 1.6 s (still, with reduced motion). */
+/** A small mark that cuts from one rendering to the next, with no transition, every 3 s (still, with reduced motion). */
 export default function Marks() {
   const [i, setI] = useState(0);
   useEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const id = setInterval(() => setI((n) => (n + 1) % MARKS.length), 1600);
+    const id = setInterval(() => setI((n) => (n + 1) % MARKS.length), 3000);
     return () => clearInterval(id);
   }, []);
   return (

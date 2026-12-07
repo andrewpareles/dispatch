@@ -1,15 +1,12 @@
-import Image from "next/image";
 import Sky from "./sky";
 import Marks from "./marks";
 import Downloads from "./downloads";
-import cube from "../public/cube.png";
 
 export default function Home() {
   return (
     <main>
       <header className="hero">
         <Sky />
-        <Image className="mark" src={cube} alt="" width={28} priority />
         <div className="copy">
           <h1>Dispatch</h1>
           <p className="tagline">Dispatch is an experimental AI coding tool.</p>

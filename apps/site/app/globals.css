@@ -47,15 +47,6 @@ body {
   background: linear-gradient(180deg, transparent 62%, rgb(30 27 24 / 0.38) 86%, rgb(34 31 28 / 0.62) 100%);
 }
 
-.mark {
-  position: absolute;
-  z-index: 2;
-  top: calc((max(48px, 5.4cqh) - max(24px, 1.8cqw)) / 2);
-  left: max(18px, 2.2cqw);
-  width: max(24px, 1.8cqw);
-  height: auto;
-}
-
 .copy {
   position: absolute;
   z-index: 2;
@@ -115,13 +106,12 @@ h1 {
   height: clamp(40px, 3.45cqw, 76px);
   border: 1px solid var(--line);
   border-radius: clamp(8px, 0.62cqw, 14px);
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  background: var(--bg);
   color: var(--text);
   font-size: clamp(14px, 1.16cqw, 25px);
   font-weight: 500;
   text-decoration: none;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
 
@@ -156,11 +146,15 @@ h1 {
   }
 }
 
-/* Under the hero's edge: the cube in one of five renderings, cutting to the next, on the page itself. */
+/* Under the hero's edge, set apart from it: a lighter ground the hero casts its shadow on, a line where they meet; on it, the
+   cube in one of five renderings, cutting to the next. */
 .foot {
   display: flex;
   justify-content: center;
   padding: 150px 20px 96px;
+  border-top: 1px solid #2a2a2e;
+  background: #141416;
+  box-shadow: inset 0 28px 36px -18px rgb(0 0 0 / 0.85);
 }
 
 .marks {

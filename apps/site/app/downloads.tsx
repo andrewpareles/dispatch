@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FiDownload, FiGithub } from "react-icons/fi";
+import { FaGithub } from "react-icons/fa";
+import { FiDownload } from "react-icons/fi";
 import { UAParser } from "ua-parser-js";
 
 const REPO = "https://github.com/andrewpareles/dispatch";
@@ -19,7 +20,7 @@ const FILES = {
   mac: "Dispatch-universal.dmg",
   windows: "Dispatch-Setup.exe",
   "linux-arm64": "Dispatch-arm64.AppImage",
-  linux: "Dispatch-x64.AppImage",
+  linux: "Dispatch-x86_64.AppImage",
 } as const;
 
 type Platform = "mac" | "windows" | "linux";
@@ -61,7 +62,7 @@ export function downloadFor(userAgent: string, hinted: "arm64" | "x64" | null, t
   return `${LATEST}/download/${file}`;
 }
 
-/** Download, for the visitor's platform and chip once they're known; and the code on GitHub. */
+/** Download, for the visitor's platform and chip once they're known; and the code on GitHub (its circled mark). Icons first. */
 export default function Downloads() {
   const [href, setHref] = useState(LATEST);
   useEffect(() => {
@@ -70,12 +71,12 @@ export default function Downloads() {
   return (
     <div className="downloads">
       <a className="button primary" href={href}>
-        Download
         <FiDownload aria-hidden="true" />
+        Download
       </a>
       <a className="button" href={REPO}>
+        <FaGithub aria-hidden="true" />
         GitHub
-        <FiGithub aria-hidden="true" />
       </a>
     </div>
   );
