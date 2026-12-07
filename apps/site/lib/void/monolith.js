@@ -134,16 +134,19 @@ export function mountMonolith(canvas) {
     const yaw = Math.PI / 4 + 0.05 * Math.sin((2 * Math.PI * tt) / T);
     const dist = 6.4;
     const eye = [Math.sin(yaw) * dist, -0.32, Math.cos(yaw) * dist];
-    // the camera aims off to the left so the cube sits right of center and rises from the bottom edge (lower on a
-    // phone held upright, under the copy); as the page scrolls the lens shifts up, so the cube rises a little faster
-    // than the page, at a share of the scroll
+    // the camera aims off to the left so the cube sits right of center: beside the copy, its middle level with the copy's
+    // (the hero's middle); on a narrow screen, under the copy, it rises from the bottom edge (lower on a phone held
+    // upright). As the page scrolls the lens shifts up, so the cube rises a little faster than the page, at a share of
+    // the scroll
     const low = h > w ? 0.24 : 0;
     const rise = reduced ? 0 : (PARALLAX * Math.min(Math.max(window.scrollY, 0), h) * dpr * 2) / H;
+    const aim = narrow ? [0, 0.55, 0] : [0, 0, 0];
+    const shift = narrow ? [0.62, -0.32 - low + rise] : [0.5 * (h / w) * 1.6, -0.04 + rise]; // seen from below its middle, it looks a touch high
     const state = {
       R: I3,
       width: W,
       height: H,
-      camera: { kind: 'persp', eye, target: [0, 0.55, 0], fov: narrow ? 0.62 : 0.5, shift: [narrow ? 0.62 : 0.5 * (h / w) * 1.6, -0.32 - low + rise] },
+      camera: { kind: 'persp', eye, target: aim, fov: narrow ? 0.62 : 0.68, shift },
       cells: 520,
       grain: 0.85,
       stars: 1.3,

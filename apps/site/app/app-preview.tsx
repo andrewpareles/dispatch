@@ -58,14 +58,9 @@ export default function AppPreview() {
           <LuPanelRight className="ap-bar-icon" />
         </div>
         <div className="ap-spec">
-          <Item n={1} state="done" text="Sign-in survives a restart: the refresh token's renewed before it expires." />
-          <Item n={2} state="done" text="An expired session sends the user to sign in, then back to where they were." />
-          <Item n={3} state="working" text="Refresh tokens rotate on every use; reusing an old one revokes its whole family.">
-            <div className="ap-now">
-              <LuCornerDownRight /> Editing <code>src/auth/rotate.ts</code>
-            </div>
-          </Item>
-          <Item n={4} state="asking" text="Tokens are kept in the system keychain, where there is one.">
+          <Item n={1} state="done" text="Can you make it so that users can get logged in by a magic link in their email, or with Google?" />
+          <Item n={2} state="done" text="When a user's session expires, make sure browser security is respected: clear its cookies, and send them back to sign in." />
+          <Item n={3} state="asking" text="Oh implement tokens in the keychain too">
             <div className="ap-ask">
               <p>On Linux with no keyring, where should the tokens go?</p>
               <div className="ap-ask-options">
@@ -74,10 +69,14 @@ export default function AppPreview() {
               </div>
             </div>
           </Item>
-          <Item n={5} state="working" text="Settings › Account signs out of every device." />
-          <Item n={6} state="done" text="A new device signing in emails the user, with where it was." />
-          <Item n={7} state="working" text="Sessions older than 30 days ask for the password again." />
-          <Item n={8} state="paused" text="The account page shows the last sign-in, and where it was from." />
+          <Item n={4} state="working" text="Make it so settings > account signs out on all devices">
+            <div className="ap-now">
+              <LuCornerDownRight /> Editing <code>src/auth/session.ts</code>
+            </div>
+          </Item>
+          <Item n={5} state="done" text="Are we using supabase for this?" />
+          <Item n={6} state="working" text="Migrate to supabase" />
+          <Item n={7} state="paused" text="Sessions older than 30 days ask for the password again." />
         </div>
         <div className="ap-composer">
           <div className="ap-input">
