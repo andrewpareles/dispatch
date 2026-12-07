@@ -6,7 +6,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import type { AgentThread, AiSettings, AppCommand, AppState, BrowserState, ChatMode, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
-import { isUnread } from "./activity";
+import { repliedUnseen } from "./activity";
 import { api, errorMessage } from "./api";
 import { agentKey, MainTabs, NEW_TAB, PastChats, placeTabs, useMainTabOrder, type MainTab, type MainView, type Tab } from "./ChatTabs";
 import { TestsView } from "./TestsView";
@@ -663,6 +663,18 @@ export function App() {
       if (tab.kind === "chat") setArchived(tab.thread.id, false);
       if (at) showTab(at.projectId, tab);
     },
+    markRead: (threadId: string) => {
+      const readAt = Date.now();
+      update(
+        () => api.markRead(threadId),
+        (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, readAt, unread: undefined } : t)) }),
+      ).catch(report);
+    },
+    markUnread: (threadId: string) =>
+      update(
+        () => api.markUnread(threadId),
+        (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, unread: true as const } : t)) }),
+      ).catch(report),
     finishRename: (threadId: string, title: string | null) => {
       if (!title) return;
       update(
@@ -895,16 +907,12 @@ export function App() {
   });
   useEffect(() => api.onCommand(commands.run), [commands]);
 
-  // The open chat's replies are seen as they arrive.
-  const openUnread = thread !== undefined && isUnread(thread);
+  // The open chat's replies are seen as they arrive; marked unread, it's read once it's next opened (not while it's open:
+  // marked so there, it stays so till then).
+  const unseen = thread !== undefined && repliedUnseen(thread);
   useEffect(() => {
-    if (!openUnread || !thread) return;
-    const readAt = Date.now();
-    update(
-      () => api.markRead(thread.id),
-      (s) => ({ ...s, threads: s.threads.map((t) => (t.id === thread.id ? { ...t, readAt } : t)) }),
-    ).catch(report);
-  }, [openUnread, thread?.id]);
+    if (thread && (unseen || thread.unread)) actions.markRead(thread.id);
+  }, [unseen, thread?.id]);
 
   if (!state) return null;
   if (account && !account.signedIn) return <SignIn account={account} />;

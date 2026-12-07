@@ -21,7 +21,7 @@ import clsx from "clsx";
 import { Bot, Download, GitBranch, LoaderCircle, MessageSquare, Plus, Settings, SquarePen } from "lucide-react";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppState, Project, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
-import { chatActivity, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
+import { chatActivity, isUnread, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
 import { api } from "./api";
 import { placeTabs, type Tab } from "./ChatTabs";
 import { useOpenIn } from "./fileMenu";
@@ -68,6 +68,10 @@ export interface SidebarActions {
   renameWorktree(projectId: string, worktreePath: string, name: string): Promise<void>;
   /** Closes a chat: it's then in its place's history. */
   close(tab: Tab): void;
+  /** Marks the chat seen: no reply of it unread, nor marked so. */
+  markRead(threadId: string): void;
+  /** Marks the chat unread (its row's blue dot) until it's next opened. */
+  markUnread(threadId: string): void;
   /** `null`: cancelled, or the name didn't change. */
   finishRename(threadId: string, title: string | null): void;
   /** Deletes the chat, once confirmed. */
@@ -504,18 +508,33 @@ function PlaceRow({ project, worktree, branch, root, status, unmerged, selected,
   const merge = () => actions.mergeBranches(project.id, worktree.path);
   // A detached HEAD has no branch to rename, and the repository's own checkout keeps its.
   const renamable = !!worktree.branch && !worktree.isMain;
+  const chats = useMemo(() => threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path), [threads, project.id, worktree.path]);
+  // Its chats read, all of them; or, none unread, its newest marked unread.
+  const shown = chats.filter((t) => !t.archivedAt);
+  const unread = shown.filter(isUnread);
+  const newest = shown.reduce<Thread | undefined>((last, t) => (!last || t.updatedAt > last.updatedAt ? t : last), undefined);
+  const reading: MenuEntry[] =
+    unread.length > 0
+      ? [{ label: "Mark as read", key: "u", run: () => unread.forEach((t) => actions.markRead(t.id)) }]
+      : newest
+        ? [{ label: "Mark as unread", key: "u", run: () => actions.markUnread(newest.id) }]
+        : [];
+  // Putting it away, if it's Dispatch's own (another app's is that app's to put away), then for good (not the repository's own
+  // checkout: that's the project's folder).
+  const away: MenuEntry[] = [
+    ...(worktree.own ? [{ label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) }] : []),
+    ...(worktree.isMain ? [] : [{ label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true }]),
+  ];
   const menu: MenuEntry[] = [
     ...(unmerged > 0 ? [{ label: MERGE, key: "m", run: merge }] : []),
     // Its folder, in an editor or the system's app for it.
     openIn(worktree.path),
     "separator",
-    ...(renamable ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }, "separator" as const] : []),
-    // Putting it away, if it's Dispatch's own (another app's is that app's to put away), then for good (not the repository's own
-    // checkout: that's the project's folder).
-    ...(worktree.own ? [{ label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) }] : []),
-    ...(worktree.isMain ? [] : [{ label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true }]),
+    ...(renamable ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }] : []),
+    ...reading,
+    ...((renamable || reading.length > 0) && away.length > 0 ? ["separator" as const] : []),
+    ...away,
   ];
-  const chats = useMemo(() => threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path), [threads, project.id, worktree.path]);
   const activity = useMemo(() => rollUp(chats.filter((t) => !t.archivedAt), replying, openThreadId, requests), [chats, replying, openThreadId, requests]);
   const waiting = useMemo(() => waitingIn(chats, requests), [chats, requests]);
 
@@ -595,6 +614,9 @@ function ChatRows({ tabs, depth, agents, projectId, shownKey, replying, requests
     const activity = chat && chatActivity(chat, replying, open ? chat.id : null, requests);
     const menu: MenuEntry[] = [
       ...(chat ? [{ label: "Rename", key: "r", run: () => setRenaming(`chat:${chat.id}`) }] : []),
+      ...(chat
+        ? [isUnread(chat) ? { label: "Mark as read", key: "u", run: () => actions.markRead(chat.id) } : { label: "Mark as unread", key: "u", run: () => actions.markUnread(chat.id) }]
+        : []),
       { label: "Close", key: "c", run: () => actions.close(tab) },
       ...(chat ? ["separator" as const, { label: "Delete…", key: "d", run: () => actions.remove(chat.id), danger: true }] : []),
     ];

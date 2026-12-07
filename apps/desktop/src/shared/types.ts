@@ -325,6 +325,8 @@ export interface Thread {
   archivedAt?: number;
   /** When the user last had it open; a reply that came after is unread. */
   readAt?: number;
+  /** The user marked it unread: so it is until they next open it, whatever its replies. */
+  unread?: true;
   /** The model its replies come from: the default when unset, or when that model's key is gone. */
   model?: string;
   /** How it shows and works: a conversation (Chat) or a spec, its own; unset (from before chats had their own), the app's. */
@@ -523,8 +525,10 @@ export interface Api {
   sendMessage(threadId: string, text: string, files?: FileUIPart[], known?: KnownThreads): Promise<AppState>;
   renameThread(threadId: string, title: string, known?: KnownThreads): Promise<AppState>;
   archiveThread(threadId: string, archived: boolean, known?: KnownThreads): Promise<AppState>;
-  /** Marks the chat as seen now, so its replies so far aren't unread. */
+  /** Marks the chat as seen now, so its replies so far aren't unread (nor is it, if it was marked so). */
   markRead(threadId: string, known?: KnownThreads): Promise<AppState>;
+  /** Marks the chat unread, until it's next opened. */
+  markUnread(threadId: string, known?: KnownThreads): Promise<AppState>;
   /** The model the chat's replies come from from now on. */
   setThreadModel(threadId: string, model: string, known?: KnownThreads): Promise<AppState>;
   /** The chat's own mode from now on (the others keep how they show); new chats start in the one picked last (setChatMode). */

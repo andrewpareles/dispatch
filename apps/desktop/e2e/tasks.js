@@ -143,7 +143,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await worktree("task").locator(".row-main").click();
   await showChat("Plan the work");
   let message = await ask(T, "/system");
-  check(message.text.includes("This chat is a task.") && message.text.includes("start_branch"), "a worktree's chat is a task: its agent is told of start_branch", message.text.slice(-700));
+  check(message.text.includes("This chat is a task, and you lead it") && message.text.includes("start_branch"), "a worktree's chat is a task: its agent leads it, told of start_branch", message.text.slice(-700));
 
   // ---- start_branch: a worktree off the task's last commit, with a chat whose agent works there
   message = await ask(T, tool("start_branch", { title: "Add the page", prompt: "Write the page" }));
@@ -233,7 +233,11 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await sideRow.waitFor({ timeout: 5000 });
   await sideRow.click({ button: "right" });
   const sideMenu = (await page.getByRole("menuitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-  check(JSON.stringify(sideMenu) === JSON.stringify(["Rename R", "Close C", "Delete… D"]), "an agent's row has a tab's menu: Rename, Close, Delete…", sideMenu);
+  check(
+    sideMenu.length === 4 && sideMenu[0] === "Rename R" && ["Mark as read U", "Mark as unread U"].includes(sideMenu[1]) && sideMenu[2] === "Close C" && sideMenu[3] === "Delete… D",
+    "an agent's row has a tab's menu: Rename, Mark as read (or unread), Close, Delete…",
+    sideMenu,
+  );
   await page.getByRole("menuitem", { name: "Close" }).click();
   await until(() => !!saved(side).archivedAt);
   await sideRow.waitFor({ state: "detached", timeout: 5000 });
@@ -287,7 +291,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await worktree(branch).locator(".row-main").click();
   await until(async () => (await selectedRow()) === "Add the page");
   message = await ask(B, "/system");
-  check(!message.text.includes("This chat is a task.") && !message.text.includes("start_branch"), "a branch's chat isn't told of start_branch", message.text.slice(-400));
+  check(!message.text.includes("This chat is a task") && !message.text.includes("start_branch"), "a branch's chat isn't told of start_branch", message.text.slice(-400));
 
   // ---- Merge branches: once the branch has work the task hasn't, the task's next step
   // Until then, the task's commit is its own though its branch has it too: its next step is its PR.
@@ -371,6 +375,38 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await page.locator('.side button[aria-label="Close New tab"]').click();
   await page.locator(".side").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   check((await page.locator(".side").count()) === 0, "the last New tab's × closes the column");
+
+  // ---- Mark as unread, from a row's menu: once another chat's shown, the row's blue dot, until Mark as read or the chat's
+  // opened again; marked so while it's the chat shown, no dot then
+  await worktree("task").locator(".row-main").click();
+  await until(async () => (await shownChat()) === "Plan the work");
+  const taskRow = worktree("task");
+  const menuOf = async (row) => {
+    await row.click({ button: "right" });
+    return (await page.getByRole("menuitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  };
+  const taskUnread = () => savedThreads().some((t) => t.worktreePath === TASK && t.unread === true);
+  const dot = () => taskRow.locator(".row-main .activity.unread").count();
+  const readMenu = await menuOf(taskRow);
+  await page.getByRole("menuitem", { name: "Mark as unread" }).click();
+  const markedUnread = await until(taskUnread, 5000);
+  const dotWhileShown = await dot();
+  await worktree("other").locator(".row-main").click();
+  await until(async () => (await shownChat()) === "Other work");
+  const dotAway = await until(async () => (await dot()) === 1, 5000);
+  const unreadMenu = await menuOf(taskRow);
+  await page.getByRole("menuitem", { name: "Mark as read" }).click();
+  const readAgain = await until(async () => !taskUnread() && (await dot()) === 0, 5000);
+  await menuOf(taskRow);
+  await page.getByRole("menuitem", { name: "Mark as unread" }).click();
+  await until(taskUnread, 5000);
+  await taskRow.locator(".row-main").click();
+  const openedReads = await until(async () => !taskUnread() && (await dot()) === 0, 5000);
+  check(
+    readMenu.includes("Mark as unread U") && markedUnread && dotWhileShown === 0 && dotAway && unreadMenu.includes("Mark as read U") && readAgain && openedReads,
+    "a row's menu: Mark as unread, its blue dot once it's not the chat shown; Mark as read, or opening it, takes it away",
+    { readMenu, markedUnread, dotWhileShown, dotAway, unreadMenu, readAgain, openedReads },
+  );
 
   // ---- archiving a task archives its branches; restoring it brings them back
   await worktree("task").click({ button: "right" });

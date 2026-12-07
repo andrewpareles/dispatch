@@ -53,6 +53,7 @@ export const api: Api = {
   renameThread: (threadId, title) => answer(raw.renameThread(threadId, title, has())),
   archiveThread: (threadId, archived) => answer(raw.archiveThread(threadId, archived, has())),
   markRead: (threadId) => answer(raw.markRead(threadId, has())),
+  markUnread: (threadId) => answer(raw.markUnread(threadId, has())),
   setThreadModel: (threadId, model) => answer(raw.setThreadModel(threadId, model, has())),
   setThreadMode: (threadId, mode) => answer(raw.setThreadMode(threadId, mode, has())),
   deleteThread: (threadId) => answer(raw.deleteThread(threadId, has())),

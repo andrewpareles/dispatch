@@ -25,6 +25,7 @@ const api: Api = {
   renameThread: (threadId, title, known) => ipcRenderer.invoke("thread:rename", threadId, title, known),
   archiveThread: (threadId, archived, known) => ipcRenderer.invoke("thread:archive", threadId, archived, known),
   markRead: (threadId, known) => ipcRenderer.invoke("thread:read", threadId, known),
+  markUnread: (threadId, known) => ipcRenderer.invoke("thread:unread", threadId, known),
   setThreadModel: (threadId, model, known) => ipcRenderer.invoke("thread:model", threadId, model, known),
   setThreadMode: (threadId, mode, known) => ipcRenderer.invoke("thread:mode", threadId, mode, known),
   onStateChanged: (listener) => listen("state:changed", listener),

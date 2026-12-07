@@ -5,10 +5,13 @@ import { requestLabel } from "../shared/waiting";
 export type Activity = "waiting" | "replying" | "unread";
 
 /** The newest message is a reply that came after the user last had the chat open. */
-export function isUnread(thread: Thread): boolean {
+export function repliedUnseen(thread: Thread): boolean {
   const last = thread.messages.at(-1);
   return last?.role === "assistant" && last.createdAt > (thread.readAt ?? 0);
 }
+
+/** A reply came they haven't seen, or they marked it unread. */
+export const isUnread = (thread: Thread): boolean => thread.unread === true || repliedUnseen(thread);
 
 /** Waiting on the user (a tool call asks them, or its reply said so) shows over in progress. The open chat is never unread: its replies are being seen. */
 export function chatActivity(thread: Thread, replying: ReadonlySet<string>, openId: string | null, requests: UserRequest[] = []): Activity | null {

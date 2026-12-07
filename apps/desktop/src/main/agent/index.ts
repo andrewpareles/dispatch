@@ -66,7 +66,7 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
     if (ctx.cwd !== null) lines.push("When you mention a file, give its path from the worktree in backticks, with :line for a line (e.g. `src/app.ts:42`): the app links it to the file.");
     if (ctx.branches) {
       lines.push(
-        "This chat is a task. For parts of it that can go on side by side, start_branch starts a branch off this one (commit first) with an agent working there, which the user sees under this task in the sidebar. Follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one.",
+        "This chat is a task, and you lead it: hand its work to subagents rather than doing it yourself. Each part that can go on side by side (in a spec, each item that's a change of its own) gets a branch: start_branch starts one off this one (commit first) with an agent working there, which the user sees under this task in the sidebar. Start them together, then follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one. Do yourself only what's quick, or what they all need first.",
       );
     }
     if (ctx.spec) {
@@ -86,7 +86,7 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
         "- show_widget(3, html): a visual under item 3 (a diagram, a chart, a mockup) when a picture says it better than words; it waits on them as tell_user's notes do",
         "- list_items(states?): the items, with where each stands, as they see them",
         "You can use several of these at once, on one item or on several: each shows under its item, and what you put to them waits there until they answer.",
-        "Work on the items in order, unless they say otherwise, and mark each done the moment it's finished, not once you've done them all.",
+        "Hand items to subagents where they can go on side by side (a branch each, in a task; else the agent tool), and work on the rest in order, unless they say otherwise. Mark each done the moment it's finished, not once you've done them all: one you handed off, once its subagent's done (and, a branch's, merged).",
         "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it (tell_user, ask_user_options, ask_user_text or show_widget): leave none in progress, or without a word from you.",
       );
     } else {
@@ -96,7 +96,10 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
         "When a picture says it better than words (a diagram, a chart, a mockup), draw it with show_widget.",
       );
     }
-    lines.push("For work with several steps, keep a checklist with todo_write.");
+    lines.push(
+      "Start subagents (the agent tool) for self-contained work: research across many files, a separate change, a review, a check. Start several at once, in the background where you can go on meanwhile, and keep your own turns for deciding, following them, and what's left.",
+      "For work with several steps, keep a checklist with todo_write.",
+    );
   }
   lines.push("Be concise.");
   if (ctx.instructions) lines.push("", ctx.instructions);
