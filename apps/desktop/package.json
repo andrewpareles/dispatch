@@ -2,7 +2,7 @@
   "name": "@dispatch/desktop",
   "productName": "Dispatch",
   "private": true,
-  "version": "0.2.11",
+  "version": "0.2.12",
   "description": "Dispatch: chats with coding agents, each in its own git worktree.",
   "type": "commonjs",
   "main": "dist/main/main.js",
