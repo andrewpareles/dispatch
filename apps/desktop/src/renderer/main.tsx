@@ -3,7 +3,7 @@ import "./tokens.css";
 import "./ui.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Tooltip } from "radix-ui";
-import { StrictMode } from "react";
+import { StrictMode, useState, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { App } from "./App";
@@ -21,31 +21,45 @@ document.documentElement.dataset.platform = api.platform;
 /** How long the window waits for its projects' git status, at most, before it shows without it. */
 const STATUS_WAIT = 4000;
 
+/** The first run's Welcome screen (welcome/Welcome.tsx), loaded only for it. */
+type WelcomeScreen = ComponentType<{ onDone(): void }>;
+
 /**
- * What the window first shows, read before it's drawn: the app's state, then its projects' git status (their changes'
- * line counts, their pull requests), each until it's read or fails, for a few seconds at most. So the window shows
- * with them, rather than with them coming in a moment after.
+ * What the window first shows, read before it's drawn: on the first run, the Welcome screen; then the app's state, and its
+ * projects' git status (their changes' line counts, their pull requests), each until it's read or fails, for a few seconds
+ * at most. So the window shows with them, rather than with them coming in a moment after.
  */
-async function readFirst(): Promise<void> {
+async function readFirst(): Promise<WelcomeScreen | null> {
+  const setup = await api.setup().catch(() => ({ needed: false }));
+  const welcome = setup.needed ? (await import("./welcome/Welcome")).Welcome : null;
   const state = await queryClient.fetchQuery({ queryKey: stateKey, queryFn: () => api.getState() }).catch(() => null);
   const statuses = Promise.allSettled((state?.projects ?? []).map((project) => queryClient.prefetchQuery(statusQuery(project.id))));
   await Promise.race([statuses, new Promise((wait) => setTimeout(wait, STATUS_WAIT))]);
+  return welcome;
 }
 
-void readFirst().finally(() => {
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        {/* Tooltips have nothing to click, so close them as soon as the pointer leaves the trigger;
-            otherwise one on a hover-only button can linger after the button hides. */}
-        <Tooltip.Provider delayDuration={400} skipDelayDuration={200} disableHoverableContent>
-          <ConfirmProvider>
-            <App />
-          </ConfirmProvider>
-        </Tooltip.Provider>
-      </QueryClientProvider>
-    </StrictMode>,
-  );
-  // Drawn, the window can show (main.ts): the frame after next, by when this one's painted.
-  requestAnimationFrame(() => requestAnimationFrame(() => api.windowDrawn()));
-});
+/** The Welcome screen on the first run, until it's done; then the app. */
+function Root({ welcome: Welcome }: { welcome: WelcomeScreen | null }) {
+  const [first, setFirst] = useState(Welcome !== null);
+  return first && Welcome ? <Welcome onDone={() => setFirst(false)} /> : <App />;
+}
+
+void readFirst()
+  .catch(() => null)
+  .then((welcome) => {
+    createRoot(document.getElementById("root")!).render(
+      <StrictMode>
+        <QueryClientProvider client={queryClient}>
+          {/* Tooltips have nothing to click, so close them as soon as the pointer leaves the trigger;
+              otherwise one on a hover-only button can linger after the button hides. */}
+          <Tooltip.Provider delayDuration={400} skipDelayDuration={200} disableHoverableContent>
+            <ConfirmProvider>
+              <Root welcome={welcome} />
+            </ConfirmProvider>
+          </Tooltip.Provider>
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+    // Drawn, the window can show (main.ts): the frame after next, by when this one's painted.
+    requestAnimationFrame(() => requestAnimationFrame(() => api.windowDrawn()));
+  });

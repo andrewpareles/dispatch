@@ -40,6 +40,8 @@ async function until(fn, ms = 10000) {
 // ---- a catalog in models.dev's shape, AWS's config files, and nothing else
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, OUT]) fs.mkdirSync(dir, { recursive: true });
+// Set up already (an email given on the first run's Welcome screen), so the app opens straight in.
+fs.writeFileSync(path.join(DATA, "setup.json"), JSON.stringify({ email: "t@example.com", at: Date.now() }));
 const chat = (name, extra = {}) => ({ name, tool_call: true, ...extra });
 const bedrockModels = {
   "us.anthropic.claude-opus-5-5": chat("Claude Opus 5.5 (US)", { reasoning_options: [{ type: "effort", values: ["low", "medium", "high"] }] }),

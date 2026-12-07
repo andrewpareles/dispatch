@@ -120,19 +120,27 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
   const done = id === null ? undefined : () => void onSend(callText({ name: "done", id })).catch(() => {});
   // Whether the press a click on its line ends began on its words: only such a press selects some of them.
   const pressedWords = useRef(false);
-  // A click on its line opens its words, and closes them unless it selected some of them (they can be selected); not one on
-  // its buttons or in its menu (whose clicks come here too).
+  // Whether some of its words were selected as that press began.
+  const hadSelection = useRef(false);
+  const press = (event: MouseEvent<HTMLDivElement>) => {
+    pressedWords.current = !!(event.target as Element).closest(".spec-text");
+    const selection = window.getSelection();
+    hadSelection.current = !!selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode);
+  };
+  // A click on its line opens its words, and closes them unless it selected some of them (they can be selected) or some were
+  // selected as it began: that click only lets go of them. Not one on its buttons or in its menu (whose clicks come here too).
   const toggle = (event: MouseEvent<HTMLDivElement>) => {
     const line = event.currentTarget;
     if (!line.contains(event.target as Node) || (event.target as Element).closest(".spec-buttons")) return;
     const selection = window.getSelection();
-    const selected = pressedWords.current && !!selection && !selection.isCollapsed && line.contains(selection.anchorNode);
-    setOpen((was) => !was || selected);
+    const selecting = pressedWords.current && !!selection && !selection.isCollapsed && line.contains(selection.anchorNode);
+    if (hadSelection.current && !selecting) selection?.removeAllRanges();
+    setOpen((was) => !was || selecting || hadSelection.current);
   };
   const state = shown === "awaiting" ? null : ICONS[shown];
   return (
     <li className="spec-item" data-state={item.state}>
-      <div className="spec-line" onMouseDown={(event) => (pressedWords.current = !!(event.target as Element).closest(".spec-text"))} onClick={toggle}>
+      <div className="spec-line" onMouseDown={press} onClick={toggle}>
         {/* Its number, then its state: one with no number keeps the number's room, so its state and words line up with the others'. */}
         <span className="spec-id">{id}</span>
         {state ? (

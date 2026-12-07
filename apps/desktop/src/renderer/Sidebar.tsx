@@ -24,7 +24,7 @@ import type { AppState, Project, SortableKind, Thread, UserRequest, Worktree, Wo
 import { chatActivity, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
 import { api } from "./api";
 import { placeTabs, type Tab } from "./ChatTabs";
-import { useOpenInDefault } from "./fileMenu";
+import { useOpenIn } from "./fileMenu";
 import { ActivityDot, LineCounts } from "./Indicators";
 import { PrActionIcon } from "./prAction";
 import { NameInput } from "./NameInput";
@@ -268,7 +268,8 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
           </RightClickMenu>
         </DndContext>
         <div className="sidebar-bottom">
-          <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} end={<UpdateButton />} />
+          <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} />
+          <UpdateButton />
         </div>
       </nav>
     </TreeContext.Provider>
@@ -489,16 +490,15 @@ interface PlaceRowProps extends ChatsProps {
 /** A worktree's row, a line: its icon, its name and its chats' state, its pull requests, its line counts and what's next. */
 function PlaceRow({ project, worktree, branch, root, status, unmerged, selected, dragProps, threads, openThreadId, replying, requests }: PlaceRowProps) {
   const { actions, renaming, setRenaming } = useContext(TreeContext);
-  const openInDefault = useOpenInDefault();
+  const openIn = useOpenIn();
   const merge = () => actions.mergeBranches(project.id, worktree.path);
-  // Its folder, in the default editor (Settings › Configurations › Editor's).
-  const openIn = openInDefault(worktree.path);
   // A detached HEAD has no branch to rename, and the repository's own checkout keeps its.
   const renamable = !!worktree.branch && !worktree.isMain;
   const menu: MenuEntry[] = [
     ...(unmerged > 0 ? [{ label: MERGE, key: "m", run: merge }] : []),
-    ...openIn,
-    ...(unmerged > 0 || openIn.length > 0 ? ["separator" as const] : []),
+    // Its folder, in an editor or the system's app for it.
+    openIn(worktree.path),
+    "separator",
     ...(renamable ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }, "separator" as const] : []),
     // Putting it away, if it's Dispatch's own (another app's is that app's to put away), then for good (not the repository's own
     // checkout: that's the project's folder).
@@ -718,8 +718,8 @@ function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected,
 }
 
 /**
- * A newer version of the app, found: a small round button at Settings' right that puts it in, once it's downloaded (a
- * spinner till then), and opens the app again as it.
+ * A newer version of the app, found: a small round button beside Settings' row, its own and not in the row, that puts it
+ * in, once it's downloaded (a spinner till then), and opens the app again as it.
  */
 function UpdateButton() {
   const update = useAppUpdate();

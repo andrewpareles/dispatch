@@ -44,7 +44,7 @@ VS Code's and GitHub's.
 
 ### Type
 
-The system font, `--ui-font`; code in `--font-mono`. Six sizes, each with its line for text that wraps. One line of text
+The system font, `--ui-font`; code in `--font-mono`. Seven sizes, each with its line for text that wraps. One line of text
 in a row is centered by the row on the page's 1.45, which, with words beside icons lifted 1px, puts its lowercase letters
 on the icons' middle.
 
@@ -55,10 +55,11 @@ on the icons' middle.
 | `--text-md` | 13 / 20 | Everything else: rows, menus, buttons, fields, settings |
 | `--text-lg` | 14 / 22 | Reading: messages and the input box |
 | `--text-xl` | 15 / 22 | Titles: a dialog's, Settings', a pull request's; a message's second heading |
-| `--text-2xl` | 18 / 26 | A message's first heading |
+| `--text-2xl` | 18 / 26 | A message's first heading; the Welcome screen's words |
+| `--text-display` | 56 / 60 | The Welcome screen's title, tracked in (`--tracking-display`) |
 
 Weights: 400; `--weight-medium` (500) for a section label, a bar's title, a primary or danger button; `--weight-bold`
-(600) for titles and headings.
+(600) for titles and headings; `--weight-light` (340) for the Welcome screen's title.
 
 ### Corners
 
@@ -115,7 +116,8 @@ pressed (`.on`) or its menu's open. Always named by a tooltip (`Tip`).
 ### Field — `.input`
 
 28 tall, `--radius-sm`, outlined in `--border` on `--input`, 8 in, `--text-md`; its placeholder `--faint`; its outline
-`--accent` while it's typed in. Growing to more lines, its padding keeps one line 28 tall.
+`--accent` while it's typed in. Growing to more lines, its padding keeps one line 28 tall. `.large` (32 tall, 10 in) beside
+a large button.
 
 ### Pill — `.pill`
 
@@ -198,8 +200,13 @@ tall with its icon (14) and words in `--muted`.
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
 - **Settings**: its sections down the left as list items; each setting a row 36 tall: its name (104 wide), then its
   control. Its sections' list follows the page: the one across its middle is chosen.
-- **An update, ready**: a small round button at the right of the sidebar's Settings row, in `--text` with the page's
+- **An update, ready**: a small round button beside the sidebar's Settings row, not in it, in `--text` with the page's
   color for its icon, named by its tooltip.
+- **The Welcome screen**: the first run, until an email's given; always dark. The cube in dots with the V through it (the
+  brand's Halftone, dark, through, in `--faint` to `--text`) bleeds off the window's right and fades out toward the words: a
+  column 400 wide, 120 from the left (360 wide, 40 in, in a window under 860), centered down the window. Its title, 16
+  under it its words in `--muted`, 32 under them the email field and Continue (primary), both large, 8 apart. All of it
+  moves the window but the field and the button.
 
 ## Checking a change
 

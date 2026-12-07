@@ -137,7 +137,7 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
     await page.locator(".menu").waitFor();
     return page.locator(".menu .menu-item .label").allInnerTexts();
   };
-  // By its label, whole: "VS Code" isn't "Open in VS Code".
+  // By its label, whole: "Open in" isn't "Open in Finder".
   const item = (label) => page.locator(".menu .menu-item", { has: page.locator(`.label:text-is("${label}")`) });
   const choose = async (label) => {
     await item(label).click();
@@ -248,8 +248,8 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   // ---- right-click: open it in an editor, show it in Finder, or copy its path
   const items = await menuOn(links.first());
   check(
-    JSON.stringify(items) === JSON.stringify(["Open in VS Code", "Open in", "Open in Finder", "Copy file path", "Copy relative path"]),
-    "right-clicking one: Open in VS Code (the default editor), Open in, Open in Finder, Copy file path, Copy relative path",
+    JSON.stringify(items) === JSON.stringify(["Open in", "Open in Finder", "Copy file path", "Copy relative path"]),
+    "right-clicking one: Open in, Open in Finder, Copy file path, Copy relative path",
     items,
   );
   await shot("menu");
@@ -267,7 +267,7 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   await choose("Open in Finder");
   check(JSON.stringify(await app.evaluate(() => globalThis.revealed)) === JSON.stringify([`${FEATURE}/src/app.ts`]), "Open in Finder shows it there", await app.evaluate(() => globalThis.revealed));
 
-  // ---- Open in: beside it, the editors installed (each with its app's icon), then the app the system opens it with
+  // ---- Open in: beside it, the editors installed, then the app the system opens it with, words only
   const editors = await page.evaluate(() => window.api.editors());
   const known = ["VS Code", "VSCodium", "Cursor", "Windsurf", "Zed", "Xcode"];
   const openIn = async () => {
@@ -283,12 +283,8 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
     "hovering Open in shows the editors installed, then System default",
     { beside, editors: editors.map((e) => e.name) },
   );
-  const icons = await submenu.locator(".menu-item").evaluateAll((els) => els.map((el) => el.querySelector("img")?.getAttribute("src")?.slice(0, 22) ?? el.querySelector("svg")?.getAttribute("class")));
-  check(
-    icons.slice(0, -1).every((src) => src === "data:image/png;base64,") && icons.at(-1).includes("lucide-external-link"),
-    "each editor with its app's own icon, System default with an open-outside one",
-    icons,
-  );
+  const icons = await submenu.locator(".menu-item").evaluateAll((els) => els.filter((el) => el.querySelector("img, svg")).length);
+  check(icons === 0, "no icons beside them: their names alone", icons);
   const [subBox, parentBox] = [await submenu.boundingBox(), await page.locator(".menu").first().boundingBox()];
   check(subBox.x >= parentBox.x + parentBox.width - 8, "the editors open to the right of the menu", { subBox, parentBox });
   await shot("open-in");

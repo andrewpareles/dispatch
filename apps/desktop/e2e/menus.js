@@ -137,17 +137,17 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   const frontRight = await rightClickMenu(worktree("storefront"));
   await closeMenu();
   const frontMore = await moreMenu(worktree("storefront"));
-  check(same(frontMore, ["Open in VS Code", "Rename R", "Archive A", "Delete… D"]) && same(frontMore, frontRight), "⋯ and right-click give the same menu: Open in the default editor (VS Code), Rename, Archive, Delete…, each with its key", { frontMore, frontRight });
+  check(same(frontMore, ["Open in", "Rename R", "Archive A", "Delete… D"]) && same(frontMore, frontRight), "⋯ and right-click give the same menu: Open in, Rename, Archive, Delete…, each with its key", { frontMore, frontRight });
   const sections = await menu.evaluate((el) => [...el.children].map((c) => (c.classList.contains("menu-separator") ? "—" : c.querySelector(".label")?.textContent)));
-  check(same(sections, ["Open in VS Code", "—", "Rename", "—", "Archive", "Delete…"]), "Open in VS Code first, on its own; Archive in Delete's section, just above it", sections);
+  check(same(sections, ["Open in", "—", "Rename", "—", "Archive", "Delete…"]), "Open in first, on its own; Archive in Delete's section, just above it", sections);
   await page.mouse.move(700, 400);
   await sleep(200);
   const kept = await worktree("storefront").evaluate((el) => ({ buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility, background: getComputedStyle(el).backgroundColor }));
   check(kept.buttons === "visible" && kept.background !== "rgba(0, 0, 0, 0)", "while it's open, the row keeps its ⋯ and hover look", kept);
   await shot("worktree-menu");
   await closeMenu();
-  check(same(await rightClickMenu(worktree("shop-loose")), ["Open in VS Code", "Archive A", "Delete… D"]), "a detached HEAD has no branch to rename", await entries());
-  check((await menu.locator(".menu-separator").count()) === 1, "nor a line above Archive: only the one after Open in VS Code");
+  check(same(await rightClickMenu(worktree("shop-loose")), ["Open in", "Archive A", "Delete… D"]), "a detached HEAD has no branch to rename", await entries());
+  check((await menu.locator(".menu-separator").count()) === 1, "nor a line above Archive: only the one after Open in");
   await closeMenu();
 
   // ---- projects: ⋯ (everything, as right-clicking, its settings too), then +

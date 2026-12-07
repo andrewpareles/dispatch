@@ -216,10 +216,10 @@ function install() {
       box: box(el),
     };
   }
-  /** A row's or an item's leading icon: an svg, an agent's logo, an app's icon, a dot's slot. */
+  /** A row's or an item's leading icon: an svg, an agent's logo, a dot's slot. */
   const iconOf = (el) => {
     const first = el?.firstElementChild;
-    return first && first.matches("svg, .agent-icon, .menu-icon, .row-dot") ? first : null;
+    return first && first.matches("svg, .agent-icon, .row-dot") ? first : null;
   };
   window.__align = { box, text, iconOf };
 }

@@ -284,17 +284,15 @@ export interface WorktreesFolder {
   custom: boolean;
 }
 
-/** An editor installed, which files can open in, with its app's icon (a data URL). */
-/** What files and worktrees open in from their menus' first entry: an editor (`name`), or ("system", name null) the app the system opens each with. */
-export interface DefaultEditor {
-  id: string;
-  name: string | null;
+/** Whether the first run's Welcome screen shows: until an email's given there (or for someone who used the app before it asked). */
+export interface SetupState {
+  needed: boolean;
 }
 
+/** An editor installed, which files and folders can open in (Open in). */
 export interface Editor {
   id: string;
   name: string;
-  icon: string | null;
 }
 
 /** What a keyboard shortcut asks the app to do. */
@@ -591,9 +589,10 @@ export interface Api {
   systemPrompt(threadId: string): Promise<string>;
   /** The app's own part of every system prompt (Settings › Skills): a spec's in a worktree, its place as placeholders, without the worktree's instructions or tests. */
   ownSystemPrompt(): Promise<string>;
-  /** What files and worktrees open in from their menus' first entry (Settings › Configurations › Editor). */
-  defaultEditor(): Promise<DefaultEditor>;
-  setDefaultEditor(id: string): Promise<DefaultEditor>;
+  /** Whether the first run's Welcome screen is to show. */
+  setup(): Promise<SetupState>;
+  /** Keeps the email given on the Welcome screen: the app's set up from then on. */
+  finishSetup(email: string): Promise<SetupState>;
   /** The app's skills, as the user has them. */
   skills(): Promise<Skill[]>;
   /** Changes a skill; resolves to all of them. */

@@ -351,7 +351,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
   check(idle?.label === "Done", "done, an item says so with no reply going", idle);
 
   // ---- the pointer over all of an item's line, its words too, which can be selected: selecting some opens it and doesn't
-  // close it; a click closes it, on its number though some are selected. The items have room between them.
+  // close it; a click with some selected only lets go of them, on its number too, and the next closes it. The items have
+  // room between them.
   {
     const words = item(1).locator(".spec-text");
     const open = () => words.getAttribute("aria-expanded");
@@ -380,12 +381,16 @@ const status = (id, state) => ["item_status", { id, status: state }];
     const afterAgain = await open();
     await item(1).locator(".spec-id").click({ force: true });
     const afterNumber = { open: await open(), kept: await selection() };
+    await item(1).locator(".spec-id").click({ force: true });
+    const afterNumberAgain = await open();
+    await words.click();
     await unselect();
     await words.dblclick({ position: { x: 12, y: 9 } });
     const doubled = { open: await open(), word: await selection() };
     await words.dblclick({ position: { x: 12, y: 9 } });
     const doubledOpen = { open: await open(), word: await selection() };
-    await unselect();
+    await words.click();
+    const keptOpen = await open();
     await words.click();
     const afterClick = await open();
     if (was === "true") await words.click();
@@ -394,10 +399,11 @@ const status = (id, state) => ["item_status", { id, status: state }];
       return Math.round(b.top - a.bottom);
     });
     check(
-      cursors.length >= 5 && cursors.every((c) => c.endsWith(" pointer")) && closed === "false" && selected.length > 3 && afterDrag === "true" && again.length > 3 && afterAgain === "true" && afterNumber.open === "false" &&
-        doubled.open === "true" && doubled.word.trim().length > 0 && doubledOpen.open === "true" && doubledOpen.word.trim().length > 0 && afterClick === "false" && room >= 8,
-      "the pointer over all of an item's line, its words and buttons too; selecting some of its words opens it, and doesn't close it; a click on its number closes it though some are selected; a double-click selects a word and leaves it open; a click closes it; 8px between items",
-      { cursors, was, closed, selected, afterDrag, again, afterAgain, afterNumber, doubled, doubledOpen, afterClick, room },
+      cursors.length >= 5 && cursors.every((c) => c.endsWith(" pointer")) && closed === "false" && selected.length > 3 && afterDrag === "true" && again.length > 3 && afterAgain === "true" &&
+        afterNumber.open === "true" && afterNumber.kept === "" && afterNumberAgain === "false" &&
+        doubled.open === "true" && doubled.word.trim().length > 0 && doubledOpen.open === "true" && doubledOpen.word.trim().length > 0 && keptOpen === "true" && afterClick === "false" && room >= 8,
+      "the pointer over all of an item's line, its words and buttons too; selecting some of its words opens it, and doesn't close it; a click on its number with some selected only lets go of them, and the next closes it; a double-click selects a word and leaves it open; a click with some selected leaves it open; a click closes it; 8px between items",
+      { cursors, was, closed, selected, afterDrag, again, afterAgain, afterNumber, afterNumberAgain, doubled, doubledOpen, keptOpen, afterClick, room },
     );
   }
 

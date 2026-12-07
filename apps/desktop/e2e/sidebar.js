@@ -673,7 +673,7 @@ const savedThreads = () =>
   const dbRow = worktreeRow(/^db-refactor$/);
   await dbRow.click({ button: "right" });
   await page.getByRole("menu").waitFor();
-  check(JSON.stringify(await menuItems()) === JSON.stringify(["Open in VS Code", "Rename R", "Archive A", "Delete… D"]), "a worktree's menu: Open in VS Code (the default editor), Rename, Archive, Delete…", await menuItems());
+  check(JSON.stringify(await menuItems()) === JSON.stringify(["Open in", "Rename R", "Archive A", "Delete… D"]), "a worktree's menu: Open in, Rename, Archive, Delete…", await menuItems());
   const worktreeLook = await dbRow.evaluate((el) => ({ background: getComputedStyle(el).backgroundColor, buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility }));
   check(worktreeLook.background !== "rgba(0, 0, 0, 0)" && worktreeLook.buttons === "visible", "the worktree keeps its hover look while its menu is open", worktreeLook);
   check(JSON.stringify(await highlighted()) === JSON.stringify(["db-refactor"]), "and it's the only row that does", await highlighted());

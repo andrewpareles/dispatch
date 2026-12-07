@@ -115,7 +115,8 @@
   color: var(--faint);
 }
 
-/* Inputs: 28 tall, outlined on --input; the outline --accent while it's typed in. A textarea: a block, its lines padded. */
+/* Inputs: 28 tall, or large (32) beside a large button; outlined on --input, the outline --accent while it's typed in. A
+   textarea: a block, its lines padded. */
 .input {
   width: 100%;
   min-width: 0;
@@ -129,6 +130,11 @@
   font: inherit;
   cursor: auto;
   user-select: text;
+}
+
+.input.large {
+  height: var(--control-lg);
+  padding: 0 10px;
 }
 
 textarea.input {
@@ -494,13 +500,6 @@ textarea.input {
 .menu-item > svg {
   flex: none;
   color: var(--muted);
-}
-
-/* An app's own icon before its name, e.g. an editor's under Open in. */
-.menu-icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
 }
 
 /* An entry that opens more beside it. */
