@@ -27,7 +27,8 @@ const count = +(params.get('n') || 360000);
 
 // ---- the loop (8 s): rest as the icon · dissolve into a galaxy while turning · the galaxy wheels · fold back ----
 const PERIOD = 8;
-const SPIN = -1; // shared by the cube, galaxy, transition curl and comet's trailing direction
+const SPIN = -1; // the turn about the cube's vertical (clockwise as seen), which the galaxy's arms, the curl in transit and the comet's trail all follow
+const AHEAD = -SPIN; // which way that turn carries a star's angle round the vertical (atan2(z, x), the galaxy's own)
 const T_OUT = [0.9, 3.3]; // dissolving
 const T_IN = [4.9, 7.3]; // re-forming
 function progress(t) {
@@ -64,9 +65,10 @@ function build() {
   const nVol = Math.round(count * 0.42);
   const nFace = count - nEdge - nAst - nLine - nVol;
   const ARMS = 2;
-  const PITCH = 0.3; // the pinwheel's winding; independent of the cube's resting pose and turn
+  const PITCH = 0.3; // how tightly the arms wind
   const R0 = 0.14;
-  const armAngle = (r, arm) => arm * Math.PI + Math.log(r / R0) / Math.tan(PITCH);
+  // out along an arm its angle falls back against the turn, so the arms trail where it's going, as a galaxy's do
+  const armAngle = (r, arm) => arm * Math.PI - AHEAD * Math.log(r / R0) / Math.tan(PITCH);
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   const nearestArm = (r, phi) => {
     let best = 0;
@@ -259,7 +261,8 @@ void main() {
   float da = aGal.y - ac;
   da = atan(sin(da), cos(da));
   float r = mix(rc, aGal.x, sr);
-  float ang = ac + da * sa + ${SPIN.toFixed(1)} * 0.9 * sin(3.14159265 * s) * (0.6 + 0.4 * seed) * (1.2 - min(r, 1.2));
+  // in transit the inner stars run on ahead with the turn, winding the arms back the way they trail
+  float ang = ac + da * sa + ${AHEAD.toFixed(1)} * 0.9 * sin(3.14159265 * s) * (0.6 + 0.4 * seed) * (1.2 - min(r, 1.2));
   bool comet = kind > 1.5 && kind < 2.5;
   float h = mix(pc.y, comet ? 0.0 : aGal.z, sh);
   vec3 local = vec3(r * cos(ang), h, r * sin(ang));

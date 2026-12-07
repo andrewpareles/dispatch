@@ -4,7 +4,7 @@
 // default, or one chosen), its first commit pushed, a spinner after its name meanwhile. A folder there already, or GitHub
 // refusing, says so, and leaves nothing made. Replies come from the mock model (--mock-ai); a stand-in GitHub CLI, first on
 // PATH, plays GitHub, with a bare repository for each one made.
-// Settings › Projects disconnects GitHub (the CLI signed out), and signing in again reconnects it.
+// Settings › New projects disconnects GitHub (the CLI signed out), and signing in again reconnects it.
 // Usage: node e2e/github.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -158,20 +158,20 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
     calls(),
   );
 
-  // ---- Settings › Projects: titled, its rows undivided: where new projects go (by default, for data of its own as here, a
+  // ---- Settings › New projects: named in its divider, its rows undivided: where new projects go (by default, for data of its own as here, a
   // folder in it), where new worktrees go, and the GitHub account
   const settings = page.locator(".page.settings");
   const active = page.locator('.settings-section[data-state="active"]');
   const openProjects = async () => {
     await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
     await settings.waitFor();
-    await page.locator(".page.settings .settings-nav-item", { hasText: /^Projects$/ }).click();
+    await page.locator(".page.settings .settings-nav-item", { hasText: /^New projects$/ }).click();
     await until(async () => (await active.getAttribute("data-section")) === "projects", 3000);
   };
   await openProjects();
   const row = (label) => active.locator(".setting", { has: page.locator(`.setting-label:text-is("${label}")`) });
   const shown = async () => ({
-    title: await active.locator(".settings-section-title").textContent(),
+    title: await active.locator(".divider").textContent(),
     labels: await active.locator(".setting-label").allTextContents(),
     name: await row("New project folder").locator(".folder-name").textContent(),
     path: await row("New project folder").locator(".folder-path").textContent(),
@@ -182,9 +182,9 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
   });
   const before = await shown();
   check(
-    before.title === "Projects" && same(before.labels, ["New project folder", "New worktree folder", "GitHub"]) && before.lines === 0 &&
+    before.title === "New projects" && same(before.labels, ["New project folder", "New worktree folder", "GitHub"]) && before.lines === 0 &&
       before.name === "projects" && before.path === path.join(DATA, "projects") && before.worktrees === "worktrees" && before.account === "octo" && before.reset === 0,
-    "Settings › Projects, titled, its rows undivided: the new project folder (the default: for data of its own, as the tests have, a folder in it), the new worktree folder, and the GitHub account",
+    "Settings › New projects, named in its divider, its rows undivided: the new project folder (the default: for data of its own, as the tests have, a folder in it), the new worktree folder, and the GitHub account",
     before,
   );
   await shot("settings");

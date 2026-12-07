@@ -84,28 +84,6 @@
   animation-range: calc(100% - 24px) 100%;
 }
 
-/*
- * Each at least half as tall as the page, or 320 on a taller one (SettingsModal's SECTION_LEAST: the line that picks the one
- * in view is as far down), to a whole pixel so the ones under it start on one; a line between them.
- */
-.settings-section {
-  box-sizing: border-box;
-  min-height: round(down, min(50%, 320px), 1px);
-  padding: 6px 0 20px;
-}
-
-.settings-section + .settings-section {
-  border-top: 1px solid var(--border);
-}
-
-/* Its name, over what's in it: on the line its first row's words would be on, 8 over them. */
-.settings-section-title {
-  margin: 8px 0;
-  font-size: var(--text-lg);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-lg);
-}
-
 .setting {
   display: flex;
   align-items: center;
@@ -372,6 +350,11 @@
   flex-direction: column;
   gap: 6px;
   padding: 0 0 12px 18px;
+}
+
+/* Shut, nothing: Radix keeps it there, hidden, where its padding would leave a gap under its name. */
+.skill-body[hidden] {
+  display: none;
 }
 
 .skill-name {

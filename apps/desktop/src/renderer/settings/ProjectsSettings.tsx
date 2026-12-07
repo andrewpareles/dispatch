@@ -45,7 +45,7 @@ function FolderRow({ label, queryKey, get, set }: { label: string; queryKey: rea
 }
 
 /**
- * Settings › Projects: the folder new projects are made in (each a folder of its name there; the Desktop by default), the one
+ * Settings › New projects: the folder new projects are made in (each a folder of its name there; the Desktop by default), the one
  * new worktrees are made in (~/.void/worktrees by default), and the GitHub account new projects' private repositories are made
  * on, to disconnect: the app then asks to sign in again, with it or another.
  */

@@ -1,5 +1,5 @@
-// Settings as one page, in the built app, hidden, with a mock model (--mock-ai): every section one under the other, each
-// at least half as tall as the page, with a line between them; the one at the page's top chosen in its sidebar as it
+// Settings as one page, in the built app, hidden, with a mock model (--mock-ai): every section one under the other with
+// nothing between, each its name in a divider over its rows; the one at the page's top chosen in its sidebar as it
 // scrolls (and at its end, the last), and one chosen there (or shown, for a project's Settings…) scrolled to and kept
 // chosen, then shown again as Settings opens again. Skills'
 // read-only System prompt, the app's own part of each agent's. The lists of closed chats and archived worktrees naming
@@ -105,7 +105,8 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   };
   await page.waitForSelector(".sidebar");
   const modal = page.locator(".page.settings");
-  // Where each section's top is in the page (0: at its top), how tall it is, its line, and which one the sidebar has chosen.
+  // Where each section's top is in the page (0: at its top), how tall it is and how far down what's in it goes, the name in
+  // the divider it starts with, the sidebar's names, and which one the sidebar has chosen.
   const layout = () =>
     page.evaluate(() => {
       const view = document.querySelector(".page.settings .settings-page");
@@ -119,13 +120,15 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
           top: Math.round(s.getBoundingClientRect().top - top),
           exact: s.getBoundingClientRect().top - top,
           height: Math.round(s.getBoundingClientRect().height),
-          line: getComputedStyle(s).borderTopWidth,
+          filled: Math.round(s.lastElementChild.getBoundingClientRect().bottom - s.getBoundingClientRect().top),
+          name: s.firstElementChild.matches(".divider") ? s.firstElementChild.textContent : null,
         })),
+        names: [...document.querySelectorAll(".page.settings .settings-nav-item")].map((n) => n.textContent),
         chosen: [...document.querySelectorAll('.page.settings .settings-nav-item[data-state="active"]')].map((n) => n.textContent),
       };
     });
   const sectionOf = (got, id) => got.sections.find((s) => s.id === id);
-  // In view from its top: where one of the last few is, scrolled to (each at least 320 tall, they can't reach the page's top).
+  // In view from its top: where one of the last few is, scrolled to (they can't reach the page's top).
   const inView = (got, id) => {
     const s = sectionOf(got, id);
     return !!s && s.top >= 0 && s.top < got.view;
@@ -154,8 +157,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   const blog = sectionOf(got, "project:p-blog");
   check(got.end && blog?.top > 0 && blog.top + blog.height === got.view && same(got.chosen, ["blog"]), "the last project's: scrolled to the page's end, chosen", got);
 
-  // ---- one page: every section, each at least half as tall as the page (or 320, on a taller one), a line above all but the
-  // first
+  // ---- one page: every section, each its name in a divider over its rows, as tall as they are, the next right under it
   await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
   await modal.waitFor();
   await page.locator(".page.settings .settings-nav-item", { hasText: /^Providers$/ }).click();
@@ -165,49 +167,54 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
     "every section, in the sidebar's order, the projects' last",
     got.sections.map((s) => s.id),
   );
-  const least = Math.min(Math.floor(got.view / 2), 320);
   check(
-    got.sections.every((s) => s.height >= least) && sectionOf(got, "projects").height === least,
-    "each at least half as tall as the page, or 320 on a taller one, one with little in it just that",
-    { view: got.view, least, heights: got.sections.map((s) => s.height) },
+    same(got.sections.map((s) => s.name), got.names),
+    "each its name in a divider over it, as the sidebar has it",
+    { sections: got.sections.map((s) => s.name), sidebar: got.names },
   );
-  check(same(got.sections.map((s) => s.line), ["0px", ...got.sections.slice(1).map(() => "1px")]), "a line between each and the next", got.sections.map((s) => s.line));
-  check(got.sections.every((s) => Math.abs(s.exact - Math.round(s.exact)) < 0.01), "each on a whole pixel, Skills' taller than the page and all", got.sections.map((s) => s.exact));
+  check(
+    got.sections.every((s, i) => s.height === s.filled && (i === 0 || s.top === got.sections[i - 1].top + got.sections[i - 1].height)),
+    "each as tall as what's in it, the next right under it: no room under one with little in it, or between them",
+    got.sections.map(({ id, top, height, filled }) => ({ id, top, height, filled })),
+  );
+  check(got.sections.every((s) => Math.abs(s.exact - Math.round(s.exact)) < 0.01), "each on a whole pixel", got.sections.map((s) => s.exact));
   check(got.scrolled === 0 && same(got.chosen, ["Providers"]), "chosen there, Providers is at the page's top", got);
   await shot("providers");
 
-  // ---- chosen in the sidebar: scrolled to its top, and chosen though the next starts on the line that picks the one in view
-  await page.locator(".page.settings .settings-nav-item", { hasText: /^Archived worktrees$/ }).click();
-  got = await atTop("worktrees", "Archived worktrees");
+  // ---- chosen in the sidebar: scrolled to its top, and chosen
+  await page.locator(".page.settings .settings-nav-item", { hasText: /^Configurations$/ }).click();
+  got = await atTop("configurations", "Configurations");
   check(!!got, "choosing a section in the sidebar scrolls it to the page's top, and chooses it", got || (await layout()));
-  await shot("archived-worktrees");
+  await shot("configurations");
 
-  // ---- scrolled by hand: the one across the line as far down the page as a section's least height is chosen
+  // ---- scrolled by hand: the one across the line a divider's height down the page (SettingsModal's LINE) is chosen
   const scrollTo = (id, offset) =>
     page.evaluate(
       ([id, offset]) => {
         const view = document.querySelector(".page.settings .settings-page");
         const section = view.querySelector(`[data-section="${id}"]`);
-        const line = Math.min(Math.floor(view.clientHeight / 2), 320);
+        const line = 36;
         view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top + offset * line;
       },
       [id, offset],
     );
-  await scrollTo("skills", -0.9);
+  await scrollTo("configurations", -1.1);
   const chosen = async (label) => until(async () => same((await layout()).chosen, [label]), 3000);
-  check(await chosen("Skills"), "scrolled to where the next section's top is just above the line: that one's chosen", await layout());
-  await scrollTo("skills", -1.1);
-  check(await chosen("Configurations"), "and where it's just below it: the one above", await layout());
+  check(await chosen("Providers"), "scrolled to where a section's top is just below the line: the one above it's chosen", await layout());
+  await scrollTo("configurations", -0.9);
+  check(await chosen("Configurations"), "and where it's just above it: that one", await layout());
   await page.mouse.move(900, 500);
-  await scrollTo("archived", 0);
-  check(await chosen("Closed chats"), "scrolled onto the next: chosen", await layout());
+  await page.evaluate(() => (document.querySelector(".page.settings .settings-page").scrollTop = 0));
+  check(await chosen("Providers"), "scrolled back to the page's top: the first", await layout());
+  await scrollTo("configurations", 0);
+  check(await chosen("Configurations"), "scrolled onto the next: chosen", await layout());
 
   // ---- shown again as it opens again
   await page.keyboard.press("Escape");
   await modal.waitFor({ state: "detached" });
   await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
   await modal.waitFor();
-  check(!!(await atTop("archived", "Closed chats")), "opened again, it's at the section last in view", await layout());
+  check(!!(await atTop("configurations", "Configurations")), "opened again, it's at the section last in view", await layout());
 
   // ---- at the page's end: the last chosen, though it can't reach the page's top; one of the last few chosen there stays so
   await page.evaluate(() => {
@@ -215,14 +222,24 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
     view.scrollTop = view.scrollHeight;
   });
   check(await chosen("blog"), "scrolled by hand to the page's end: the last section's chosen", await layout());
-  await page.locator(".page.settings .settings-nav-item", { hasText: /^Closed chats$/ }).click();
-  check(!!(await atTop("archived", "Closed chats")), "chosen in the sidebar again, back up the page");
+  await page.locator(".page.settings .settings-nav-item", { hasText: /^Configurations$/ }).click();
+  check(!!(await atTop("configurations", "Configurations")), "chosen in the sidebar again, back up the page");
   await page.locator(".page.settings .settings-nav-item", { hasText: /^shop$/ }).click();
   await sleep(500);
   got = await layout();
   check(got.end && inView(got, "project:p-shop") && same(got.chosen, ["shop"]), "one of the last few chosen: scrolled to as far as the page goes, at its end, and it's chosen, not the last", got);
-  await scrollTo("project:p-shop", -1.1);
-  check(await chosen("Projects"), "scrolled from there by hand: the one across the line chosen again", await layout());
+  // something done in the page then, a skill opened over it: nothing moves but the skill
+  const prompted = page.locator('.page.settings .skill[data-skill="system-prompt"]');
+  const was = (await prompted.locator(".skill-trigger").boundingBox()).y;
+  await prompted.locator(".skill-trigger").click();
+  await prompted.locator("textarea").waitFor({ timeout: 5000 });
+  await sleep(400);
+  const now = (await prompted.locator(".skill-trigger").boundingBox()).y;
+  check(Math.abs(now - was) < 1 && same((await layout()).chosen, ["shop"]), "a skill opened over it there: it stays where it was, not scrolled away to the project, which stays chosen", { was, now, chosen: (await layout()).chosen });
+  await prompted.locator(".skill-trigger").click();
+  await until(async () => (await prompted.locator("textarea").count()) === 0, 3000);
+  await scrollTo("configurations", -0.9);
+  check(await chosen("Configurations"), "scrolled from there by hand: the one across the line chosen again", await layout());
 
   // ---- Skills' System prompt: the app's own part of each agent's, to read
   await page.locator(".page.settings .settings-nav-item", { hasText: /^Skills$/ }).click();

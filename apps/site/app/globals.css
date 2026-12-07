@@ -4,9 +4,6 @@
   --text: #f2f2f0;
   --muted: #9a9a96;
   --line: #2c2c2e;
-  --showcase-width: 86vw;
-  --showcase-height: 80svh;
-  --showcase-ratio: 1040 / 680;
   --blog-width: 45rem;
   --blog-inset: 1.5rem;
   --blog-space: 0.25rem;
@@ -169,20 +166,19 @@ h1 {
   }
 }
 
+/* Under the hero: the app (app-preview.tsx) */
 /* Under the hero, well clear of it: the app (app-preview.tsx), in the middle of the page with room on either side; a little big as
    it comes into view, it settles to its size as the page scrolls it up (showcase.tsx's --settled, 0 to 1) */
 .showcase {
   display: flex;
   justify-content: center;
-  padding: 140px 0 0;
+  padding: 140px clamp(24px, 7vw, 120px) 0;
   overflow-x: clip;
 }
 
 .showcase-frame {
   --settled: 1;
-  width: min(var(--showcase-width), calc(var(--showcase-height) * var(--showcase-ratio)));
-  aspect-ratio: var(--showcase-ratio);
-  container-type: inline-size;
+  width: min(1040px, 100%);
   transform: scale(calc(1.12 - 0.12 * var(--settled)));
   transform-origin: 50% 0;
 }
@@ -238,10 +234,9 @@ h1 {
 
 /*
  * The app, drawn in HTML (app-preview.tsx) as its window looks, in its own dark colors and sizes (apps/desktop's tokens): its
- * sidebar, the spec open in the middle, its changes and tests at the right. All three panes scale together with the window.
+ * sidebar, the spec open in the middle, its changes and tests at the right. Narrower, the right column goes, then the sidebar.
  */
 .ap-window {
-  --ap-unit: calc(100cqw / 1040);
   --ap-bg: #141416;
   --ap-sidebar: #0e0e10;
   --ap-hover: rgb(255 255 255 / 0.045);
@@ -256,44 +251,44 @@ h1 {
   --ap-added: #3fb950;
   --ap-removed: #f85149;
   display: grid;
-  grid-template-columns: calc(220 * var(--ap-unit)) minmax(0, 1fr) calc(260 * var(--ap-unit));
+  grid-template-columns: 220px minmax(0, 1fr) 260px;
   width: 100%;
-  height: 100%;
+  height: 680px;
   overflow: hidden;
-  border: calc(1 * var(--ap-unit)) solid var(--ap-border);
-  border-radius: calc(12 * var(--ap-unit));
+  border: 1px solid var(--ap-border);
+  border-radius: 12px;
   background: var(--ap-bg);
   color: var(--ap-text);
-  font-size: calc(13 * var(--ap-unit));
-  line-height: calc(20 * var(--ap-unit));
-  box-shadow: 0 calc(40 * var(--ap-unit)) calc(120 * var(--ap-unit)) rgb(0 0 0 / 0.55);
+  font-size: 13px;
+  line-height: 20px;
+  box-shadow: 0 40px 120px rgb(0 0 0 / 0.55);
 }
 
 .ap-window svg {
   flex: none;
-  width: calc(14 * var(--ap-unit));
-  height: calc(14 * var(--ap-unit));
+  width: 14px;
+  height: 14px;
 }
 
 .ap-sidebar {
   display: flex;
   flex-direction: column;
-  gap: calc(2 * var(--ap-unit));
+  gap: 2px;
   min-width: 0;
-  padding: calc(14 * var(--ap-unit)) calc(8 * var(--ap-unit)) calc(10 * var(--ap-unit));
-  border-right: calc(1 * var(--ap-unit)) solid var(--ap-border);
+  padding: 14px 8px 10px;
+  border-right: 1px solid var(--ap-border);
   background: var(--ap-sidebar);
 }
 
 .ap-lights {
   display: flex;
-  gap: calc(8 * var(--ap-unit));
-  padding: 0 calc(6 * var(--ap-unit)) calc(22 * var(--ap-unit));
+  gap: 8px;
+  padding: 0 6px 22px;
 }
 
 .ap-lights i {
-  width: calc(12 * var(--ap-unit));
-  height: calc(12 * var(--ap-unit));
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: #ff5f57;
 }
@@ -310,10 +305,10 @@ h1 {
   display: flex;
   flex: none;
   align-items: center;
-  gap: calc(8 * var(--ap-unit));
-  height: calc(28 * var(--ap-unit));
-  padding: 0 calc(8 * var(--ap-unit));
-  border-radius: calc(6 * var(--ap-unit));
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
 }
 
 .ap-row.selected {
@@ -324,7 +319,7 @@ h1 {
   display: inline-flex;
   flex: none;
   justify-content: center;
-  width: calc(14 * var(--ap-unit));
+  width: 14px;
   color: var(--ap-muted);
 }
 
@@ -339,8 +334,8 @@ h1 {
 .ap-counts {
   display: inline-flex;
   flex: none;
-  gap: calc(4 * var(--ap-unit));
-  font-size: calc(11 * var(--ap-unit));
+  gap: 4px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -356,18 +351,18 @@ h1 {
   display: flex;
   flex: none;
   align-items: center;
-  gap: calc(4 * var(--ap-unit));
-  height: calc(24 * var(--ap-unit));
-  margin-top: calc(12 * var(--ap-unit));
-  padding: 0 calc(8 * var(--ap-unit));
+  gap: 4px;
+  height: 24px;
+  margin-top: 12px;
+  padding: 0 8px;
   color: var(--ap-muted);
-  font-size: calc(12 * var(--ap-unit));
+  font-size: 12px;
   font-weight: 500;
 }
 
 .ap-window .ap-caret {
-  width: calc(12 * var(--ap-unit));
-  height: calc(12 * var(--ap-unit));
+  width: 12px;
+  height: 12px;
 }
 
 .ap-grow {
@@ -376,8 +371,8 @@ h1 {
 
 .ap-dot {
   display: block;
-  width: calc(8 * var(--ap-unit));
-  height: calc(8 * var(--ap-unit));
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
 }
 
@@ -410,16 +405,16 @@ h1 {
   display: flex;
   flex: none;
   align-items: flex-end;
-  gap: calc(8 * var(--ap-unit));
-  height: calc(37 * var(--ap-unit));
-  padding: 0 calc(14 * var(--ap-unit));
-  border-bottom: calc(1 * var(--ap-unit)) solid var(--ap-border);
+  gap: 8px;
+  height: 37px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--ap-border);
 }
 
 .ap-tab {
-  margin-bottom: calc(-1 * var(--ap-unit));
-  padding: 0 calc(4 * var(--ap-unit)) calc(8 * var(--ap-unit));
-  border-bottom: calc(2 * var(--ap-unit)) solid transparent;
+  margin-bottom: -1px;
+  padding: 0 4px 8px;
+  border-bottom: 2px solid transparent;
   color: var(--ap-muted);
 }
 
@@ -434,14 +429,14 @@ h1 {
 
 .ap-window .ap-bar-icon {
   align-self: center;
-  width: calc(16 * var(--ap-unit));
-  height: calc(16 * var(--ap-unit));
+  width: 16px;
+  height: 16px;
   color: var(--ap-muted);
 }
 
 .ap-spec,
 .ap-composer {
-  width: min(calc(600 * var(--ap-unit)), calc(100% - calc(48 * var(--ap-unit))));
+  width: min(600px, calc(100% - 48px));
   margin: 0 auto;
 }
 
@@ -449,26 +444,26 @@ h1 {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: calc(8 * var(--ap-unit));
-  padding: calc(18 * var(--ap-unit)) 0;
+  gap: 8px;
+  padding: 18px 0;
   overflow: hidden;
 }
 
 .ap-line {
   display: flex;
   align-items: flex-start;
-  gap: calc(8 * var(--ap-unit));
-  padding: calc(3 * var(--ap-unit)) calc(3 * var(--ap-unit)) calc(6 * var(--ap-unit)) calc(8 * var(--ap-unit));
+  gap: 8px;
+  padding: 3px 3px 6px 8px;
 }
 
 .ap-id {
   flex: none;
-  min-width: calc(10 * var(--ap-unit));
-  margin-top: calc(1 * var(--ap-unit));
+  min-width: 10px;
+  margin-top: 1px;
   color: var(--ap-faint);
-  font-size: calc(12 * var(--ap-unit));
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  line-height: calc(18 * var(--ap-unit));
+  line-height: 18px;
   text-align: right;
 }
 
@@ -477,9 +472,9 @@ h1 {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: calc(14 * var(--ap-unit));
-  height: calc(14 * var(--ap-unit));
-  margin-top: calc(3 * var(--ap-unit));
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
   color: var(--ap-faint);
 }
 
@@ -491,7 +486,7 @@ h1 {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  line-height: calc(19 * var(--ap-unit));
+  line-height: 19px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -501,74 +496,74 @@ h1 {
 }
 
 .ap-window .ap-chevron {
-  margin-top: calc(3 * var(--ap-unit));
+  margin-top: 3px;
   color: var(--ap-faint);
 }
 
 .ap-now {
   display: flex;
   align-items: center;
-  gap: calc(6 * var(--ap-unit));
-  margin: calc(-4 * var(--ap-unit)) 0 0 calc(40 * var(--ap-unit));
+  gap: 6px;
+  margin: -4px 0 0 40px;
   color: var(--ap-faint);
-  font-size: calc(12 * var(--ap-unit));
+  font-size: 12px;
 }
 
 .ap-now code {
   color: var(--ap-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: calc(11.5 * var(--ap-unit));
+  font-size: 11.5px;
 }
 
 .ap-ask {
-  margin: 0 calc(3 * var(--ap-unit)) calc(4 * var(--ap-unit)) calc(40 * var(--ap-unit));
-  padding: calc(10 * var(--ap-unit)) calc(12 * var(--ap-unit)) calc(12 * var(--ap-unit));
-  border: calc(1 * var(--ap-unit)) solid var(--ap-border);
-  border-radius: calc(8 * var(--ap-unit));
+  margin: 0 3px 4px 40px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--ap-border);
+  border-radius: 8px;
   background: var(--ap-input);
 }
 
 .ap-ask p {
-  margin: 0 0 calc(10 * var(--ap-unit));
+  margin: 0 0 10px;
 }
 
 .ap-ask-options {
   display: flex;
   flex-wrap: wrap;
-  gap: calc(8 * var(--ap-unit));
+  gap: 8px;
 }
 
 .ap-ask-options span {
-  padding: calc(2 * var(--ap-unit)) calc(10 * var(--ap-unit));
+  padding: 2px 10px;
   white-space: nowrap;
-  border: calc(1 * var(--ap-unit)) solid var(--ap-border);
-  border-radius: calc(6 * var(--ap-unit));
+  border: 1px solid var(--ap-border);
+  border-radius: 6px;
   background: var(--ap-bg);
-  font-size: calc(12 * var(--ap-unit));
+  font-size: 12px;
 }
 
 .ap-composer {
   flex: none;
-  padding-bottom: calc(14 * var(--ap-unit));
+  padding-bottom: 14px;
 }
 
 .ap-input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: calc(46 * var(--ap-unit));
-  padding: 0 calc(10 * var(--ap-unit)) 0 calc(14 * var(--ap-unit));
-  border: calc(1 * var(--ap-unit)) solid var(--ap-border);
-  border-radius: calc(12 * var(--ap-unit));
+  height: 46px;
+  padding: 0 10px 0 14px;
+  border: 1px solid var(--ap-border);
+  border-radius: 12px;
   background: var(--ap-input);
   color: var(--ap-faint);
 }
 
 .ap-window .ap-send {
-  width: calc(24 * var(--ap-unit));
-  height: calc(24 * var(--ap-unit));
-  padding: calc(4 * var(--ap-unit));
-  border: calc(1.5 * var(--ap-unit)) solid var(--ap-faint);
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+  border: 1.5px solid var(--ap-faint);
   border-radius: 50%;
   color: var(--ap-muted);
 }
@@ -576,52 +571,52 @@ h1 {
 .ap-pills {
   display: flex;
   justify-content: flex-end;
-  gap: calc(16 * var(--ap-unit));
-  margin-top: calc(8 * var(--ap-unit));
-  padding-right: calc(10 * var(--ap-unit));
+  gap: 16px;
+  margin-top: 8px;
+  padding-right: 10px;
   color: var(--ap-muted);
-  font-size: calc(12 * var(--ap-unit));
+  font-size: 12px;
 }
 
 .ap-side {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border-left: calc(1 * var(--ap-unit)) solid var(--ap-border);
+  border-left: 1px solid var(--ap-border);
 }
 
 .ap-side .ap-tab {
   display: inline-flex;
   align-items: center;
-  gap: calc(6 * var(--ap-unit));
+  gap: 6px;
 }
 
 .ap-window .ap-close {
-  width: calc(12 * var(--ap-unit));
-  height: calc(12 * var(--ap-unit));
+  width: 12px;
+  height: 12px;
   color: var(--ap-faint);
 }
 
 .ap-window .ap-add {
   align-self: center;
-  margin-left: calc(6 * var(--ap-unit));
-  width: calc(14 * var(--ap-unit));
-  height: calc(14 * var(--ap-unit));
+  margin-left: 6px;
+  width: 14px;
+  height: 14px;
 }
 
 .ap-files {
   margin: 0;
-  padding: calc(8 * var(--ap-unit)) calc(6 * var(--ap-unit));
+  padding: 8px 6px;
   list-style: none;
 }
 
 .ap-files li {
   display: flex;
   align-items: center;
-  gap: calc(8 * var(--ap-unit));
-  height: calc(28 * var(--ap-unit));
-  padding: 0 calc(8 * var(--ap-unit));
-  border-radius: calc(6 * var(--ap-unit));
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
 }
 
 .ap-files li:first-child {
@@ -631,9 +626,9 @@ h1 {
 /* a file's type, as Seti draws TypeScript's: its letters in blue */
 .ap-file-type {
   flex: none;
-  width: calc(16 * var(--ap-unit));
+  width: 16px;
   color: #519aba;
-  font-size: calc(9.5 * var(--ap-unit));
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -649,40 +644,40 @@ h1 {
 /* Under the files: which changes the pane shows, all, the uncommitted ones, or a commit's */
 .ap-history {
   margin-top: auto;
-  padding: 0 calc(6 * var(--ap-unit)) calc(10 * var(--ap-unit));
-  border-top: calc(1 * var(--ap-unit)) solid var(--ap-border);
+  padding: 0 6px 10px;
+  border-top: 1px solid var(--ap-border);
 }
 
 .ap-history-tabs {
   display: flex;
-  gap: calc(16 * var(--ap-unit));
-  height: calc(37 * var(--ap-unit));
+  gap: 16px;
+  height: 37px;
   align-items: flex-end;
-  margin: 0 calc(-6 * var(--ap-unit)) calc(6 * var(--ap-unit));
-  padding: 0 calc(14 * var(--ap-unit));
-  border-bottom: calc(1 * var(--ap-unit)) solid var(--ap-border);
+  margin: 0 -6px 6px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--ap-border);
 }
 
 .ap-count {
   display: inline-flex;
-  min-width: calc(16 * var(--ap-unit));
-  height: calc(16 * var(--ap-unit));
+  min-width: 16px;
+  height: 16px;
   justify-content: center;
   align-items: center;
-  padding: 0 calc(4 * var(--ap-unit));
-  border-radius: calc(8 * var(--ap-unit));
+  padding: 0 4px;
+  border-radius: 8px;
   background: var(--ap-selected);
   color: var(--ap-muted);
-  font-size: calc(11 * var(--ap-unit));
+  font-size: 11px;
 }
 
 .ap-scope {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  min-height: calc(28 * var(--ap-unit));
-  padding: calc(4 * var(--ap-unit)) calc(8 * var(--ap-unit));
-  border-radius: calc(6 * var(--ap-unit));
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 6px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -699,7 +694,42 @@ h1 {
 
 .ap-scope-detail {
   color: var(--ap-faint);
-  font-size: calc(12 * var(--ap-unit));
+  font-size: 12px;
+}
+
+@media (max-width: 1060px) {
+  .ap-window {
+    grid-template-columns: 220px minmax(0, 1fr);
+    height: 620px;
+  }
+
+  .ap-side {
+    display: none;
+  }
+}
+
+/* A phone: the spec alone, as tall as it needs, each item up to two lines before it's cut */
+@media (max-width: 680px) {
+  .ap-window {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .ap-sidebar {
+    display: none;
+  }
+
+  .ap-spec,
+  .ap-composer {
+    width: calc(100% - 24px);
+  }
+
+  .ap-text {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

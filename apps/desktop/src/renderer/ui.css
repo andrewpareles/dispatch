@@ -358,6 +358,32 @@ textarea.input {
   line-height: var(--leading-xs);
 }
 
+/*
+ * A page's part's name, over it: in a row as tall as a setting's, a line from either side to its words in the middle. The
+ * lines on a whole pixel, the row's middle (a pixel down, as the line's margin box is centered).
+ */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-sm);
+  white-space: nowrap;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  margin-top: 1px;
+  background: var(--border);
+}
+
 /* A number (or a word) after a tab's or a row's words. */
 .count {
   display: inline-flex;

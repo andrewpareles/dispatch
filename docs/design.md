@@ -160,6 +160,11 @@ theirs in 0.15s, and closing shrinks it back the same way.
 
 Over a group of rows, naming it: `--text-xs` 500 in `--faint`, 8 in.
 
+### Divider — `.divider`
+
+A page's part's name, over it (Settings' sections): a row 36 tall, its words in the middle, `--text-sm` 500 in `--muted`,
+and from either side to 12 short of them a line, 1px `--border`, through the row's middle.
+
 ### Count — `.count`
 
 A number after words (a tab's, a menu choice's tag): 18 tall, `--radius-full`, `--text-xs` in `--muted` on `--bubble`.
@@ -218,13 +223,13 @@ tall with its icon (14) and words in `--muted`.
 - **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
   chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
-- **Settings**: a page; its sections down its column as list items, Projects last over each project's own. Beside them,
-  every section, one under the other, in a column at most 640 wide in the middle, each under its title (`--text-lg`,
-  600), its rows undivided, a line between sections; each setting a row 36 tall: its name (104 wide; 150 where the names
-  are longer, as in Providers and Projects), then its control. Its sections' list follows the page: the one across the
-  line half the page down (320 on a taller one, as far as each section's least height) is chosen. A skill is its name at
-  first, a chevron (12, `--faint`) before it that turns down as it opens to its words and its box; no lines between
-  skills.
+- **Settings**: a page; its sections down its column as list items, New projects last over each project's own. Beside
+  them, every section, one under the other with nothing between, in a column at most 640 wide in the middle, each as
+  tall as what's in it: its name in a divider, then its rows, undivided; each setting a row 36 tall: its name (104 wide;
+  150 where the names are longer, as in Providers and New projects), then its control. Its sections' list follows the
+  page: the one across the line a divider's height down (so one scrolled to is) is chosen, or at the page's end, the
+  last. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to its words and
+  its box; no lines between skills.
 - **An update, ready**: a small round button beside the sidebar's Settings row, not in it, in `--text` with the page's
   color for its icon, named by its tooltip.
 - **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window as the app will be,
@@ -241,14 +246,6 @@ tall with its icon (14) and words in `--muted`.
   after its button, a spinner before it, and Cancel (ghost) last.
 - **A name being made into something** (a new project, which can take a few seconds): its row keeps the name, a spinner
   (14, `--muted`) at its right, until the row it makes takes its place.
-
-## Website app preview
-
-The HTML app mockup keeps a 1040 × 680 composition on every screen, including all three panes. Its settled size fits
-within 86% of the viewport width and 80% of the stable viewport height, using whichever limit is smaller. The shared
-`--showcase-width`, `--showcase-height` and `--showcase-ratio` tokens live in the site's `globals.css`. Within the
-preview, `--ap-unit` is one design pixel (the container width divided by 1040); text, icons, spacing and borders all
-scale with it. The existing 12% scroll entrance scales the complete window, and reduced motion uses the settled size.
 
 ## Website articles
 

@@ -687,7 +687,7 @@ export interface Api {
   signInToGitHub(): Promise<GitHubAccount>;
   /** Stops signing in: signInToGitHub rejects with an AbortError. */
   cancelGitHubSignIn(): Promise<void>;
-  /** Signs the GitHub CLI out (Settings › Projects' Disconnect): the app asks to sign in again. */
+  /** Signs the GitHub CLI out (Settings › New projects' Disconnect): the app asks to sign in again. */
   signOutOfGitHub(): Promise<GitHubAccount>;
   /** The one-time code to enter on GitHub's page, while signing in. Returns an unsubscribe function. */
   onGitHubCode(listener: (code: string, url: string) => void): () => void;
