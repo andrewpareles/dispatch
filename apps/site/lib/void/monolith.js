@@ -20,8 +20,37 @@ function smooth(a, b, x) {
   return t * t * (3 - 2 * t);
 }
 
-/** Mounts the hero on canvas (sized by CSS); returns a function that stops it. */
-export function mountMonolith(canvas) {
+/**
+ * How high and how low the cube (-1 to 1) reaches on screen, in clip units for a lens of focal length 1 (they scale with
+ * it), seen from eye toward target: its highest and lowest corners.
+ */
+function reach(eye, target) {
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const norm = (a) => {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  };
+  const back = norm(sub(eye, target));
+  const right = norm([back[2], 0, -back[0]]); // up × back, up being +y
+  const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+  let top = -Infinity;
+  let bottom = Infinity;
+  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+    const d = sub([x, y, z], eye);
+    const v = dot(d, up) / -dot(d, back);
+    top = Math.max(top, v);
+    bottom = Math.min(bottom, v);
+  }
+  return [top, bottom];
+}
+
+/**
+ * Mounts the hero on canvas (sized by CSS); returns a function that stops it. topAt, if given, says how far down the
+ * canvas (CSS px) the cube's top should be on a wide screen; the cube then reaches from there to a little past the
+ * bottom edge.
+ */
+export function mountMonolith(canvas, { topAt } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true });
   if (!gl) return () => {};
   const cube = createCube(gl);
@@ -134,19 +163,35 @@ export function mountMonolith(canvas) {
     const yaw = Math.PI / 4 + 0.05 * Math.sin((2 * Math.PI * tt) / T);
     const dist = 6.4;
     const eye = [Math.sin(yaw) * dist, -0.32, Math.cos(yaw) * dist];
-    // the camera aims off to the left so the cube sits right of center: beside the copy, its middle level with the copy's
-    // (the hero's middle); on a narrow screen, under the copy, it rises from the bottom edge (lower on a phone held
-    // upright). As the page scrolls the lens shifts up, so the cube rises a little faster than the page, at a share of
-    // the scroll
+    // the camera aims off to the left so the cube sits right of center. Beside the copy, its top is level with the
+    // copy's name (topAt) and it reaches a little past the bottom edge (both kept from the camera's resting angle, so the
+    // drift doesn't change its size); without topAt, its middle is the hero's. On a narrow screen, under the copy, it
+    // rises from the bottom edge (lower on a phone held upright). As the page scrolls the lens shifts up, so the cube
+    // rises a little faster than the page, at a share of the scroll
     const low = h > w ? 0.24 : 0;
     const rise = reduced ? 0 : (PARALLAX * Math.min(Math.max(window.scrollY, 0), h) * dpr * 2) / H;
-    const aim = narrow ? [0, 0.55, 0] : [0, 0, 0];
-    const shift = narrow ? [0.62, -0.32 - low + rise] : [0.5 * (h / w) * 1.6, -0.04 + rise]; // seen from below its middle, it looks a touch high
+    let aim = [0, 0.55, 0];
+    let fov = 0.62;
+    let shift = [0.62, -0.32 - low + rise];
+    if (!narrow) {
+      aim = [0, 0, 0];
+      fov = 0.68;
+      shift = [0.5 * (h / w) * 1.6, -0.04 + rise]; // seen from below its middle, it looks a touch high
+      const at = topAt?.();
+      if (at != null) {
+        const [t1, b1] = reach([Math.sin(Math.PI / 4) * dist, -0.32, Math.cos(Math.PI / 4) * dist], aim);
+        const top = 1 - (2 * at) / h;
+        const bottom = -1.12; // 6% of the height under the bottom edge
+        const f = (top - bottom) / (t1 - b1);
+        fov = 2 * Math.atan(1 / f);
+        shift[1] = top - f * t1 + rise;
+      }
+    }
     const state = {
       R: I3,
       width: W,
       height: H,
-      camera: { kind: 'persp', eye, target: aim, fov: narrow ? 0.62 : 0.68, shift },
+      camera: { kind: 'persp', eye, target: aim, fov, shift },
       cells: 520,
       grain: 0.85,
       stars: 1.3,

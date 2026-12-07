@@ -12,9 +12,9 @@ type Cube = { texture: string; w: number; h: number; t: Place; grid: number; o: 
 type Mark = { name: string; still: string; clip?: Clip; cube?: Cube };
 
 /**
- * The Void cube in eight of its renderings (brand/void-logo), framed alike: each cube at rest 105 px across (0.70 of the
+ * The Void cube in four of its renderings (brand/void-logo), framed alike: each cube at rest 105 px across (0.70 of the
  * 150 px mark), in its middle. The films are the brand's own, cut to one go from rest back to rest, their first frames
- * their stills; the 1-bit and stipple cubes tumble as the terminal and braille ones do.
+ * their stills; the 1-bit and stipple cubes tumble as the terminal one does.
  */
 const MARKS: Mark[] = [
   // the 1-bit still's 84 × 96 pixels, its cube's middle at (42.11, 48), in a 110-pixel square at (13, 7)
@@ -22,11 +22,7 @@ const MARKS: Mark[] = [
   // the stipple's 247.43 units drawn 300 px a side: its middle at (150, 150), 61.24 units to one (its edge 100)
   { name: "stipple", still: "/marks/stipple-on-dark.svg", cube: { texture: "/marks/stipple-on-dark.svg", w: 300, h: 300, t: { cx: 150, cy: 150, scale: 74.25 }, grid: 300, o: { cx: 150, cy: 150, scale: 74.25 } } },
   { name: "stardust, through", still: "/marks/stardust-through.webp", clip: { video: "/marks/stardust-through.mp4", size: 132 } },
-  { name: "assembly, through", still: "/marks/assembly-through.webp", clip: { video: "/marks/assembly-through.mp4", size: 267 } },
   { name: "terminal, through", still: "/marks/terminal-through.webp", clip: { video: "/marks/terminal-through.mp4", size: 131 } },
-  { name: "braille, through", still: "/marks/braille-through.webp", clip: { video: "/marks/braille-through.mp4", size: 131 } },
-  { name: "obsidian at night", still: "/marks/obsidian-night.webp", clip: { video: "/marks/obsidian-night.mp4", size: 125 } },
-  { name: "glass galaxy", still: "/marks/glass-galaxy.webp", clip: { video: "/marks/glass-galaxy.mp4", size: 131 } },
 ];
 
 const SHUTTER = 3000; // ms a still shows before the cut to the next
@@ -69,8 +65,8 @@ const centered = (size: number) => ({ width: size, height: size, left: (150 - si
 
 /**
  * A small mark that cuts from one rendering to the next every 3 s, in an order shuffled each visit. Clicked, the one
- * showing plays once, from rest back to rest, stays for half of that, and then the next comes up, to be clicked in turn.
- * With reduced motion nothing moves on its own.
+ * showing plays once, from rest back to rest, stays for half of that (clicks do nothing more), and then the next comes up,
+ * to be clicked in turn. With reduced motion nothing moves on its own.
  */
 export default function Marks() {
   const [order, setOrder] = useState(MARKS);
@@ -78,6 +74,7 @@ export default function Marks() {
   // still: showing, clickable; starting: clicked, its first frame on the way; playing: moving
   const [phase, setPhase] = useState<"still" | "starting" | "playing">("still");
   const [dwell, setDwell] = useState(SHUTTER); // how long this still stays: half as long once it has played
+  const [spent, setSpent] = useState(false); // this one has played: it doesn't again until the next has come up
   const [reduced, setReduced] = useState(false);
   const [tumbles, setTumbles] = useState(0); // a cube's clicks: each starts its tumble
   const videos = useRef(new Map<string, HTMLVideoElement>());
@@ -93,21 +90,20 @@ export default function Marks() {
   const played = () => {
     setPhase("still");
     setDwell(SHUTTER / 2);
+    setSpent(true);
   };
-  // it couldn't play: straight on to the next
+  // the next one, fresh
   const next = () => {
     setPhase("still");
     setDwell(SHUTTER);
+    setSpent(false);
     setI((n) => (n + 1) % MARKS.length);
   };
 
   // still, the next one once its time is up
   useEffect(() => {
     if (phase !== "still" || reduced) return;
-    const id = setTimeout(() => {
-      setDwell(SHUTTER);
-      setI((n) => (n + 1) % MARKS.length);
-    }, dwell);
+    const id = setTimeout(next, dwell);
     return () => clearTimeout(id);
   }, [i, phase, dwell, reduced]);
 
@@ -152,7 +148,7 @@ export default function Marks() {
   }, [tumbles]);
 
   const play = () => {
-    if (phase !== "still") return;
+    if (phase !== "still" || spent) return;
     setPhase("starting");
     if (m.cube) return setTumbles((n) => n + 1);
     const v = videos.current.get(m.name);
