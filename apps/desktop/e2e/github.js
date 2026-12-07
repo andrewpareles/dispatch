@@ -42,6 +42,8 @@ const until = async (test, ms = 10000) => {
 
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, BIN, GH, REMOTES, HOME, CHOSEN, OUT]) fs.mkdirSync(dir, { recursive: true });
+// Past the first run's Welcome (an email given), so what shows first is the page to sign in to GitHub on.
+fs.writeFileSync(path.join(DATA, "setup.json"), JSON.stringify({ email: "t@example.com", at: Date.now() }));
 // GitHub, standing in: signed out until a sign-in is approved (the file "approved"), then as octo. A repository made is a bare
 // one of its name, the folder's origin, to push to; one named Taken, GitHub refuses; Unpushable's origin isn't there to push to.
 fs.writeFileSync(

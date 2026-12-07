@@ -36,6 +36,7 @@ import { defaultBranchOf, projectStatus } from "./status";
 import { Store, type Layout, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
 import { onTasksChange, runningSubagents, stopAllTasks, stopTasksOf } from "./tasks";
+import { registerSetup } from "./setup";
 import { readTests } from "./tests";
 import { closeTerminal, closeTerminals, registerTerminalIpc } from "./terminal";
 import { keepUpdated } from "./updates";
@@ -295,7 +296,7 @@ async function registerIpc(): Promise<void> {
   onTasksChange(stateChanged);
   registerTerminalIpc();
   await registerBrowserIpc(store.dir);
-  await registerEditorIpc(store.dir);
+  registerEditorIpc();
 
   handleState("state:get", 0, () => loadState());
 
@@ -908,12 +909,12 @@ async function runSmokeTest(win: BrowserWindow): Promise<void> {
     const rendered = await win.webContents.executeJavaScript(`new Promise((resolve) => {
       const start = Date.now();
       (function check() {
-        if (document.querySelector(".sidebar") && typeof window.api?.getState === "function") resolve(true);
+        if (document.querySelector(".sidebar, .welcome") && typeof window.api?.getState === "function") resolve(true);
         else if (Date.now() - start > 5000) resolve(false);
         else setTimeout(check, 50);
       })();
     })`);
-    if (!rendered) throw new Error("the sidebar never rendered");
+    if (!rendered) throw new Error("neither the sidebar nor the Welcome screen rendered");
     const image = await win.webContents.capturePage();
     if (image.isEmpty()) throw new Error("captured an empty page");
     const out = path.join(tmpdir(), "dispatch-smoke.png");
@@ -933,6 +934,8 @@ app.whenReady().then(async () => {
   serveWidgets();
   await registerIpc();
   await registerAppearance(store.dir);
+  // After the theme's applied: the first run's Welcome screen asks for the dark one until it's done.
+  await registerSetup(store.dir);
   setMenu();
   createWindow();
   app.on("activate", () => {

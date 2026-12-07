@@ -1,9 +1,8 @@
-import { ipcMain, nativeImage, shell } from "electron";
+import { ipcMain, shell } from "electron";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { DefaultEditor, Editor } from "../shared/types";
-import { readJson, writeJson } from "./store";
+import type { Editor } from "../shared/types";
 import { exec } from "./children";
 
 
@@ -23,28 +22,9 @@ function appPath(name: string): string | null {
   return [path.join("/Applications", `${name}.app`), path.join(os.homedir(), "Applications", `${name}.app`)].find((at) => existsSync(at)) ?? null;
 }
 
-const icons = new Map<string, Promise<string | null>>();
-
-/** An app's own icon as Finder shows it (getFileIcon gives every app the same one), as a data URL. */
-function iconOf(at: string): Promise<string | null> {
-  let icon = icons.get(at);
-  if (!icon) {
-    icon = nativeImage.createThumbnailFromPath(at, { width: 64, height: 64 }).then(
-      (image) => image.resize({ width: 32, height: 32, quality: "best" }).toDataURL(),
-      () => null,
-    );
-    icons.set(at, icon);
-  }
-  return icon;
-}
-
-/** The editors installed, each with its app's icon. */
-async function installedEditors(): Promise<Editor[]> {
-  const found = EDITORS.flatMap(({ id, name, app: appName }) => {
-    const at = appPath(appName);
-    return at ? [{ id, name, at }] : [];
-  });
-  return Promise.all(found.map(async ({ id, name, at }) => ({ id, name, icon: await iconOf(at) })));
+/** The editors installed. */
+function installedEditors(): Editor[] {
+  return EDITORS.filter((e) => appPath(e.app)).map(({ id, name }) => ({ id, name }));
 }
 
 /** Opens the file in the editor, or ("system") in the app the system opens it with. */
@@ -62,25 +42,8 @@ async function openIn(editor: string, file: string): Promise<void> {
   if (error) throw new Error(error);
 }
 
-/** Opened in from a file's or a worktree's menu's first entry, as Settings › Configurations › Editor has it: VS Code until another's picked. */
-let chosen = "vscode";
-
-/** An editor's id, or "system": the app the system opens each with. */
-const isEditor = (id: unknown): id is string => typeof id === "string" && (id === "system" || EDITORS.some((e) => e.id === id));
-
-const defaultEditor = (): DefaultEditor => ({ id: chosen, name: EDITORS.find((e) => e.id === chosen)?.name ?? null });
-
-export async function registerEditorIpc(dir: string): Promise<void> {
-  const file = path.join(dir, "editor.json");
-  const saved = await readJson<{ editor?: unknown }>(file).catch(() => null);
-  if (isEditor(saved?.editor)) chosen = saved.editor;
-  ipcMain.handle("editor:get", () => defaultEditor());
-  ipcMain.handle("editor:set", async (_event, next: unknown) => {
-    if (!isEditor(next)) throw new Error("Unknown editor.");
-    chosen = next;
-    await writeJson(file, { editor: chosen });
-    return defaultEditor();
-  });
+/** Open in, from a file's or a worktree's menu: the editors installed, and opening in one (or in the system's app). */
+export function registerEditorIpc(): void {
   ipcMain.handle("editors:list", () => installedEditors());
   ipcMain.handle("editors:open", (_event, editor: unknown, file: unknown) => {
     if (typeof editor !== "string" || typeof file !== "string" || !path.isAbsolute(file)) throw new Error("No such file.");

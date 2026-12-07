@@ -493,18 +493,30 @@ textarea,
   color: var(--pr-closed);
 }
 
+/* Settings, and beside it, when a newer version of the app is ready, its update button. */
 .sidebar-bottom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   padding: 8px;
 }
 
-/* A newer version of the app, ready: a small round button at Settings' right, in the words' color, that puts it in. */
+.sidebar-bottom > .row {
+  flex: 1;
+  min-width: 0;
+}
+
+/*
+ * A newer version of the app, ready: a small round button beside Settings' row, not in it, in the words' color, that puts
+ * it in. Centered in an icon button's square, so it sits where a row's buttons do.
+ */
 .update-button {
   display: grid;
   flex: none;
   place-items: center;
   width: 22px;
   height: 22px;
-  margin-right: 3px;
+  margin: 0 3px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);

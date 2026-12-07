@@ -386,8 +386,9 @@ const status = (id, state) => ["item_status", { id, status: state }];
   const idle = await shownState(1).catch(() => null);
   check(idle?.label === "Done", "done, an item says so with no reply going", idle);
 
-  // ---- the pointer over all of an item's line, its words too, which can be selected: a click opens it or closes it, whatever's
-  // selected; a drag across its words (selecting some) opens it, and never closes it. The items have room between them.
+  // ---- the pointer over all of an item's line, its words too, which can be selected: a click opens it or closes it; a drag
+  // across its words (selecting some) opens it, and never closes it; nor does a click while some of it is selected, which
+  // only lets go of that. The items have room between them.
   {
     const words = item(1).locator(".spec-text");
     const open = () => words.getAttribute("aria-expanded");
@@ -421,6 +422,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
     const box = await words.boundingBox();
     await page.mouse.click(box.x + 40, box.y + 9);
     const keptOpen = await open();
+    const letGo = await selection();
     await unselect();
     await page.mouse.click(box.x + 40, box.y + 9);
     const afterClick = await open();
@@ -437,9 +439,9 @@ const status = (id, state) => ["item_status", { id, status: state }];
     });
     check(
       cursors.length >= 5 && cursors.every((c) => c.endsWith(" pointer")) && closed === "false" && selected.length > 3 && afterDrag === "true" && again.length > 3 && afterAgain === "true" &&
-        kept.length > 3 && keptOpen === "true" && afterClick === "false" && afterShaky === "true" && afterNumber === "false" && room >= 8,
-      "the pointer over all of an item's line, its words and buttons too; a drag across its words selects some and opens it, and doesn't close it; nor does a click while some of it is selected; with nothing selected, a click closes it; a press that moves 2px is a click; a click on its number closes it; 8px between items",
-      { cursors, was, closed, selected, afterDrag, again, afterAgain, kept, keptOpen, afterClick, afterShaky, afterNumber, room },
+        kept.length > 3 && keptOpen === "true" && letGo === "" && afterClick === "false" && afterShaky === "true" && afterNumber === "false" && room >= 8,
+      "the pointer over all of an item's line, its words and buttons too; a drag across its words selects some and opens it, and doesn't close it; nor does a click while some of it is selected, which only lets go of that; with nothing selected, a click closes it; a press that moves 2px is a click; a click on its number closes it; 8px between items",
+      { cursors, was, closed, selected, afterDrag, again, afterAgain, kept, keptOpen, letGo, afterClick, afterShaky, afterNumber, room },
     );
   }
 

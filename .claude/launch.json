@@ -12,6 +12,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@dispatch/site", "dev", "--port", "5318"],
       "port": 5318
+    },
+    {
+      "name": "void-logo",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "5340", "--bind", "127.0.0.1", "--directory", "brand/void-logo"],
+      "port": 5340
     }
   ]
 }

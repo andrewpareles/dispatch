@@ -149,6 +149,8 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
     if (!line.contains(event.target as Node) || (event.target as Element).closest(".spec-buttons")) return;
     const { x, y, selected } = pressed.current;
     const dragged = Math.hypot(event.clientX - x, event.clientY - y) >= DRAG;
+    // A click while some of it was selected only lets go of that.
+    if (selected && !dragged) window.getSelection()?.removeAllRanges();
     setOpen((was) => !was || dragged || selected);
   };
   const press = (event: MouseEvent<HTMLDivElement>) => {

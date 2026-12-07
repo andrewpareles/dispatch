@@ -5,7 +5,6 @@ import type { AppState } from "../shared/types";
 import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { BrowserSettings } from "./settings/BrowserSettings";
-import { EditorSettings } from "./settings/EditorSettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { SkillsSettings } from "./settings/SkillsSettings";
 import { NewProjectsSettings } from "./settings/NewProjectsSettings";
@@ -88,7 +87,6 @@ export function SettingsModal({
           <ChatSettings />
           <AppearanceSettings />
           <BrowserSettings />
-          <EditorSettings />
         </>
       ),
     },

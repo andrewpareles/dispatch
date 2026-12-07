@@ -1,5 +1,6 @@
 // A tour of the app, to look a design change over (docs/design.md): seeds a repository with worktrees, chats, tests and
-// changes, then opens each screen of the built app (hidden, --mock-ai, scratch data) and captures it, light and dark.
+// changes, then opens each screen of the built app (hidden, --mock-ai, scratch data) and captures it, light and dark; then
+// the first run's Welcome screen, with nothing set up, once (it's always dark).
 // Usage: node scripts/tour.js <out-dir> [screen ...]   (all of them without names)
 const path = require("node:path");
 const fs = require("node:fs");
@@ -134,6 +135,14 @@ thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 })
   await shot("side-changes");
   await open("Files");
   await shot("side-files");
+  // A file's menu, its Open in open beside it.
+  await page.locator('.file-node[data-path="src"]').click();
+  await page.locator('.file-node[data-path="src/cart.ts"]').click({ button: "right" });
+  await page.locator(".menu .menu-item", { hasText: /^Open in$/ }).hover();
+  await page.locator(".menu .menu-item", { hasText: "System default" }).waitFor();
+  await shot("file-menu");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await open("Terminal");
   await sleep(800);
   await shot("side-terminal");
@@ -170,7 +179,7 @@ thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 })
   await sleep(500);
   await shot("settings-config");
 
-  // A newer version, downloaded: its small round button at Settings' right.
+  // A newer version, downloaded: its small round button beside Settings.
   await page.keyboard.press("Escape");
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("update:changed", { version: "9.9.9", downloaded: true }));
   await page.locator(".update-button").waitFor();
@@ -192,6 +201,23 @@ thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 })
 
   if (errors.length) console.log(errors.join("\n"));
   await app.close();
+
+  // The first run, with nothing set up: the Welcome screen. It's dark whatever the theme (the app asks for the dark one while
+  // it shows), so it's captured once, as the app's theme draws it (Playwright pins a page to light otherwise).
+  if (!ONLY.length || ONLY.includes("welcome")) {
+    const fresh = path.join(WORK, "fresh");
+    fs.mkdirSync(fresh, { recursive: true });
+    const first = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, DISPATCH_DATA_DIR: fresh }, timeout: 30000 });
+    const welcome = await first.firstWindow();
+    await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800));
+    await welcome.waitForSelector(".welcome");
+    await welcome.emulateMedia({ colorScheme: null });
+    await sleep(800);
+    const png = await first.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
+    fs.writeFileSync(path.join(OUT, "welcome.png"), Buffer.from(png, "base64"));
+    console.log("shot welcome");
+    await first.close();
+  }
 })().catch((err) => {
   console.error(err);
   process.exit(1);
