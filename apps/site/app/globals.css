@@ -203,9 +203,33 @@ h1 {
   cursor: default;
 }
 
-.mark-film {
+.mark-media {
   position: absolute;
   mix-blend-mode: screen;
+  isolation: isolate;
+}
+
+.mark-film,
+.mark-still {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mark-still {
+  pointer-events: none;
+  opacity: 1;
+}
+
+.mark-still[data-playing="true"] {
+  opacity: 0;
+  transition: opacity 120ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark-still[data-playing="true"] { transition: none; }
 }
 
 /*

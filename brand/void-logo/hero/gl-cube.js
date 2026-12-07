@@ -228,7 +228,7 @@ export const ISO_CAM = (() => {
   return { back, right, up };
 })();
 
-export function createCube(gl, { layerSize = 256 } = {}) {
+export function createCube(gl, { layerSize = 256, faces = FACE_ORDER } = {}) {
   const prog = program(gl, VS, FS);
   const loc = (n) => gl.getUniformLocation(prog, n);
   const U = {};
@@ -240,6 +240,7 @@ export function createCube(gl, { layerSize = 256 } = {}) {
   // geometry: six quads, each with its face's uv frame from FACES3D (cube [-1,1]^3)
   const verts = [];
   FACE_ORDER.forEach((name, fi) => {
+    if (!faces.includes(name)) return;
     const { O, U: Uv, V } = FACES3D[name];
     const P = (u, v) => [O[0] + 2 * u * Uv[0] + 2 * v * V[0], O[1] + 2 * u * Uv[1] + 2 * v * V[1], O[2] + 2 * u * Uv[2] + 2 * v * V[2]];
     const quad = [
@@ -383,7 +384,7 @@ export function createCube(gl, { layerSize = 256 } = {}) {
     gl.frontFace(gl.CCW);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
-    gl.drawArrays(gl.TRIANGLES, 0, 36);
+    gl.drawArrays(gl.TRIANGLES, 0, verts.length / 6);
     gl.bindVertexArray(null);
   }
   return { draw };

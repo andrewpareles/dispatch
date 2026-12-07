@@ -13,37 +13,98 @@ const REST = 1500; // ms after it has played before a click plays it again
  * ground black and screened onto the page. Clicks while it plays and for 1.5 s after do nothing.
  */
 export default function Stardust() {
-  // still: clickable; playing: from the click until it ends; resting: just played
-  const [phase, setPhase] = useState<"still" | "playing" | "resting">("still");
+  // Keep the still visible while the browser seeks and decodes the first frame.
+  const [phase, setPhase] = useState<"still" | "starting" | "playing" | "resting">("still");
+  const [showFilm, setShowFilm] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
+  const busy = useRef(false);
+  const frame = useRef<number | null>(null);
+  const paint = useRef<number | null>(null);
+
+  const cancelReveal = () => {
+    if (frame.current !== null) video.current?.cancelVideoFrameCallback(frame.current);
+    if (paint.current !== null) cancelAnimationFrame(paint.current);
+    frame.current = null;
+    paint.current = null;
+  };
+
+  useEffect(() => () => {
+    busy.current = false;
+    cancelReveal();
+  }, []);
 
   useEffect(() => {
     if (phase !== "resting") return;
-    const id = setTimeout(() => setPhase("still"), REST);
+    const id = setTimeout(() => {
+      busy.current = false;
+      setPhase("still");
+    }, REST);
     return () => clearTimeout(id);
   }, [phase]);
 
+  const reset = () => {
+    cancelReveal();
+    busy.current = false;
+    setShowFilm(false);
+    setPhase("still");
+  };
+
+  const reveal = () => {
+    const v = video.current;
+    if (!v || !busy.current || phase !== "starting") return;
+    cancelReveal();
+    const ready = () => {
+      frame.current = null;
+      paint.current = null;
+      if (!busy.current || v.paused || v.ended) return;
+      setShowFilm(true);
+      setPhase("playing");
+    };
+    if (typeof v.requestVideoFrameCallback === "function") {
+      frame.current = v.requestVideoFrameCallback(ready);
+    } else {
+      // Older browsers: the playing event confirms data is available; allow it to paint first.
+      paint.current = requestAnimationFrame(() => {
+        paint.current = requestAnimationFrame(ready);
+      });
+    }
+  };
+
   const play = () => {
     const v = video.current;
-    if (phase !== "still" || !v) return;
-    setPhase("playing");
-    v.currentTime = 0;
-    v.play().catch(() => setPhase("still"));
+    if (busy.current || !v) return;
+    busy.current = true;
+    cancelReveal();
+    setShowFilm(false);
+    setPhase("starting");
+    // Put the still back before resetting a previously played video to its first frame.
+    paint.current = requestAnimationFrame(() => {
+      paint.current = null;
+      v.currentTime = 0;
+      v.play().catch(reset);
+    });
   };
 
   return (
     <button type="button" className="mark" aria-label="The Void cube, as stardust: play it" aria-busy={phase !== "still"} onClick={play}>
-      <video
-        ref={video}
-        className="mark-film"
-        src={FILM}
-        poster={STILL}
-        muted
-        playsInline
-        preload="auto"
-        style={{ width: SIZE, height: SIZE, left: (150 - SIZE) / 2, top: (150 - SIZE) / 2 }}
-        onEnded={() => setPhase("resting")}
-      />
+      <span className="mark-media" style={{ width: SIZE, height: SIZE, left: (150 - SIZE) / 2, top: (150 - SIZE) / 2 }}>
+        <video
+          ref={video}
+          className="mark-film"
+          src={FILM}
+          poster={STILL}
+          muted
+          playsInline
+          preload="auto"
+          onPlaying={reveal}
+          onError={reset}
+          onEnded={() => {
+            cancelReveal();
+            setPhase("resting");
+          }}
+        />
+        <img className="mark-still" src={STILL} alt="" aria-hidden="true" data-playing={showFilm} />
+      </span>
     </button>
   );
 }

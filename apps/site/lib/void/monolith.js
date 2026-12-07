@@ -70,7 +70,8 @@ function reach(eye, target) {
 export function mountMonolith(canvas, { topAt } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true });
   if (!gl) return () => {};
-  const cube = createCube(gl);
+  // The hero is an open monolith: only its two front walls, with no rear walls or caps.
+  const cube = createCube(gl, { faces: ['left', 'right'] });
   // through: the V runs on past the faces it crosses far enough to reach the cube's edges, where it's cut (toEdges)
   const inside = LOOK === 'through' ? createInterior(gl, { stars: 1600, outside: 0.8 }) : null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
