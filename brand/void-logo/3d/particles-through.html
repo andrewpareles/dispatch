@@ -27,6 +27,7 @@ const count = +(params.get('n') || 360000);
 
 // ---- the loop (8 s): rest as the icon · dissolve into a galaxy while turning · the galaxy wheels · fold back ----
 const PERIOD = 8;
+const SPIN = -1; // shared by the cube, galaxy, transition curl and comet's trailing direction
 const T_OUT = [0.9, 3.3]; // dissolving
 const T_IN = [4.9, 7.3]; // re-forming
 function progress(t) {
@@ -40,7 +41,7 @@ const VERTICAL = quat.apply(ISO, [0, 1, 0]);
 function cubePose(t) {
   // a full turn about its own vertical spread over the whole trip, so it comes home in the icon's pose
   const s = clamp((t - T_OUT[0]) / (T_IN[1] - T_OUT[0]));
-  return quat.mul(quat.axisAngle(VERTICAL, -2 * Math.PI * ease.smoother(s)), ISO);
+  return quat.mul(quat.axisAngle(VERTICAL, SPIN * 2 * Math.PI * ease.smoother(s)), ISO);
 }
 
 // ---- particles: each star has a home on the cube and one in a galaxy that lies in the cube's own horizontal
@@ -63,7 +64,7 @@ function build() {
   const nVol = Math.round(count * 0.42);
   const nFace = count - nEdge - nAst - nLine - nVol;
   const ARMS = 2;
-  const PITCH = 0.3;
+  const PITCH = 0.3; // the pinwheel's winding; independent of the cube's resting pose and turn
   const R0 = 0.14;
   const armAngle = (r, arm) => arm * Math.PI + Math.log(r / R0) / Math.tan(PITCH);
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -194,9 +195,8 @@ function build() {
     push(p, Math.exp(0.45 * gauss()) * 0.5, d * 0.85, -1, 1, r, nearestArm(r, phiOf(p)) + gauss() * (0.1 + 0.08 * r), gauss() * 0.02);
     made++;
   }
-  // the asteroid: a comet, a small round point with a thin trail behind it (the way it heads, ROCK.dir, as on the icon),
-  // fading along it. In the galaxy it rides its own orbit, point and trail; its galaxy height carries how far back along
-  // the trail a star is, which the shader lays across the screen behind where it's going (the shader's comet)
+  // The icon's comet keeps its bright head and trailing stars as it moves into an orbit around the galaxy.
+  // Galaxy height stores distance back along the trail; the shader turns it to follow the direction of the orbit.
   const TRAIL = 0.2;
   const phi = phiOf(ROCK.p);
   for (let k = 0; k < nAst; k++) {
@@ -237,7 +237,7 @@ uniform mat3 uCube;
 uniform float uMorph; uniform float uK; uniform vec2 uC; uniform vec2 uRes;
 uniform vec3 uL; uniform float uA; uniform float uSize; uniform float uGain;
 uniform vec3 uEdgeN[24];
-uniform vec3 uSpin; // the galaxy's turn in view space: cross(uSpin, p) is the way a point is going
+uniform vec3 uSpin; // the galaxy's turn in view space; cross(uSpin, p) points along the orbit
 const vec3 FN[6] = vec3[6](vec3(0,1,0), vec3(0,0,1), vec3(1,0,0), vec3(0,0,-1), vec3(-1,0,0), vec3(0,-1,0));
 out float vI; out vec3 vTint;
 float sstep(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
@@ -259,16 +259,13 @@ void main() {
   float da = aGal.y - ac;
   da = atan(sin(da), cos(da));
   float r = mix(rc, aGal.x, sr);
-  float ang = ac + da * sa + 0.9 * sin(3.14159265 * s) * (0.6 + 0.4 * seed) * (1.2 - min(r, 1.2));
-  // the asteroid's comet, round the galaxy: its stars' galaxy height (aGal.z) is how far back along its trail they are,
-  // laid across the screen below
+  float ang = ac + da * sa + ${SPIN.toFixed(1)} * 0.9 * sin(3.14159265 * s) * (0.6 + 0.4 * seed) * (1.2 - min(r, 1.2));
   bool comet = kind > 1.5 && kind < 2.5;
   float h = mix(pc.y, comet ? 0.0 : aGal.z, sh);
   vec3 local = vec3(r * cos(ang), h, r * sin(ang));
   vec3 p = uCube * local;
   if (comet) {
-    // round the galaxy: its point, and its trail behind where it's going, across the screen (as long as the way it goes
-    // is across: none while it heads straight toward or away from us)
+    // The trail follows behind the head, foreshortening as the comet moves toward or away from the viewer.
     vec3 vel = cross(uSpin, p);
     float across = vel.x / max(length(vel), 1e-4);
     p.xy += s * vec2(-across * aGal.z + (seed - 0.5) * 0.012, (fract(seed * 53.7) - 0.5) * 0.012);
@@ -368,7 +365,7 @@ function drawStars(t, W, H, jitter, weight, qOverride) {
   const u = prog.u;
   gl.uniformMatrix3fv(u.uCube, false, quat.mat3(qOverride ?? cubePose(t)));
   gl.uniform1f(u.uMorph, progress(t));
-  gl.uniform3fv(u.uSpin, VERTICAL.map((c) => -c)); // the pose turns by a falling angle about VERTICAL
+  gl.uniform3fv(u.uSpin, VERTICAL.map((c) => c * SPIN));
   gl.uniform1f(u.uK, k);
   gl.uniform2f(u.uC, W / 2 + jitter[0], H / 2 + (15 / 1024) * s * scale + jitter[1]);
   gl.uniform2f(u.uRes, W, H);
@@ -394,7 +391,7 @@ function present(W, H) {
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, fbTex);
   gl.uniform1i(out.u.uSrc, 0);
-  gl.uniform3f(out.u.uBg, 12 / 255, 12 / 255, 13 / 255);
+  gl.uniform3fv(out.u.uBg, params.get('bg') === 'black' ? [0, 0, 0] : [12 / 255, 12 / 255, 13 / 255]);
   gl.bindVertexArray(emptyVao);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -455,7 +452,7 @@ run(
     }
     render(t, q);
   },
-  { frame: (t) => render(still ?? t, null, +(params.get('mb') || 8), 0.35 / fps) },
+  { frame: (t) => render(still ?? t + +(params.get('start') || 0), null, +(params.get('mb') || 8), 0.35 / fps) },
 );
 </script>
 </body>

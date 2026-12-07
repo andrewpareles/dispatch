@@ -70,8 +70,9 @@ function reach(eye, target) {
 export function mountMonolith(canvas, { topAt } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true });
   if (!gl) return () => {};
-  // The hero is an open monolith: only its two front walls, with no rear walls or caps.
+  // The two front walls keep their texture; the rear walls and caps close the cube in solid black.
   const cube = createCube(gl, { faces: ['left', 'right'] });
+  const rear = createCube(gl, { faces: ['top', 'back', 'rear', 'bottom'] });
   // through: the V runs on past the faces it crosses far enough to reach the cube's edges, where it's cut (toEdges)
   const inside = LOOK === 'through' ? createInterior(gl, { stars: 1600, outside: 0.8 }) : null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -231,10 +232,13 @@ export function mountMonolith(canvas, { topAt } = {}) {
       gain: 0.95,
       seed: 11,
     };
-    if (!inside) return cube.draw(state);
-    // through: the faces only grained, and the light from inside
-    cube.draw({ ...state, stars: 0, band: 0, asteroid: 0 });
-    inside.draw({ ...state, starGain: 1.2, lineGain: 1.05, toEdges: true });
+    if (inside) {
+      // through: the faces only grained, and the light from inside
+      cube.draw({ ...state, stars: 0, band: 0, asteroid: 0 });
+      inside.draw({ ...state, starGain: 1.2, lineGain: 1.05, toEdges: true });
+    } else cube.draw(state);
+    // Draw last, with depth testing against the front walls, so interior light cannot brighten these faces.
+    rear.draw({ ...state, gain: 0, hairLum: 0 });
   }
 
   // reduced motion: one still, the concept's rest, redrawn on resize

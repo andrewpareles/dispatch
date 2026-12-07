@@ -242,6 +242,14 @@ tall with its icon (14) and words in `--muted`.
 - **A name being made into something** (a new project, which can take a few seconds): its row keeps the name, a spinner
   (14, `--muted`) at its right, until the row it makes takes its place.
 
+## Website app preview
+
+The HTML app mockup keeps a 1040 × 680 composition on every screen, including all three panes. Its settled size fits
+within 86% of the viewport width and 80% of the stable viewport height, using whichever limit is smaller. The shared
+`--showcase-width`, `--showcase-height` and `--showcase-ratio` tokens live in the site's `globals.css`. Within the
+preview, `--ap-unit` is one design pixel (the container width divided by 1040); text, icons, spacing and borders all
+scale with it. The existing 12% scroll entrance scales the complete window, and reduced motion uses the settled size.
+
 ## Website articles
 
 The website's blog uses the site's existing dark background, text and muted color roles. Its shared reading tokens live
