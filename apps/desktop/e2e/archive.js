@@ -12,6 +12,7 @@ const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
 const WORK = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e", "archive");
 const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin"); // a stand-in GitHub CLI, signed in, with nothing to say
 const WT = path.join(WORK, "worktrees", "shop");
 
 let failures = 0;
@@ -42,6 +43,8 @@ const W = add("loose", "loose"); // archived before archiving moved them: still 
 const X = add("x", "x");
 
 fs.mkdirSync(path.join(DATA, "threads"), { recursive: true });
+fs.mkdirSync(BIN, { recursive: true });
+fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p", name: "shop", path: repo }]));
 // Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
 fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: path.join(WORK, "worktrees") }));
@@ -62,7 +65,7 @@ const at = (dir, archived) => {
 };
 
 (async () => {
-  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...process.env, DISPATCH_DATA_DIR: DATA }, timeout: 30000 });
+  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }, timeout: 30000 });
   const errors = [];
   app.process().stderr.on("data", (d) => errors.push(`[main] ${d}`));
   const page = await app.firstWindow();

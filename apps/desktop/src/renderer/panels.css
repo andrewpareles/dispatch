@@ -159,7 +159,7 @@
   color: inherit;
 }
 
-/* Shown on hover, in room of its own that's kept while it's hidden: the title stops before it. */
+/* Always there, in room of its own at the tab's right: the title stops before it. Its gray only when it's pointed at itself. */
 .side-tab-close,
 .main-tab-close {
   display: grid;
@@ -173,12 +173,6 @@
   border-radius: var(--radius-xs);
   background: none;
   color: var(--muted);
-  visibility: hidden;
-}
-
-.side-tab:hover .side-tab-close,
-.main-tab-item:hover .main-tab-close {
-  visibility: visible;
 }
 
 .side-tab-main:has(+ .side-tab-close) {

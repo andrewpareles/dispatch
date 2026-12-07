@@ -95,6 +95,8 @@ fs.writeFileSync(
   `#!/usr/bin/env node
 const args = process.argv.slice(2);
 if (args[0] === "pr" && args[1] === "list") process.stdout.write(require("fs").readFileSync(${JSON.stringify(path.join(WORK, "gh.json"))}, "utf8"));
+// Signed in, so the app opens rather than its page to sign in on.
+else if (args[0] === "auth" && args[1] === "token") process.stdout.write("gho_standin\\n");
 else { process.stderr.write("not faked\\n"); process.exit(1); }
 `,
   { mode: 0o755 },

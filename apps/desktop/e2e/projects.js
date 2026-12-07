@@ -1,6 +1,7 @@
-// Projects as named groups with a folder or none: New project named in place, its settings
-// (name, folder), the gear and ⋯ on its row, and chats with no folder, in a
-// project without one or in no project. Replies come from the mock model (--mock-ai).
+// Projects as named groups with a folder or none: New project named in place, made with a folder of
+// its own (a git repository; its GitHub repository, as github.js checks), its settings (name, folder),
+// the gear and ⋯ on its row, and chats with no folder, in a project without one (from before new
+// projects had folders) or in no project. Replies come from the mock model (--mock-ai).
 // Usage: node e2e/projects.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -35,7 +36,12 @@ fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, BIN, MAIN, OTHER, EMPTY, HOME, OUT]) fs.mkdirSync(dir, { recursive: true });
 // Its chats show as conversations (Chat), not specs.
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
-fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+// A stand-in GitHub CLI: nothing to say, but a new project's repository made (a bare one, here) for it to push to.
+fs.writeFileSync(
+  path.join(BIN, "gh"),
+  `#!/bin/sh\nif [ "$1 $2" = "repo create" ]; then git init -q --bare "${WORK}/remotes/$3.git" && git remote add origin "${WORK}/remotes/$3.git"; exit; fi\necho '[]'\n`,
+  { mode: 0o755 },
+);
 const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 for (const dir of [MAIN, OTHER]) {
   fs.writeFileSync(path.join(dir, "README.md"), "# Demo\n");
@@ -44,7 +50,8 @@ for (const dir of [MAIN, OTHER]) {
 execFileSync("git", ["worktree", "add", "-q", "-b", "work", REPO], { cwd: MAIN, env });
 execFileSync("git", ["init", "-qb", "main"], { cwd: EMPTY, env });
 fs.writeFileSync(path.join(EMPTY, "notes.txt"), "a cat, in pencil\n");
-fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }]));
+// Research, from before new projects had a folder of their own: one with none.
+fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }, { id: "p-research", name: "Research" }]));
 const readJson = (...parts) => JSON.parse(fs.readFileSync(path.join(DATA, ...parts), "utf8"));
 const threads = () =>
   fs.existsSync(path.join(DATA, "threads"))
@@ -141,33 +148,24 @@ const threads = () =>
   check((await settings.count()) === 0 && (await page.locator(".new-chat").count()) === 1, "nothing else opens yet");
   await page.keyboard.press("Escape");
   await nameInput.waitFor({ state: "detached" });
-  check(same(await headings(), ["demo"]) && readJson("projects.json").length === 1, "Escape: no project");
+  check(same(await headings(), ["demo", "Research"]) && readJson("projects.json").length === 2, "Escape: no project");
   await newChatMenu();
   await page.getByRole("menuitem", { name: /New project/ }).click();
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
-  await page.keyboard.type("Research");
+  await page.keyboard.type("My Notes");
   await shot("naming");
   await page.keyboard.press("Enter");
-  await settings.waitFor({ timeout: 5000 });
-  check(same(await headings(), ["demo", "Research"]), "Enter: the project, under the others", await headings());
-  check((await activeSection()) === "Research", "and its settings open on it, to add its folder", await activeSection());
-  const nav = await page
-    .locator(".settings-nav-item")
-    .evaluateAll((items) => items.map((el) => `${el.textContent}${el.firstElementChild?.matches("svg.lucide-package") ? " +box" : ""}`));
+  await heading("My Notes").waitFor({ timeout: 15000 });
+  check(same(await headings(), ["demo", "Research", "My Notes"]), "Enter: the project, under the others", await headings());
+  const made = readJson("projects.json").find((p) => p.name === "My Notes");
+  const madeLog = made?.path ? execFileSync("git", ["log", "--format=%s"], { cwd: made.path, env }).toString().trim() : null;
   check(
-    same(nav.slice(-2), ["demo +box", "Research +box"]) && nav.slice(0, -2).every((n) => !n.includes("+box")),
-    "in settings, each project has a box icon before its name, and nothing else does",
-    nav,
+    made?.path === path.join(DATA, "projects", "My-Notes") && fs.readFileSync(path.join(made.path, "README.md"), "utf8") === "# My Notes\n" && madeLog === "Initial commit",
+    "made with a folder of its name where new projects go (for data of its own, as here, a folder in that), a git repository with its README committed",
+    { made, madeLog },
   );
-  check(
-    (await active.locator("input").inputValue()) === "Research" && (await active.getByRole("button", { name: "Add folder…" }).isVisible()),
-    "showing its name, and no folder yet",
-  );
+  check((await settings.count()) === 0 && ((await projectPicker.textContent()) ?? "").includes("My Notes"), "nothing else opens: the new-chat page is on it");
   const saved = readJson("projects.json").find((p) => p.name === "Research");
-  check(saved && !("path" in saved), "saved with no folder", saved);
-  await shot("new-project-settings");
-  await closeSettings();
-  check(((await projectPicker.textContent()) ?? "").includes("Research"), "the new-chat page is on it");
 
   // ---- double-clicking the space under the projects does what New project does
   const spot = (where) =>
@@ -213,6 +211,19 @@ const threads = () =>
   await projectSettings("Research");
   await settings.waitFor();
   check((await activeSection()) === "Research", "Settings… opens the project's settings", await activeSection());
+  const nav = await page
+    .locator(".settings-nav-item")
+    .evaluateAll((items) => items.map((el) => `${el.textContent}${el.firstElementChild?.matches("svg.lucide-package") ? " +box" : ""}`));
+  check(
+    same(nav.slice(-3), ["demo +box", "Research +box", "My Notes +box"]) && nav.slice(0, -3).every((n) => !n.includes("+box")),
+    "in settings, each project has a box icon before its name, and nothing else does",
+    nav,
+  );
+  check(
+    (await active.locator("input").inputValue()) === "Research" && (await active.getByRole("button", { name: "Add folder…" }).isVisible()),
+    "showing its name, and its folder, none, to add",
+  );
+  await shot("project-settings");
   await closeSettings();
 
   // ---- the new chat's project: its own icon, and Don't work in a project below Choose folder…
@@ -222,11 +233,10 @@ const threads = () =>
     els.map((e) => ({ text: e.textContent, icon: e.querySelector("svg:not(.lucide-check)")?.getAttribute("class") ?? null })),
   );
   check(
-    same(options.map((o) => o.text), ["Don’t work in a project", "Choose folder…", "demo", "Research"]) &&
+    same(options.map((o) => o.text), ["Don’t work in a project", "Choose folder…", "demo", "Research", "My Notes"]) &&
       options[0].icon?.includes("lucide-x") &&
       options[1].icon?.includes("lucide-folder-plus") &&
-      options[2].icon?.includes("lucide-package") &&
-      options[3].icon?.includes("lucide-package"),
+      options.slice(2).every((o) => o.icon?.includes("lucide-package")),
     "its list: ✕ Don't work in a project, Choose folder…, then the projects with the project icon",
     options,
   );
@@ -254,7 +264,7 @@ const threads = () =>
   check(((await projectPicker.textContent()) ?? "").includes("Don’t work in a project"), "New chat starts another chat in no project");
   await send("hello plain");
   check((await page.locator(".messages .run-button").count()) === 0, "a command in its reply gets no ▶: no terminal to run it in");
-  check(same(await headings(), ["demo", "Research", "Chats"]), "chats in no project are under Chats, below the projects", await headings());
+  check(same(await headings(), ["demo", "Research", "My Notes", "Chats"]), "chats in no project are under Chats, below the projects", await headings());
   check(same(await tabs(), [toolMessage.slice(0, 80), "hello plain *"]), "each a row under it, the one shown selected", await tabs());
 
   // ---- a chat in a project with no folder
@@ -283,7 +293,7 @@ const threads = () =>
   await name.fill("Launch");
   await name.press("Enter");
   await page.waitForFunction(() => [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === "Launch"));
-  check(same(await headings(), ["demo", "Launch", "Chats"]), "renaming it in its settings renames it in the sidebar", await headings());
+  check(same(await headings(), ["demo", "Launch", "My Notes", "Chats"]), "renaming it in its settings renames it in the sidebar", await headings());
   check(readJson("projects.json").find((p) => p.id === saved.id)?.path === OTHER, "and its folder is saved");
   await closeSettings();
   await page.locator(".row.depth-1", { has: page.locator('.label:text-is("No folder")') }).waitFor();
@@ -323,24 +333,21 @@ const threads = () =>
   );
   await alert.getByRole("button", { name: "Remove" }).click();
   await heading("Launch").waitFor({ state: "detached", timeout: 5000 });
-  check(same(await headings(), ["demo", "Chats"]) && fs.existsSync(path.join(DATA, "threads", `${planned.id}.json`)), "Remove takes it out of the app; its chat is still on disk", await headings());
+  check(same(await headings(), ["demo", "My Notes", "Chats"]) && fs.existsSync(path.join(DATA, "threads", `${planned.id}.json`)), "Remove takes it out of the app; its chat is still on disk", await headings());
 
-  // ---- a folder with no commits yet: nothing to branch a worktree from, so its chats work in the folder itself
+  // ---- a folder with no commits yet (a project from its folder, chosen in New chat's project list): nothing to branch a
+  // worktree from, so its chats work in the folder itself
   const erred = mainErrors.length;
   const worktreesOf = (dir) => execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: dir, env }).toString().split("\n").filter((l) => l.startsWith("worktree ")).length;
-  await newChatMenu();
-  await page.getByRole("menuitem", { name: /New project/ }).click();
-  await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
-  await page.keyboard.type("Sketches");
-  await page.keyboard.press("Enter");
-  await settings.waitFor({ timeout: 5000 });
+  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  await page.waitForSelector(".new-chat");
   await pickFolder(EMPTY);
-  await active.getByRole("button", { name: "Add folder…" }).click();
-  await active.locator(".project-folder-setting").waitFor();
-  await closeSettings();
+  await projectPicker.click();
+  await page.getByRole("option", { name: "Choose folder…" }).click();
+  await heading("sketches").waitFor({ timeout: 5000 });
   const newWorktree = async () => {
-    await heading("Sketches").hover();
-    await heading("Sketches").getByRole("button", { name: "New worktree" }).click();
+    await heading("sketches").hover();
+    await heading("sketches").getByRole("button", { name: "New worktree" }).click();
     await page.waitForFunction(() => document.querySelector(".new-chat"));
   };
   await newWorktree();

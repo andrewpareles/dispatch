@@ -234,6 +234,17 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
     "a web link, clicked, opens in a browser tab beside the chat, in front; ⌘-clicked, in the system's browser, and no tab",
     { inBrowser, outside },
   );
+  // Clicked again (another tab in front meanwhile), and double-clicked: it opens once, as in a browser; its tab comes to the front.
+  const shownTab = () => page.locator(".side-tabs .side-tab.selected").getAttribute("data-side-tab");
+  await page.locator('.side-tabs .side-tab:not([data-side-tab="browser"]) .side-tab-main').first().click();
+  await until(async () => (await shownTab()) !== "browser", 3000);
+  const before = await shownTab();
+  await webLink.click();
+  await until(async () => (await shownTab()) === "browser", 3000);
+  await webLink.dblclick();
+  await sleep(1000);
+  const again = { before, browsers: await browsers(), shown: await shownTab() };
+  check(again.before !== "browser" && again.browsers === 1 && again.shown === "browser", "clicked again, or double-clicked, a web link opens once: its tab comes to the front, and no other opens", again);
   await page.locator('.side-tabs .side-tab[data-side-tab="browser"]').hover();
   await page.locator('.side-tabs .side-tab[data-side-tab="browser"] .side-tab-close').click();
   // A file link ⌘-clicked: in the app the system opens it with (macOS's open, noted here), not beside the chat.

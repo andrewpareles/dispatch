@@ -23,7 +23,7 @@ import { registerBrowserIpc } from "./browser";
 import { registerEditorIpc } from "./editors";
 import { ciConfigs } from "./ci";
 import { archivedFrom, archiveFolder, createWorktree, deleteWorktree, hasCommit, listWorktrees, moveWorktree, projectRoot, renameBranch, worktreesOf } from "./git";
-import { forgetPullRequests, pullRequest, repoPullRequests } from "./github";
+import { createProjectRepo, forgetPullRequests, gitHubAccount, pullRequest, repoName, repoPullRequests, signInToGitHub } from "./github";
 import { fileContents, findFiles, listFiles, saveFile } from "./files";
 import { instructionsIn } from "./instructions";
 import { branchName, userMessage } from "./messages";
@@ -330,11 +330,16 @@ async function registerIpc(): Promise<void> {
     return { state: await loadState(), projectId: project.id };
   });
 
+  // A new project: a folder of its name where new projects go (Settings), with a first commit, and a private repository of that
+  // name on the user's GitHub as its origin.
   handleState("project:create", 1, async (_event, value: unknown) => {
     const name = projectName(value);
-    const project: StoredProject = { id: randomUUID(), name };
+    const folder = path.join((await store.projectsFolder()).path, repoName(name));
+    const { pushError } = await createProjectRepo(name, folder);
+    const project: StoredProject = { id: randomUUID(), name, path: folder };
     await serialized(async () => store.saveProjects([...(await store.projects()), project]));
-    return { state: await loadState(), projectId: project.id };
+    const error = pushError === null ? undefined : `It’s made, and on GitHub, but pushing its first commit there didn’t work: ${pushError}`;
+    return { state: await loadState(), projectId: project.id, error };
   });
 
   handleState("project:rename", 2, async (_event, projectId: unknown, value: unknown) => {
@@ -371,6 +376,32 @@ async function registerIpc(): Promise<void> {
     await store.saveProjects(projects);
     return loadState();
   });
+
+  // Where new projects' folders go: a folder the user picks, or (null) the default one again.
+  ipcMain.handle("projects-folder:get", () => store.projectsFolder());
+  ipcMain.handle("projects-folder:set", async (event, dir?: unknown) => {
+    if (dir === null) return store.saveProjectsFolder(null);
+    const folder = await folderFor(event.sender, dir);
+    if (!folder) return store.projectsFolder();
+    if (!path.isAbsolute(folder)) throw new Error("That isn’t a folder.");
+    return store.saveProjectsFolder(folder);
+  });
+
+  // The GitHub account new projects' repositories are made with, which the app asks the user to sign in with first; and
+  // signing in, one at a time, its code sent to the page that asked as it comes.
+  ipcMain.handle("github:account", () => gitHubAccount());
+  let signingIn: AbortController | null = null;
+  ipcMain.handle("github:sign-in", async (event) => {
+    signingIn?.abort();
+    const controller = (signingIn = new AbortController());
+    try {
+      await signInToGitHub((code, url) => event.sender.send("github:code", code, url), controller.signal);
+    } finally {
+      if (signingIn === controller) signingIn = null;
+    }
+    return gitHubAccount();
+  });
+  ipcMain.handle("github:cancel-sign-in", () => signingIn?.abort());
 
   // Where new worktrees go: a folder the user picks, or (null) the default one again.
   ipcMain.handle("worktrees-folder:get", () => store.worktreesFolder());

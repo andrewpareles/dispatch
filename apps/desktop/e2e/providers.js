@@ -17,6 +17,7 @@ const ELECTRON = require("electron");
 const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "providers");
 const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin"); // a stand-in GitHub CLI, signed in, with nothing to say
 const OUT = path.join(TMP, "shots");
 
 let failures = 0;
@@ -39,7 +40,8 @@ async function until(fn, ms = 10000) {
 
 // ---- a catalog in models.dev's shape, AWS's config files, and nothing else
 fs.rmSync(WORK, { recursive: true, force: true });
-for (const dir of [DATA, OUT]) fs.mkdirSync(dir, { recursive: true });
+for (const dir of [DATA, BIN, OUT]) fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 const chat = (name, extra = {}) => ({ name, tool_call: true, ...extra });
 const bedrockModels = {
   "us.anthropic.claude-opus-5-5": chat("Claude Opus 5.5 (US)", { reasoning_options: [{ type: "effort", values: ["low", "medium", "high"] }] }),
@@ -132,6 +134,7 @@ async function launch(providerEnv) {
     args: [APP, "--hidden", "--mock-ai"],
     env: {
       ...process.env,
+      PATH: `${BIN}:${process.env.PATH}`,
       DISPATCH_DATA_DIR: DATA,
       DISPATCH_MODELS_PATH: CATALOG_FILE,
       DISPATCH_PROVIDER_ENV: JSON.stringify(providerEnv),

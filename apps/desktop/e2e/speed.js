@@ -52,7 +52,12 @@ const GIT = { median: 3000, worst: 8000 };
 // ---- the data: 8 projects of 6 worktrees (and a branch), 3 or more chats in each, long chats, a big file and a big diff
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, path.join(DATA, "threads"), BIN, HOME]) fs.mkdirSync(dir, { recursive: true });
-fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+// A stand-in GitHub CLI: nothing to say, but a new project's repository made (a bare one, here) for it to push to.
+fs.writeFileSync(
+  path.join(BIN, "gh"),
+  `#!/bin/sh\nif [ "$1 $2" = "repo create" ]; then git init -q --bare "${WORK}/remotes/$3.git" && git remote add origin "${WORK}/remotes/$3.git"; exit; fi\necho '[]'\n`,
+  { mode: 0o755 },
+);
 const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString().trim();
 
@@ -815,14 +820,12 @@ function installTimer() {
       await click(page.getByRole("menuitem", { name: /New project/ }));
       await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
       await page.keyboard.type(`Speed project ${i}`);
-      projectsMade.push(await timed(key("Enter"), (name) => [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === name) && !!document.querySelector(".modal.settings"), `Speed project ${i}`));
-      await idle();
-      await page.keyboard.press("Escape");
-      await page.waitForFunction(() => !document.querySelector(".modal.settings"));
+      projectsMade.push(await timed(key("Enter"), (name) => [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === name), `Speed project ${i}`));
       await idle();
     }
     within("New chat's ⋯ menu", menus, SWITCH);
-    within("a new project, named", projectsMade, MAKE);
+    // Made with a folder, a git repository and its GitHub one (a stand-in here), it waits on git.
+    within("a new project, named (it waits on git)", projectsMade, GIT);
 
     // A project from a folder: the new chat page's project picker, Choose folder…, the folder picked (the dialog stands in).
     const added = [];

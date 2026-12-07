@@ -135,6 +135,8 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   /** A new project's name is being typed, where it will show: under the projects. */
   const [naming, setNaming] = useState(false);
+  // A new project being made (its folder, and its repository on GitHub, which can take a few seconds), its name given.
+  const [making, setMaking] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
 
   // Expand the project whose chats are shown.
@@ -247,8 +249,16 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                     rename={{
                       value: "",
                       placeholder: "Project name",
-                      // Its name stays until the project's row takes its place.
-                      onDone: (name) => (name ? void actions.createProject(name).finally(() => setNaming(false)) : setNaming(false)),
+                      busy: making,
+                      // Its name stays, a spinner after it, until the project's row takes its place.
+                      onDone: (name) => {
+                        if (!name) return setNaming(false);
+                        setMaking(true);
+                        void actions.createProject(name).finally(() => {
+                          setNaming(false);
+                          setMaking(false);
+                        });
+                      },
                     }}
                   />
                 </div>
@@ -671,7 +681,8 @@ interface RowProps {
   /** The right-click menu. */
   menu?: MenuEntry[];
   /** Its name being typed in place of the label. */
-  rename?: { value: string; placeholder?: string; onDone(next: string | null): void };
+  /** Its name, typed in place; busy, a spinner after it while what it's for is done. */
+  rename?: { value: string; placeholder?: string; busy?: boolean; onDone(next: string | null): void };
 }
 
 function Row({ menu, ...props }: RowProps) {
@@ -691,6 +702,7 @@ function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected,
             value={rename.value}
             onDone={rename.onDone}
           />
+          {rename.busy && <LoaderCircle size={14} className="spin row-busy" aria-label="Making it" />}
         </span>
       </div>
     );

@@ -89,9 +89,11 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
     }, dir);
   const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
   const settings = page.locator(".modal.settings");
-  const folder = settings.locator(".worktrees-folder-setting");
-  const choose = settings.getByRole("button", { name: "Choose folder…" });
-  const reset = settings.getByRole("button", { name: "Reset" });
+  // Its own section's (New projects has a folder to choose too).
+  const section = settings.locator('[data-section="worktree-folder"]');
+  const folder = section.locator(".worktrees-folder-setting");
+  const choose = section.getByRole("button", { name: "Choose folder…" });
+  const reset = section.getByRole("button", { name: "Reset" });
   const openSettings = async () => {
     await page.locator(".sidebar-bottom .row-main").click();
     await settings.waitFor();

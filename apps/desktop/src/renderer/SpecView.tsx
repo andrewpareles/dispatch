@@ -138,20 +138,29 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
   const send = !repliable || revoked ? undefined : (text: string) => onSend(callText(id !== null ? { name: "text", id, text } : { name: "reply", text }));
   // Marked done (what the agent told them seen), from under what it told them.
   const done = id === null ? undefined : () => void onSend(callText({ name: "done", id })).catch(() => {});
-  // Where the press a click on its line ends began.
-  const pressedAt = useRef({ x: 0, y: 0 });
-  // A click on its line opens its words, or closes them, whatever's selected. A drag across them (selecting some) only opens
-  // them, so what it selected stays put. Not a click on its buttons or in its menu (whose clicks come here too).
+  // Where the press a click on its line ends began, and whether some of the item was selected as it did (read then: the press
+  // itself clears it).
+  const pressed = useRef({ x: 0, y: 0, selected: false });
+  // A click on its line opens its words, or closes them. A drag across them (selecting some) only opens them, so what it
+  // selected stays put; and so does a click while some of it is selected. Not a click on its buttons or in its menu (whose
+  // clicks come here too).
   const toggle = (event: MouseEvent<HTMLDivElement>) => {
     const line = event.currentTarget;
     if (!line.contains(event.target as Node) || (event.target as Element).closest(".spec-buttons")) return;
-    const dragged = Math.hypot(event.clientX - pressedAt.current.x, event.clientY - pressedAt.current.y) >= DRAG;
-    setOpen((was) => !was || dragged);
+    const { x, y, selected } = pressed.current;
+    const dragged = Math.hypot(event.clientX - x, event.clientY - y) >= DRAG;
+    setOpen((was) => !was || dragged || selected);
+  };
+  const press = (event: MouseEvent<HTMLDivElement>) => {
+    const selection = window.getSelection();
+    const item = event.currentTarget.closest(".spec-item");
+    const selected = !!selection && !selection.isCollapsed && !!item && selection.containsNode(item, true);
+    pressed.current = { x: event.clientX, y: event.clientY, selected };
   };
   const state = shown === "awaiting" ? null : ICONS[shown];
   return (
     <li className="spec-item" data-state={item.state}>
-      <div className="spec-line" onMouseDown={(event) => (pressedAt.current = { x: event.clientX, y: event.clientY })} onClick={toggle}>
+      <div className="spec-line" onMouseDown={press} onClick={toggle}>
         {/* Its number, then its state: one with no number keeps the number's room, so its state and words line up with the others'. */}
         <span className="spec-id">{id}</span>
         {state ? (

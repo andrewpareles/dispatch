@@ -136,8 +136,8 @@ apart) at the right. Where nothing's in it, it moves the window.
 ### Tabs — `.tab`, `.tab-bar`
 
 Words (and an icon) in `--muted`, `--text` when pointed at or shown; the one shown underlined 2px. A bar's tabs are its
-height; a pane's own, in a `.tab-bar`, are 32 over its line. A tab that closes has its × (18 square) at its right while
-it's pointed at. A count after a tab's words is a `.count`.
+height; a pane's own, in a `.tab-bar`, are 32 over its line. A tab that closes has its × (18 square) at its right, always;
+its gray shows when it's pointed at itself. A count after a tab's words is a `.count`.
 
 ### List item — `.list-item`
 
@@ -213,6 +213,12 @@ tall with its icon (14) and words in `--muted`.
   control. Its sections' list follows the page: the one across its middle is chosen.
 - **An update, ready**: a small round button at the right of the sidebar's Settings row, in `--text` with the page's
   color for its icon, named by its tooltip.
+- **Sign in**: until there's a GitHub account, the whole window, which moves it as a bar does: in its middle, one under
+  the other 12 apart, a title (`--text-xl`, 600), a line in `--muted` (400 wide at most), and a large primary button.
+  Signing in, the code to enter on GitHub (`--font-mono`, `--text-2xl`) takes the line's place, with a line in `--muted`
+  after its button, a spinner before it, and Cancel (ghost) last.
+- **A name being made into something** (a new project, which can take a few seconds): its row keeps the name, a spinner
+  (14, `--muted`) at its right, until the row it makes takes its place.
 
 ## Checking a change
 

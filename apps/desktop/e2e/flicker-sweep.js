@@ -35,7 +35,12 @@ fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, BIN, HOME, REPO, path.join(DATA, "threads")]) fs.mkdirSync(dir, { recursive: true });
 // Its chats show as conversations (Chat), not specs.
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
-fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+// A stand-in GitHub CLI: nothing to say, but a new project's repository made (a bare one, here) for it to push to.
+fs.writeFileSync(
+  path.join(BIN, "gh"),
+  `#!/bin/sh\nif [ "$1 $2" = "repo create" ]; then git init -q --bare "${WORK}/remotes/$3.git" && git remote add origin "${WORK}/remotes/$3.git"; exit; fi\necho '[]'\n`,
+  { mode: 0o755 },
+);
 const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" });
 const repo = (dir) => {
@@ -232,8 +237,6 @@ const RECORDER = `(() => {
     );
     check(values(log).every((v) => v.input || v.row) && values(log).at(-1).row, "a new project's name stays until its row takes its place", values(log));
   }
-  await page.keyboard.press("Escape"); // its settings
-  await page.locator(".modal").waitFor({ state: "detached" });
   // Removing the project shown: the new chat page goes to the first project's at once, not through none.
   await more("fresh");
   await menuItem("Remove").click();

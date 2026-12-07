@@ -141,6 +141,9 @@ export function openWhenRead(client: QueryClient, file: string, open: () => void
 }
 
 /** Git status of a project's worktrees. */
+/** The GitHub account (see SignIn): read before the window first shows; set again once signing in finds it. */
+export const accountQuery = queryOptions({ queryKey: ["github-account"], queryFn: () => api.gitHubAccount() });
+
 export const statusQuery = (projectId: string) => queryOptions({ queryKey: ["status", projectId], queryFn: () => api.getStatus(projectId) });
 
 /** Git status of a project's worktrees (none for null), refreshed every few seconds while the window is visible. */

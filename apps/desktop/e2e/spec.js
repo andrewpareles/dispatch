@@ -416,9 +416,12 @@ const status = (id, state) => ["item_status", { id, status: state }];
     await unselect();
     const again = await drag();
     const afterAgain = await open();
-    // A click on the words it selected closes it, though they're selected.
+    // A click on it while some of it is selected (as the drag left it): it stays open. With nothing selected, a click closes it.
     const kept = await selection();
     const box = await words.boundingBox();
+    await page.mouse.click(box.x + 40, box.y + 9);
+    const keptOpen = await open();
+    await unselect();
     await page.mouse.click(box.x + 40, box.y + 9);
     const afterClick = await open();
     // A press that moves 2px, as a click can: a click, so it opens; one on its number closes it again.
@@ -434,9 +437,9 @@ const status = (id, state) => ["item_status", { id, status: state }];
     });
     check(
       cursors.length >= 5 && cursors.every((c) => c.endsWith(" pointer")) && closed === "false" && selected.length > 3 && afterDrag === "true" && again.length > 3 && afterAgain === "true" &&
-        kept.length > 3 && afterClick === "false" && afterShaky === "true" && afterNumber === "false" && room >= 8,
-      "the pointer over all of an item's line, its words and buttons too; a drag across its words selects some and opens it, and doesn't close it; a click closes it, on words it selected too; a press that moves 2px is a click; a click on its number closes it; 8px between items",
-      { cursors, was, closed, selected, afterDrag, again, afterAgain, kept, afterClick, afterShaky, afterNumber, room },
+        kept.length > 3 && keptOpen === "true" && afterClick === "false" && afterShaky === "true" && afterNumber === "false" && room >= 8,
+      "the pointer over all of an item's line, its words and buttons too; a drag across its words selects some and opens it, and doesn't close it; nor does a click while some of it is selected; with nothing selected, a click closes it; a press that moves 2px is a click; a click on its number closes it; 8px between items",
+      { cursors, was, closed, selected, afterDrag, again, afterAgain, kept, keptOpen, afterClick, afterShaky, afterNumber, room },
     );
   }
 

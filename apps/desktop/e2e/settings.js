@@ -155,7 +155,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   await page.locator(".modal.settings .settings-nav-item", { hasText: /^Providers$/ }).click();
   got = (await atTop("providers", "Providers")) || (await layout());
   check(
-    same(got.sections.map((s) => s.id), ["providers", "configurations", "skills", "worktree-folder", "archived", "worktrees", "project:p-shop", "project:p-blog"]),
+    same(got.sections.map((s) => s.id), ["providers", "configurations", "skills", "new-projects", "worktree-folder", "archived", "worktrees", "project:p-shop", "project:p-blog"]),
     "every section, in the sidebar's order, the projects' last",
     got.sections.map((s) => s.id),
   );

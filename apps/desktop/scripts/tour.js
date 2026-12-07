@@ -176,6 +176,20 @@ thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 })
   await page.locator(".update-button").waitFor();
   await shot("update");
 
+  // Signed out of GitHub: the page to sign in on, in place of the app; then, signing in, the code to enter there.
+  fs.writeFileSync(
+    path.join(BIN, "gh"),
+    `#!/bin/sh\ncase "$1 $2" in\n  "auth token") exit 1 ;;\n  "auth login") echo "! First copy your one-time code: WDJB-MJHT" >&2; echo "Open this URL to continue in your web browser: https://github.com/login/device" >&2; sleep 60 ;;\nesac\necho '[]'\n`,
+    { mode: 0o755 },
+  );
+  await page.reload();
+  await page.locator(".sign-in").waitFor();
+  await shot("sign-in");
+  await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+  await page.locator(".sign-in-code").waitFor();
+  await shot("sign-in-code");
+  await page.getByRole("button", { name: "Cancel" }).click();
+
   if (errors.length) console.log(errors.join("\n"));
   await app.close();
 })().catch((err) => {

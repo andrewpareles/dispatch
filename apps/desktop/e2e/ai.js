@@ -98,7 +98,7 @@ async function settled(page) {
   await page.waitForSelector(".modal .connect-list");
   const tabs = await page.locator(".settings-nav-item").allTextContents();
   check(
-    JSON.stringify(tabs) === JSON.stringify(["Providers", "Configurations", "Skills", "Worktrees", "Closed chats", "Archived worktrees", "dispatch"]),
+    JSON.stringify(tabs) === JSON.stringify(["Providers", "Configurations", "Skills", "New projects", "Worktrees", "Closed chats", "Archived worktrees", "dispatch"]),
     "settings: a sidebar of sections, then each project's",
     tabs,
   );

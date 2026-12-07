@@ -278,10 +278,23 @@ export type Theme = "system" | "light" | "dark";
 export type SearchEngine = "google" | "duckduckgo" | "bing";
 
 /** The folder new worktrees go in, each in <path>/<repository's folder name>/<branch>. */
-export interface WorktreesFolder {
+/** A folder Dispatch makes things in: the one chosen in Settings, or its default one. */
+export interface FolderSetting {
   path: string;
-  /** Chosen in Settings, not the default one (~/.void/worktrees). */
+  /** Chosen in Settings, not the default one. */
   custom: boolean;
+}
+
+/** Where new worktrees go (the default: ~/.void/worktrees). */
+export type WorktreesFolder = FolderSetting;
+
+/** The GitHub account new projects' repositories are made with: the GitHub CLI's, on github.com. */
+export interface GitHubAccount {
+  /** The GitHub CLI (gh) is installed. */
+  gh: boolean;
+  signedIn: boolean;
+  /** Its login, when it's signed in and the CLI knows it. */
+  login: string | null;
 }
 
 /** An editor installed, which files can open in, with its app's icon (a data URL). */
@@ -488,8 +501,11 @@ export interface Api {
   addProject(path?: string, known?: KnownThreads): Promise<{ state: AppState; projectId: string | null; error?: string }>;
   /** Takes the project out of the app; nothing on disk changes, and adding it again brings its chats back. */
   removeProject(projectId: string, known?: KnownThreads): Promise<AppState>;
-  /** A new project with no folder, on top of the sidebar. */
-  createProject(name: string, known?: KnownThreads): Promise<{ state: AppState; projectId: string }>;
+  /**
+   * A new project, under the others: a folder of its name where new projects go, a git repository, and a private repository of
+   * the name on the user's GitHub as its origin. `error`: made, but its first commit couldn't be pushed there.
+   */
+  createProject(name: string, known?: KnownThreads): Promise<{ state: AppState; projectId: string; error?: string }>;
   renameProject(projectId: string, name: string, known?: KnownThreads): Promise<AppState>;
   /**
    * Sets the project's folder to the repository `path` is in, asking for a folder when there's
@@ -663,6 +679,18 @@ export interface Api {
   getWorktreesFolder(): Promise<WorktreesFolder>;
   /** Asks for a folder when there's no path; null goes back to the default one. Worktrees made before stay where they are. */
   setWorktreesFolder(path?: string | null): Promise<WorktreesFolder>;
+  /** Where new projects' folders go (the default: the Desktop). */
+  getProjectsFolder(): Promise<FolderSetting>;
+  /** Asks for a folder when there's no path; null goes back to the default one. Projects made before stay where they are. */
+  setProjectsFolder(path?: string | null): Promise<FolderSetting>;
+  /** The GitHub account, as the GitHub CLI has it: the app asks the user to sign in until there's one. */
+  gitHubAccount(): Promise<GitHubAccount>;
+  /** Signs in to GitHub through the browser (onGitHubCode gets the code to enter there); resolves with the account once it's approved. */
+  signInToGitHub(): Promise<GitHubAccount>;
+  /** Stops signing in: signInToGitHub rejects with an AbortError. */
+  cancelGitHubSignIn(): Promise<void>;
+  /** The one-time code to enter on GitHub's page, while signing in. Returns an unsubscribe function. */
+  onGitHubCode(listener: (code: string, url: string) => void): () => void;
   /** A keyboard shortcut was pressed; `inBrowser` if the browser pane's page had focus. Returns an unsubscribe function. */
   onCommand(listener: (command: AppCommand, inBrowser: boolean) => void): () => void;
   /** Settings… was chosen from the menu (⌘,). Returns an unsubscribe function. */

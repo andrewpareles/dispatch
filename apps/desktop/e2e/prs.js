@@ -142,6 +142,8 @@ const fail = (message) => { process.stderr.write(message + "\\n"); process.exit(
 const answer = (stdin) => {
   fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args, cwd: process.cwd() }) + "\\n");
   const [cmd, sub] = args;
+  // Signed in, so the app opens rather than its page to sign in on.
+  if (cmd === "auth" && sub === "token") return process.stdout.write("gho_standin\\n");
   if (cmd === "pr" && sub === "list") return process.stdout.write(JSON.stringify(data.list));
   if (cmd === "pr" && (sub === "view" || sub === "diff")) {
     const found = data.prs[args[2]];

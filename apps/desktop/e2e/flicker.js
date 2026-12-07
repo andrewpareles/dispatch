@@ -44,7 +44,12 @@ function check(ok, what, got) {
 // ---- a repository with two tasks and a branch of one, a project without a folder, chats in each
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, path.join(DATA, "threads"), BIN, HOME, REPO]) fs.mkdirSync(dir, { recursive: true });
-fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+// A stand-in GitHub CLI: nothing to say, but a new project's repository made (a bare one, here) for it to push to.
+fs.writeFileSync(
+  path.join(BIN, "gh"),
+  `#!/bin/sh\nif [ "$1 $2" = "repo create" ]; then git init -q --bare "${WORK}/remotes/$3.git" && git remote add origin "${WORK}/remotes/$3.git"; exit; fi\necho '[]'\n`,
+  { mode: 0o755 },
+);
 const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString().trim();
 fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
@@ -729,16 +734,14 @@ function installRecorder() {
     await sleep(200);
     await show(`${tree}, picked for the new chat`, await click(page.locator(".select-menu [role=option]", { hasText: new RegExp(`^${tree}$`) })), newPage(tree, null));
   }
-  // A new project, named in the sidebar: its row, its new chat page and its settings.
+  // A new project, named in the sidebar: its row and its new chat page.
   const top = page.locator(".sidebar-top .row");
   await top.hover();
   await top.locator('button[aria-label="More"]').click();
   await menuItem("New project").click();
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
   await page.keyboard.type("fresh");
-  await show("a new project, named", () => page.keyboard.press("Enter"), () => document.querySelector('.new-chat button[aria-label="Project"]')?.textContent === "fresh" && [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === "fresh") && !!document.querySelector(".modal.settings"));
-  await page.keyboard.press("Escape");
-  await page.locator(".modal.settings").waitFor({ state: "detached" });
+  await show("a new project, named", () => page.keyboard.press("Enter"), () => document.querySelector('.new-chat button[aria-label="Project"]')?.textContent === "fresh" && [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === "fresh"));
   // A project from its folder: the new chat page's project picker, Choose folder…, the folder picked (the dialog stands in).
   await app.evaluate(({ dialog }, dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });

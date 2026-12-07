@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { App } from "./App";
 import { ConfirmProvider } from "./ConfirmDialog";
-import { stateKey, statusQuery } from "./queries";
+import { accountQuery, stateKey, statusQuery } from "./queries";
 import "./styles.css";
 
 // Data only changes through our own calls, which update the cache; git status polls (see queries.ts).
@@ -28,9 +28,11 @@ const STATUS_WAIT = 4000;
  * with them, rather than with them coming in a moment after.
  */
 async function readFirst(): Promise<void> {
+  // The GitHub account too: signed out, the window shows the page to sign in on rather than the app.
+  const account = queryClient.prefetchQuery(accountQuery);
   const state = await queryClient.fetchQuery({ queryKey: stateKey, queryFn: () => api.getState() }).catch(() => null);
   const statuses = Promise.allSettled((state?.projects ?? []).map((project) => queryClient.prefetchQuery(statusQuery(project.id))));
-  await Promise.race([statuses, new Promise((wait) => setTimeout(wait, STATUS_WAIT))]);
+  await Promise.race([Promise.all([statuses, account]), new Promise((wait) => setTimeout(wait, STATUS_WAIT))]);
 }
 
 void readFirst().finally(() => {

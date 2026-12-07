@@ -114,6 +114,12 @@ const api: Api = {
   setSearchEngine: (engine) => ipcRenderer.invoke("search-engine:set", engine),
   getWorktreesFolder: () => ipcRenderer.invoke("worktrees-folder:get"),
   setWorktreesFolder: (path) => ipcRenderer.invoke("worktrees-folder:set", path),
+  getProjectsFolder: () => ipcRenderer.invoke("projects-folder:get"),
+  setProjectsFolder: (path) => ipcRenderer.invoke("projects-folder:set", path),
+  gitHubAccount: () => ipcRenderer.invoke("github:account"),
+  signInToGitHub: () => ipcRenderer.invoke("github:sign-in"),
+  cancelGitHubSignIn: () => ipcRenderer.invoke("github:cancel-sign-in"),
+  onGitHubCode: (listener) => listen("github:code", listener),
 };
 
 contextBridge.exposeInMainWorld("api", api);

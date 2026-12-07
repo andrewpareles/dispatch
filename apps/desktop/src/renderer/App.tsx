@@ -5,7 +5,7 @@ import { PanelRight } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
-import type { AgentThread, AiSettings, AppCommand, AppState, ChatMode, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
+import type { AgentThread, AiSettings, AppCommand, AppState, BrowserState, ChatMode, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { isUnread } from "./activity";
 import { api, errorMessage } from "./api";
 import { agentKey, MainTabs, NEW_TAB, PastChats, placeTabs, useMainTabOrder, type MainTab, type MainView, type Tab } from "./ChatTabs";
@@ -20,6 +20,7 @@ import { mergeMessage } from "./merge";
 import { NewChat } from "./NewChat";
 import { PrSuggestion } from "./prAction";
 import {
+  accountQuery,
   agentThreadQuery,
   agentThreadsQuery,
   aiSettingsKey,
@@ -40,6 +41,7 @@ import { SettingsModal, type SettingsSection } from "./SettingsModal";
 import { closeFileTab } from "./fileDrafts";
 import { chooseBrowser, closeFile, closeSide, isLoneNewTab, noPanes, openBrowser, openFile, openSide, withFirstTab, withoutFolder, type Panes } from "./sideTabs";
 import { Sidebar } from "./Sidebar";
+import { SignIn } from "./SignIn";
 import { isPlace, noProject, projectTarget, type Target } from "./target";
 import { Tip } from "./Tip";
 import "./panels.css";
@@ -88,8 +90,19 @@ interface Send {
   worktreeName: string;
 }
 
+/** A page's address as browsers tell pages apart: parsed, so the same page written two ways is one (a bare host gets its /). */
+function pageAddress(url: string): string {
+  try {
+    return new URL(url).href;
+  } catch {
+    return url;
+  }
+}
+
 export function App() {
   const state = useAppState();
+  // Each new project is a private repository on the user's GitHub: until they've signed in, the app is the page to sign in on.
+  const account = useQuery(accountQuery).data;
   const aiSettings = useAiSettings();
   const setChatMode = useSetChatMode();
   const suggestions = useSuggestions();
@@ -104,6 +117,9 @@ export function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("providers");
   /** Each chat's terminal and the tabs beside it, by its tab's key; NEW_TAB: the new-chat page's (all new chats' tabs share it). */
   const [panesByTab, setPanesByTab] = useState<Record<string, Panes>>({});
+  // The tab each link opened beside each chat (by the chat's key and the link's address; its page's id, or null while it's
+  // made): clicked again, the link brings that tab to the front, as a browser goes to a page that's open, rather than another.
+  const linkTabs = useRef(new Map<string, { id: string | null }>());
   /** Each place's new chats' tabs (by placeKey), in the order they were opened, until closed or sent. */
   const [newTabsByPlace, setNewTabsByPlace] = useState<Record<string, string[]>>({});
   /** The tab each chat shows, Chat or Tests, by its ID: Chat until the user picks Tests. */
@@ -463,12 +479,10 @@ export function App() {
     newChatIn: (projectId: string) => startNew(projectTarget(projectId)),
     createProject: (name: string) =>
       (async () => {
-        const { state: next, projectId } = await api.createProject(name);
+        const { state: next, projectId, error } = await api.createProject(name);
         client.setQueryData(stateKey, next);
         startNew(projectTarget(projectId));
-        // Its settings, to give it a folder.
-        setSettingsSection(`project:${projectId}`);
-        setSettingsOpen(true);
+        if (error) report(new Error(error));
       })().catch(report),
     openProjectSettings: (projectId: string) => {
       setSettingsSection(`project:${projectId}`);
@@ -699,10 +713,28 @@ export function App() {
       setSideOpen(true);
       if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/.test(url)) return updatePanes((p) => openSide(p, "pr", url));
       const owner = shownKey ?? NEW_TAB;
-      void api.browserOpen(shownKey).then((id) => {
-        void api.browserNavigate(id, url).catch(() => {});
-        updatePanes((p) => openBrowser(p, id), owner);
-      }, report);
+      const link = `${owner}\n${pageAddress(url)}`;
+      const made = linkTabs.current.get(link);
+      // Still being made (a double click's second): it shows once it's made.
+      if (made?.id === null) return;
+      // Open already beside this chat, the tab this link opened or another on its page: that tab comes to the front.
+      const tabs = (panesByTab[owner] ?? noPanes).side.flatMap((t) => (t.kind === "browser" ? [t] : []));
+      const open =
+        tabs.find((t) => t.id === made?.id) ?? tabs.find((t) => pageAddress(client.getQueryData<BrowserState>(["browser", t.id])?.url ?? "") === pageAddress(url));
+      if (open) return updatePanes((p) => ({ ...p, shown: open.key }), owner);
+      const tab = { id: null as string | null };
+      linkTabs.current.set(link, tab);
+      void api.browserOpen(shownKey).then(
+        (id) => {
+          tab.id = id;
+          void api.browserNavigate(id, url).catch(() => {});
+          updatePanes((p) => openBrowser(p, id), owner);
+        },
+        (err: unknown) => {
+          linkTabs.current.delete(link);
+          report(err);
+        },
+      );
     },
     /** An attachment clicked: it opens in the Files tab beside the chat, read-only. */
     openAttachment: (file: FileUIPart) => {
@@ -870,6 +902,7 @@ export function App() {
   }, [openUnread, thread?.id]);
 
   if (!state) return null;
+  if (account && !account.signedIn) return <SignIn account={account} />;
 
   // The header's tabs, in the order they were dragged into. Over a chat of the app's: Spec; Chat, while it's a chat or since
   // it's been opened, with an ×; and Tests. Over a new chat's page, the mode it'll start in's; over another agent's chat, Chat,

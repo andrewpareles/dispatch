@@ -8,6 +8,7 @@ import { BrowserSettings } from "./settings/BrowserSettings";
 import { EditorSettings } from "./settings/EditorSettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { SkillsSettings } from "./settings/SkillsSettings";
+import { NewProjectsSettings } from "./settings/NewProjectsSettings";
 import { WorktreesSettings } from "./settings/WorktreesSettings";
 import { Tip, TipIf } from "./Tip";
 
@@ -16,6 +17,7 @@ const SECTIONS = [
   { id: "providers", label: "Providers" },
   { id: "configurations", label: "Configurations" },
   { id: "skills", label: "Skills" },
+  { id: "new-projects", label: "New projects" },
   { id: "worktree-folder", label: "Worktrees" },
   { id: "archived", label: "Closed chats" },
   { id: "worktrees", label: "Archived worktrees" },
@@ -91,6 +93,7 @@ export function SettingsModal({
       ),
     },
     { id: "skills", label: "Skills", content: <SkillsSettings /> },
+    { id: "new-projects", label: "New projects", content: <NewProjectsSettings /> },
     { id: "worktree-folder", label: "Worktrees", content: <WorktreesSettings /> },
     {
       id: "archived",

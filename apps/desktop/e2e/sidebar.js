@@ -48,7 +48,12 @@ const worktreeBranches = (dir) =>
 // ---- scratch repos
 fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(BIN, { recursive: true });
-fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 }); // no PRs, nothing reaches GitHub
+// A stand-in GitHub CLI: nothing to say, but a new project's repository made (a bare one, here) for it to push to.
+fs.writeFileSync(
+  path.join(BIN, "gh"),
+  `#!/bin/sh\nif [ "$1 $2" = "repo create" ]; then git init -q --bare "${WORK}/remotes/$3.git" && git remote add origin "${WORK}/remotes/$3.git"; exit; fi\necho '[]'\n`,
+  { mode: 0o755 },
+); // no PRs, nothing reaches GitHub
 
 const shop = repo("shop"); // two unmerged branches, one merged into main
 const login = worktree(shop, "shop-login", "login-feature");
@@ -72,7 +77,6 @@ git(blog, "merge", "-q", "--ff-only", "done-work");
 const blogPosts = worktree(blog, "blog-posts", "posts");
 
 // For a new project's folder: a repository, and a folder that isn't one.
-const newProj = repo("newproj");
 const plain = path.join(WORK, "plain");
 fs.mkdirSync(plain, { recursive: true });
 
@@ -870,7 +874,7 @@ const savedThreads = () =>
   await page.keyboard.press("Escape");
   await page.locator(".modal.settings").waitFor({ state: "detached" });
 
-  // ---- right-clicking empty space: New project, named in place, then given a folder in its settings
+  // ---- right-clicking empty space: New project, named in place, made with a folder of its own
   await projectRow("shop").click(); // collapse both, so there's empty space to click
   await projectRow("blog").click();
   const rightClickEmpty = async () => {
@@ -892,21 +896,12 @@ const savedThreads = () =>
   await page.keyboard.press("Enter");
   await projectRow("newproj").waitFor({ timeout: 15000 });
   check((await page.locator(".tree > .group").last().locator(".row.depth-0 .label").textContent()) === "newproj", "it's named in place, and shows under the other projects");
-  const active = page.locator('.settings-section[data-state="active"]');
-  const addFolder = active.getByRole("button", { name: "Add folder…" });
-  await addFolder.waitFor({ timeout: 5000 });
-  check((await page.locator('.settings-nav-item[data-state="active"]').textContent()) === "newproj", "then its settings open, to give it a folder");
-  await pickFolder(newProj);
-  await addFolder.click();
-  await active.locator(".project-folder-setting").waitFor();
+  const made = JSON.parse(fs.readFileSync(path.join(DATA, "projects.json"), "utf8")).find((p) => p.name === "newproj");
   check(
-    (await active.locator(".project-folder-setting .folder-name").textContent()) === "newproj" &&
-      (await active.locator(".project-folder-setting .folder-path").textContent()) === fs.realpathSync(newProj),
-    "Add folder… makes the repository its folder",
-    await active.locator(".project-folder-setting").textContent(),
+    made?.path === path.join(DATA, "projects", "newproj") && fs.existsSync(path.join(made.path, ".git")) && (await page.locator(".modal.settings").count()) === 0,
+    "made with a folder of its own where new projects go, a git repository, with nothing more to set",
+    made,
   );
-  await page.keyboard.press("Escape");
-  await page.locator(".modal.settings").waitFor({ state: "detached" });
   check(((await page.textContent('.new-chat button[aria-label="Project"]')) ?? "").includes("newproj"), "and the new-chat page opens on it");
   // Choose folder… in the project picker makes a project of a plain folder too, not only a repository's: its chats work in it.
   await pickFolder(plain);

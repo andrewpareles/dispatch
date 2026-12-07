@@ -148,9 +148,18 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   await until(() => chatMode() === "spec");
   check(same(await header(), ["Chat×", "Spec*", "Tests"]) && chatMode() === "spec", "Spec, picked, keeps the Chat tab", { header: await header(), chat: chatMode() });
   const close = page.locator('.main-tab-close[aria-label="Close Chat"]');
-  check(!(await close.isVisible()), "its × shows only on hover");
-  await page.locator(".main-tab-item", { hasText: "Chat" }).hover();
-  check(await close.isVisible(), "and shows on hover");
+  const xGray = () => close.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.mouse.move(5, 790);
+  const idle = { shown: await close.isVisible(), gray: await xGray() };
+  await page.locator(".main-tab", { hasText: "Chat" }).hover();
+  const onTab = { shown: await close.isVisible(), gray: await xGray() };
+  await close.hover();
+  const onX = await xGray();
+  check(
+    idle.shown && onTab.shown && idle.gray === "rgba(0, 0, 0, 0)" && onTab.gray === idle.gray && onX !== idle.gray,
+    "its × is always there, the tab pointed at or not; its gray shows only when it's pointed at itself",
+    { idle, onTab, onX },
+  );
   await close.click();
   await headerIs(["Spec*", "Tests"]);
   check(same(await header(), ["Spec*", "Tests"]) && chatMode() === "spec", "its × closes it", { header: await header(), chat: chatMode() });

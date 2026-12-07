@@ -57,8 +57,8 @@
   line-height: var(--leading-xs);
 }
 
-/* A project's folder, or the one new worktrees go in: its name, then its path, cut short from the end. */
-:is(.project-folder-setting, .worktrees-folder-setting) {
+/* A project's folder, or the one new projects or worktrees go in: its name, then its path, cut short from the end. */
+:is(.project-folder-setting, .projects-folder-setting, .worktrees-folder-setting) {
   display: flex;
   flex: 1;
   align-items: center;
@@ -66,7 +66,7 @@
   min-width: 0;
 }
 
-:is(.project-folder-setting, .worktrees-folder-setting) > svg {
+:is(.project-folder-setting, .projects-folder-setting, .worktrees-folder-setting) > svg {
   flex: none;
   color: var(--muted);
 }
@@ -75,7 +75,7 @@
  * Its icon and remove button a pixel down, on the middle of the name's lowercase letters: the
  * words can't go up instead, as they'd leave the row's label and other rows' inputs.
  */
-:is(.project-folder-setting, .worktrees-folder-setting) > :is(svg, .icon-button) {
+:is(.project-folder-setting, .projects-folder-setting, .worktrees-folder-setting) > :is(svg, .icon-button) {
   position: relative;
   top: 1px;
 }
@@ -132,6 +132,16 @@
   flex: none;
   width: 104px;
   overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* What a setting is, when it's only shown: the GitHub account, say. */
+.setting-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

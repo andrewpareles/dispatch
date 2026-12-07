@@ -4,9 +4,15 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
 import { callText, itemIds } from "../shared/spec";
-import type { Thread, WorktreesFolder } from "../shared/types";
+import type { FolderSetting, Thread, WorktreesFolder } from "../shared/types";
 
 const defaultWorktreesFolder = () => path.join(homedir(), ".void", "worktrees");
+
+/**
+ * Where new projects' folders go unless another's chosen: the Desktop. With data of its own (DISPATCH_DATA_DIR, as the tests
+ * have), a folder in that, so such a run never makes projects on the real Desktop.
+ */
+const defaultProjectsFolder = (dataDir: string) => (process.env.DISPATCH_DATA_DIR ? path.join(dataDir, "projects") : path.join(homedir(), "Desktop"));
 
 export interface StoredProject {
   id: string;
@@ -205,6 +211,19 @@ export class Store {
     const custom = folder !== null && path.resolve(folder) !== defaultWorktreesFolder();
     await writeJson(this.file("worktrees.json"), custom ? { path: folder } : {});
     return this.worktreesFolder();
+  }
+
+  async projectsFolder(): Promise<FolderSetting> {
+    const saved = await readJson<{ path?: unknown }>(this.file("projects-folder.json")).catch(() => null);
+    const chosen = typeof saved?.path === "string" && path.isAbsolute(saved.path) ? saved.path : null;
+    return { path: chosen ?? defaultProjectsFolder(this.dir), custom: chosen !== null };
+  }
+
+  /** Keeps the folder chosen; null, or the default folder itself, goes back to the default. */
+  async saveProjectsFolder(folder: string | null): Promise<FolderSetting> {
+    const custom = folder !== null && path.resolve(folder) !== defaultProjectsFolder(this.dir);
+    await writeJson(this.file("projects-folder.json"), custom ? { path: folder } : {});
+    return this.projectsFolder();
   }
 
   private file(...parts: string[]): string {
