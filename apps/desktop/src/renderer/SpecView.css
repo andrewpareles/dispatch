@@ -95,8 +95,11 @@
 }
 
 /* One line until it's clicked open; then all of it, its height growing to its words'. Closing, its height shrinks back to a
-   line before its words are one line again (white-space waits for it). Its words can be selected. */
+   line before its words are one line again (white-space waits for it). Its words can be selected. What's placed in it (its
+   hidden line breaks) is clipped with its words: else, closed, they'd sit where its one line runs off past the column, and the
+   chat would scroll sideways to them. */
 .spec-text {
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 19px;

@@ -860,6 +860,16 @@ const status = (id, state) => ["item_status", { id, status: state }];
       "an item's words show no more than one line break in a row (its run of blank lines, one break), and selecting them has every break",
       got,
     );
+    // Closed, one whose first line runs past the column, blank lines after it: what holds them is clipped with its words, so
+    // the chat doesn't scroll sideways to where they'd be.
+    await add(`${"A first line long enough to run past the column's edge, ".repeat(6).trim()}\n\n\nThen more.`);
+    await page.locator(".messages:not([hidden]) .spec > .spec-item").last().locator(".spec-text", { hasText: "Then more." }).waitFor({ timeout: 5000 });
+    await until(async () => !(await replying()) && saved().messages.at(-1)?.role === "assistant", 15000);
+    const sideways = await page.evaluate(() => {
+      const m = document.querySelector(".messages:not([hidden])");
+      return { scrollWidth: m.scrollWidth, clientWidth: m.clientWidth };
+    });
+    check(sideways.scrollWidth === sideways.clientWidth, "closed, an item whose first line runs past the column, blank lines after it, doesn't make the chat scroll sideways", sideways);
   }
 
   // ---- Legacy again: the same chat, as the conversation it is
