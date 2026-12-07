@@ -13,7 +13,7 @@
 <canvas id="c" aria-label="The Void cube filled with stars and a soft band of light, dissolving into a galaxy and back"></canvas>
 <script type="module">
 import { createGL, program, FULLSCREEN_VS, quat, ISO, LIGHT, EDGE_PROJ, run, autosize, params, reducedMotion, clamp, ease, halton } from './gl.js';
-import { FACES3D, rng, interiorStars, distToThrough, bandField, BAND } from '../lib/void-core.js';
+import { FACES3D, FACES2D, rng, interiorStars, distToThrough, BAND } from '../lib/void-core.js';
 import { ROCK } from './through.js';
 
 const canvas = document.getElementById('c');
@@ -124,29 +124,76 @@ function build() {
   // the band: the icon's V itself (lib/void-core.js's band, as the icon draws it on the three faces it shows: across the
   // left, dipping on the right, up over the top), a drift of stars just inside the glass, so at rest it is the icon's V,
   // dip and all, running to the cube's edges and no further; when the cube comes apart it winds into the galaxy's arms
-  // with everything else, and gathers back into the V as the cube re-forms
-  const M = 256;
-  const seen = ['top', 'left', 'right'];
-  const fields = seen.map((f) => bandField(f, M));
-  const mass = fields.map((bf) => bf.reduce((x, y) => x + y, 0));
-  const all = mass.reduce((x, y) => x + y, 0);
-  seen.forEach((f, fi) => {
-    const { O, U, V } = FACES3D[f];
-    const inward = [0, 1, 2].map((k) => -Math.sign(O[k] + U[k] + V[k]) * (Math.abs(O[k] + U[k] + V[k]) > 0.5 ? 1 : 0));
-    const n = Math.round((nLine * mass[fi]) / all);
-    for (let made = 0; made < n; ) {
-      const u = rand();
-      const v = rand();
-      const g = fields[fi][Math.min(M - 1, Math.floor(v * M)) * M + Math.min(M - 1, Math.floor(u * M))] / (BAND[f].gain || 1);
-      if (rand() > g * g) continue;
-      const depth = 0.012 + 0.05 * rand() * rand();
-      const p = [0, 1, 2].map((k) => O[k] + 2 * (u * U[k] + v * V[k]) + inward[k] * depth);
-      const d = delayAt(p);
-      const r = 0.2 + Math.pow(order(d), 0.85) * 1.55;
-      push(p, Math.exp(0.45 * gauss()) * 0.5, d * 0.85, -1, 1, r, nearestArm(r, phiOf(p)) + gauss() * (0.1 + 0.08 * r), gauss() * 0.02);
-      made++;
+  // with everything else, and gathers back into the V as the cube re-forms.
+  // The icon draws it face by face, each face's piece running a little past its edges, and they don't quite meet: at the
+  // front edge the left face's arm crosses higher than the right face's and half as wide (its face tones hide that; a
+  // cube of even stars doesn't). So here it is one curve, as it's seen in the icon's pose: each face's own points, joined
+  // on the edges, rounded, its width and light easing along it, so it runs on over the edges without a step
+  const iso = (f, [u, v]) => {
+    const { O, U, V } = FACES2D[f];
+    return [O[0] + u * U[0] + v * V[0], O[1] + u * U[1] + v * V[1]];
+  };
+  const along = (a, b, k, at) => a.map((x, j) => x + ((b[j] - x) * (at - a[k])) / (b[k] - a[k])); // where a→b has coordinate k = at
+  const L = BAND.left.pts;
+  const R = BAND.right.pts;
+  const T = BAND.top.pts;
+  const front = iso('left', along(L.at(-2), L.at(-1), 0, 1)).map((x, j) => (x + iso('right', along(R[0], R[1], 0, 0))[j]) / 2);
+  // [x, y, sd, light]: x, y in the icon's drawing (edge 1, the front corner at 0, y down)
+  const ctrl = [
+    ...L.slice(0, -1).map((p) => [...iso('left', p), 0.036, 0.72]),
+    [...front, 0.041, 0.86],
+    ...R.slice(1, -1).map((p) => [...iso('right', p), 0.044, 1]),
+    ...T.slice(1).map((p) => [...iso('top', p), 0.044, 1]),
+  ];
+  let curve = ctrl;
+  for (let it = 0; it < 4; it++) {
+    const q = [curve[0]];
+    for (let j = 0; j < curve.length - 1; j++) {
+      const a = curve[j];
+      const b = curve[j + 1];
+      q.push(a.map((x, k) => 0.75 * x + 0.25 * b[k]), a.map((x, k) => 0.25 * x + 0.75 * b[k]));
     }
-  });
+    q.push(curve.at(-1));
+    curve = q;
+  }
+  // the fuller bottom of the V (the right face's knot)
+  const fuller = BAND.right.knots.map(([u, v, s, g]) => [...iso('right', [u, v]), s * 0.66, g]);
+  const bandAt = (x, y) => {
+    let best = Infinity;
+    let sd = 0;
+    let light = 0;
+    for (let j = 0; j < curve.length - 1; j++) {
+      const a = curve[j];
+      const b = curve[j + 1];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1));
+      const dd = (a[0] + t * dx - x) ** 2 + (a[1] + t * dy - y) ** 2;
+      if (dd < best) {
+        best = dd;
+        sd = a[2] + t * (b[2] - a[2]);
+        light = a[3] + t * (b[3] - a[3]);
+      }
+    }
+    let g = light * Math.exp(-best / (2 * sd * sd));
+    for (const [kx, ky, ks, kg] of fuller) g += kg * Math.exp(-((x - kx) ** 2 + (y - ky) ** 2) / (2 * ks * ks));
+    return g;
+  };
+  const seen = ['top', 'left', 'right'];
+  for (let made = 0; made < nLine; ) {
+    const f = seen[Math.floor(rand() * 3)];
+    const u = rand();
+    const v = rand();
+    if (rand() > bandAt(...iso(f, [u, v]))) continue;
+    const { O, U, V } = FACES3D[f];
+    const inward = FACES3D[f].n.map((c) => -c);
+    const depth = 0.012 + 0.05 * rand() * rand();
+    const p = [0, 1, 2].map((k) => O[k] + 2 * (u * U[k] + v * V[k]) + inward[k] * depth);
+    const d = delayAt(p);
+    const r = 0.2 + Math.pow(order(d), 0.85) * 1.55;
+    push(p, Math.exp(0.45 * gauss()) * 0.5, d * 0.85, -1, 1, r, nearestArm(r, phiOf(p)) + gauss() * (0.1 + 0.08 * r), gauss() * 0.02);
+    made++;
+  }
   // the asteroid: a comet, a small round point with a thin trail behind it (the way it heads, ROCK.dir, as on the icon),
   // fading along it. In the galaxy it rides its own orbit, point and trail; its galaxy height carries how far back along
   // the trail a star is, which the shader lays across the screen behind where it's going (the shader's comet)
