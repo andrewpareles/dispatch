@@ -69,14 +69,15 @@ jobs:
               apps/desktop/release/Dispatch-Setup.exe
               apps/desktop/release/Dispatch-Setup.exe.blockmap
               apps/desktop/release/latest.yml
+          # Ubuntu 22.04: node-pty's compiled against its older glibc, so it loads on older systems too
           - name: linux-x64
-            runs-on: ubuntu-latest
+            runs-on: ubuntu-22.04
             files: |
               apps/desktop/release/Dispatch-*.AppImage
               apps/desktop/release/Dispatch-*.deb
               apps/desktop/release/latest-linux.yml
           - name: linux-arm64
-            runs-on: ubuntu-24.04-arm
+            runs-on: ubuntu-22.04-arm
             files: |
               apps/desktop/release/Dispatch-*.AppImage
               apps/desktop/release/Dispatch-*.deb
@@ -93,10 +94,14 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # electron-builder's own fpm, which makes the .deb, is for x64 only: on Arm, the system's
+      # electron-builder's own fpm, which makes the .deb, is for x64 only: on Arm, the system's. And a display for the smoke test.
       - name: fpm, for the .deb on Arm
         if: matrix.name == 'linux-arm64'
         run: sudo apt-get update && sudo apt-get install -y ruby ruby-dev && sudo gem install fpm --no-document
+
+      - name: A display, for the smoke test
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -114,6 +119,30 @@ jobs:
       - name: What it made
         shell: bash
         run: ls -la apps/desktop/release
+
+      # The app as built, run as it's packaged, on this system: its window renders, its terminal's shell starts, a command
+      # runs, and a worktree's made (main.ts's smoke test), on data of its own
+      - name: Smoke test
+        shell: bash
+        timeout-minutes: 10
+        working-directory: apps/desktop/release
+        run: |
+          export DISPATCH_DATA_DIR="$RUNNER_TEMP/dispatch-data"
+          case "${{ matrix.name }}" in
+            mac) apps=(mac-arm64/Dispatch.app/Contents/MacOS/Dispatch mac-universal/Dispatch.app/Contents/MacOS/Dispatch) ;;
+            windows) apps=(win-unpacked/Dispatch.exe) ;;
+            linux-x64) apps=(linux-unpacked/dispatch) ;;
+            linux-arm64) apps=(linux-arm64-unpacked/dispatch) ;;
+          esac
+          for app in "${apps[@]}"; do
+            echo "== $app"
+            rm -rf "$DISPATCH_DATA_DIR"
+            if [ "$RUNNER_OS" = Linux ]; then
+              xvfb-run -a "./$app" --smoke-test --no-sandbox
+            else
+              "./$app" --smoke-test
+            fi
+          done
 
       - uses: actions/upload-artifact@v4
         with:

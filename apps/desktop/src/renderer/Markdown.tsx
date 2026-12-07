@@ -2,12 +2,14 @@ import { Play } from "lucide-react";
 import { createContext, isValidElement, memo, useContext, useMemo, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { api } from "./api";
 import { decoded, FileLink, parseFileRef, useFileLinks } from "./fileLinks";
 import { Tip } from "./Tip";
 import "./Markdown.css";
 
 const remarkPlugins = [remarkGfm];
-const SHELLS = new Set(["bash", "sh", "shell", "zsh", "console"]);
+// The languages a command in the user's terminal is in: on Windows, it's PowerShell.
+const SHELLS = new Set(api.platform === "win32" ? ["powershell", "pwsh", "ps1", "ps", "console"] : ["bash", "sh", "shell", "zsh", "console"]);
 
 interface MarkdownProps {
   text: string;

@@ -13,6 +13,10 @@ import { startSubagentTask } from "../tasks";
 import { testsPrompt, testTools } from "./tests";
 import { userTools } from "./user";
 import { webTools } from "./web";
+import { commandShellName } from "../shellEnv";
+
+/** The user's computer's system, by name, for the agent. */
+const OS_NAME = ({ darwin: "macOS", win32: "Windows", linux: "Linux" } as Record<string, string>)[process.platform] ?? process.platform;
 
 export type { NativeTools, ToolContext } from "./context";
 
@@ -54,7 +58,8 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
       `You work in the git worktree at ${ctx.cwd} (${ctx.worktreeLabel}). Relative paths are inside it, and commands run there.`,
       "Your tools read and change files (images and PDFs too), run shell commands (with background tasks for long-running ones), search and read the web, use the terminal and open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
       "Commands and file changes ask the user first. If they decline, don't try the same thing another way; ask what they want instead.",
-      "When you suggest a shell command for the user to run themselves, put it alone in a ```bash block: the app gives single-line ones a button that runs them in their terminal.",
+      `The user's computer runs ${OS_NAME}; their terminal is ${process.platform === "win32" ? "PowerShell" : "a Unix shell"}, and your commands are run by ${commandShellName}.`,
+      `When you suggest a shell command for the user to run themselves, put it alone in a \`\`\`${process.platform === "win32" ? "powershell" : "bash"} block: the app gives single-line ones a button that runs them in their terminal.`,
     );
   }
   if (!subagent) {

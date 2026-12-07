@@ -46,7 +46,8 @@ function session(cwd: string): Promise<Session> {
   let started = sessions.get(cwd);
   if (!started) {
     started = (async () => {
-      const shell = spawn(userShell, ["-l"], {
+      // a login shell, as a terminal app starts (PowerShell has no such thing)
+      const shell = spawn(userShell, process.platform === "win32" ? [] : ["-l"], {
         name: "xterm-256color",
         cols: 100,
         rows: 30,
@@ -151,16 +152,40 @@ export async function closeTerminals(): Promise<void> {
             clearTimeout(late);
             resolve();
           });
-          s.pty.kill("SIGHUP");
+          hangUp(s.pty);
         }),
     ),
   );
 }
 
+/** For the smoke test (main.ts): the user's shell starts in a terminal of its own (node-pty, native) and says something. */
+export async function smokeShell(cwd: string): Promise<void> {
+  const pty = spawn(userShell, process.platform === "win32" ? [] : ["-l"], { name: "xterm-256color", cols: 80, rows: 24, cwd, env: await shellEnv() });
+  const said = await new Promise<boolean>((resolve) => {
+    const late = setTimeout(() => resolve(false), 20_000);
+    pty.onData(() => {
+      clearTimeout(late);
+      resolve(true);
+    });
+    pty.onExit(() => {
+      clearTimeout(late);
+      resolve(false);
+    });
+  });
+  hangUp(pty);
+  if (!said) throw new Error(`the terminal's shell (${userShell}) said nothing`);
+}
+
+/** Ends a shell as its terminal going would: a hangup (on Windows, which has no signals, it's just ended). */
+function hangUp(pty: Session["pty"]): void {
+  if (process.platform === "win32") pty.kill();
+  else pty.kill("SIGHUP");
+}
+
 /** Ends a worktree's shell, by a hangup, as its folder goes: archived (moved away) or deleted. */
 export function closeTerminal(cwd: string): void {
   void sessions.get(cwd)?.then(
-    (s) => s.pty.kill("SIGHUP"),
+    (s) => hangUp(s.pty),
     () => undefined,
   );
 }

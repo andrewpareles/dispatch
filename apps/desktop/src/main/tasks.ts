@@ -1,6 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { signal, spawnChild } from "./children";
-import { shellEnv, userShell } from "./shellEnv";
+import { commandLine, shellEnv } from "./shellEnv";
 
 /** Keeps the start and end of long output, which is where errors and summaries are. */
 export function clip(text: string, max = 30_000): string {
@@ -17,11 +17,12 @@ interface Process {
 }
 
 /**
- * Runs `command` in the user's shell in its own process group, so stopping it stops its children
- * too. `env` is added to the shell's environment.
+ * Runs `command` in the user's shell (on Windows, Git for Windows' bash, or PowerShell: see shellEnv's commandLine) in its own
+ * process group, so stopping it stops its children too. `env` is added to the shell's environment.
  */
 async function startProcess(command: string, cwd: string, env: Record<string, string>): Promise<Process> {
-  const child = spawnChild(userShell, ["-c", command], { cwd, env: { ...(await shellEnv()), ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const [file, args] = commandLine(command);
+  const child = spawnChild(file, args, { cwd, env: { ...(await shellEnv()), ...env }, stdio: ["ignore", "pipe", "pipe"] });
   const proc: Process = { child, output: "", exitCode: null, done: Promise.resolve() };
   const append = (data: Buffer) => {
     proc.output = (proc.output + data.toString()).slice(-500_000);

@@ -1,7 +1,6 @@
-import path from "node:path";
 import { z } from "zod";
 import { redact } from "../envVars";
-import { userShell } from "../shellEnv";
+import { commandShellName } from "../shellEnv";
 import { run, startTask } from "../tasks";
 import { approve, tool, type WorktreeContext } from "./context";
 
@@ -13,7 +12,7 @@ export function shellTools(ctx: WorktreeContext) {
       description:
         "Run a shell command in the worktree and return its output and exit code. For commands that keep running (dev servers, watchers, long test runs) set run_in_background and check on them with task_output. Read, write and search files with the file tools, not cat, sed, echo or heredocs. The user is asked first.",
       inputSchema: z.object({
-        command: z.string().describe(`Run by ${path.basename(userShell)}`),
+        command: z.string().describe(`Run by ${commandShellName}`),
         timeout_seconds: z.number().int().min(1).max(600).optional().describe("Default 120"),
         run_in_background: z.boolean().optional(),
       }),

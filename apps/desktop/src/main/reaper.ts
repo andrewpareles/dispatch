@@ -5,10 +5,21 @@
  * that end ("- <pid>"). Once its stdin closes, as the app's gone however it went, it stops those
  * left: with their signal, and a moment later, SIGKILL.
  */
+import { spawnSync } from "node:child_process";
+
 const live = new Map<number, { group: boolean; stop: NodeJS.Signals }>();
 let pending = "";
 
 function kill(pid: number, group: boolean, sig: NodeJS.Signals): void {
+  // Windows has no groups or signals: the process and its tree, stopped now
+  if (process.platform === "win32") {
+    try {
+      spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 });
+    } catch {
+      // gone already
+    }
+    return;
+  }
   try {
     process.kill(group ? -pid : pid, sig);
   } catch {

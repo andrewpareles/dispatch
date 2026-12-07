@@ -36,6 +36,7 @@ uniform float uTone[6];
 uniform vec4 uEdge[6];      // hairline weight for edges u=0, u=1, v=0, v=1
 uniform vec4 uOutline[6];   // silhouette weight, same order
 uniform float uHair;        // hairline width, in face widths
+uniform float uHairPx;      // and at least this wide, in pixels (a line as thin wherever it is)
 uniform float uHairLum;
 uniform float uGrain;
 uniform float uCells;       // grain cells per face width
@@ -139,7 +140,7 @@ void main() {
 
   // hairlines: each face draws its half of a shared edge; the silhouette gets the outline weight
   vec4 dist = vec4(uv.x / pu, (1.0 - uv.x) / pu, uv.y / pv, (1.0 - uv.y) / pv); // px to each edge
-  vec4 hw = max(vec4(0.5 * uHair) / vec4(pu, pu, pv, pv), vec4(0.48));
+  vec4 hw = max(vec4(0.5 * uHair) / vec4(pu, pu, pv, pv), vec4(max(0.48, 0.5 * uHairPx)));
   vec4 cov = clamp(hw - dist + 0.5, 0.0, 1.0);
   vec4 wgt = max(uEdge[f], uOutline[f]);
   if (uSoft > 0.5 && uLinesOnly < 0.5) {
@@ -231,7 +232,7 @@ export function createCube(gl, { layerSize = 256 } = {}) {
   const prog = program(gl, VS, FS);
   const loc = (n) => gl.getUniformLocation(prog, n);
   const U = {};
-  for (const n of ['uMVP', 'uLayers', 'uHair', 'uHairLum', 'uGrain', 'uCells', 'uStars', 'uBand', 'uAst', 'uGain', 'uTint', 'uSeed', 'uLinesOnly', 'uLineColor', 'uLineFade', 'uSoft', 'uSoftW', 'uGlint', 'uGlintR']) U[n] = loc(n);
+  for (const n of ['uMVP', 'uLayers', 'uHair', 'uHairLum', 'uGrain', 'uCells', 'uStars', 'uBand', 'uAst', 'uGain', 'uTint', 'uSeed', 'uLinesOnly', 'uLineColor', 'uLineFade', 'uSoft', 'uSoftW', 'uGlint', 'uGlintR', 'uHairPx']) U[n] = loc(n);
   U.uTone = loc('uTone[0]');
   U.uEdge = loc('uEdge[0]');
   U.uOutline = loc('uOutline[0]');
@@ -295,7 +296,8 @@ export function createCube(gl, { layerSize = 256 } = {}) {
    * s.R: rotation (3×3 rows); s.width/height: target size in px;
    * s.camera: { kind: 'ortho', cx, cy, edge } (px, edge as in the iso drawing: front corner to top corner)
    *        or { kind: 'persp', eye, target, up, fov };
-   * s.light (world), s.ambient, s.diffuse; s.hair (face widths), s.hairLum, s.outline (0..1);
+   * s.light (world), s.ambient, s.diffuse; s.hair (face widths), s.hairPx (and at least this many pixels), s.hairLum,
+   * s.outline (0..1);
    * s.grain, s.cells, s.stars, s.band, s.asteroid, s.gain, s.tint [r,g,b], s.seed;
    * s.linesOnly: draw only the hairlines (color s.lineColor, coverage in alpha) — blend it over something else.
    * s.soft: soft edges in place of hairlines (s.softWidth, in face widths; s.glint, where the light catches them, in cube
@@ -359,6 +361,7 @@ export function createCube(gl, { layerSize = 256 } = {}) {
     gl.uniform4fv(U.uEdge, edges);
     gl.uniform4fv(U.uOutline, outl);
     gl.uniform1f(U.uHair, s.hair ?? 0.0052);
+    gl.uniform1f(U.uHairPx, s.hairPx ?? 0);
     gl.uniform1f(U.uHairLum, s.hairLum ?? 196);
     gl.uniform1f(U.uGrain, s.grain ?? 1);
     gl.uniform1f(U.uCells, s.cells ?? 330);

@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { adopt, exec, release } from "./children";
 import { existsSync } from "node:fs";
-import { access, constants, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   GitHubAccount,
@@ -13,20 +13,16 @@ import type {
   ReviewComment,
 } from "../shared/types";
 import { shellEnv } from "./shellEnv";
+import { onPath } from "./which";
 
 let binary: Promise<string> | null = null;
 
-/** The GitHub CLI: the first on the app's PATH, else on the login shell's (an app opened from the Dock doesn't get Homebrew's). */
+/**
+ * The GitHub CLI: the first on the app's PATH, else on the login shell's (an app opened from the Dock doesn't get Homebrew's);
+ * on Windows, gh.exe.
+ */
 function ghBinary(): Promise<string> {
-  binary ??= (async () => {
-    for (const PATH of [process.env.PATH, (await shellEnv()).PATH]) {
-      for (const dir of (PATH ?? "").split(path.delimiter).filter(Boolean)) {
-        const file = path.join(dir, "gh");
-        if (await access(file, constants.X_OK).then(() => true, () => false)) return file;
-      }
-    }
-    return "gh";
-  })();
+  binary ??= (async () => onPath("gh", process.env.PATH) ?? onPath("gh", (await shellEnv()).PATH) ?? "gh")();
   return binary;
 }
 
@@ -52,7 +48,7 @@ export async function signInToGitHub(onCode: (code: string, url: string) => void
   // Not run in a terminal, it doesn't ask anything or open the browser itself: it prints the code and the page, and waits.
   const env = { ...process.env, GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(file, ["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"], { env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(file, ["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"], { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     adopt(child.pid, false);
     let said = "";
     let shown = false;
@@ -135,7 +131,7 @@ export async function gh(args: string[], { cwd, input, timeout = 30_000 }: { cwd
   const file = await ghBinary();
   const env = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
   return new Promise((resolve, reject) => {
-    const child = execFile(file, args, { cwd, timeout, env, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile(file, args, { cwd, timeout, env, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       release(child.pid);
       if (!err) return resolve(stdout);
       const missing = (err as NodeJS.ErrnoException).code === "ENOENT";

@@ -34,7 +34,8 @@ export async function keepUpdated(): Promise<void> {
     if (!found) return;
     // Still coming: once it's here. One that failed fails this too, and the next look downloads it again.
     if (!found.downloaded) await download;
-    autoUpdater.quitAndInstall();
+    // silently, and the app opens again after (Windows' installer would show itself and leave it closed; the Mac ignores both)
+    autoUpdater.quitAndInstall(true, true);
   };
   autoUpdater.on("update-available", (info) => announce({ version: info.version, downloaded: false }));
   // None found (offline, or GitHub not answering): the next look, then. The error's logged.

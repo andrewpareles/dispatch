@@ -9,13 +9,13 @@ import {
   type MenuItemConstructorOptions,
 } from "electron";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
 import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
-import { startReaper, stopChildren } from "./children";
+import { exec, startReaper, stopChildren } from "./children";
 import { defaultChatMode, interrupt, isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
 import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
@@ -35,10 +35,10 @@ import { branchCommits, isCommit, reviewDiff } from "./review";
 import { defaultBranchOf, projectStatus } from "./status";
 import { Store, type Layout, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
-import { onTasksChange, runningSubagents, stopAllTasks, stopTasksOf } from "./tasks";
+import { onTasksChange, run, runningSubagents, stopAllTasks, stopTasksOf } from "./tasks";
 import { registerSetup } from "./setup";
 import { readTests } from "./tests";
-import { closeTerminal, closeTerminals, registerTerminalIpc } from "./terminal";
+import { closeTerminal, closeTerminals, registerTerminalIpc, smokeShell } from "./terminal";
 import { keepUpdated } from "./updates";
 import { registerWidgetScheme, serveWidgets } from "./widget";
 import { WIDGET_SCHEME } from "../shared/widget";
@@ -908,6 +908,32 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+/**
+ * For the smoke test: what the app runs, on this system, works: the terminal's shell starts, a command runs (as the agent's
+ * and tasks' are), and a worktree's made of a repository (with the copy-on-write tool, or git if there's no Python).
+ */
+async function smokeRuns(): Promise<void> {
+  const scratch = mkdtempSync(path.join(tmpdir(), "dispatch-smoke-"));
+  try {
+    await smokeShell(scratch);
+    const { exitCode, output } = await run("echo dispatch-smoke", scratch, 30_000, new AbortController().signal);
+    if (exitCode !== 0 || !output.includes("dispatch-smoke")) throw new Error(`a command didn't run (${exitCode}): ${output.trim()}`);
+    const repo = path.join(scratch, "repo");
+    mkdirSync(repo);
+    writeFileSync(path.join(repo, "README.md"), "# smoke\n");
+    const identity = ["-c", "user.name=Dispatch", "-c", "user.email=smoke@example.com"];
+    for (const args of [["init", "-q", "-b", "main"], ["add", "."], [...identity, "commit", "-q", "-m", "smoke"]]) await exec("git", args, { cwd: repo });
+    const made = await createWorktree(repo, "smoke", { path: path.join(scratch, "worktrees"), custom: false });
+    if (!existsSync(path.join(made.path, "README.md"))) throw new Error(`the new worktree (${made.path}) has no README.md`);
+  } finally {
+    try {
+      rmSync(scratch, { recursive: true, force: true });
+    } catch {
+      // git's read-only object files, on Windows: left in the temp folder
+    }
+  }
+}
+
 async function runSmokeTest(win: BrowserWindow): Promise<void> {
   try {
     const rendered = await win.webContents.executeJavaScript(`new Promise((resolve) => {
@@ -919,6 +945,7 @@ async function runSmokeTest(win: BrowserWindow): Promise<void> {
       })();
     })`);
     if (!rendered) throw new Error("neither the sidebar nor the Welcome screen rendered");
+    await smokeRuns();
     const image = await win.webContents.capturePage();
     if (image.isEmpty()) throw new Error("captured an empty page");
     const out = path.join(tmpdir(), "dispatch-smoke.png");
@@ -930,6 +957,21 @@ async function runSmokeTest(win: BrowserWindow): Promise<void> {
     app.exit(1);
   }
 }
+
+// On Windows and Linux, opening the app again starts another: this one's window comes forward instead (the Mac does that
+// itself). Not for the smoke test or the checks that drive the app, which run beside it on data of their own.
+if (process.platform !== "darwin" && !hidden) {
+  if (!app.requestSingleInstanceLock()) app.exit(0);
+  app.on("second-instance", () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
+}
+// So Windows shows its notifications as the app's
+if (process.platform === "win32") app.setAppUserModelId("com.void.dispatch");
 
 app.whenReady().then(async () => {
   // Run from source, Electron's icon would show in the Dock: the app's own, the Void cube.

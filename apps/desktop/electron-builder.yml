@@ -23,6 +23,8 @@ mac:
   # Signed as Void was: its entitlements (VS Code's, build/azure-pipelines/darwin), the app's, and its plugin helper's for every
   # helper (they're the others' and more), with the hardened runtime notarizing needs.
   hardenedRuntime: true
+  # The universal app merges the Intel and Apple silicon ones; node-pty's own builds for each chip are in both, alike.
+  x64ArchFiles: "**/node_modules/node-pty/prebuilds/**"
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.inherit.plist
   target:

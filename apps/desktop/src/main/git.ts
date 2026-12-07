@@ -59,6 +59,9 @@ async function listingSignature(gitDir: string, paths: string[]): Promise<string
   return JSON.stringify([names, paths, looks]);
 }
 
+/** A path git gave, as the system writes it: on Windows, with backslashes (git for Windows writes C:/…), as Node's are. */
+const native = (p: string): string => (process.platform === "win32" ? path.normalize(p) : p);
+
 async function gitWorktreeList(repo: string): Promise<{ worktrees: Worktree[]; paths: string[] }> {
   const { stdout } = await exec("git", ["worktree", "list", "--porcelain", "-z"], {
     cwd: repo,
@@ -79,9 +82,9 @@ async function gitWorktreeList(repo: string): Promise<{ worktrees: Worktree[]; p
     .filter(({ r }) => !("bare" in r) && !("prunable" in r))
     .map(({ r, isMain }) => {
       const branch = r.branch?.replace(/^refs\/heads\//, "") ?? null;
-      return { path: r.worktree, label: branch ?? path.basename(r.worktree), branch, isMain };
+      return { path: native(r.worktree), label: branch ?? path.basename(r.worktree), branch, isMain };
     });
-  return { worktrees, paths: records.map((r) => r.worktree) };
+  return { worktrees, paths: records.map((r) => native(r.worktree)) };
 }
 
 /**
@@ -199,9 +202,28 @@ export async function renameBranch(worktree: string, from: string, to: string): 
   }
 }
 
+let python: Promise<[string, string[]] | null> | null = null;
+
+/**
+ * Python 3, to run the copy-on-write tool with: python3, or on Windows (where python.org's installer makes no python3) the
+ * py launcher or python; null if there's none (Windows' Store alias for python, which only says to install it, isn't one).
+ */
+function python3(): Promise<[string, string[]] | null> {
+  python ??= (async () => {
+    const tries: [string, string[]][] = process.platform === "win32" ? [["py", ["-3"]], ["python", []], ["python3", []]] : [["python3", []]];
+    for (const [file, pre] of tries) {
+      const ok = await exec(file, [...pre, "-c", "import sys; sys.exit(sys.version_info < (3, 8))"], { timeout: 15_000 }).then(() => true, () => false);
+      if (ok) return [file, pre];
+    }
+    return null;
+  })();
+  return python;
+}
+
 /**
  * Make a new worktree on a new branch with the copy-on-write tool from packages/cow-worktree, in
- * <folder>/<repository's folder name>/<branch>. `repo` is the project's folder, its main worktree.
+ * <folder>/<repository's folder name>/<branch>. `repo` is the project's folder, its main worktree. With no Python 3 to run it
+ * with, git makes it, as the tool does where it can't clone: the branch checked out, without the ignored files.
  */
 export async function createWorktree(repo: string, branch: string, folder: WorktreesFolder, from: string = repo): Promise<Worktree> {
   // One chosen in Settings can be on a drive that's out; the default one is made if need be.
@@ -222,9 +244,16 @@ export async function createWorktree(repo: string, branch: string, folder: Workt
     // On another volume it can't clone them, so it checks the branch out as git would, without them.
     // Not how its tests went there (.void/test-state.json): each starts out cleared in the new one,
     // which keeps which tests there are (.void/tests.json).
-    const args = [COW_WORKTREE, branch, path.join(dir, branch.replaceAll("/", "-")), "--exclude", ".void/test-state.json"];
-    const { stdout } = await exec("python3", args, { cwd: from, maxBuffer: 16 * 1024 * 1024 });
-    const dest = stdout.trim().split("\n").pop();
+    const to = path.join(dir, branch.replaceAll("/", "-"));
+    const py = await python3();
+    if (!py) {
+      await exec("git", ["worktree", "add", "-b", branch, to, "HEAD"], { cwd: from, maxBuffer: 16 * 1024 * 1024 });
+      return { path: to, label: branch, branch, isMain: false };
+    }
+    const args = [...py[1], COW_WORKTREE, branch, to, "--exclude", ".void/test-state.json"];
+    // In UTF-8, as Windows' pipes aren't, so a path with letters outside ASCII comes back as it is
+    const { stdout } = await exec(py[0], args, { cwd: from, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, PYTHONUTF8: "1" } });
+    const dest = stdout.trim().split("\n").pop()?.trim();
     if (!dest) throw new Error("cow_worktree didn't print the new worktree's path.");
     return { path: dest, label: branch, branch, isMain: false };
   } catch (err) {

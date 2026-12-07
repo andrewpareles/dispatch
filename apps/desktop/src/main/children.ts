@@ -1,5 +1,20 @@
-import { execFile, spawn, type ChildProcess, type ExecFileOptions, type SpawnOptions } from "node:child_process";
+import { execFile, spawn, spawnSync, type ChildProcess, type ExecFileOptions, type SpawnOptions } from "node:child_process";
 import path from "node:path";
+
+/**
+ * Windows has no process groups or signals: a process is stopped with whatever it's started, by taskkill (/T, its tree; /F,
+ * now), and nothing's started detached (that'd open each its own console window) or with a window at all.
+ */
+const windows = process.platform === "win32";
+
+/** Stops a process and every one it's started, on Windows. */
+export function killTree(pid: number): void {
+  try {
+    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 });
+  } catch {
+    // gone already
+  }
+}
 
 /**
  * Every process the app starts, so that none outlives it. A command (a tool's, a task's) and a
@@ -31,6 +46,7 @@ export function startReaper(): void {
   reaper = spawn(process.execPath, [path.join(__dirname, "reaper.js")], {
     stdio: ["pipe", "ignore", "ignore"],
     detached: true,
+    windowsHide: true,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
   });
   reaper.on("error", () => (reaper = null));
@@ -52,9 +68,10 @@ export function release(pid: number | undefined): void {
   tell(`- ${pid}`);
 }
 
-/** Signals a process, and the group it leads (or just it, if that's gone). */
+/** Signals a process, and the group it leads (or just it, if that's gone); on Windows, stops it and its tree. */
 export function signal(pid: number | undefined, group: boolean, sig: NodeJS.Signals = "SIGTERM"): void {
   if (pid === undefined) return;
+  if (windows) return killTree(pid);
   try {
     process.kill(group ? -pid : pid, sig);
   } catch {
@@ -71,9 +88,9 @@ export function stopChildren(): void {
   for (const child of children.values()) signal(child.pid, child.group, child.stop);
 }
 
-/** spawn, leading a process group of its own, adopted until it exits. */
+/** spawn, leading a process group of its own (on Windows, the tree it starts), adopted until it exits. */
 export function spawnChild(file: string, args: readonly string[], options: SpawnOptions): ChildProcess {
-  const child = spawn(file, args, { ...options, detached: true });
+  const child = spawn(file, args, { ...options, detached: !windows, windowsHide: true });
   adopt(child.pid, true);
   child.once("exit", () => release(child.pid));
   child.once("error", () => release(child.pid));
@@ -83,7 +100,7 @@ export function spawnChild(file: string, args: readonly string[], options: Spawn
 /** execFile, promised as util.promisify has it (its error has stdout and stderr too), adopted until it exits. */
 export function exec(file: string, args: readonly string[], options: ExecFileOptions = {}): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = execFile(file, args, { ...options, encoding: "utf8" }, (err, stdout, stderr) => {
+    const child = execFile(file, args, { windowsHide: true, ...options, encoding: "utf8" }, (err, stdout, stderr) => {
       release(child.pid);
       if (err) reject(Object.assign(err, { stdout, stderr }));
       else resolve({ stdout, stderr });
