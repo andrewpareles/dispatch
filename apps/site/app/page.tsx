@@ -13,8 +13,8 @@ export default function Home() {
           <h1>Dispatch</h1>
           <p className="tagline">Dispatch is an experimental AI coding tool.</p>
           <p className="subtext">
-            Work on the spec level, not the chat level. Send dozens of specs at a time to a toplevel dispatch agent. See the{" "}
-            <a href="https://andrewpareles.com/blog/coding-agent-paradigms-in-2027">blog</a> for more details.
+            Work on the spec level, not the chat level. See the{" "}
+            <a href="/blogs/coding-agent-paradigms-in-2027">blog</a> for more details.
           </p>
           <Downloads />
         </div>

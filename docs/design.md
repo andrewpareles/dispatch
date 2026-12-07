@@ -242,6 +242,14 @@ tall with its icon (14) and words in `--muted`.
 - **A name being made into something** (a new project, which can take a few seconds): its row keeps the name, a spinner
   (14, `--muted`) at its right, until the row it makes takes its place.
 
+## Website articles
+
+The website's blog uses the site's existing dark background, text and muted color roles. Its shared reading tokens live
+in `apps/site/app/globals.css`: a 720px reading column with 24px side insets, 16px body text on a 28px line, 32/40px
+article titles, 24/32px section headings, 20/28px subheadings, and 14/20px captions and dates. Spacing follows the 4px
+grid. Images retain their source aspect ratios, fit the column, and use the site's 8px corner token. Diagrams retain
+their white background for legibility. Navigation is text, and article listings use lines rather than cards.
+
 ## Checking a change
 
 Its sizes, corners and type are tokens; it uses the components above; its words sit on whole pixels; it looks right light

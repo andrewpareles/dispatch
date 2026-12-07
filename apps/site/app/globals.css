@@ -4,6 +4,22 @@
   --text: #f2f2f0;
   --muted: #9a9a96;
   --line: #2c2c2e;
+  --blog-width: 45rem;
+  --blog-inset: 1.5rem;
+  --blog-space: 0.25rem;
+  --blog-body: 1rem;
+  --blog-body-line: 1.75rem;
+  --blog-title: 2rem;
+  --blog-title-line: 2.5rem;
+  --blog-heading: 1.5rem;
+  --blog-heading-line: 2rem;
+  --blog-subheading: 1.25rem;
+  --blog-subheading-line: 1.75rem;
+  --blog-detail: 0.875rem;
+  --blog-detail-line: 1.25rem;
+  --blog-radius: 0.5rem;
+  --blog-weight: 600;
+  --blog-diagram-bg: #fff;
 }
 
 * {
