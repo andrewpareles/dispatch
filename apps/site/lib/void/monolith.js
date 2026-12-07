@@ -6,7 +6,11 @@
 // the point its flight vanishes at, smaller, dimmer and slower the farther it gets, never quite reaching it, its tail the
 // stretch of flight just behind it. As the page scrolls, the cube rises a little faster than the page. Runs only while the
 // hero is on screen; with reduced motion it is one still, as the concept's rest.
-import { createCube, fullscreen, I3 } from './gl-cube.js';
+import { createCube, createInterior, fullscreen, I3 } from './gl-cube.js';
+
+// 'solid': "Monolith", the band and smudge on the cube's faces; 'through': "Monolith, through"
+// (brand/void-logo/hero/monolith-through.html), the band a haze through its inside and stars at depth
+const LOOK = 'through';
 
 const T = 16; // the loop, seconds
 const PARALLAX = 0.1; // how far the cube rises, as a share of the scroll
@@ -67,6 +71,8 @@ export function mountMonolith(canvas, { topAt } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true });
   if (!gl) return () => {};
   const cube = createCube(gl);
+  // through: the V runs on past the faces it crosses far enough to reach the cube's edges, where it's cut (toEdges)
+  const inside = LOOK === 'through' ? createInterior(gl, { stars: 1600, outside: 0.8 }) : null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const sky = fullscreen(gl, `#version 300 es
@@ -224,7 +230,10 @@ export function mountMonolith(canvas, { topAt } = {}) {
       gain: 0.95,
       seed: 11,
     };
-    cube.draw(state);
+    if (!inside) return cube.draw(state);
+    // through: the faces only grained, and the light from inside
+    cube.draw({ ...state, stars: 0, band: 0, asteroid: 0 });
+    inside.draw({ ...state, starGain: 1.2, lineGain: 1.05, toEdges: true });
   }
 
   // reduced motion: one still, the concept's rest, redrawn on resize

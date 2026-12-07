@@ -13,8 +13,8 @@
 <canvas id="c" aria-label="The Void cube filled with stars and a soft band of light, dissolving into a galaxy and back"></canvas>
 <script type="module">
 import { createGL, program, FULLSCREEN_VS, quat, ISO, LIGHT, EDGE_PROJ, run, autosize, params, reducedMotion, clamp, ease, halton } from './gl.js';
-import { FACES3D, rng, interiorStars, distToThrough, THROUGH, throughPath, project3 } from '../lib/void-core.js';
-import { PATH_IN, ROCK } from './through.js';
+import { FACES3D, rng, interiorStars, distToThrough, bandField, BAND } from '../lib/void-core.js';
+import { ROCK } from './through.js';
 
 const canvas = document.getElementById('c');
 const gl = createGL(canvas, { antialias: false, alpha: false });
@@ -24,17 +24,6 @@ gl.getExtension('EXT_float_blend');
 const size = autosize(canvas, 2, 4.2e6);
 const scale = +(params.get('scale') || 1);
 const count = +(params.get('n') || 360000);
-// The V runs on past the faces it crosses (the left and the top), as the icon's band runs off its edges; of that, only
-// what shows within the cube's outline at rest is drawn (the tail, after everything else), so in the icon's pose the
-// band reaches the cube's edges whole and is cut there. Its stars are spread along the run as the band's are along the V.
-const RUNS = throughPath({ outside: 1, step: 0.012 }).filter((q) => !q.inside);
-const nTail = Math.round((count * 0.06 * RUNS.length) / PATH_IN.length);
-/** Whether a point shows within the cube's outline in the icon's pose: a hexagon, its corners 1 edge from the middle. */
-function withinOutline(p) {
-  const [x, y] = project3(p);
-  const ax = Math.abs(x) / 0.985;
-  return ax <= Math.sqrt(3) / 2 && Math.abs(y) / 0.985 + ax / Math.sqrt(3) <= 1;
-}
 
 // ---- the loop (8 s): rest as the icon · dissolve into a galaxy while turning · the galaxy wheels · fold back ----
 const PERIOD = 8;
@@ -59,9 +48,9 @@ function cubePose(t) {
 function build() {
   const rand = rng(20261205);
   const gauss = () => Math.sqrt(-2 * Math.log(Math.max(1e-9, rand()))) * Math.cos(2 * Math.PI * rand());
-  const cube = new Float32Array((count + nTail) * 3);
-  const gal = new Float32Array((count + nTail) * 4); // galaxy target in cylindrical coords: r, angle, height, kind
-  const info = new Float32Array((count + nTail) * 4); // brightness, delay, face (0-5 faces; 6+ edges; −1 inside), seed
+  const cube = new Float32Array(count * 3);
+  const gal = new Float32Array(count * 4); // galaxy target in cylindrical coords: r, angle, height, kind
+  const info = new Float32Array(count * 4); // brightness, delay, face (0-5 faces; 6+ edges; −1 inside), seed
   const faces = ['top', 'left', 'right', 'back', 'rear', 'bottom'];
   let i = 0;
   const onFace = (fi, u, v) => {
@@ -111,8 +100,9 @@ function build() {
     const a = rand() < 0.62 ? nearestArm(r, phi) + gauss() * 0.3 : phi + gauss() * 0.25;
     push(p, Math.exp(0.45 * gauss() - 0.1) * 1.0, d, fi, 0, r, a, gauss() * 0.045 * Math.exp(-r));
   }
-  // the volume: the shared sky (interiorStars), its band along the V → the arms, the rest → the disk
-  for (const s of interiorStars(nVol)) {
+  // the volume: the shared sky (interiorStars), even through it (the V is the icon's, on the faces, below), those near
+  // the band's old curve → the arms, the rest → the disk
+  for (const s of interiorStars(nVol, { band: 0 })) {
     const p = s.p;
     const d = delayAt(p);
     const phi = phiOf(p);
@@ -131,28 +121,44 @@ function build() {
       push(p, 0.16 + 0.5 * s.b, d, -1, 0, r, a, gauss() * 0.045 * Math.exp(-r));
     }
   }
-  // the band: a soft, wide drift of stars along the V (THROUGH), like the icon's band; when the cube comes apart it
-  // winds into the galaxy's arms with everything else, and gathers back into the V as the cube re-forms
-  const P = PATH_IN;
-  for (let k = 0; k < nLine; k++) {
-    const q = P[Math.floor(rand() * P.length)].p;
-    const sp = THROUGH.width * 0.62;
-    const p = [q[0] + gauss() * sp, q[1] + gauss() * sp, q[2] + gauss() * sp];
-    if (Math.max(Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2])) > 0.99) {
-      k--;
-      continue;
+  // the band: the icon's V itself (lib/void-core.js's band, as the icon draws it on the three faces it shows: across the
+  // left, dipping on the right, up over the top), a drift of stars just inside the glass, so at rest it is the icon's V,
+  // dip and all, running to the cube's edges and no further; when the cube comes apart it winds into the galaxy's arms
+  // with everything else, and gathers back into the V as the cube re-forms
+  const M = 256;
+  const seen = ['top', 'left', 'right'];
+  const fields = seen.map((f) => bandField(f, M));
+  const mass = fields.map((bf) => bf.reduce((x, y) => x + y, 0));
+  const all = mass.reduce((x, y) => x + y, 0);
+  seen.forEach((f, fi) => {
+    const { O, U, V } = FACES3D[f];
+    const inward = [0, 1, 2].map((k) => -Math.sign(O[k] + U[k] + V[k]) * (Math.abs(O[k] + U[k] + V[k]) > 0.5 ? 1 : 0));
+    const n = Math.round((nLine * mass[fi]) / all);
+    for (let made = 0; made < n; ) {
+      const u = rand();
+      const v = rand();
+      const g = fields[fi][Math.min(M - 1, Math.floor(v * M)) * M + Math.min(M - 1, Math.floor(u * M))] / (BAND[f].gain || 1);
+      if (rand() > g * g) continue;
+      const depth = 0.012 + 0.05 * rand() * rand();
+      const p = [0, 1, 2].map((k) => O[k] + 2 * (u * U[k] + v * V[k]) + inward[k] * depth);
+      const d = delayAt(p);
+      const r = 0.2 + Math.pow(order(d), 0.85) * 1.55;
+      push(p, Math.exp(0.45 * gauss()) * 0.5, d * 0.85, -1, 1, r, nearestArm(r, phiOf(p)) + gauss() * (0.1 + 0.08 * r), gauss() * 0.02);
+      made++;
     }
-    const d = delayAt(p);
-    const r = 0.2 + Math.pow(order(d), 0.85) * 1.55;
-    push(p, Math.exp(0.45 * gauss()) * 0.2, d * 0.85, -1, 1, r, nearestArm(r, phiOf(p)) + gauss() * (0.1 + 0.08 * r), gauss() * 0.02);
-  }
-  // the asteroid: a tight knot at its place inside → a small comet on its own orbit round the galaxy, lying across the
-  // screen as it goes round (its galaxy height carries its offset across the screen instead: the shader's comet)
+  });
+  // the asteroid: a comet, a small round point with a thin trail behind it (the way it heads, ROCK.dir, as on the icon),
+  // fading along it. In the galaxy it rides its own orbit, point and trail; its galaxy height carries how far back along
+  // the trail a star is, which the shader lays across the screen behind where it's going (the shader's comet)
+  const TRAIL = 0.2;
+  const phi = phiOf(ROCK.p);
   for (let k = 0; k < nAst; k++) {
-    const along = -Math.abs(gauss()) * ROCK.tail * 0.5 + gauss() * 0.01;
-    const p = ROCK.p.map((v, j) => v + ROCK.dir[j] * along + gauss() * ROCK.width * 0.5); // full enough across not to thin to a sliver as it turns
-    const phi = phiOf(ROCK.p);
-    push(p, Math.exp(0.4 * gauss()) * 0.75, 0.2, -1, 2, 1.5 + gauss() * 0.012, phi + gauss() * 0.01, gauss() * 0.06);
+    const head = rand() < 0.4;
+    const u = head ? 0 : Math.pow(rand(), 1.25); // 0 at the point, 1 at the trail's end
+    const w = head ? 0.006 : 0.003 + 0.007 * u;
+    const p = ROCK.p.map((v, j) => v - ROCK.dir[j] * u * TRAIL + gauss() * w);
+    const b = Math.exp(0.3 * gauss()) * (head ? 1 : 0.7 * Math.pow(1 - u, 1.6));
+    push(p, b, 0.2, -1, 2, 1.5 + gauss() * 0.004, phi + gauss() * 0.003, u * 0.16);
   }
   // the edges → the bulge
   const corners = [];
@@ -167,17 +173,6 @@ function build() {
     const r = Math.abs(gauss()) * 0.21 + 0.01;
     push(p, 0.8 + rand() * 0.3, delayAt(p) * 0.4, 6 + (e % 12), 3, r, phiOf(p) + gauss() * 0.4, gauss() * 0.1 * Math.exp(-r * 4));
     e++;
-  }
-  // the band on to the cube's edges: the run past the faces, as the band's stars along the V, kept where they show
-  // within the outline (last, so every star above is where it was)
-  for (let k = 0; k < nTail; k++) {
-    const q = RUNS[Math.floor(rand() * RUNS.length)].p;
-    const sp = THROUGH.width * 0.62;
-    const p = [q[0] + gauss() * sp, q[1] + gauss() * sp, q[2] + gauss() * sp];
-    if (!withinOutline(p)) continue;
-    const d = delayAt(p);
-    const r = 0.2 + Math.pow(order(d), 0.85) * 1.55;
-    push(p, Math.exp(0.45 * gauss()) * 0.2, d * 0.85, -1, 1, r, nearestArm(r, phiOf(p)) + gauss() * (0.1 + 0.08 * r), gauss() * 0.02);
   }
   const edgeN = new Float32Array(12 * 6);
   edges.forEach(([a, b], k) => {
@@ -195,6 +190,7 @@ uniform mat3 uCube;
 uniform float uMorph; uniform float uK; uniform vec2 uC; uniform vec2 uRes;
 uniform vec3 uL; uniform float uA; uniform float uSize; uniform float uGain;
 uniform vec3 uEdgeN[24];
+uniform vec3 uSpin; // the galaxy's turn in view space: cross(uSpin, p) is the way a point is going
 const vec3 FN[6] = vec3[6](vec3(0,1,0), vec3(0,0,1), vec3(1,0,0), vec3(0,0,-1), vec3(-1,0,0), vec3(0,-1,0));
 out float vI; out vec3 vTint;
 float sstep(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
@@ -217,13 +213,19 @@ void main() {
   da = atan(sin(da), cos(da));
   float r = mix(rc, aGal.x, sr);
   float ang = ac + da * sa + 0.9 * sin(3.14159265 * s) * (0.6 + 0.4 * seed) * (1.2 - min(r, 1.2));
-  // the asteroid's comet, round the galaxy: its stars carry an offset across the screen (aGal.z) in place of a height,
-  // so it lies flat however its orbit is seen
+  // the asteroid's comet, round the galaxy: its stars' galaxy height (aGal.z) is how far back along its trail they are,
+  // laid across the screen below
   bool comet = kind > 1.5 && kind < 2.5;
   float h = mix(pc.y, comet ? 0.0 : aGal.z, sh);
   vec3 local = vec3(r * cos(ang), h, r * sin(ang));
   vec3 p = uCube * local;
-  if (comet) p.xy += s * vec2(aGal.z, (seed - 0.5) * 0.022);
+  if (comet) {
+    // round the galaxy: its point, and its trail behind where it's going, across the screen (as long as the way it goes
+    // is across: none while it heads straight toward or away from us)
+    vec3 vel = cross(uSpin, p);
+    float across = vel.x / max(length(vel), 1e-4);
+    p.xy += s * vec2(-across * aGal.z + (seed - 0.5) * 0.012, (fract(seed * 53.7) - 0.5) * 0.012);
+  }
 
   // light: on the cube, the face's tone (and faint if it faces away); in the galaxy, its own glow
   float facing; float tone;
@@ -319,6 +321,7 @@ function drawStars(t, W, H, jitter, weight, qOverride) {
   const u = prog.u;
   gl.uniformMatrix3fv(u.uCube, false, quat.mat3(qOverride ?? cubePose(t)));
   gl.uniform1f(u.uMorph, progress(t));
+  gl.uniform3fv(u.uSpin, VERTICAL.map((c) => -c)); // the pose turns by a falling angle about VERTICAL
   gl.uniform1f(u.uK, k);
   gl.uniform2f(u.uC, W / 2 + jitter[0], H / 2 + (15 / 1024) * s * scale + jitter[1]);
   gl.uniform2f(u.uRes, W, H);

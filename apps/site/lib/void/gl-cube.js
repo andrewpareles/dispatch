@@ -571,6 +571,8 @@ uniform float uInk;    // outside parts as dark ink (alpha) instead of light
 uniform vec2 uRes;
 uniform vec3 uTint;
 uniform float uW;      // weight of the second Gaussian (inside: a narrower inner glow; outside: a wider halo)
+uniform vec4 uHull[4]; // the cube's outline on screen, up to 8 corners in order round it, two to a vec4 (px, from top left)
+uniform int uHullN;    // its corners; under 3, no outline
 out vec4 o;
 // Φ, the normal CDF, from Winitzki's erf
 float Phi(float x) {
@@ -604,6 +606,19 @@ void main() {
     float c = I * k * (g1 + uW * g2);
     v += c;
     if (c > 0.5) zNear = min(zNear, 0.5 * (uP[i - 1].z + uP[i].z));
+  }
+  // with an outline, light only within the cube as seen, cut at its edges
+  if (uHullN > 2) {
+    float din = 1e9;
+    for (int j = 0; j < 8; j++) {
+      if (j >= uHullN) break;
+      int k = j + 1 == uHullN ? 0 : j + 1;
+      vec2 a = (j % 2 == 0) ? uHull[j / 2].xy : uHull[j / 2].zw;
+      vec2 b = (k % 2 == 0) ? uHull[k / 2].xy : uHull[k / 2].zw;
+      vec2 e = normalize(b - a);
+      din = min(din, e.x * (p.y - a.y) - e.y * (p.x - a.x));
+    }
+    v *= clamp(din + 0.5, 0.0, 1.0);
   }
   gl_FragDepth = uPart > 0.5 ? zNear : gl_FragCoord.z;
   float a = clamp(v / 255.0, 0.0, 1.0);
@@ -644,7 +659,7 @@ export function createInterior(gl, opts = {}) {
   gl.bindVertexArray(null);
 
   const line = fullscreen(gl, LINE_FS);
-  const L = { P: line.u('uP[0]'), Q: line.u('uQ[0]'), Lq: line.u('uL[0]'), N: line.u('uN'), part: line.u('uPart'), ink: line.u('uInk'), res: line.u('uRes'), tint: line.u('uTint'), w: line.u('uW') };
+  const L = { P: line.u('uP[0]'), Q: line.u('uQ[0]'), Lq: line.u('uL[0]'), N: line.u('uN'), part: line.u('uPart'), ink: line.u('uInk'), res: line.u('uRes'), tint: line.u('uTint'), w: line.u('uW'), hull: line.u('uHull[0]'), hullN: line.u('uHullN') };
 
   // the V, sampled finely, then thinned: a point every 0.12 along straight runs, more where it bends, and always at a crossing
   const outside = opts.outside ?? 0;
@@ -689,7 +704,10 @@ export function createInterior(gl, opts = {}) {
    * starGain, starSize, lineGain, lineWidth (multiplier), nearGain (how much brighter the V's near parts are than its
    * far ones, beyond the default), tint [r,g,b], outsideInk (true: the outside runs as
    * ink of color s.inkColor; 'invert': as the inverse of what is behind them), inkColor, asteroidGain, beam ('long' keeps the outside runs lit far from the faces,
-   * 'solid' keeps them at full strength nearly to their ends). Inside light is added through the faces; outside runs are hidden where the cube is in front.
+   * 'solid' keeps them at full strength nearly to their ends), toEdges (the outside runs drawn as the inside haze, and all
+   * of the V's light kept within the cube's outline as seen: the V runs on to the cube's edges and is cut there, as the
+   * icon's band is; made with opts.outside long enough to reach them). Inside light is added through the faces; outside
+   * runs are hidden where the cube is in front.
    */
   function draw(s) {
     const C = cameraFor(s);
@@ -744,10 +762,11 @@ export function createInterior(gl, opts = {}) {
     // the band, as void-core's drawThrough draws it: a wide soft haze, sd about THROUGH.width, wider and dimmer the
     // deeper it runs; about +45 (0-255) nearest the viewer and +25 deepest, so the grain still shows through it.
     // Outside the cube: a soft shaft, a narrow glow in a wide halo, fading as it leaves.
+    const edges = !!s.toEdges;
     V.forEach((q, i) => {
-      const near = C.nearness(q.p);
+      const near = Math.min(1, Math.max(0, C.nearness(q.p)));
       let I, sd, sd2;
-      if (q.inside) {
+      if (q.inside || edges) {
         sd = THROUGH.width * (0.95 + 0.6 * (1 - near));
         sd2 = sd * 0.45;
         I = ((25 + 20 * near) / 1.6) * Math.max(0, 1 + (s.nearGain ?? 0) * (near - 0.5)); // the two Gaussians peak at 1.6·I
@@ -759,7 +778,7 @@ export function createInterior(gl, opts = {}) {
         sd2 = 0.075;
         I = (130 / 1.45) * fade;
       }
-      push(q.p, I * gain, sd, sd2, q.inside, i === 0);
+      push(q.p, I * gain, sd, sd2, q.inside || edges, i === 0);
     });
     if (V.length + A.length > MAXP) console.warn(`createInterior: ${V.length + A.length} line points, ${MAXP} drawn`);
     const ag = s.asteroidGain ?? 1;
@@ -771,6 +790,35 @@ export function createInterior(gl, opts = {}) {
     gl.uniform4fv(L.Lq, Lq);
     gl.uniform1i(L.N, n);
     gl.uniform2f(L.res, C.W, C.H);
+    // the cube's outline as seen: the hull of its corners on screen, its inside to the left of each edge as the shader reads it
+    let hull = [];
+    if (edges) {
+      const pts = [];
+      for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) pts.push(C.project([x, y, z]).slice(0, 2));
+      pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+      const lower = [];
+      for (const q of pts) {
+        while (lower.length >= 2 && turn(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
+        lower.push(q);
+      }
+      const upper = [];
+      for (const q of pts.slice().reverse()) {
+        while (upper.length >= 2 && turn(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
+        upper.push(q);
+      }
+      hull = lower.slice(0, -1).concat(upper.slice(0, -1)).slice(0, 8);
+      let area = 0;
+      hull.forEach((a, j) => {
+        const b = hull[(j + 1) % hull.length];
+        area += a[0] * b[1] - a[1] * b[0];
+      });
+      if (area < 0) hull.reverse();
+    }
+    const H4 = new Float32Array(16);
+    hull.forEach((q, j) => H4.set(q, j * 2));
+    gl.uniform4fv(L.hull, H4);
+    gl.uniform1i(L.hullN, hull.length);
     gl.enable(gl.SCISSOR_TEST);
     const pad = reach + 0.06 * C.pxUnit;
     const sx0 = Math.max(0, Math.floor(minX - pad)), sx1 = Math.min(C.W, Math.ceil(maxX + pad));
@@ -783,8 +831,8 @@ export function createInterior(gl, opts = {}) {
     gl.uniform1f(L.w, 0.6);
     gl.uniform3fv(L.tint, tint);
     line.draw();
-    // outside: in front of the glass, hidden behind it
-    if (outside > 0) {
+    // outside: in front of the glass, hidden behind it (none apart from the inside when it runs to the edges)
+    if (outside > 0 && !edges) {
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(false);
