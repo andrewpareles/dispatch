@@ -178,7 +178,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await page.locator(".settings-page .setting").first().waitFor();
   check((await page.locator('.settings-page button[aria-label="Editor"]').count()) === 0, "Settings › Configurations has no Editor to pick a default from");
   await page.keyboard.press("Escape");
-  await page.locator(".modal.settings").waitFor({ state: "detached" });
+  await page.locator(".page.settings").waitFor({ state: "detached" });
 
   // ---- editing: dots on its tab and in the tree until ⌘S saves it; keys go through the app's own handling of them
   const keys = (events) =>

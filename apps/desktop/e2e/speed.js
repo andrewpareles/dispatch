@@ -722,8 +722,8 @@ function installTimer() {
 
   // ---- Settings: opened, its sections, closed
   {
-    const settingsShown = () => !!document.querySelector(".modal.settings .settings-nav-item");
-    const closedNow = () => !document.querySelector(".modal.settings");
+    const settingsShown = () => !!document.querySelector(".page.settings .settings-nav-item");
+    const closedNow = () => !document.querySelector(".page.settings");
     const [a, b] = await rounds(4, [[() => clickOn(page.locator(".sidebar-bottom .row-main")), settingsShown], [() => key("Escape"), closedNow]]);
     within("Settings, opened", a, SWITCH);
     within("Settings, closed", b, SWITCH);

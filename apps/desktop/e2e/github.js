@@ -160,12 +160,12 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
 
   // ---- Settings › Projects: titled, its rows undivided: where new projects go (by default, for data of its own as here, a
   // folder in it), where new worktrees go, and the GitHub account
-  const settings = page.locator(".modal.settings");
+  const settings = page.locator(".page.settings");
   const active = page.locator('.settings-section[data-state="active"]');
   const openProjects = async () => {
     await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
     await settings.waitFor();
-    await page.locator(".modal.settings .settings-nav-item", { hasText: /^Projects$/ }).click();
+    await page.locator(".page.settings .settings-nav-item", { hasText: /^Projects$/ }).click();
     await until(async () => (await active.getAttribute("data-section")) === "projects", 3000);
   };
   await openProjects();

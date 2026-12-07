@@ -279,7 +279,7 @@ const saved = (t) => JSON.parse(threadFile(t));
   await until(async () => (await page.locator(".env-vars").count()) === 0);
   check(!JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"))["p-demo"]?.DEMO_TOKEN, "and Remove takes it away");
   await page.keyboard.press("Escape");
-  await until(async () => (await page.locator(".modal").count()) === 0);
+  await until(async () => (await page.locator(".page.settings").count()) === 0);
 
   // ---- ask_user_text: the reply ends, and the worktree says what the chat waits for
   await send('/tool ask_user_text {"awaiting":"Review the plan"}');

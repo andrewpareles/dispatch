@@ -15,7 +15,8 @@ const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "oneline");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
-const LONG_FOLDER = "a-repository-folder-with-a-name-long-enough-to-need-cutting-short";
+// Long enough to be cut short even in Settings' widest column.
+const LONG_FOLDER = "a-repository-folder-with-a-name-long-enough-to-need-cutting-short-even-in-the-widest-settings-column";
 const REPO = path.join(WORK, LONG_FOLDER);
 const BRANCH = "a-very-long-branch-name-for-checking-that-rows-end-in-an-ellipsis";
 const WORKTREE = path.join(WORK, "wt-long");
@@ -53,7 +54,7 @@ fs.writeFileSync(
   ]),
 );
 // A long name, saved as the fake encryptor (--mock-ai) keeps it.
-const VAR = "A_VERY_LONG_ENVIRONMENT_VARIABLE_NAME_FOR_THE_DEMO_API_TOKEN";
+const VAR = "A_VERY_LONG_ENVIRONMENT_VARIABLE_NAME_FOR_THE_DEMO_API_TOKEN_THAT_IS_CUT_SHORT_EVEN_IN_THE_WIDEST_COLUMN";
 fs.writeFileSync(path.join(DATA, "env-vars.json"), JSON.stringify({ "p-long": { [VAR]: Buffer.from("secret").toString("base64") } }));
 // A chat whose last reply says it waits on the user, so the worktree's line has a tooltip.
 const TITLE = "A chat with a title long enough that its line in the tooltip has to be cut short";

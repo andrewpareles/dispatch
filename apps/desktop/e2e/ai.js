@@ -95,7 +95,7 @@ async function settled(page) {
 
   // 2. Settings: connect, disconnect and connect providers with keys (fake encryptor), pick a model.
   await page.click('.composer button.pill:has-text("Connect a provider")'); // opens Settings
-  await page.waitForSelector(".modal .connect-list");
+  await page.waitForSelector(".page.settings .connect-list");
   const tabs = await page.locator(".settings-nav-item").allTextContents();
   check(
     JSON.stringify(tabs) === JSON.stringify(["Providers", "Configurations", "Skills", "Closed chats", "Archived worktrees", "Projects", "dispatch"]),
@@ -163,25 +163,24 @@ async function settled(page) {
   await page.keyboard.press("Escape");
   await page.locator('.settings-nav-item[aria-current="true"]', { hasText: /^Providers$/ }).waitFor({ timeout: 3000 });
   check((await page.inputValue('input[aria-label="OpenAI API key"]')) === "sk-e2e-fake-openai-WXYZ", "settings: trying to close shows the unsaved key, as typed");
-  await page.mouse.click(4, 300); // the overlay, outside the dialog
-  await page.click('button[aria-label="Close"]', { force: true }); // force: it's aria-disabled
+  await page.click(".page-back", { force: true }); // force: it's aria-disabled
   await page.waitForTimeout(300);
-  check(await page.isVisible(".modal.settings"), "settings: an unsaved key keeps it open (Escape, clicking outside, ✕)");
-  check((await page.getAttribute('button[aria-label="Close"]', "aria-disabled")) === "true", "settings: ✕ is grayed out meanwhile");
+  check(await page.isVisible(".page.settings"), "settings: an unsaved key keeps it open (Escape, Back)");
+  check((await page.getAttribute(".page-back", "aria-disabled")) === "true", "settings: Back is grayed out meanwhile");
   await page.mouse.move(4, 300); // a click closes a tooltip until the pointer comes back
-  await page.hover('button[aria-label="Close"]');
+  await page.hover(".page-back");
   const why = page.getByRole("tooltip").filter({ hasText: "Save or cancel" });
   await why.waitFor({ timeout: 5000 });
   check((await why.textContent()) === "Save or cancel your changes first", "with a tooltip saying why", await why.textContent());
   await shot(app, "3b-settings-unsaved.png");
   await page.click('form[aria-label="Connect OpenAI"] button:has-text("Cancel")');
   check(await page.isVisible(".connect-list"), "settings: Cancel goes back to the providers");
-  check((await page.getAttribute('button[aria-label="Close"]', "aria-disabled")) === null, "settings: with nothing unsaved");
+  check((await page.getAttribute(".page-back", "aria-disabled")) === null, "settings: with nothing unsaved");
   await typeKey("OpenAI", "sk-e2e-fake-openai-WXYZ");
   await page.click('button[aria-label="Connect OpenAI"]');
   await page.waitForSelector("text=API key ••••WXYZ");
-  await page.click('button[aria-label="Close"]');
-  await page.waitForSelector(".modal.settings", { state: "detached" });
+  await page.click(".page-back");
+  await page.waitForSelector(".page.settings", { state: "detached" });
   check(true, "settings: closes once nothing is unsaved");
 
   // ⌘, opens it, from Settings… in the app menu.
@@ -190,7 +189,7 @@ async function settled(page) {
     item?.click();
     return item ? { label: item.label, accelerator: item.accelerator } : null;
   });
-  await page.waitForSelector(".modal.settings", { timeout: 5000 });
+  await page.waitForSelector(".page.settings", { timeout: 5000 });
   check(settingsItem?.label === "Settings…" && settingsItem.accelerator === "CmdOrCtrl+,", "⌘, opens Settings (its menu item)", settingsItem);
 
   // Configurations' theme, for the whole app, remembered. (Playwright pins the page to light
@@ -228,7 +227,7 @@ async function settled(page) {
   await page.waitForTimeout(300);
   check((await engine.innerText()) === "DuckDuckGo" && readJson("browser.json").searchEngine === "duckduckgo", "browser: the one picked is remembered", await engine.innerText());
   await shot(app, "3d-settings-browser.png");
-  await page.click('button[aria-label="Close"]');
+  await page.click(".page-back");
 
   // 3. Reply in the existing chat: streams, renders Markdown, is saved.
   await send(page, "Show me some *Markdown*");

@@ -313,7 +313,7 @@ function newChat() {
 function dialogs() {
   const { box, text, iconOf } = window.__align;
   const alert = document.querySelector(".alert");
-  const m = document.querySelector(".modal.settings");
+  const m = document.querySelector(".page.settings");
   // The section scrolled to: the one at the top of the page of them.
   const view = m?.querySelector(".settings-page");
   const page = view && [...view.querySelectorAll(".settings-section")].find((s) => Math.abs(s.getBoundingClientRect().top - view.getBoundingClientRect().top) < 1);
@@ -323,8 +323,10 @@ function dialogs() {
     alert: alert && { box: box(alert), buttons: [...alert.querySelectorAll(".alert-buttons .button")].map(box) },
     settings: m && {
       box: box(m),
-      title: text(m.querySelector(".modal-title")),
-      close: box(m.querySelector(".modal-header .icon-button svg")),
+      pageBack: { box: box(m.querySelector(".page-back")), icon: box(m.querySelector(".page-back svg")), label: text(m.querySelector(".page-back .label")) },
+      newChat: box(document.querySelector(".sidebar-top .row")),
+      column: box(m.querySelector(".page-nav")),
+      sidebar: box(document.querySelector(".sidebar")),
       nav: [...m.querySelectorAll(".settings-nav-item")].map((i) => ({ box: box(i), icon: box(iconOf(i)), label: text(i.querySelector(".label")) })),
       closed: [...(page?.querySelectorAll(".archived li") ?? [])].map((li) => ({ label: text(li.querySelector(".label")), svgs: [...li.querySelectorAll(".icon-button svg")].map(box) })),
       folder: folder && { icons: [...folder.querySelectorAll(":scope > svg, :scope > .icon-button svg")].map(box), name: text(folder.querySelector(".folder-name")), label: text(folder.closest(".setting").querySelector(".setting-label")) },
@@ -522,12 +524,19 @@ function checkNewChat(theme, nc) {
   check(off.length === 0, `${theme}: the new chat's other agents' chats line up with its input box's text, logos on their words`, off);
 }
 
-/** Settings: on whole pixels; its title on the close button's middle and in line with its sections; icons on their words. */
+/**
+ * Settings, a page: on whole pixels; its column the sidebar's width and edge, Back where New chat is, its arrow on its word's
+ * middle and in line with the sections' names; icons on their words.
+ */
 function checkSettings(theme, page, s) {
   const off = [
-    ...offPixels([["dialog", s.box], ...s.nav.map((i) => [`"${i.label.text}"`, i.box, "xyh"]), ...s.nav.map((i) => [`"${i.label.text}" icon`, i.icon])]),
-    ...offCenter([["close", s.close, s.title], ...s.nav.map((i) => [`"${i.label.text}" icon`, i.icon, i.label])]),
-    ...offBy([["title's left − sections' names'", s.title.left, s.nav[0].label.left]]),
+    ...offPixels([["page", s.box], ["Back", s.pageBack.box, "xyh"], ["Back's arrow", s.pageBack.icon], ...s.nav.map((i) => [`"${i.label.text}"`, i.box, "xyh"]), ...s.nav.map((i) => [`"${i.label.text}" icon`, i.icon])]),
+    ...offCenter([["Back's arrow", s.pageBack.icon, s.pageBack.label], ...s.nav.map((i) => [`"${i.label.text}" icon`, i.icon, i.label])]),
+    ...offBy([
+      ["Back's top − New chat's", s.pageBack.box.y, s.newChat.y],
+      ["Back's arrow's left − the sections' names'", s.pageBack.icon.x, s.nav[0].label.left],
+      ["the column's width − the sidebar's and its edge", s.column.w, s.sidebar.w + 1],
+    ]),
     ...offCenter(s.closed.flatMap((c) => c.svgs.map((svg, i) => [`"${c.label.text}" button ${i}`, svg, c.label]))),
   ];
   if (s.folder) {
@@ -537,7 +546,7 @@ function checkSettings(theme, page, s) {
   for (const v of s.envVars) off.push(...offCenter(v.icons.map((icon, i) => [`"${v.name.text}" icon ${i}`, icon, v.name])), ...offPixels([[`"${v.name.text}"`, v.box, "xyh"]]));
   if (s.back) off.push(...offCenter([["back", s.back.svg, s.back.title]]), ...offBy([["back icon's left − the page's names'", s.back.svg.x, s.back.column]]));
   for (const m of s.methods) off.push(...offCenter([[`"${m.label.text}" radio`, m.radio, m.label]]), ...offPixels([[`"${m.label.text}" radio`, m.radio, "yh"]]));
-  check(off.length === 0, `${theme}: Settings (${page}) on whole pixels, its icons, radios and close button on their words' lowercase letters`, off);
+  check(off.length === 0, `${theme}: Settings (${page}) on whole pixels, Back where New chat is, its icons, radios and arrows on their words' lowercase letters`, off);
 }
 
 (async () => {
@@ -695,7 +704,7 @@ function checkSettings(theme, page, s) {
 
     // ---- Settings: Providers and connecting one, closed chats, a project's
     await page.locator(".sidebar-bottom .row-main").click();
-    await page.locator(".modal.settings").waitFor();
+    await page.locator(".page.settings").waitFor();
     // It opens where it was left: Providers first.
     await page.locator(".settings-nav-item", { hasText: "Providers" }).click();
     await sleep(300);
@@ -714,7 +723,7 @@ function checkSettings(theme, page, s) {
     await page.locator(".settings-page:not([data-state=inactive]) .env-vars li").first().waitFor();
     checkSettings(theme, "a project's", (await page.evaluate(dialogs)).settings);
     await page.keyboard.press("Escape");
-    await page.locator(".modal.settings").waitFor({ state: "detached" });
+    await page.locator(".page.settings").waitFor({ state: "detached" });
   }
 
   // ---- at an odd window size, dialogs are still on whole pixels, their edges crisp
@@ -731,10 +740,10 @@ function checkSettings(theme, page, s) {
   await page.keyboard.press("Escape");
   await page.locator(".alert").waitFor({ state: "detached" });
   await page.locator(".sidebar-bottom .row-main").click();
-  await page.locator(".modal.settings").waitFor();
+  await page.locator(".page.settings").waitFor();
   await sleep(300);
   const { settings: oddSettings } = await page.evaluate(dialogs);
-  check(offPixels([["dialog", oddSettings.box]]).length === 0, "so is Settings", oddSettings.box);
+  check(offPixels([["page", oddSettings.box]]).length === 0, "so is Settings", oddSettings.box);
   await page.keyboard.press("Escape");
 
   check(errors.length === 0, "no errors in the page", errors);

@@ -105,7 +105,7 @@ const threads = () =>
     page.evaluate(() =>
       [...(document.querySelector(".tree .row.selected")?.closest(".group")?.querySelectorAll(".row[data-title]") ?? [])].map((r) => `${r.dataset.title}${r.classList.contains("selected") ? " *" : ""}`),
     );
-  const settings = page.locator(".modal.settings");
+  const settings = page.locator(".page.settings");
   const closeSettings = async () => {
     await page.keyboard.press("Escape");
     await settings.waitFor({ state: "detached" });

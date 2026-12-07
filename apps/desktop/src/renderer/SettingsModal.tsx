@@ -1,6 +1,6 @@
-import { ArchiveRestore, Package, Trash2, Undo2, X } from "lucide-react";
-import { Dialog } from "radix-ui";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArchiveRestore, ArrowLeft, Package, Trash2, Undo2 } from "lucide-react";
+import { Dialog, VisuallyHidden } from "radix-ui";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { AppState } from "../shared/types";
 import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
@@ -155,42 +155,67 @@ export function SettingsModal({
     ),
   ];
 
+  // Its column as wide as the sidebar it's over (to a whole pixel, so what's beside it is on one), so the window's left side
+  // stays put.
+  const sidebar = open ? document.querySelector<HTMLElement>(".sidebar")?.getBoundingClientRect().width : undefined;
+  const navWidth = sidebar ? Math.round(sidebar) : undefined;
+
   return (
     <Dialog.Root
       open={open}
       onOpenChange={(next) => {
         if (next) return onOpenChange(true);
-        // Escape, clicking outside and ✕ all end up here; with a sign-in unsaved, it's shown instead.
+        // Escape and Back both end up here; with a sign-in unsaved, it's shown instead.
         if (unsaved) return onSectionChange("providers");
         onOpenChange(false);
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="overlay" />
-        <Dialog.Content className="modal settings" aria-describedby={undefined}>
-          <header className="modal-header">
-            <Dialog.Title className="modal-title">Settings</Dialog.Title>
-            <TipIf label={unsaved ? "Save or cancel your changes first" : undefined}>
-              <Dialog.Close asChild>
-                <button type="button" className="icon-button" aria-label="Close" aria-disabled={unsaved || undefined}>
-                  <X size={16} />
-                </button>
-              </Dialog.Close>
-            </TipIf>
-          </header>
-          <SettingsPage sections={sections} shown={shown} onShownChange={onSectionChange} />
+        <Dialog.Content className="page settings" aria-describedby={undefined} style={navWidth ? ({ "--page-nav-width": `${navWidth}px` } as CSSProperties) : undefined}>
+          <VisuallyHidden.Root asChild>
+            <Dialog.Title>Settings</Dialog.Title>
+          </VisuallyHidden.Root>
+          <SettingsPage
+            sections={sections}
+            shown={shown}
+            onShownChange={onSectionChange}
+            back={
+              <TipIf label={unsaved ? "Save or cancel your changes first" : undefined}>
+                <Dialog.Close asChild>
+                  <button type="button" className="page-back" aria-disabled={unsaved || undefined}>
+                    <ArrowLeft size={14} />
+                    <span className="label">Back</span>
+                  </button>
+                </Dialog.Close>
+              </TipIf>
+            }
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
+/** How tall a section is at least on a page taller than twice it (half the page, on a shorter one), as Settings.css has it. */
+const SECTION_LEAST = 320;
+
 /**
- * Every section, one under the other in a page that scrolls, each at least half as tall as the page and a line between
- * them, beside a sidebar of them with the one in view chosen. Choosing one there scrolls to it, as does showing one (as
- * Settings opens, or for a project's Settings…), and it stays chosen until the page is scrolled from there.
+ * Every section, one under the other in a page that scrolls, each at least as tall as the line that picks the one in view
+ * is far down it and a line between them, beside a column of them, Back at its top, with the one in view chosen. Choosing
+ * one there scrolls to it, as does showing one (as Settings opens, or for a project's Settings…), and it stays chosen until
+ * the page is scrolled from there.
  */
-function SettingsPage({ sections, shown, onShownChange }: { sections: Section[]; shown: SettingsSection; onShownChange(section: SettingsSection): void }) {
+function SettingsPage({
+  sections,
+  shown,
+  onShownChange,
+  back,
+}: {
+  sections: Section[];
+  shown: SettingsSection;
+  onShownChange(section: SettingsSection): void;
+  back: ReactNode;
+}) {
   const page = useRef<HTMLDivElement>(null);
   // The section in view, as last scrolled to; another one shown is scrolled to.
   const inView = useRef<SettingsSection | null>(null);
@@ -210,7 +235,8 @@ function SettingsPage({ sections, shown, onShownChange }: { sections: Section[];
   useLayoutEffect(() => {
     if (shown !== inView.current) scrollTo(shown);
   }, [shown]);
-  // The section across the page's middle (the last whose top is above it, not on it), or once it's scrolled to its end, the last.
+  // The section across the line as far down the page as a section's least height (its middle, or higher on a tall page): the
+  // last whose top is above it, not on it; or once it's scrolled to its end, the last.
   const onScroll = () => {
     const view = page.current;
     if (!view) return;
@@ -218,7 +244,7 @@ function SettingsPage({ sections, shown, onShownChange }: { sections: Section[];
     if (pinned && Math.abs(topOf(view, pinned) - scrolledTo.current!.top) < 1) return;
     scrolledTo.current = null;
     const end = view.scrollTop >= view.scrollHeight - view.clientHeight - 1;
-    const line = view.getBoundingClientRect().top + (end ? view.clientHeight : view.clientHeight / 2);
+    const line = view.getBoundingClientRect().top + (end ? view.clientHeight : Math.floor(Math.min(view.clientHeight / 2, SECTION_LEAST)));
     let current = sections[0].id;
     for (const el of view.querySelectorAll<HTMLElement>("[data-section]")) if (el.getBoundingClientRect().top < line) current = el.dataset.section as SettingsSection;
     if (current === inView.current) return;
@@ -227,8 +253,10 @@ function SettingsPage({ sections, shown, onShownChange }: { sections: Section[];
   };
 
   return (
-    <div className="settings-body">
-      <nav className="settings-nav" aria-label="Sections">
+    <>
+      <nav className="page-nav settings-nav" aria-label="Sections">
+        <div className="titlebar" />
+        {back}
         {sections.map((s) => (
           <button
             key={s.id}
@@ -246,14 +274,17 @@ function SettingsPage({ sections, shown, onShownChange }: { sections: Section[];
           </button>
         ))}
       </nav>
-      <div className="settings-page" ref={page} onScroll={onScroll}>
-        {sections.map((s) => (
-          <section key={s.id} className="settings-section" data-section={s.id} data-state={s.id === shown ? "active" : "inactive"} aria-label={s.label}>
-            <h2 className="settings-section-title">{s.label}</h2>
-            {s.content}
-          </section>
-        ))}
+      <div className="page-main">
+        <div className="titlebar" />
+        <div className="settings-page" ref={page} onScroll={onScroll}>
+          {sections.map((s) => (
+            <section key={s.id} className="settings-section" data-section={s.id} data-state={s.id === shown ? "active" : "inactive"} aria-label={s.label}>
+              <h2 className="settings-section-title">{s.label}</h2>
+              {s.content}
+            </section>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

@@ -170,8 +170,8 @@ async function launch(providerEnv) {
     await page.locator(".settings-nav").getByRole("button", { name: "Providers", exact: true }).click();
   };
   const closeSettings = async () => {
-    await page.click('.modal button[aria-label="Close"]');
-    await page.locator(".modal.settings").waitFor({ state: "detached" });
+    await page.click(".page-back");
+    await page.locator(".page.settings").waitFor({ state: "detached" });
   };
   /** Picks a provider in the list, searched for. */
   const choose = async (search, name) => {
@@ -189,7 +189,7 @@ async function launch(providerEnv) {
   await page.locator(".new-chat").waitFor();
   check(await page.isVisible('.composer button.pill:has-text("Connect a provider")'), "no provider: the reply box offers to connect one");
   await page.click('.composer button.pill:has-text("Connect a provider")');
-  await page.locator(".modal.settings").waitFor();
+  await page.locator(".page.settings").waitFor();
   check((await page.locator('.settings-nav-item[aria-current="true"]').textContent()) === "Providers", "it opens Settings on Providers");
   await page.locator(".connect-list [cmdk-item]").first().waitFor();
   const listed = await page.locator(".connect-list [cmdk-group]").evaluateAll((groups) =>
@@ -225,7 +225,7 @@ async function launch(providerEnv) {
   // Something typed and not connected: Settings stays open.
   await page.keyboard.press("Escape");
   await sleep(300);
-  check(await page.locator(".modal.settings").isVisible(), "with a sign-in typed and not connected, Settings stays open");
+  check(await page.locator(".page.settings").isVisible(), "with a sign-in typed and not connected, Settings stays open");
   await form.locator(".connect-method", { hasText: "Access keys" }).click();
   check(
     same(await form.locator(".setting .setting-label").allInnerTexts(), ["Access key ID", "Secret access key", "Session token (optional)", "Region", "Endpoint URL (optional)"]),

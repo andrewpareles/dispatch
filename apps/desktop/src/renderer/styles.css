@@ -261,7 +261,7 @@ textarea,
  * letters' middle is a pixel under the icons'. Up a pixel, it's on it, and the icons stay in the
  * middle of the row's or item's background.
  */
-:is(.row-main, .menu-item, .settings-nav-item, .new-chat-agent, .archived li) > :is(.label, .menu-key, .menu-value, .where) {
+:is(.row-main, .menu-item, .settings-nav-item, .page-back, .new-chat-agent, .archived li) > :is(.label, .menu-key, .menu-value, .where) {
   position: relative;
   top: -1px;
 }

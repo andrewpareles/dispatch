@@ -88,7 +88,7 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
       dialog.showOpenDialog = async () => (dir ? { canceled: false, filePaths: [dir] } : { canceled: true, filePaths: [] });
     }, dir);
   const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
-  const settings = page.locator(".modal.settings");
+  const settings = page.locator(".page.settings");
   // Its row in Settings › Projects (New project folder has a folder to choose too).
   const section = settings.locator(".setting", { has: page.locator('.setting-label:text-is("New worktree folder")') });
   const folder = section.locator(".folder-setting");

@@ -184,7 +184,14 @@ label).
 
 Radix's. Centered on whole pixels, on `--bg`, outlined, `--radius-lg`, `--shadow-lg`, over a dimmed page. An alert is
 400 wide, 20 in: its title (`--text-xl`, 600), what it's asking (`--muted`), then its buttons at the right, 32 tall,
-Cancel first. Settings is a modal: its sections down its left as list items, then one page of them.
+Cancel first.
+
+### Page — `.page`
+
+The whole window, in place of the app (Settings), nothing dimmed: Radix's Dialog, so Escape closes it as Back does. At
+the left, where the sidebar is, as wide and on `--sidebar`, a column of what's in it as list items: Back (its arrow, 14,
+in `--muted`) at the top where New chat is, 12 over the rest. Beside it, what's chosen. Both start under the title bar's
+height, and only that moves the window.
 
 ### Empty — `EmptyState`, `.empty`
 
@@ -211,13 +218,18 @@ tall with its icon (14) and words in `--muted`.
 - **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
   chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
-- **Settings**: its sections down the left as list items, Projects last over each project's own; each section on the page
-  under its title (`--text-lg`, 600), its rows undivided; each setting a row 36 tall: its name (104 wide; 150 where the
-  names are longer, as in Providers and Projects), then its control. Its sections' list follows the page: the one across
-  its middle is chosen. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to
-  its words and its box; no lines between skills.
+- **Settings**: a page; its sections down its column as list items, Projects last over each project's own. Beside them,
+  every section, one under the other, in a column at most 640 wide in the middle, each under its title (`--text-lg`,
+  600), its rows undivided, a line between sections; each setting a row 36 tall: its name (104 wide; 150 where the names
+  are longer, as in Providers and Projects), then its control. Its sections' list follows the page: the one across the
+  line half the page down (320 on a taller one, as far as each section's least height) is chosen. A skill is its name at
+  first, a chevron (12, `--faint`) before it that turns down as it opens to its words and its box; no lines between
+  skills.
 - **An update, ready**: a small round button beside the sidebar's Settings row, not in it, in `--text` with the page's
   color for its icon, named by its tooltip.
+- **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window as the app will be,
+  empty: the sidebar's column (none before the Welcome screen), and in the middle of the rest the brand's loader (the cube,
+  the V through it, in `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
 - **The Welcome screen**: the first run, until an email's given; always dark. The cube in dots with the V through it (the
   brand's Halftone, dark, through, in `--faint` to `--text`) bleeds off the window's right and fades out toward the words: a
   column 400 wide, 120 from the left (360 wide, 40 in, in a window under 860), centered down the window. Its title, 16

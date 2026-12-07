@@ -1,28 +1,8 @@
-/* Settings: a sidebar of its sections, beside a page of them all, and their rows */
-
-/* One size, whatever's in it. */
-.modal.settings {
-  width: min(720px, calc(100vw - 48px));
-  height: min(480px, calc(100vh - 96px));
-}
-
-.settings-body {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-
-.settings-nav {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 2px;
-  width: 172px;
-  padding: 8px 10px 12px 12px;
-}
+/* Settings: a page, its sections' list beside them all, and their rows */
 
 .settings-nav-item {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   height: var(--control-md);
@@ -90,21 +70,27 @@
   text-overflow: ellipsis;
 }
 
-/* Every section, one under the other, scrolled: faded at its foot only, as a section scrolled to starts at its top. */
+/*
+ * Every section, one under the other, scrolled, in a column at most 640 wide in the middle of what's beside the sections'
+ * list: faded at its foot only, as a section scrolled to starts at its top.
+ */
 .settings-page {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 0 20px 0 10px;
+  padding: 0 max(32px, calc((100% - 640px) / 2));
   animation: fade-end linear both;
   animation-timeline: scroll(self);
   animation-range: calc(100% - 24px) 100%;
 }
 
-/* Each at least half as tall as the page, to a whole pixel so the ones under it start on one; a line between them. */
+/*
+ * Each at least half as tall as the page, or 320 on a taller one (SettingsModal's SECTION_LEAST: the line that picks the one
+ * in view is as far down), to a whole pixel so the ones under it start on one; a line between them.
+ */
 .settings-section {
   box-sizing: border-box;
-  min-height: round(down, 50%, 1px);
+  min-height: round(down, min(50%, 320px), 1px);
   padding: 6px 0 20px;
 }
 

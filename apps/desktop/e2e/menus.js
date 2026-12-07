@@ -168,7 +168,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   );
   await shot("project-menu");
   await page.keyboard.press("s");
-  await page.locator(".modal.settings").waitFor();
+  await page.locator(".page.settings").waitFor();
   await rows("after s");
   check(
     (await worktree("storefront").count()) === 1,
@@ -176,7 +176,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   );
   check((await page.locator('.settings-nav-item[data-state="active"]').textContent()) === "shop", "S chooses Settings…");
   await page.keyboard.press("Escape");
-  await page.locator(".modal.settings").waitFor({ state: "detached" });
+  await page.locator(".page.settings").waitFor({ state: "detached" });
 
   // ---- R renames in place: a project, and a worktree's branch
   await rightClickMenu(project("shop"));

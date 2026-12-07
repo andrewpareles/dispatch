@@ -840,3 +840,131 @@ textarea.input {
   font-weight: var(--weight-bold);
   line-height: var(--leading-xl);
 }
+
+/*
+ * A page (Settings): the whole window, in place of the app, nothing dimmed. At the left, where the sidebar is, as wide and
+ * in its color, a column of what's in it, Back at its top where New chat is; beside it, what's chosen. Both start under
+ * the title bar's height, and only that moves the window.
+ */
+.page {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  display: flex;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-app-region: no-drag;
+}
+
+.page .titlebar {
+  -webkit-app-region: drag;
+}
+
+/* As wide as the sidebar, with its edge: the 1px line after it. */
+.page-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: calc(var(--page-nav-width, 264px) + 1px);
+  overflow-y: auto;
+  padding: 0 8px 12px;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+}
+
+/* Its title bar across it, and the column's 2 between items not under that. */
+.page-nav > .titlebar {
+  margin: 0 -8px -2px;
+}
+
+.page-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Back: a list item, as New chat is, its arrow in --muted; 12 over what's under it (10, and the column's 2). */
+.page-back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--control-md);
+  margin-bottom: 10px;
+  padding: 0 var(--inset-row);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.page-back > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.page-back:hover:not([aria-disabled="true"]) {
+  background: var(--hover);
+}
+
+.page-back[aria-disabled="true"] {
+  opacity: 0.4;
+}
+
+/*
+ * Loading (main.tsx's Boot): while the app reads what it first shows, if that takes a moment, the window as the app will be,
+ * empty: the sidebar's column, as wide as it'll be, and the brand's loader (the cube, its V through it) in the middle of the
+ * rest, in --muted, fading in; then, the app drawn under it, all of it fading out to that.
+ */
+.loading {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  background: var(--bg);
+  color: var(--muted);
+  transition: opacity 0.2s ease-in;
+}
+
+.loading-sidebar {
+  flex: none;
+  width: calc(var(--loading-sidebar, 264px) + 1px);
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+}
+
+.loading-main {
+  display: grid;
+  flex: 1;
+  place-items: center;
+}
+
+.loading.going {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loading-mark {
+  display: flex;
+  animation: loading-in 0.3s ease-out both;
+}
+
+@keyframes loading-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading,
+  .loading-mark {
+    transition: none;
+    animation: none;
+  }
+}

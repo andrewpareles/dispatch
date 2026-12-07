@@ -608,7 +608,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await until(async () => (await createSkill.locator("button", { hasText: "Reset" }).count()) === 1, 3000);
   check((await createSkill.locator("button", { hasText: "Reset" }).count()) === 1, "with a Reset");
   await page.keyboard.press("Escape");
-  await page.locator(".modal.settings").waitFor({ state: "detached" });
+  await page.locator(".page.settings").waitFor({ state: "detached" });
 
   // ---- Create PR: a branch with work of its own, nothing uncommitted and no pull request
   await fresh.locator(".row-main").click();
@@ -641,7 +641,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
     "Reset puts the built-in one back",
   );
   await page.keyboard.press("Escape");
-  await page.locator(".modal.settings").waitFor({ state: "detached" });
+  await page.locator(".page.settings").waitFor({ state: "detached" });
 
   // Uncommitted changes hide the suggestion.
   fs.writeFileSync(path.join(FRESH, "notes.md"), "fresh work, changed\n");

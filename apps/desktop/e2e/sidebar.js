@@ -872,7 +872,7 @@ const savedThreads = () =>
     listedAt(),
   );
   await page.keyboard.press("Escape");
-  await page.locator(".modal.settings").waitFor({ state: "detached" });
+  await page.locator(".page.settings").waitFor({ state: "detached" });
 
   // ---- right-clicking empty space: New project, named in place, made with a folder of its own
   await projectRow("shop").click(); // collapse both, so there's empty space to click
@@ -898,7 +898,7 @@ const savedThreads = () =>
   check((await page.locator(".tree > .group").last().locator(".row.depth-0 .label").textContent()) === "newproj", "it's named in place, and shows under the other projects");
   const made = JSON.parse(fs.readFileSync(path.join(DATA, "projects.json"), "utf8")).find((p) => p.name === "newproj");
   check(
-    made?.path === path.join(DATA, "projects", "newproj") && fs.existsSync(path.join(made.path, ".git")) && (await page.locator(".modal.settings").count()) === 0,
+    made?.path === path.join(DATA, "projects", "newproj") && fs.existsSync(path.join(made.path, ".git")) && (await page.locator(".page.settings").count()) === 0,
     "made with a folder of its own where new projects go, a git repository, with nothing more to set",
     made,
   );

@@ -172,7 +172,7 @@ thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 })
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
 
   await page.locator(".sidebar-bottom .row-main").click();
-  await page.locator(".modal.settings").waitFor();
+  await page.locator(".page.settings").waitFor();
   await sleep(400);
   await shot("settings");
   await page.locator(".settings-nav").getByRole("button", { name: "Configurations", exact: true }).click();

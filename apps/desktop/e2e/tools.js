@@ -200,7 +200,7 @@ const server = http.createServer((req, res) => {
     const was = (await toggle.getAttribute("aria-checked")) === "true";
     if (was !== on) await toggle.click();
     await until(async () => (await toggle.getAttribute("aria-checked")) === String(on), "the switch");
-    await page.click('button[aria-label="Close"]');
+    await page.click(".page-back");
     return was;
   }
   const inRepo = (file) => fs.existsSync(path.join(REPO, file));
