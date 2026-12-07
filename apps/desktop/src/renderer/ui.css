@@ -337,16 +337,15 @@ textarea.input {
   text-overflow: ellipsis;
 }
 
-/* A project's caret: a small triangle after its name, pointing right while it's closed and down while it's open. */
+/* A project's caret: the chevron after its name, pointing right while it's closed and down while it's open. */
 .caret {
   flex: none;
   color: var(--faint);
-  transform: rotate(90deg);
   transition: transform 0.15s;
 }
 
 .caret.open {
-  transform: rotate(180deg);
+  transform: rotate(90deg);
 }
 
 /* A group of rows' name, over them. */

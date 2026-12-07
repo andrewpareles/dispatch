@@ -150,9 +150,9 @@ shown. Rows in a list are 2 apart.
 
 ### Caret — `Caret`
 
-A project in the sidebar has a caret right after its name (`ui/Caret.tsx`): a triangle 8 wide in `--faint`, pointing right
-while it's collapsed and down while it's open. In a chat, what opens (a run of tool calls, the system prompt) has a
-chevron instead, 12 wide in `--faint`, turning down as it opens. A spec's item has its chevron at its very right, pointing
+A project in the sidebar has a caret right after its name (`ui/Caret.tsx`): a chevron 12 wide in `--faint`, pointing right
+while it's collapsed and down while it's open. In a chat, what opens (a run of tool calls, the system prompt) has the
+same chevron before its words, turning down as it opens. A spec's item has its chevron at its very right, pointing
 down, turning up as it opens; opening shows all its words and its followups (no line of their own), its height growing to
 theirs in 0.15s, and closing shrinks it back the same way.
 
