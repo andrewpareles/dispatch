@@ -1,5 +1,8 @@
-# The Mac app, a .dmg for Apple silicon and one for Intel, in release/ (see scripts/dist.mjs, and .github/workflows/release.yml),
-# with a .zip of each and latest-mac.yml, which the app updates itself from (src/main/updates.ts).
+# The app for each platform, in release/ (see scripts/dist.mjs, and .github/workflows/release.yml), each with what it updates
+# itself from (src/main/updates.ts): for the Mac, a .dmg for Apple silicon, one for Intel and one for both (universal, for a
+# visitor whose chip the site can't tell), a .zip of each chip's and latest-mac.yml; for Windows, one installer for both
+# chips, which puts in the one the PC has, and latest.yml; for Linux, an AppImage and a .deb for each chip, each built on a
+# machine of its own chip (node-pty has no Linux builds to bring), and latest-linux.yml or latest-linux-arm64.yml.
 appId: com.void.dispatch
 productName: Dispatch
 copyright: Copyright © 2026 Glass Devtools, Inc.
@@ -27,11 +30,33 @@ mac:
       arch:
         - arm64
         - x64
+        - universal
     - target: zip
       arch:
         - arm64
         - x64
   artifactName: Dispatch-${arch}.${ext}
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+nsis:
+  artifactName: Dispatch-Setup.${ext}
+linux:
+  icon: build/icon.png
+  category: Development
+  synopsis: An experimental AI coding tool
+  maintainer: Glass Devtools, Inc.
+  target:
+    - AppImage
+    - deb
+  artifactName: Dispatch-${arch}.${ext}
+# The AppImage's newer runtime, which needs no FUSE 2 (Ubuntu 22.04 and later leave it out).
+toolsets:
+  appimage: "1.0.3"
 # Where the app looks for updates: this repo's releases.
 publish:
   provider: github

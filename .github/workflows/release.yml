@@ -1,11 +1,18 @@
 name: Release
 
-# The Mac app built and published as a GitHub release, v<version> from apps/desktop/package.json: on a version bump pushed to
-# main, or run by hand; a version that's out already is left as it is. Signed and notarized as Void was, with its secrets
-# (CERTIFICATE_OSX_*: the Developer ID certificate and its password, and the Apple ID, app-specific password and team that
-# notarize); without them, signed ad hoc (see apps/desktop/scripts/dist.mjs).
+# The app built for each platform and published as one GitHub release, v<version> from apps/desktop/package.json: on a version
+# bump pushed to main, or run by hand; a version that's out already is left as it is. Each platform's built on a machine of its
+# own (Linux on one of each chip, as node-pty brings no Linux builds and is compiled as it installs); the release is made once
+# they all are. The Mac app's signed and notarized as Void was, with its secrets (CERTIFICATE_OSX_*: the Developer ID
+# certificate and its password, and the Apple ID, app-specific password and team that notarize); without them, signed ad hoc.
+# Windows' and Linux's are unsigned (see apps/desktop/scripts/dist.mjs).
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (off, it builds every platform without publishing, to see that they build)
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths: [apps/desktop/package.json]
@@ -14,62 +21,129 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: macos-15
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      make: ${{ steps.version.outputs.make }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
-
       - name: The release to make
         id: version
         run: |
           tag="v$(node -p "require('./apps/desktop/package.json').version")"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if gh release view "$tag" >/dev/null 2>&1; then
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          if [ "$PUBLISH" != "true" ]; then
+            echo "make=true" >> "$GITHUB_OUTPUT"
+            echo "Building $tag for every platform, not publishing it." >> "$GITHUB_STEP_SUMMARY"
+          elif gh release view "$tag" >/dev/null 2>&1; then
             echo "$tag is out already." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "make=true" >> "$GITHUB_OUTPUT"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+          # true on a push; run by hand, as asked
+          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+
+  build:
+    needs: version
+    if: needs.version.outputs.make == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: mac
+            runs-on: macos-15
+            files: |
+              apps/desktop/release/Dispatch-*.dmg
+              apps/desktop/release/Dispatch-*.zip
+              apps/desktop/release/Dispatch-*.zip.blockmap
+              apps/desktop/release/latest-mac.yml
+          - name: windows
+            runs-on: windows-latest
+            files: |
+              apps/desktop/release/Dispatch-Setup.exe
+              apps/desktop/release/Dispatch-Setup.exe.blockmap
+              apps/desktop/release/latest.yml
+          - name: linux-x64
+            runs-on: ubuntu-latest
+            files: |
+              apps/desktop/release/Dispatch-*.AppImage
+              apps/desktop/release/Dispatch-*.deb
+              apps/desktop/release/latest-linux.yml
+          - name: linux-arm64
+            runs-on: ubuntu-24.04-arm
+            files: |
+              apps/desktop/release/Dispatch-*.AppImage
+              apps/desktop/release/Dispatch-*.deb
+              apps/desktop/release/latest-linux-arm64.yml
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
-        if: steps.version.outputs.make == 'true'
 
       - uses: actions/setup-node@v4
-        if: steps.version.outputs.make == 'true'
         with:
           node-version: 22
           cache: pnpm
 
+      # electron-builder's own fpm, which makes the .deb, is for x64 only: on Arm, the system's
+      - name: fpm, for the .deb on Arm
+        if: matrix.name == 'linux-arm64'
+        run: sudo apt-get update && sudo apt-get install -y ruby ruby-dev && sudo gem install fpm --no-document
+
       - name: Install
-        if: steps.version.outputs.make == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Build the Mac app
-        if: steps.version.outputs.make == 'true'
+      - name: Build
         run: pnpm --filter @dispatch/desktop dist
         env:
-          CSC_LINK: ${{ secrets.CERTIFICATE_OSX_P12_DATA }}
-          CSC_KEY_PASSWORD: ${{ secrets.CERTIFICATE_OSX_P12_PASSWORD }}
-          APPLE_ID: ${{ secrets.CERTIFICATE_OSX_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.CERTIFICATE_OSX_APP_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.CERTIFICATE_OSX_TEAM_ID }}
+          CSC_LINK: ${{ matrix.name == 'mac' && secrets.CERTIFICATE_OSX_P12_DATA || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.name == 'mac' && secrets.CERTIFICATE_OSX_P12_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.name == 'mac' && secrets.CERTIFICATE_OSX_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.name == 'mac' && secrets.CERTIFICATE_OSX_APP_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.name == 'mac' && secrets.CERTIFICATE_OSX_TEAM_ID || '' }}
+          USE_SYSTEM_FPM: ${{ matrix.name == 'linux-arm64' && 'true' || '' }}
+
+      - name: What it made
+        shell: bash
+        run: ls -la apps/desktop/release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
 
       - name: Publish
-        if: steps.version.outputs.make == 'true'
         run: |
+          ls -la built
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
-          notes="Download for Mac: [Apple silicon]($url/Dispatch-arm64.dmg) or [Intel]($url/Dispatch-x64.dmg)."
+          notes="Download for the Mac ([Apple silicon]($url/Dispatch-arm64.dmg), [Intel]($url/Dispatch-x64.dmg), or [either]($url/Dispatch-universal.dmg)), [Windows]($url/Dispatch-Setup.exe), or Linux (the AppImage or .deb for your chip, below)."
+          notes="$notes"$'\n\n'"Windows' and Linux's aren't signed: if Windows says it protected your PC, choose More info, then Run anyway; on Linux, make the AppImage executable (chmod +x) to run it."
           if [ -z "$SIGNED" ]; then
-            notes="$notes"$'\n\n'"This build isn't notarized: if macOS won't open it, allow it in System Settings › Privacy & Security (Open Anyway)."
+            notes="$notes"$'\n\n'"The Mac's isn't notarized: if macOS won't open it, allow it in System Settings › Privacy & Security (Open Anyway)."
           fi
-          # The DMGs to install it from, and what the app updates itself from (src/main/updates.ts): latest-mac.yml, which says
-          # which version's newest, and each one's zip, with its blockmap, so an update downloads only what changed.
-          r=apps/desktop/release
-          gh release create "$TAG" $r/Dispatch-arm64.dmg $r/Dispatch-x64.dmg $r/latest-mac.yml \
-            $r/Dispatch-arm64.zip $r/Dispatch-x64.zip $r/Dispatch-arm64.zip.blockmap $r/Dispatch-x64.zip.blockmap \
-            --title "Dispatch $TAG" --notes "$notes" --target "$GITHUB_SHA"
+          # Each platform's installers, and what the app updates itself from (src/main/updates.ts): latest-mac.yml, latest.yml
+          # and latest-linux(-arm64).yml, which say which version's newest, and the files they name, with their blockmaps,
+          # so an update downloads only what changed.
+          gh release create "$TAG" built/* --title "Dispatch $TAG" --notes "$notes" --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.version.outputs.tag }}
           SIGNED: ${{ secrets.CERTIFICATE_OSX_P12_DATA != '' && 'yes' || '' }}
