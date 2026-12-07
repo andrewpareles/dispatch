@@ -205,9 +205,10 @@ const fits = (m) => Math.abs(m.has - m.wants) <= 1 && (m.capped || m.hidden <= 1
   await page.fill(add, "");
   await page.keyboard.press("Escape");
 
-  // ---- Settings' skill editor
+  // ---- Settings' skill editor, its skill opened
   await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
   await page.locator(".settings-nav-item", { hasText: "Skills" }).click();
+  await page.locator(".skill-trigger").first().click();
   const skill = ".skill-editor";
   await page.locator(skill).first().waitFor();
   await page.locator(skill).first().fill(LONG);

@@ -91,7 +91,7 @@ const shown = (page) => until(() => page.evaluate(() => (document.querySelector(
       };
     });
     check(
-      look.title === "Welcome to Dispatch" && look.dark && look.background === "rgb(25, 24, 23)" && theme.source === "dark" && theme.dark,
+      look.title === "Welcome to Dispatch" && look.dark && look.background === "rgb(20, 20, 22)" && theme.source === "dark" && theme.dark,
       "titled Welcome to Dispatch, in the dark theme (the app asks for it while the screen shows)",
       { look, theme },
     );

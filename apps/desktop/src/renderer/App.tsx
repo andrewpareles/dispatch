@@ -841,6 +841,11 @@ export function App() {
 
   // Settings… in the app menu (⌘,).
   useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), []);
+  // Signed out of GitHub (Disconnect, in Settings): the page to sign in on, with Settings shut, so signing in again is the app.
+  const signedOut = account?.signedIn === false;
+  useEffect(() => {
+    if (signedOut) setSettingsOpen(false);
+  }, [signedOut]);
 
   /** Shows the tab after (1) or before (-1) the shown one, wrapping around: the chats', then the new chats'. */
   const openNeighbor = (step: 1 | -1) => {

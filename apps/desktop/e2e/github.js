@@ -208,12 +208,16 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
     "Disconnect asks first; then the GitHub CLI's signed out, and the app's the page to sign in on",
     { question, calls: calls().slice(-3) },
   );
-  // Signed in again: the app, as it was.
+  // Signed in again: the app, as it was, with Settings shut.
   await signIn.getByRole("button", { name: "Sign in with GitHub" }).click();
   await signIn.locator(".sign-in-code").waitFor({ timeout: 10000 });
   fs.writeFileSync(path.join(GH, "approved"), "");
   await page.locator(".sidebar").waitFor({ timeout: 15000 });
-  check((await signIn.count()) === 0 && fs.existsSync(path.join(GH, "signed-in")), "and signing in again brings it back");
+  await sleep(300);
+  check(
+    (await signIn.count()) === 0 && fs.existsSync(path.join(GH, "signed-in")) && (await settings.count()) === 0,
+    "and signing in again brings the app back, Settings shut",
+  );
 
   // ---- a new project: a folder of its name there, its README committed, a private repository of the name on GitHub, pushed
   const heading = (name) => page.locator(".tree .row.depth-0", { has: page.locator(`.label:text-is("${name}")`) });
