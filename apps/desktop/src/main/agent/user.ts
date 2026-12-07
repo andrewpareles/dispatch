@@ -177,9 +177,8 @@ export function userTools(ctx: ToolContext) {
           id: z.number().int().positive().describe("The item's number"),
           status: z.enum(["in_progress", "done"]),
         }),
-        execute: async ({ id, status }) => {
+        execute: async ({ id }) => {
           await known(ctx, { id });
-          ctx.onItem(id, status);
           return "Shown to the user.";
         },
       }),

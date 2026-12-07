@@ -2,8 +2,9 @@
 // each item's state and what its line shows of it, whether a reply runs, and the chat as saved, as the
 // user revokes items with no reply going and while one works on that item or another (an item has no
 // Pause or Resume of its own); Resume over the input box once a reply's cut short with items left (none
-// once one ends as the agent ended it), which sends [keep going] (once, though double-clicked); and what
-// follows a reply stopped for an item revoked. Usage: node e2e/spec-revoke.js
+// once one ends as the agent ended it), which sends [keep going] (once, though double-clicked); and a
+// revoke sent while a reply works on that very item: taken in between its steps, as anything sent then
+// is, the reply going on, never stopped. Usage: node e2e/spec-revoke.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
@@ -103,6 +104,12 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
     return item(n).getByRole("button", { name });
   };
   const sent = async (text) => until(() => userTexts().at(-1) === text, 5000);
+  /** Whether the reply took `text` in between its steps: a piece of it comes after it, as saved. */
+  const tookIn = (text) => {
+    const messages = saved().messages;
+    const at = messages.findIndex((m) => m.role === "user" && m.text === text);
+    return at >= 0 && messages.slice(at + 1).some((m) => m.role === "assistant");
+  };
   // A stopped spec's Resume, over the input box.
   const resume = page.locator('.composer-suggestion .pr-suggestion[data-kind="resume"]');
 
@@ -149,7 +156,7 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
     { look: await look(1), resume: await resume.count() },
   );
 
-  // Item 1 out of the way (revoked with no reply going: none starts), so the next stops leave nothing to do.
+  // Item 1 out of the way (revoked with no reply going: none starts), so the next revokes leave nothing to do.
   await (await button(1, "Revoke")).click();
   await sent("[revoke 1]");
   const startedForRevoke = await starts(2500);
@@ -159,24 +166,27 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
     { started: startedForRevoke, look: await look(1), resume: await resume.count() },
   );
 
-  // ---- revoking the item a reply's on (it said so): the reply stops then and there; with nothing else to do, none follows
+  // ---- revoking the item a reply's on (it said so): revoked at once, and the reply goes on, taking the revoke in between its
+  // steps, as it does anything sent meanwhile; with nothing else to do, none follows
   await add(tools(status(2, "in_progress"), sleepFor(8), status(2, "done")));
   await until(async () => (await look(2))?.state === "in_progress", 10000);
   check(same(await look(2), { state: "in_progress", shows: "In progress" }), "the item a reply says it's on spins", await look(2));
   await (await button(2, "Revoke")).click();
-  const revokedAt = Date.now();
-  await until(async () => !(await replying()), 8000);
-  const tookToStop = Date.now() - revokedAt;
+  await sent("[revoke 2]");
+  await sleep(800);
+  const onTwo = { replying: await replying(), look: await look(2) };
+  check(onTwo.replying && same(onTwo.look, { state: "revoked", shows: "Revoked" }), "revoking the item a reply's on: it's revoked at once, and the reply goes on, not stopped", onTwo);
+  await settled();
   const followed = await starts(2500);
   check(
-    tookToStop < 2500 && !slept(8) && same(await look(2), { state: "revoked", shows: "Revoked" }) && !followed,
-    "revoking the item a reply's on stops the reply at once, not when its command ends; nothing's left, so no reply follows",
-    { tookToStop, slept: slept(8), look: await look(2), followed },
+    slept(8) && tookIn("[revoke 2]") && !followed,
+    "the reply ran its step to its end and took the revoke in; nothing's left, so no reply follows",
+    { slept: slept(8), tookIn: tookIn("[revoke 2]"), followed },
   );
   const stillSpinning = await until(async () => (await page.locator(".spec .spec-state.spin").count()) === 0, 3000);
-  check(stillSpinning === true, "and no item's line spins once it's stopped: the spec has the reply stopped too");
+  check(stillSpinning === true, "and no item's line spins once it's ended");
 
-  // ---- and one it's on without having said so: it works on the items in order, so the first left is the one
+  // ---- and one it's on without having said so (it works on the items in order, so the first left is the one): the same
   await add(tool("bash", { command: "sleep 9" }));
   await item(3).waitFor({ timeout: 10000 });
   await starts(5000);
@@ -184,10 +194,16 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
   await sleep(1500);
   check(same(await look(3), { state: "queued", shows: "In progress" }), "an item a reply works on without saying so spins too", await look(3));
   await (await button(3, "Revoke")).click();
-  const revokedUnsaidAt = Date.now();
-  await until(async () => !(await replying()), 9000);
-  const tookUnsaid = Date.now() - revokedUnsaidAt;
-  check(tookUnsaid < 2500 && !slept(9) && (await look(3))?.state === "revoked" && !(await starts(2500)), "revoking it stops the reply at once too", { took: tookUnsaid, slept: slept(9), look: await look(3) });
+  await sent("[revoke 3]");
+  await sleep(800);
+  const onThree = { replying: await replying(), look: await look(3) };
+  await settled();
+  const followedThree = await starts(2500);
+  check(
+    onThree.replying && onThree.look?.state === "revoked" && slept(9) && tookIn("[revoke 3]") && !followedThree,
+    "revoking it: revoked at once, the reply going on and taking the revoke in, none following",
+    { ...onThree, slept: slept(9), tookIn: tookIn("[revoke 3]"), followed: followedThree },
+  );
 
   // ---- revoking another item while a reply works on one: the reply goes on with its step
   for (const [n, words] of [[4, "Write the docs"], [5, "Write the tests"]]) {
@@ -210,20 +226,20 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
   await settled();
   check(slept(4), "and the reply's step ran to its end: revoking another item didn't stop it");
 
-  // ---- revoking the item a reply's on: it stops at once; items left to do get a reply of their own
+  // ---- revoking the item a reply's on, with items left to do: the reply goes on and takes the revoke in, the rest its to go
+  // on with (the mock, told only of the revoke, ends there)
   await add(tools(status(7, "in_progress"), sleepFor(8)));
   await until(async () => (await look(7))?.state === "in_progress", 10000);
   await (await button(7, "Revoke")).click();
-  const revoked7At = Date.now();
-  await until(async () => !(await replying()) || Date.now() - revoked7At > 3000, 9000);
-  const tookRevoke = Date.now() - revoked7At;
-  const followedRevoke = await starts(4000);
-  check(
-    tookRevoke < 2500 && !slept(8) && (await look(7))?.state === "revoked" && followedRevoke,
-    "revoking the item a reply's on stops it at once; items 5 and 6 are left to do, so a reply starts for them",
-    { took: tookRevoke, look: await look(7), followed: followedRevoke },
-  );
+  await sent("[revoke 7]");
+  await sleep(800);
+  const onSeven = { replying: await replying(), look: await look(7) };
   await settled();
+  check(
+    onSeven.replying && onSeven.look?.state === "revoked" && slept(8) && tookIn("[revoke 7]"),
+    "revoking the item a reply's on, items 5 and 6 left: the reply goes on, not stopped, and takes the revoke in",
+    { ...onSeven, slept: slept(8), tookIn: tookIn("[revoke 7]") },
+  );
 
   // ---- the chat has every action, as sent, in the order sent
   const actions = userTexts().filter((t) => /^\[(?:revoke \d+|keep going)\]$/.test(t));

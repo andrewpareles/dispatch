@@ -344,6 +344,8 @@ export interface AppState {
   agentTabs: Record<string, boolean>;
   /** Chats with a reply in progress. */
   replying: string[];
+  /** When each of those replies began (ms since the epoch), by chat. */
+  replyingSince: Record<string, number>;
   /** Subagents working in the background (the agent tool's run_in_background), by chat. */
   subagents: Record<string, number>;
   /** Tool calls waiting for the user, oldest first. */

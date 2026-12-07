@@ -27,8 +27,8 @@ const wait = (id, awaiting = "Review it") => call("ask_user_text", { id, awaitin
 const secret = (id, name = "API_KEY") => call("ask_user_env_var", { id, name, reason: "The API needs it." }, { output: { name, set: true } });
 const bash = (command = "true") => call("bash", { command }, { output: { exitCode: 0, output: "" } });
 
-/** A followup as the checks have it: its kind, a note marked done as such. */
-const kind = (f) => (f.kind === "note" && f.done ? "note-done" : f.kind);
+/** A followup as the checks have it: its kind. */
+const kind = (f) => f.kind;
 /** Each item as "number:state", then what waits on the user about it after a "!", and its followups in brackets. */
 const items = (log, replying = false) =>
   specOf(log, replying).map((i) => `${i.id ?? "-"}:${i.state}${i.awaiting.length ? `!${i.awaiting.map(kind).join("+")}` : ""}${i.followups.length ? `(${i.followups.map(kind).join(",")})` : ""}`);
@@ -105,10 +105,14 @@ expect("as an earlier version had them: [add to 1] and [response 1], more about 
 }
 
 // ---- [done n]: what the agent told them seen, and the item done
-expect("a note marked done: done, the note past and marked so", [user("[text 1] a"), reply(status(1, "in_progress"), tell(1, "Did it")), user("[done 1]")], ["1:done(note-done)"], ["1:done(note-done)"]);
-expect("with questions waiting too: done, the questions still waiting", [user("[text 1] a"), reply(tell(1, "Did it"), ask(1)), user("[done 1]")], ["1:done!options(note-done)"]);
-expect("marked done, then the agent back on it: in progress", [user("[text 1] a"), reply(tell(1, "Did it")), user("[done 1]"), reply(status(1, "in_progress"))], ["1:stopped(note-done)"], ["1:in_progress(note-done)"]);
+expect("a note marked done: done, the note past (its ⓘ as it was)", [user("[text 1] a"), reply(status(1, "in_progress"), tell(1, "Did it")), user("[done 1]")], ["1:done(note)"], ["1:done(note)"]);
+expect("with questions waiting too: done, the questions still waiting", [user("[text 1] a"), reply(tell(1, "Did it"), ask(1)), user("[done 1]")], ["1:done!options(note)"]);
+expect("marked done, then the agent back on it: in progress", [user("[text 1] a"), reply(tell(1, "Did it")), user("[done 1]"), reply(status(1, "in_progress"))], ["1:stopped(note)"], ["1:in_progress(note)"]);
 expect("a revoked item marked done: still revoked", [user("[text 1] a"), user("[revoke 1]"), user("[done 1]")], ["1:revoked"]);
+expect("marked not done: open again, for the agent to finish", [user("[text 1] a"), reply(status(1, "done")), user("[undone 1]")], ["1:queued"], ["1:queued"]);
+expect("marked done by them, then not: open again", [user("[text 1] a"), reply(tell(1, "Did it")), user("[done 1]"), user("[undone 1]")], ["1:queued(note)"]);
+expect("marked not done though it wasn't done: as it was", [user("[text 1] a"), reply(status(1, "in_progress"), bash()), user("[undone 1]")], ["1:stopped"], ["1:in_progress"]);
+expect("a revoked item marked not done: still revoked", [user("[text 1] a"), user("[revoke 1]"), user("[undone 1]")], ["1:revoked"]);
 
 // ---- items with no number (messages from before every message was numbered)
 expect("a message from before, not yet replied to", [user("Plan the app")], ["-:stopped"]);

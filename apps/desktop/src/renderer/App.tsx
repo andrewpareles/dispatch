@@ -1058,6 +1058,7 @@ export function App() {
                                 onSpec={() => showSpec(kept)}
                                 requests={shown ? threadRequests : noRequests}
                                 agentsRunning={shown ? agentsRunning : 0}
+                                since={state.replyingSince[kept.id]}
                                 onAnswer={actions.answer}
                                 // A command in a reply runs in the chat's terminal, if it has a folder.
                                 onRun={kept.worktreePath !== null ? actions.runCommand : undefined}

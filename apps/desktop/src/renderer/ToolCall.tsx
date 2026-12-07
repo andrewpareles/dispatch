@@ -597,7 +597,6 @@ export function ReplyField({ text, setText, send, autoFocus, onCancel }: ReturnT
  */
 export function TodoList({ part, pinned = false }: { part: Part; pinned?: boolean }) {
   const [opened, setOpened] = useState<boolean | null>(null);
-  const steps = todosOf((part.input ?? {}) as Input);
   const title = todos((part.input ?? {}) as Input).what;
   return (
     <Collapsible.Root className={clsx("todo", pinned && "pinned")} open={opened ?? pinned} onOpenChange={setOpened}>
@@ -607,19 +606,26 @@ export function TodoList({ part, pinned = false }: { part: Part; pinned?: boolea
         <ChevronRight size={12} className="tool-call-chevron" />
       </Collapsible.Trigger>
       <Collapsible.Content>
-        <ul className="todo-list">
-          {steps.map((step, i) => {
-            const Icon = step.status === "completed" ? CircleCheck : step.status === "in_progress" ? LoaderCircle : step.status === "cancelled" ? CircleX : Circle;
-            return (
-              <li key={i} className={clsx("todo-step", step.status)}>
-                <Icon size={14} className={clsx(Icon === LoaderCircle && "spin")} />
-                <span>{step.content}</span>
-              </li>
-            );
-          })}
-        </ul>
+        <PlanSteps part={part} />
       </Collapsible.Content>
     </Collapsible.Root>
+  );
+}
+
+/** A checklist's steps, in a box: each with its state, the one being done a spinner, done ones checked. */
+export function PlanSteps({ part }: { part: Part }) {
+  return (
+    <ul className="todo-list">
+      {todosOf((part.input ?? {}) as Input).map((step, i) => {
+        const Icon = step.status === "completed" ? CircleCheck : step.status === "in_progress" ? LoaderCircle : step.status === "cancelled" ? CircleX : Circle;
+        return (
+          <li key={i} className={clsx("todo-step", step.status)}>
+            <Icon size={14} className={clsx(Icon === LoaderCircle && "spin")} />
+            <span>{step.content}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

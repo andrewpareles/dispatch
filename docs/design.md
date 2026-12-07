@@ -79,8 +79,8 @@ Weights: 400; `--weight-medium` (500) for a section label, a bar's title, a prim
 
 | Height | Px | For |
 | --- | --- | --- |
-| `--bar` | 36 (and its 1px line) | The bars across the top of the chat and each pane |
-| `--tab-bar` | 32 (and its 1px line) | Tabs inside a pane: a pull request's, Changes' history, open files |
+| `--bar` | 32 (and its 1px line) | The bars across the top of the chat and each pane |
+| `--tab-bar` | 28 (and its 1px line) | Tabs inside a pane: a pull request's, Changes' history, open files |
 | `--control-lg` | 32 | A dialog's buttons, Send, the New tab's choices, Settings' list items |
 | `--control-md` | 28 | Buttons, fields, pills, icon buttons, list items, menu items |
 | `--control-sm` | 24 | Small buttons and icon buttons: in a row, in a note, a pane's actions beside a list |
@@ -131,15 +131,16 @@ icon and words in `--muted`; `--hover` when pointed at or open.
 
 ### Bar — `.bar`
 
-Across the top of the chat and each pane: 36 tall over its 1px `--border`. Its tabs, or its title (`.bar-title`, 500)
+Across the top of the chat and each pane: 32 tall over its 1px `--border`. Its tabs, or its title (`.bar-title`, 500)
 and a detail (`.bar-detail`, `--muted`), at the left; its actions (`.bar-actions`: icon buttons and ghost buttons, 4
 apart) at the right. Where nothing's in it, it moves the window.
 
 ### Tabs — `.tab`, `.tab-bar`
 
 Words (and an icon) in `--muted`, `--text` when pointed at or shown; the one shown underlined 2px. A bar's tabs are its
-height; a pane's own, in a `.tab-bar`, are 32 over its line. A tab that closes has its × (18 square) at its right, always;
-its gray shows when it's pointed at itself. A count after a tab's words is a `.count`.
+height; a pane's own, in a `.tab-bar`, are 28 over its line. Each tab (and its ×) shows the pointing hand; the bar behind
+them, the arrow. A tab that closes has its × (18 square) at its right, 6 past its words, always; its gray shows when it's
+pointed at itself. A count after a tab's words is a `.count`.
 
 ### List item — `.list-item`
 
@@ -197,6 +198,21 @@ The whole window, in place of the app (Settings), nothing dimmed: Radix's Dialog
 the left, where the sidebar is, as wide and on `--sidebar`, a column of what's in it as list items: Back (its arrow, 14,
 in `--muted`) at the top where New chat is, 12 over the rest. Beside it, what's chosen. Both start under the title bar's
 height, and only that moves the window.
+
+### Void loader — `VoidLoader`, `.void-loader`
+
+The brand's loader (`assets/void-loader.svg`, the cube with its V running through it), small: 14 by 16, its motion (and
+its stillness, for reduced motion) the SVG's own, in `--text`, as it draws itself faint. Where an agent's at work; lucide's
+`LoaderCircle` spins everywhere else.
+
+### Working — `Working`
+
+Under a spec while its agent works. The plan it keeps for this reply, if it has one: its steps in a box, as a checklist's
+are, not opened or closed. Under it a line: the Void loader under the plan's icons; what the agent's doing, in `--muted`
+(the tool it's running as its line says it, "Editing cart.ts"; "Waiting on you" while a request holds it; else
+"Thinking"); and how long the reply's been going, in `--faint` ("11m 14s"). Under that, under its words, "N subagents
+running" in `--faint` (`--text-sm`): its own and a task's branches' agents. With no reply going and subagents still at
+it, that line alone, by the loader.
 
 ### Empty — `EmptyState`, `.empty`
 

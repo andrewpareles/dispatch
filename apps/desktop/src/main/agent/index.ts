@@ -74,7 +74,7 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
         "The user works from a spec. Their messages are its items, numbered, and what they do with them:",
         "- [text 3] Add a settings page: item 3, if there's none yet; else more about item 3: their reply to what you put to them about it, or more for it to do. Either way, it's open again",
         "- [revoke 3]: drop item 3, whatever it was; [unrevoke 3]: they took that back, and it's as it was",
-        "- [done 3]: they marked item 3 done, having seen what you told them about it: there's nothing left to do on it",
+        "- [done 3]: they marked item 3 done (having seen what you told them about it, if you told them anything): there's nothing left to do on it; [undone 3]: they took that back: it isn't done, and it's yours to finish",
         "- [keep going]: they stopped you: go on from where you were",
         "Messages can come in while you work: you get them between your steps.",
         "They see the spec, with what these tools show under each item, by its number, and not your replies' text or your other tool calls:",

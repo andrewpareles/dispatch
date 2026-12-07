@@ -25,6 +25,7 @@ import { SpecView } from "./SpecView";
 import { FIND_TESTS, TestsView } from "./TestsView";
 import { RequestCard, TODO_TOOLS, TodoList, toldText, ToolGroup, type Part } from "./ToolCall";
 import { Widget } from "./Widget";
+import { Working } from "./Working";
 
 interface ThreadViewProps {
   thread: Thread;
@@ -52,9 +53,11 @@ interface ThreadViewProps {
   suggestion?: ReactNode;
   /** A task's chat: how many of its branches' agents are working, in the background, shown under the chat or its spec. */
   agentsRunning?: number;
+  /** When the chat's reply going began (ms since the epoch): under its spec, how long it's been going. */
+  since?: number;
 }
 
-export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning = 0 }: ThreadViewProps) {
+export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning = 0, since }: ThreadViewProps) {
   // Rather than the conversation: on the Tests tab, the worktree's test suites, with how each went when the agent last ran
   // them; in spec mode, what the user asked for, with how far the agent's got with each.
   const tests = tab === "tests";
@@ -118,6 +121,8 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
       .slice(from)
       .filter((m) => m.role === "user" && !taken.has(m.id));
   }, [messages, thread]);
+  // The reply going, as far as it's got.
+  const live = replying && messages.at(-1)?.role === "assistant" ? messages.at(-1) : undefined;
   // A spinner while the model is thinking: not while text streams in, or a tool shows its own.
   const lastPart = messages.at(-1)?.role === "assistant" ? messages.at(-1)?.parts.at(-1) : undefined;
   const thinking =
@@ -128,21 +133,11 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
   // In a chat, its instruction files, beside its whole system prompt; in a spec and its tests, as its system prompt: all of it that's the user's.
   const instructions = (label: InstructionsLabel) =>
     thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} label={label} open={instructionsOpen} onOpenChange={setInstructionsOpen} />;
-  // Under the chat, or its spec: its branches' agents working, and why the reply failed, with Retry.
-  const under = (
-    <>
-      {agentsRunning > 0 && (
-        <p className="agents-running">
-          <LoaderCircle size={12} className="spin" />
-          {agentsRunning === 1 ? "1 agent running" : `${agentsRunning} agents running`}
-        </p>
-      )}
-      {replyError && (
-        <ErrorNote className="reply-failed" onRetry={() => retryReply(thread)}>
-          {replyError.message}
-        </ErrorNote>
-      )}
-    </>
+  // Under the chat, or its spec: why the reply failed, with Retry.
+  const under = replyError && (
+    <ErrorNote className="reply-failed" onRetry={() => retryReply(thread)}>
+      {replyError.message}
+    </ErrorNote>
   );
   return (
     <div className="thread" {...dropProps}>
@@ -183,6 +178,13 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
                   <RequestCard key={r.id} request={r} onAnswer={onAnswer} />
                 ))}
               {thinking && <LoaderCircle size={16} className="spin reply-pending" />}
+              {/* Its subagents and its branches' agents working, in the background. */}
+              {agentsRunning > 0 && (
+                <p className="agents-running">
+                  <LoaderCircle size={12} className="spin" />
+                  {agentsRunning === 1 ? "1 subagent running" : `${agentsRunning} subagents running`}
+                </p>
+              )}
               {under}
             </div>
           </RightClickMenus>
@@ -196,6 +198,7 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
                 <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
               </FileLinks>
+              <Working replying={replying} reply={live} since={since} requests={requests} agents={agentsRunning} />
               {under}
             </div>
           </RightClickMenus>

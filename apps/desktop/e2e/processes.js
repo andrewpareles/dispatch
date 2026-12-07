@@ -103,15 +103,17 @@ const launch = async () => {
   await ask(tool("agent", { description: "Look around", prompt: tool("bash", { command: "sleep 16180" }), run_in_background: true }));
   const started = resultOf("agent");
   const working = await until(() => running("sleep 16180"), 10000);
-  const said = await page.locator(".messages:not([hidden]) .agents-running").textContent({ timeout: 5000 }).catch(() => null);
-  check(started?.task === "task-1" && !!working && said === "1 agent running", "a subagent in the background is task-1, working on (its command running), and the chat says 1 agent running", { started, working, said });
+  // How many subagents the chat (its spec, here) says are running, under it; null if none.
+  const runningSaid = () => page.locator(".messages:not([hidden])").innerText().then((t) => /\d+ subagents? running/.exec(t)?.[0] ?? null);
+  const said = await until(runningSaid, 5000);
+  check(started?.task === "task-1" && !!working && said === "1 subagent running", "a subagent in the background is task-1, working on (its command running), and the chat says 1 subagent running", { started, working, said });
   await ask(tool("task_stop", { id: "task-1" }));
   const stopped = resultOf("task_stop");
   const gone = await until(() => !running("sleep 16180"), 5000);
-  await until(async () => (await page.locator(".messages:not([hidden]) .agents-running").count()) === 0, 3000);
+  await until(async () => (await runningSaid()) === null, 3000);
   check(
-    stopped?.id === "task-1" && stopped.subagent === "Look around" && !!gone && (await page.locator(".messages:not([hidden]) .agents-running").count()) === 0,
-    "task_stop stops it, and its command: no agent running any more",
+    stopped?.id === "task-1" && stopped.subagent === "Look around" && !!gone && (await runningSaid()) === null,
+    "task_stop stops it, and its command: no subagent running any more",
     { stopped, gone },
   );
   await ask(tool("task_output", { id: "task-1" }));

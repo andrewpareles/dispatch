@@ -187,7 +187,7 @@ textarea.input {
 }
 
 /*
- * Bars: across the top of the chat and each pane, 36 tall over their 1px line. Tabs or a title at the left, actions at the
+ * Bars: across the top of the chat and each pane, 32 tall over their 1px line. Tabs or a title at the left, actions at the
  * right, 4 apart. Where nothing's in it, it moves the window.
  */
 .bar {
@@ -233,7 +233,7 @@ textarea.input {
 }
 
 /* Tabs: words (and an icon) in --muted, --text when pointed at or shown; the shown one underlined 2px. In a bar they're
-   its height; inside a pane, in a .tab-bar, 32 tall over its line. */
+   its height; inside a pane, in a .tab-bar, 28 tall over its line. Each one the pointing hand, the bar behind them not. */
 .tab-bar {
   display: flex;
   flex: none;
@@ -256,6 +256,7 @@ textarea.input {
   color: var(--muted);
   font: inherit;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .tab > svg {
@@ -497,6 +498,18 @@ textarea.input {
     transform: rotate(360deg);
   }
 }
+/*
+ * The brand's loader, small (ui/VoidLoader.tsx): the cube with its V running through it, 14 by 16 (its own 48 by 54, as near as
+ * whole pixels go), in --text, as it draws itself faint; its motion, and its stillness for reduced motion, the SVG's own.
+ */
+.void-loader {
+  flex: none;
+  width: 14px;
+  height: 16px;
+  background: var(--text);
+  mask: url("./assets/void-loader.svg") center / contain no-repeat;
+}
+
 
 /* Menus (Radix's menus, selects and context menus; cmdk's lists): raised, outlined, 4 in; their items rows. */
 .menu {

@@ -210,7 +210,7 @@ const server = http.createServer((req, res) => {
   await page.mouse.move(700, 400);
   check(
     [plusLooks.side].every(
-      (plus) => plus.icon === closeLook.icon && plus.hovered === closeLook.hovered && plus.gray === closeLook.gray && plus.radius === closeLook.radius && plus.w === 36 && plus.h === 36 && plus.edges,
+      (plus) => plus.icon === closeLook.icon && plus.hovered === closeLook.hovered && plus.gray === closeLook.gray && plus.radius === closeLook.radius && plus.w === 36 && plus.h === 32 && plus.edges,
     ),
     "the + after the column's tabs: a tab's ×'s icon, and its gray as big, with more room around to point at",
     { plusLooks, closeLook },

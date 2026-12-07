@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import clsx from "clsx";
-import { Check, ChevronDown, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Pencil, Shapes, Trash2, Undo2, type LucideIcon } from "lucide-react";
-import { Fragment, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { ArchiveRestore, Check, ChevronDown, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Pencil, Shapes, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { callText } from "../shared/spec";
 import { isTool, logOf, shownState, specOf, type Followup, type Item } from "../shared/specState";
 import type { RequestAnswer, Thread, UserRequest } from "../shared/types";
@@ -136,8 +136,16 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
   // revoked one's: it takes no replies, until it's taken back.
   const revoked = item.state === "revoked";
   const send = !repliable || revoked ? undefined : (text: string) => onSend(callText(id !== null ? { name: "text", id, text } : { name: "reply", text }));
-  // Marked done (what the agent told them seen), from under what it told them.
+  // Marked done (what the agent told them seen), from its buttons or from under what it told them; or, done, not done after all.
   const done = id === null ? undefined : () => void onSend(callText({ name: "done", id })).catch(() => {});
+  const undone = id === null ? undefined : () => void onSend(callText({ name: "undone", id })).catch(() => {});
+  // Done (they marked it so, or the agent did), it closes: its words to a line, its followups and its bar to reply on gone.
+  const finished = item.state === "done";
+  useEffect(() => {
+    if (!finished) return;
+    setOpen(false);
+    setReplyOpen(false);
+  }, [finished]);
   // Where the press a click on its line ends began, and whether some of the item was selected as it did (read then: the press
   // itself clears it).
   const pressed = useRef({ x: 0, y: 0, selected: false });
@@ -183,11 +191,16 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
         >
           {oneBreak(item.text)}
         </div>
-        {/* Whatever its state: Revoke, then Reply; revoked, Unrevoke alone. */}
+        {/* Whatever its state: Mark as done (Mark as not done, once it is), Revoke, then Reply; revoked, Unrevoke alone. */}
         <span className="spec-buttons">
+          {done && undone && !revoked && (
+            <ItemButton label={finished ? "Mark as not done" : "Mark as done"} onClick={finished ? undone : done}>
+              {finished ? <Undo2 size={14} /> : <Check size={14} />}
+            </ItemButton>
+          )}
           {id !== null && (
             <ItemButton label={revoked ? "Unrevoke" : "Revoke"} onClick={() => void onSend(callText({ name: revoked ? "unrevoke" : "revoke", id })).catch(() => {})}>
-              {revoked ? <Undo2 size={14} /> : <Trash2 size={14} />}
+              {revoked ? <ArchiveRestore size={14} /> : <Trash2 size={14} />}
             </ItemButton>
           )}
           {send && (
@@ -241,20 +254,19 @@ function Followups({ followups, open }: { followups: Followup[]; open: boolean }
   );
 }
 
-/** One of an item's followups, as it went: what the agent told them or drew (checked, if they marked it done), asked them or asked for, or what they said. */
+/** One of an item's followups, as it went: what the agent told them (its ⓘ, done or not) or drew, asked them or asked for, or what they said. */
 function Past({ followup }: { followup: Followup }) {
   if (followup.kind === "visual") {
-    const Icon = followup.done ? Check : Shapes;
     return (
       <div className="spec-past visual">
-        <Icon size={13} className="spec-past-icon" />
+        <Shapes size={13} className="spec-past-icon" />
         <Widget html={followup.html} />
       </div>
     );
   }
   const [Icon, text]: [LucideIcon, string] =
     followup.kind === "note"
-      ? [followup.done ? Check : Info, followup.text]
+      ? [Info, followup.text]
       : followup.kind === "options"
         ? [MessageCircleQuestion, followup.questions.map((q) => q.question).join("\n\n")]
         : followup.kind === "ask"

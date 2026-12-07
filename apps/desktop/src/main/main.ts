@@ -16,7 +16,7 @@ import type { FileUIPart } from "ai";
 import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { exec, startReaper, stopChildren } from "./children";
-import { defaultChatMode, interrupt, isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
+import { defaultChatMode, interrupt, isModel, registerAiIpc, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
 import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
 import { registerBrowserIpc } from "./browser";
@@ -196,6 +196,7 @@ function loadState(): Promise<AppState> {
       threads: threads.sort((a, b) => a.createdAt - b.createdAt),
       agentTabs: layout.agentTabs,
       replying: replyingThreads(),
+      replyingSince: replyStarts(),
       subagents: runningSubagents(),
       requests: pendingRequests(),
     };

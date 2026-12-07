@@ -59,7 +59,7 @@ export default function AppPreview() {
         <div className="ap-spec">
           <Item n={1} state="done" text="Can you make it so that users can get logged in by a magic link in their email, or with Google?" />
           <Item n={2} state="done" text="When a user's session expires, make sure browser security is respected: clear its cookies, and send them back to sign in." />
-          <Item n={3} state="asking" text="Oh implement tokens in the keychain too">
+          <Item n={3} state="asking" text="Implement tokens in the keychain too">
             <div className="ap-ask">
               <p>On Linux with no keyring, where should the tokens go?</p>
               <div className="ap-ask-options">

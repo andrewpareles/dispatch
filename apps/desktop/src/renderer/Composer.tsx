@@ -128,9 +128,10 @@ export function Composer({
             }
           }}
         />
-        {/* While a reply's going, Stop; Send instead once something's typed where more can go meanwhile (a spec). */}
-        {onStop && !ready ? (
-          <button type="button" className="send" aria-label="Stop" onClick={onStop}>
+        {/* While a reply's going, Stop; Send instead once something's typed where more can go meanwhile (a spec), and as it
+            goes: neither the click that sent it nor a double-click's second stops the reply. */}
+        {onStop && !ready && !busy ? (
+          <button type="button" className="send" aria-label="Stop" onClick={(e) => e.detail <= 1 && onStop()}>
             <Square size={12} fill="currentColor" strokeWidth={0} />
           </button>
         ) : (

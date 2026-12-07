@@ -7,7 +7,7 @@ import type { Question, Thread } from "./types";
  * main process goes by them (whether there's work left for a reply, which item a reply is on).
  * Nothing here loads the AI SDK, which is ESM-only, so the main process can use it too.
  *
- * - queued: not started yet, or opened again by more from the user about it
+ * - queued: not started yet, or opened again: by more from the user about it, or by their marking it not done ([undone n])
  * - in_progress: the agent said it's on it
  * - stopped: the agent was on it, and no reply is going
  * - done: the agent said so (item_status), or the user marked it done ([done n]), and nothing more's come about it since
@@ -20,10 +20,10 @@ export type ItemState = "queued" | "in_progress" | "stopped" | "done" | "revoked
 
 /** Something the agent put to the user about an item, or the user's words about it once it was made. */
 export type Followup =
-  /** What it told them (tell_user); `done`: they marked it done rather than reply to it. */
-  | { kind: "note"; key: string; text: string; done?: true }
+  /** What it told them (tell_user). */
+  | { kind: "note"; key: string; text: string }
   /** A visual it drew for them (show_widget), its HTML or SVG: as a note is, otherwise. */
-  | { kind: "visual"; key: string; html: string; done?: true }
+  | { kind: "visual"; key: string; html: string }
   /** Questions with options to pick (ask_user_options). */
   | { kind: "options"; key: string; questions: Question[] }
   /** What it needs from them to go on (ask_user_text): in a few words, then in full (none from before it had one). */
@@ -205,9 +205,14 @@ export function specOf(log: UIMessage[], replying: boolean): Item[] {
         item.awaiting = [];
         continue;
       }
+      // Marked not done after all: open again, for the agent to finish.
+      if (call.name === "undone") {
+        if (item.state === "done") item.state = "queued";
+        continue;
+      }
       // Marked done: what the agent showed them about it, seen; what it asked them still waits for their answer.
       item.state = "done";
-      item.followups.push(...item.awaiting.filter(shown).map((f) => ({ ...f, done: true as const })));
+      item.followups.push(...item.awaiting.filter(shown));
       item.awaiting = item.awaiting.filter((f) => !shown(f));
       continue;
     }

@@ -6,18 +6,20 @@ import type { UIMessage } from "ai";
  * agent. Every message they send is numbered, in a spec or a chat (Legacy) alike: "[text 3] Add a
  * settings page", item 3's text: the item itself, if there's no item 3 yet; else more about it, a
  * reply to what the agent put to them about it or more for it to do (see specOf). And what they do
- * with one: dropping it, "[revoke 3]", and taking that back, "[unrevoke 3]"; marking it done, what the
- * agent told them about it seen, "[done 3]"; and going on once stopped, "[keep going]". The chat is all there is: an item's state
- * is read from the calls on it, and the agent's tool calls about it. Earlier versions' are read as
- * these: "[3] …", "[add to 3] …" and "[response 3] …" as "[text 3] …"; and from before every message
- * was numbered, a message with no header (or "[question] …"), and a reply about the newest of those,
- * "[response] …".
+ * with one: dropping it, "[revoke 3]", and taking that back, "[unrevoke 3]"; marking it done (what the
+ * agent told them about it seen), "[done 3]", and taking that back, "[undone 3]"; and going on once
+ * stopped, "[keep going]". The chat is all there is: an item's state is read from the calls on it, and
+ * the agent's tool calls about it. Earlier versions' are read as these: "[3] …", "[add to 3] …" and
+ * "[response 3] …" as "[text 3] …"; and from before every message was numbered, a message with no
+ * header (or "[question] …"), and a reply about the newest of those, "[response] …".
  */
 export type UserCall =
   | { name: "text"; id: number; text: string }
   | { name: "revoke"; id: number }
   | { name: "unrevoke"; id: number }
   | { name: "done"; id: number }
+  /** Not done after all: open again, for the agent to finish. */
+  | { name: "undone"; id: number }
   /** Go on with the spec from where the agent was stopped. */
   | { name: "keep going" }
   /** No number: from before every message was numbered (or not the user's). */
@@ -29,8 +31,8 @@ export type UserCall =
 export function userCall(text: string): UserCall {
   const item = /^\[(?:text |add to |response )?(\d+)\](?: ([\s\S]*))?$/.exec(text);
   if (item) return { name: "text", id: Number(item[1]), text: item[2] ?? "" };
-  const action = /^\[(revoke|unrevoke|done) (\d+)\]$/.exec(text.trim());
-  if (action) return { name: action[1] as "revoke" | "unrevoke" | "done", id: Number(action[2]) };
+  const action = /^\[(revoke|unrevoke|done|undone) (\d+)\]$/.exec(text.trim());
+  if (action) return { name: action[1] as "revoke" | "unrevoke" | "done" | "undone", id: Number(action[2]) };
   if (text.trim() === "[keep going]") return { name: "keep going" };
   const reply = /^\[response(?: "[^"]*")?\] ([\s\S]+)$/.exec(text);
   if (reply) return { name: "reply", text: reply[1] };
@@ -46,6 +48,7 @@ export function callText(call: UserCall): string {
     case "revoke":
     case "unrevoke":
     case "done":
+    case "undone":
       return `[${call.name} ${call.id}]`;
     case "keep going":
       return "[keep going]";
@@ -61,9 +64,6 @@ export function callText(call: UserCall): string {
  * the page asks for), nor taking a revoke back (only if what it brings back has work left: see specSent).
  */
 export const forAgent = (call: UserCall): boolean => call.name !== "message" && call.name !== "revoke" && call.name !== "unrevoke" && call.name !== "done";
-
-/** Taking an item out of the agent's hands: revoking it. */
-export const stopsItem = (call: UserCall): call is Extract<UserCall, { name: "revoke" }> => call.name === "revoke";
 
 /** The numbers of the spec's items, in the chat's order: each the first text sent by it. */
 export function itemIds(messages: { role: string; text: string }[]): number[] {
@@ -85,7 +85,7 @@ export function sentText(typed: string, messages: { role: string; text: string }
   const ids = itemIds(messages);
   const call = userCall(typed.trim());
   if (call.name === "keep going" || call.name === "reply") return callText(call);
-  if (call.name === "revoke" || call.name === "unrevoke" || call.name === "done") {
+  if (call.name === "revoke" || call.name === "unrevoke" || call.name === "done" || call.name === "undone") {
     if (!ids.includes(call.id)) throw new Error(`There's no item ${call.id}.`);
     return callText(call);
   }

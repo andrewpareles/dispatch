@@ -302,7 +302,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   );
 
   // ---- what the agent told the user waits under its item, done though it is (an orange dot), over the bar to reply on, Mark as
-  // done beside it; marked done, no reply starts, the item's done (its check), and what it told them is in its followups, checked
+  // done beside it; marked done, no reply starts, the item's done (its check), and what it told them is in its followups
   {
     const waiting = { under: await under(3), buttons: await replyButtons(3), shows: await shownState(3), state: await stateOf(3) };
     check(
@@ -310,7 +310,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
       "what the agent told the user waits under its item, which shows an orange dot though it's done, over the bar to reply on, Mark as done beside it",
       waiting,
     );
-    await item(3).getByRole("button", { name: "Mark as done" }).click();
+    await item(3).locator(".spec-reply").getByRole("button", { name: "Mark as done" }).click();
     await until(() => userTexts().at(-1) === "[done 3]", 5000);
     const startedForDone = await until(replying, 2000);
     await until(async () => (await shownState(3)).label === "Done", 3000);
@@ -320,6 +320,29 @@ const status = (id, state) => ["item_status", { id, status: state }];
       "Mark as done sends [done 3], and no reply starts: the item's done, a check, and what it told them is no longer under it but in its followups",
       marked,
     );
+    // By its buttons, as on every item: Mark as not done, once it's done, opens it again for the agent (a reply starts); Mark
+    // as done closes it, open as it was
+    await item(3).locator(".spec-line").hover();
+    const doneButtons = await item(3).locator(".spec-buttons button").evaluateAll((els) => els.map((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").classList[1]}`));
+    await item(3).locator(".spec-buttons").getByRole("button", { name: "Mark as not done" }).click();
+    await until(() => userTexts().at(-1) === "[undone 3]", 5000);
+    const startedForUndone = await until(replying, 3000);
+    await until(async () => !(await replying()), 15000);
+    const reopened = await stateOf(3);
+    await item(3).locator(".spec-text").click();
+    const openBefore = await item(3).locator(".spec-text").getAttribute("aria-expanded");
+    await item(3).locator(".spec-line").hover();
+    await item(3).locator(".spec-buttons").getByRole("button", { name: "Mark as done" }).click();
+    await until(async () => (await stateOf(3)) === "done", 5000);
+    const closedOnDone = await until(async () => (await item(3).locator(".spec-text").getAttribute("aria-expanded")) === "false", 2000);
+    check(
+      same(doneButtons, ["Mark as not done lucide-undo-2", "Revoke lucide-trash", "Reply lucide-pencil"]) && startedForUndone && reopened === "queued" && openBefore === "true" && closedOnDone === true && userTexts().at(-1) === "[done 3]",
+      "a done item's buttons: Mark as not done sends [undone 3], open again for the agent (a reply starts); Mark as done closes it, open as it was",
+      { doneButtons, startedForUndone, reopened, openBefore, closedOnDone, last: userTexts().at(-1) },
+    );
+    await page.mouse.move(0, 0);
+    // Its followups closed with it, all the way, before what follows looks at them.
+    await until(async () => (await item(3).locator(".spec-followups").evaluate((el) => el.getBoundingClientRect().height)) === 0, 3000);
     // Its followups show while it's open, as all its words do: closed at first, they take no room and can't be reached.
     const followups = item(3).locator(".spec-followups");
     const arrow = item(3).locator(".spec-chevron");
@@ -347,8 +370,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
       !closedAtFirst.open && closedAtFirst.height === 0 && closedAtFirst.inert && opened.open && !opened.inert && opened.height > 0 && opened.height === opened.content &&
         opening.some((f) => f.h > 0 && f.h < opened.height) && opening.at(-1).ws === "pre-wrap" && up && (await item(3).locator(".spec-followups-head").count()) === 0 &&
         !(await followups.innerText()).includes("Followups") &&
-        same(past, ["lucide-check Seen between steps"]),
-      "its followups show while it's open, with all its words: closed at first, they take no room; opened from its arrow at its right (which turns up), they grow to their height, animated, with no line or name of their own, and show what the agent told them, checked as marked done",
+        same(past, ["lucide-info Seen between steps"]),
+      "its followups show while it's open, with all its words: closed at first, they take no room; opened from its arrow at its right (which turns up), they grow to their height, animated, with no line or name of their own, and show what the agent told them, by its ⓘ though it's marked done",
       { closedAtFirst, opening: opening.map((f) => f.h), opened, up, past },
     );
     // Closed: they shrink back to nothing, animated, its words wrapped until they have, then one line again.
@@ -470,8 +493,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => (await bar.count()) === 0, 3000);
   const afterAdd = { state: await stateOf(1), closed: (await bar.count()) === 0, words: await item(1).locator(".spec-text").textContent() };
   check(
-    same(entries, ["Revoke lucide-trash", "Reply lucide-pencil"]) && replyTip === "Reply" && focused && placeholder === "Reply" && userTexts().at(-1) === added && afterAdd.closed && !afterAdd.words.includes("dark mode"),
-    "a done item's buttons, Revoke and Reply (its tooltip), as every item's: Reply opens a bar under it, focused; Enter sends [text 1] …, the bar closes, and the item's words stay its own",
+    same(entries, ["Mark as not done lucide-undo-2", "Revoke lucide-trash", "Reply lucide-pencil"]) && replyTip === "Reply" && focused && placeholder === "Reply" && userTexts().at(-1) === added && afterAdd.closed && !afterAdd.words.includes("dark mode"),
+    "a done item's buttons, Mark as not done, Revoke and Reply (its tooltip), as every item's: Reply opens a bar under it, focused; Enter sends [text 1] …, the bar closes, and the item's words stay its own",
     { entries, replyTip, focused, placeholder, sent: userTexts().at(-1), afterAdd },
   );
   check(afterAdd.state === "queued", "more about a done item: back in line", afterAdd.state);
@@ -494,30 +517,53 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => !(await replying()), 15000);
   check(escaped && (await stateOf(1)) === "done", "Escape closes the bar; and the item's done again once the agent says so", { escaped, state: await stateOf(1) });
 
-  // ---- revoking the item it's working on (its undo; an item has no Pause or Resume) stops the reply then and there, and drops it
+  // ---- revoking the item it's working on (its undo; an item has no Pause or Resume) drops it at once; the reply isn't stopped,
+  // and takes the revoke in between its steps, as it does anything sent meanwhile
   await add(tools(status(4, "in_progress"), ["bash", { command: "sleep 8" }], status(4, "done")));
   await until(async () => (await stateOf(4)) === "in_progress", 10000);
   await item(4).locator(".spec-line").hover();
   const working = await item(4).locator(".spec-buttons button").evaluateAll((els) => els.map((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").classList[1]}`));
-  check(same(working, ["Revoke lucide-trash", "Reply lucide-pencil"]), "an item in progress: its undo (Revoke) and Reply, no Pause or Resume", working);
+  check(same(working, ["Mark as done lucide-check", "Revoke lucide-trash", "Reply lucide-pencil"]), "an item in progress: Mark as done, its undo (Revoke) and Reply, no Pause or Resume", working);
   await item(4).getByRole("button", { name: "Revoke" }).hover();
   const undoTip = await page.locator(".tooltip").innerText({ timeout: 3000 }).catch(() => null);
-  const revokedAt = Date.now();
   await item(4).getByRole("button", { name: "Revoke" }).click();
   await until(async () => (await stateOf(4)) === "revoked", 5000);
-  await until(async () => !(await replying()), 8000);
-  const took = Date.now() - revokedAt;
+  const goingOn = await replying();
+  await until(async () => !(await replying()), 20000);
   const four = saved().messages.findIndex((m) => m.text.startsWith("[text 4] "));
   const slept = saved().messages.slice(four).some((m) => (m.parts ?? []).some((p) => p.type === "tool-bash" && p.state === "output-available"));
+  const revoke = saved().messages.findIndex((m) => m.role === "user" && m.text === "[revoke 4]");
+  const tookIn = revoke >= 0 && saved().messages.slice(revoke + 1).some((m) => m.role === "assistant");
   const struck = await item(4).locator(".spec-text").evaluate((el) => getComputedStyle(el).textDecorationLine);
   const stopIcon = await item(4).locator("svg.spec-state.lucide-circle-stop").count();
   const leftAfter = await item(4).locator(".spec-buttons button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
   check(
-    (await stateOf(4)) === "revoked" && undoTip === "Revoke" && userTexts().includes("[revoke 4]") && !slept && took < 8000 && struck === "line-through" && stopIcon === 1 && same(leftAfter, ["Unrevoke"]),
-    "its undo (Revoke, its tooltip) sends [revoke 4]: its reply stopped then, not when its command would have ended; struck through, by a stop icon, Unrevoke its one button (no Reply)",
-    { state: await stateOf(4), undoTip, took, slept, struck, stopIcon, leftAfter },
+    (await stateOf(4)) === "revoked" && undoTip === "Revoke" && goingOn && slept && tookIn && struck === "line-through" && stopIcon === 1 && same(leftAfter, ["Unrevoke"]),
+    "its undo (Revoke, its tooltip) sends [revoke 4]: dropped at once, the reply going on, its command run to its end, the revoke taken in after; struck through, by a stop icon, Unrevoke its one button (no Reply)",
+    { state: await stateOf(4), undoTip, goingOn, slept, tookIn, struck, stopIcon, leftAfter },
   );
   await shot("revoked");
+
+  // ---- under the spec while its agent works: the plan it keeps (nothing to open or close), then the Void loader, what it's
+  // doing and for how long; nothing once it's done
+  const underSpec = page.locator(".messages:not([hidden]) .working");
+  await add(tools(["todo_write", { todos: [{ content: "Look", status: "completed" }, { content: "Change", status: "in_progress" }] }], ["bash", { command: "sleep 4" }]));
+  await until(async () => (await underSpec.locator(".working-what").textContent({ timeout: 500 }).catch(() => null)) === "Running sleep", 10000);
+  await sleep(1200);
+  const atWork = await underSpec.evaluate((el) => ({
+    steps: [...el.querySelectorAll(".todo-step")].map((s) => `${s.classList[1]}:${s.textContent}`),
+    loader: el.querySelector(".working-line > .void-loader") !== null,
+    what: el.querySelector(".working-what")?.textContent,
+    time: el.querySelector(".working-time")?.textContent,
+    opens: el.querySelector("button, [data-state]") !== null,
+  }));
+  await until(async () => !(await replying()), 15000);
+  const gone = await until(async () => (await underSpec.count()) === 0, 3000);
+  check(
+    same(atWork.steps, ["completed:Look", "in_progress:Change"]) && atWork.loader && atWork.what === "Running sleep" && /^[1-9]\d*s$/.test(atWork.time ?? "") && !atWork.opens && gone === true,
+    "while its agent works, under the spec: its plan's steps (nothing to open or close), the Void loader, what it's doing, and for how long; nothing once it's done",
+    { atWork, gone },
+  );
 
   // ---- questions under an item, answered there as [text n] …; the agent goes on meanwhile
   const question = { id: 5, questions: [{ question: "Which database?", header: "Database", options: [{ label: "SQLite" }, { label: "Postgres" }] }] };

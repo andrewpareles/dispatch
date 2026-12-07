@@ -333,3 +333,51 @@
 .spec-mark-done {
   font-size: var(--text-sm);
 }
+
+/*
+ * Under the spec while its agent works (Working.tsx; docs/design.md, Working): its plan in its box; then a line, the Void
+ * loader under the plan's icons and the words under its words (12 in, past the box's 1px line), what it's doing in --muted
+ * and for how long in --faint; under that, its subagents working, in --faint, under the words.
+ */
+.working {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.working > .todo-list {
+  margin: 0 0 6px;
+}
+
+.working-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 13px;
+  color: var(--muted);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.working-what {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.working-time {
+  flex: none;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.working-agents {
+  margin: 0;
+  padding-left: 35px;
+  color: var(--faint);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}

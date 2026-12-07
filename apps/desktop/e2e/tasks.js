@@ -258,10 +258,10 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
 
   // ---- message_branch, then wait_for_branches until it's done; meanwhile, under the task's chat, its branch's agent running
   const asking = ask(T, `${tool("message_branch", { branch, message: "Also add a footer" })}\n${tool("wait_for_branches", { timeout_seconds: 60 })}`, 60000);
-  const running = await page.locator(".messages .agents-running", { hasText: "1 agent running" }).waitFor({ timeout: 20000 }).then(() => true, () => false);
+  const running = await page.locator(".messages .agents-running", { hasText: "1 subagent running" }).waitFor({ timeout: 20000 }).then(() => true, () => false);
   message = await asking;
   await until(async () => (await page.locator(".messages .agents-running").count()) === 0, 3000);
-  check(running && (await page.locator(".messages .agents-running").count()) === 0, "while its branch's agent works, the task's chat says 1 agent running at its bottom; once it's done, nothing");
+  check(running && (await page.locator(".messages .agents-running").count()) === 0, "while its branch's agent works, the task's chat says 1 subagent running at its bottom; once it's done, nothing");
   check(outputOf(message, "message_branch")?.sent === true, "message_branch sends the branch's agent a message");
   let waited = outputOf(message, "wait_for_branches");
   check(

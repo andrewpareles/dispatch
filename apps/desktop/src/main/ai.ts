@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Experimental_Steering as Steering, ModelMessage, UIMessage, UIMessageChunk } from "ai";
-import { forAgent, itemIds, stopsItem, userCall, weave } from "../shared/spec";
+import { forAgent, itemIds, userCall, weave } from "../shared/spec";
 import { logOf, open, savedLog, specOf } from "../shared/specState";
 import type { AiSettings, ChatMode, ConnectMethod, Effort, Message, ModelOption, Thread } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
@@ -32,8 +32,8 @@ const MAX_STEPS = 50;
 
 /** Replies being started or streamed, by thread ID. */
 const replies = new Map<string, AbortController>();
-/** Those that are streaming. */
-const streaming = new Set<string>();
+/** Those that are streaming, and when each began (ms since the epoch). */
+const streaming = new Map<string, number>();
 /** Chats whose last reply couldn't start, or ended in an error (or with nothing to save). */
 const failed = new Set<string>();
 /** Chats whose last reply ended in an error partway, saved as far as it got: the last message it saved, which a retry goes on from. */
@@ -46,14 +46,8 @@ let chatsChanged: () => void = () => {};
 const starting = new Set<string>();
 /** How to reach each reply going between its steps, by thread ID. */
 const steerings = new Map<string, Steering>();
-/** The item of its spec each reply is working on, as it said with item_status, by thread ID. */
-const workingOn = new Map<string, number>();
-/** The items each reply said it finished, which the chat as saved doesn't have yet, by thread ID. */
-const doneIn = new Map<string, Set<number>>();
 /** Each reply going as far as it's got, as the windows have it, by thread ID: what it's done to its spec's items, which it can list. */
 const live = new Map<string, { message: UIMessage | null }>();
-/** Chats whose reply was stopped for an item the user revoked. */
-const stopped = new Set<string>();
 /** Chats whose reply the user stopped: what's left waits for them to say more, rather than getting a reply of its own. */
 const halted = new Set<string>();
 /** Models whose provider refused the images in a request, by ID, for as long as the app runs: sent a line in each one's place. */
@@ -114,15 +108,12 @@ function askToReply(threadId: string, tries = 4): void {
 }
 
 /**
- * A message the user added to a spec chat goes to the agent: between the steps of the reply
- * going, if there is one, else in a reply of its own. Revoking an item takes it out of the agent's
- * hands: with no reply going, nothing need be told; the item the reply is on stops it then and
- * there (see `settle` for what's next).
+ * A message the user added to a spec chat goes to the agent: between the steps of the reply going, if there is one, else in
+ * a reply of its own. Revoking an item takes it out of the agent's hands: with no reply going, nothing need be told; with
+ * one, it's told as anything else is, between its steps, and drops the item, even the one it's on, and goes on.
  */
 export function specSent(threadId: string, message: Message): void {
   const call = userCall(message.text);
-  // More about an item the reply said it finished: it's open again (see specOf).
-  if (call.name === "text") doneIn.get(threadId)?.delete(call.id);
   const reply = replies.get(threadId);
   if (!reply) {
     if (forAgent(call) || call.name === "message") replyTo(threadId);
@@ -131,10 +122,6 @@ export function specSent(threadId: string, message: Message): void {
     return;
   }
   void (async () => {
-    if (stopsItem(call) && call.id === (await workingItem(threadId, message.id))) {
-      stopped.add(threadId);
-      return reply.abort();
-    }
     const steering = steerings.get(threadId);
     if (!steering) return;
     const { convertToModelMessages } = await import("ai");
@@ -150,35 +137,24 @@ async function workLeftOn(threadId: string, id: number): Promise<boolean> {
 }
 
 /**
- * The item a spec chat's reply is on: the one it said with item_status, or else (it works on them in
- * order) the first it has left, from the chat as it was before the message `sent`.
- */
-async function workingItem(threadId: string, sent: string): Promise<number | null> {
-  const said = workingOn.get(threadId);
-  if (said !== undefined) return said;
-  const messages = ((await chatStore?.thread(threadId))?.messages ?? []).filter((m) => m.id !== sent);
-  const done = doneIn.get(threadId);
-  return specOf(savedLog(messages), true).find((item) => item.id !== null && open(item) && !done?.has(item.id))?.id ?? null;
-}
-
-/**
- * A reply in a spec chat ended: what it didn't take in (sent as it ended, or once it was stopped)
- * gets a reply of its own if it's for the agent: a new item, a reply about one, [keep going] (not
- * one revoked). And if it was stopped for an item revoked, the spec's other items get one, if any
- * are left to do.
+ * A reply in a spec chat ended: what it didn't take in (sent as it ended) gets a reply of its own if it's for the agent: a
+ * new item, a reply about one, [keep going] (not one revoked).
  */
 async function settle(threadId: string): Promise<void> {
-  const wasStopped = stopped.delete(threadId);
   if (halted.delete(threadId) || failed.has(threadId)) return;
   const messages = (await chatStore?.thread(threadId))?.messages ?? [];
   const after = messages.slice(messages.map((m) => m.role).lastIndexOf("assistant") + 1);
-  const left = after.some((m) => m.role === "user" && forAgent(userCall(m.text)));
-  if (left || (wasStopped && specOf(savedLog(messages), false).some(open))) replyTo(threadId);
+  if (after.some((m) => m.role === "user" && forAgent(userCall(m.text)))) replyTo(threadId);
 }
 
 /** Chats with a reply in progress. */
 export function replyingThreads(): string[] {
-  return [...streaming];
+  return [...streaming.keys()];
+}
+
+/** When each chat's reply going began (ms since the epoch), by chat. */
+export function replyStarts(): Record<string, number> {
+  return Object.fromEntries(streaming);
 }
 
 /** The mode new chats start in, the app's: what a chat with none of its own goes by. Read once the IPC is. */
@@ -347,13 +323,6 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         notify,
         // Its own mode, or the app's.
         ...(await promptContext(thread, thread.mode ?? mode, option.id, window)),
-        onItem: (item, status) => {
-          if (status === "in_progress") workingOn.set(id, item);
-          else {
-            if (workingOn.get(id) === item) workingOn.delete(id);
-            doneIn.set(id, new Set([...(doneIn.get(id) ?? []), item]));
-          }
-        },
         items: async () => itemIds((await chatStore?.thread(id))?.messages ?? []),
         // As the spec shows them: the chat as saved, with the reply going where it took in the messages added as it ran.
         specItems: async () => {
@@ -368,14 +337,12 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
             }
           : null,
       };
-      streaming.add(id);
+      streaming.set(id, Date.now());
       onChange();
       void streamReply(event.sender, thread, option, ctx).finally(() => {
         replies.delete(id);
         streaming.delete(id);
         steerings.delete(id);
-        workingOn.delete(id);
-        doneIn.delete(id);
         live.delete(id);
         onChange();
         void settle(id);

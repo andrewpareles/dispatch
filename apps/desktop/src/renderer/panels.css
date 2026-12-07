@@ -1,6 +1,6 @@
 /*
  * Over the chat: its worktree's chats as tabs, and the pane toggles. As tall as the panes' bars:
- * 36px over its border, so its 28px buttons have 4px over and under them.
+ * 32px over its border, so its 28px buttons have 2px over and under them.
  */
 .main-header {
   gap: 8px;
@@ -65,6 +65,7 @@
   border: 0;
   background: none;
   color: var(--muted);
+  cursor: pointer;
 }
 
 .main-tab-item:hover .main-tab,
@@ -73,7 +74,7 @@
 }
 
 .main-tab:has(+ .main-tab-close) {
-  padding-right: 2px;
+  padding-right: 6px;
 }
 
 /* A pixel up, as the column's tabs' words are. */
@@ -157,9 +158,13 @@
   border: 0;
   background: none;
   color: inherit;
+  cursor: pointer;
 }
 
-/* Always there, in room of its own at the tab's right: the title stops before it. Its gray only when it's pointed at itself. */
+/*
+ * Always there, in room of its own at the tab's right, 6 past the title, which stops before it. Its gray only when it's
+ * pointed at itself.
+ */
 .side-tab-close,
 .main-tab-close {
   display: grid;
@@ -173,10 +178,11 @@
   border-radius: var(--radius-xs);
   background: none;
   color: var(--muted);
+  cursor: pointer;
 }
 
 .side-tab-main:has(+ .side-tab-close) {
-  padding-right: 2px;
+  padding-right: 6px;
 }
 
 .side-tab-close:hover,

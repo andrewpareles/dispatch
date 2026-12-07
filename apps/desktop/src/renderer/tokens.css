@@ -87,8 +87,8 @@
   --radius-full: 999px;
 
   /* Heights: the bars over the chat and the panes (and their 1px line under), tabs inside a pane, and controls. */
-  --bar: 36px;
-  --tab-bar: 32px;
+  --bar: 32px;
+  --tab-bar: 28px;
   --control-sm: 24px;
   --control-md: 28px;
   --control-lg: 32px;
