@@ -399,7 +399,7 @@ function installTimer() {
 
   // ---- New chat and back, ⌘N, ⌃Tab through a worktree's tabs
   {
-    const [a, b] = await rounds(4, [[() => clickOn(page.locator(".sidebar-top .row-main")), newChatShown], opening(lightA)]);
+    const [a, b] = await rounds(4, [[() => clickOn(page.locator(".sidebar-top .row-main", { hasText: "New chat" })), newChatShown], opening(lightA)]);
     within("New chat", a, SWITCH);
     within("a chat's row, from the new chat page", b, SWITCH);
     const [c] = await rounds(4, [[() => shortcut("N", "meta"), newChatShown], opening(lightA)]);
@@ -739,7 +739,7 @@ function installTimer() {
   // ---- the new chat page's worktree picker
   {
     await show(lightA);
-    await click(page.locator(".sidebar-top .row-main"));
+    await click(page.locator(".sidebar-top .row-main", { hasText: "New chat" }));
     await page.waitForFunction(newChatShown);
     const pill = page.locator('.new-chat button[aria-label="Worktree"]');
     const listed = () => !!document.querySelector(".select-menu [role=option]");
@@ -778,7 +778,7 @@ function installTimer() {
 
     const created = [];
     for (let i = 0; i < 4; i++) {
-      await click(page.locator(".sidebar-top .row-main"));
+      await click(page.locator(".sidebar-top .row-main", { hasText: "New chat" }));
       await page.waitForFunction(newChatShown);
       const text = `/tool bash {"command":"echo new ${i}"}`;
       await page.fill(".new-chat .composer textarea", text);
@@ -814,7 +814,7 @@ function installTimer() {
     const menus = [];
     const projectsMade = [];
     for (let i = 0; i < 3; i++) {
-      const top = page.locator(".sidebar-top .row");
+      const top = page.locator(".sidebar-top .row", { has: page.locator('.label:text-is("New chat")') });
       await top.hover();
       menus.push(await timed(await clickOn(top.locator('button[aria-label="More"]')), () => !!document.querySelector(".menu .menu-item")));
       await click(page.getByRole("menuitem", { name: /New project/ }));
@@ -833,7 +833,7 @@ function installTimer() {
       await app.evaluate(({ dialog }, dir) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
       }, dir);
-      await click(page.locator(".sidebar-top .row-main"));
+      await click(page.locator(".sidebar-top .row-main", { hasText: "New chat" }));
       await page.waitForFunction(() => !!document.querySelector(".new-chat .composer textarea"));
       await click(page.locator('.new-chat button[aria-label="Project"]'));
       await page.locator(".select-menu [role=option]").first().waitFor();

@@ -490,7 +490,7 @@ function installRecorder() {
       ["another chat of 400 messages' row, in the same place", row("Heavy two"), shown("Heavy two")],
       ["a short chat's row, from a chat of 400 messages", row("Alpha two"), shown("Alpha two")],
       ["a chat of 400 messages' row, from a short one", row("Heavy one"), shown("Heavy one")],
-      ["New chat, from a chat of 400 messages", page.locator(".sidebar-top .row-main"), () => !!document.querySelector(".new-chat")],
+      ["New chat, from a chat of 400 messages", page.locator(".sidebar-top .row-main", { hasText: "New chat" }), () => !!document.querySelector(".new-chat")],
       ["a chat of 400 messages' row, from the new chat page", row("Heavy one"), shown("Heavy one")],
     ]) {
       await show(`${label}: ${what}`, await click(act), isShown);
@@ -534,7 +534,7 @@ function installRecorder() {
       ["a project's row, without a folder", place("notes"), shown("Notes chat")],
       ["a chat in Chats", row("Loose chat"), shown("Loose chat")],
       ["a task's chat from Chats", row("Alpha one"), shown("Alpha one")],
-      ["New chat", page.locator(".sidebar-top .row-main"), () => !!document.querySelector(".new-chat")],
+      ["New chat", page.locator(".sidebar-top .row-main", { hasText: "New chat" }), () => !!document.querySelector(".new-chat")],
       ["a chat from the new chat page", row("Alpha two"), shown("Alpha two")],
     ]) {
       await show(`${label}: ${what}`, await click(act), isShown);
@@ -726,7 +726,7 @@ function installRecorder() {
   await arrive("a new worktree's chat, sent: made, with its row, a spec with the message its first item", () => page.press(".new-chat .composer textarea", "Enter"), itemGoing("Make the first page"), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
   // A worktree picked for a new chat: one with another agent's chats to go on with, then one without.
-  await (await click(page.locator(".sidebar-top .row-main")))();
+  await (await click(page.locator(".sidebar-top .row-main", { hasText: "New chat" })))();
   await page.waitForSelector(".new-chat");
   for (const tree of ["alpha", "beta"]) {
     await page.click('.new-chat button[aria-label="Worktree"]');
@@ -735,7 +735,7 @@ function installRecorder() {
     await show(`${tree}, picked for the new chat`, await click(page.locator(".select-menu [role=option]", { hasText: new RegExp(`^${tree}$`) })), newPage(tree, null));
   }
   // A new project, named in the sidebar: its row and its new chat page.
-  const top = page.locator(".sidebar-top .row");
+  const top = page.locator(".sidebar-top .row", { has: page.locator('.label:text-is("New chat")') });
   await top.hover();
   await top.locator('button[aria-label="More"]').click();
   await menuItem("New project").click();

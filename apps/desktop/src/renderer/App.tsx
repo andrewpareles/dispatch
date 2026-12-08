@@ -53,10 +53,13 @@ const ThreadView = lazyWithPreload(() => import("./ThreadView").then((m) => ({ d
 const AgentThreadView = lazyWithPreload(() => import("./AgentThreadView").then((m) => ({ default: m.AgentThreadView })));
 // The panes (xterm.js, the diff viewer) too, so the column beside the chat opens at once the first time.
 const SidePanel = lazyWithPreload(() => import("./Panes").then((m) => ({ default: m.SidePanel })));
+// The Plugins page, likewise.
+const PluginsPage = lazyWithPreload(() => import("./plugins/PluginsPage").then((m) => ({ default: m.PluginsPage })));
 requestIdleCallback(() => {
   void ThreadView.preload();
   void AgentThreadView.preload();
   void SidePanel.preload();
+  void PluginsPage.preload();
 });
 
 /** What the header's button and the shortcuts toggle: the column of tabs beside the chat, or its terminal's tab (⌃` and ⌘J). */
@@ -79,7 +82,8 @@ const SIDE_OPEN = "side-panel-open";
 export type View =
   | { kind: "new"; target: Target | null; send?: Send; files?: FileUIPart[]; tab?: string }
   | { kind: "thread"; threadId: string }
-  | { kind: "agent"; projectId: string; thread: AgentThread };
+  | { kind: "agent"; projectId: string; thread: AgentThread }
+  | { kind: "plugins" };
 
 /** A message the new-chat page sends as soon as it opens. */
 interface Send {
@@ -695,6 +699,7 @@ export function App() {
     reorder: (kind: SortableKind, parent: string | null, ids: string[]) =>
       update(() => api.reorder(kind, parent, ids), (s) => reorderState(s, kind, parent, ids)).catch(report),
     openSettings: () => setSettingsOpen(true),
+    openPlugins: () => setView({ kind: "plugins" }),
     /** For the prompts to add a key: Settings, on its API keys. */
     openApiKeys: () => {
       setSettingsSection("providers");
@@ -1023,6 +1028,7 @@ export function App() {
             openThreadId={thread?.id ?? null}
             shownKey={shownKey}
             newChatShown={view.kind === "new"}
+            pluginsShown={view.kind === "plugins"}
             actions={actions}
           />
         </Panel>
@@ -1030,8 +1036,13 @@ export function App() {
         <Panel id="main" minSize="400px">
           {/* The chat; beside it, a column of tabs: changes, the terminal, the browser, pull requests, CI, files. */}
           <main className="main">
+            {view.kind === "plugins" && (
+              <Suspense fallback={null}>
+                <PluginsPage />
+              </Suspense>
+            )}
             {/* An attachment clicked in the chat opens in the Files tab. */}
-            <OpenAttachment.Provider value={actions.openAttachment}>
+            {view.kind !== "plugins" && <OpenAttachment.Provider value={actions.openAttachment}>
               <Group orientation="horizontal" className="main-split">
                 <ChatPane>
                   <Group orientation="vertical" className="chat-split">
@@ -1178,7 +1189,7 @@ export function App() {
                   </>
                 )}
               </Group>
-            </OpenAttachment.Provider>
+            </OpenAttachment.Provider>}
           </main>
         </Panel>
       </Group>

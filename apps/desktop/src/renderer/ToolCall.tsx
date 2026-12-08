@@ -355,6 +355,8 @@ export function ToolCall({ part, request, onAnswer, onReply }: ToolCallProps) {
     <MenuOn entries={entries}>
       <Collapsible.Root className={clsx("tool-call", request && "asking", part.state === "output-error" && "failed")}>
         {opens ? <Collapsible.Trigger className="tool-call-head">{head}</Collapsible.Trigger> : <div className="tool-call-head">{head}</div>}
+        {/* A plugin's tool, asking: what it's to be given, to judge it by. */}
+        {request?.kind === "approval" && request.always && <pre className="code tool-call-input">{JSON.stringify(part.input ?? {}, null, 2)}</pre>}
         {request && <Answer request={request} onAnswer={onAnswer} onReply={onReply} />}
         {opens && <Collapsible.Content className="tool-call-body">{shown}</Collapsible.Content>}
       </Collapsible.Root>
@@ -372,14 +374,15 @@ export function RequestCard({ request, onAnswer }: { request: UserRequest; onAns
         <Icon size={13} />
         <span className="tool-call-title">{request.summary}</span>
       </div>
-      <Answer request={request} onAnswer={onAnswer} label={`A subagent wants to ${verb?.toLowerCase() ?? request.tool}:`} />
+      <Answer request={request} onAnswer={onAnswer} label={request.always ? "A subagent wants to use this:" : `A subagent wants to ${verb?.toLowerCase() ?? request.tool}:`} />
     </div>
   );
 }
 
 /**
- * What the user answers a waiting tool call with: Allow or Deny, the questions' answers, or the secret. `onReply` says
- * something to the agent: a secret's card has a line to reply on in place of Skip, whose reply goes to it instead.
+ * What the user answers a waiting tool call with: Allow (or, a plugin's tool, Always allow: from then on) or Deny, the
+ * questions' answers, or the secret. `onReply` says something to the agent: a secret's card has a line to reply on in place
+ * of Skip, whose reply goes to it instead.
  */
 export function Answer({
   request,
@@ -400,6 +403,11 @@ export function Answer({
       <button type="button" className="button primary" onClick={() => onAnswer(request.id, true)}>
         Allow
       </button>
+      {request.always && (
+        <button type="button" className="button" onClick={() => onAnswer(request.id, "always")}>
+          Always allow
+        </button>
+      )}
       <button type="button" className="button" onClick={() => onAnswer(request.id, false)}>
         Deny
       </button>

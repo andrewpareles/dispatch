@@ -122,6 +122,20 @@ const api: Api = {
   cancelGitHubSignIn: () => ipcRenderer.invoke("github:cancel-sign-in"),
   signOutOfGitHub: () => ipcRenderer.invoke("github:sign-out"),
   onGitHubCode: (listener) => listen("github:code", listener),
+
+  pluginRegistry: (search, cursor) => ipcRenderer.invoke("plugins:registry", search, cursor),
+  pluginIcon: (url) => ipcRenderer.invoke("plugins:icon", url),
+  plugins: () => ipcRenderer.invoke("plugins:list"),
+  addPlugin: (name, values) => ipcRenderer.invoke("plugins:add", name, values),
+  signInPlugin: (id) => ipcRenderer.invoke("plugins:sign-in", id),
+  cancelPluginSignIn: (id) => ipcRenderer.invoke("plugins:cancel-sign-in", id),
+  setPluginKeys: (id, values) => ipcRenderer.invoke("plugins:keys", id, values),
+  reconnectPlugin: (id) => ipcRenderer.invoke("plugins:reconnect", id),
+  removePlugin: (id) => ipcRenderer.invoke("plugins:remove", id),
+  setToolPermission: (id, tool, permission) => ipcRenderer.invoke("plugins:permission", id, tool, permission),
+  importableServers: () => ipcRenderer.invoke("plugins:importable"),
+  importServers: (keys, wait) => ipcRenderer.invoke("plugins:import", keys, wait),
+  onPluginsChanged: (listener) => listen("plugins:changed", listener),
 };
 
 contextBridge.exposeInMainWorld("api", api);

@@ -124,6 +124,28 @@ pressed (`.on`) or its menu's open. Always named by a tooltip (`Tip`).
 `--accent` while it's typed in. Growing to more lines, its padding keeps one line 28 tall. `.large` (32 tall, 10 in) beside
 a large button.
 
+### Labeled field — `.field`
+
+A field asked for in a dialog, where its name needs saying: its name (500) over it, a word on what it's for under that
+(`.field-about`, `--text-sm` in `--muted`), the field (`.input`) last, 4 apart; "(optional)" after the name in `--faint`
+(`.field-optional`) where it can be left empty. A key is typed into a password field.
+
+### Code — `.code`
+
+A command or a value shown as it is, to be read before it's run: `--font-mono` `--text-sm` on `--bubble`, `--radius-sm`, 6 by
+8 in, wrapped anywhere, its words selectable.
+
+### Logo — `.logo`
+
+A picture in an icon's place, as a plugin's own logo is in its row: 16 square, `--radius-xs`, 8 before its words; where
+there's none, lucide's `Blocks` (14, `--muted`) in its square, so every row's words start in one place.
+
+### Option — `.option`
+
+A choice with a checkbox before its words (bringing other apps' servers over): its name, and under it a detail
+(`.option-detail`, `--text-sm` in `--muted`, wrapped), 4 by 8 in, the checkbox on the name's middle; `--hover` when
+pointed at, and clicking anywhere on it toggles it.
+
 ### Pill — `.pill`
 
 A picker's button where there's no room for a field (the model, the effort, a worktree): 28 tall, `--radius-sm`, its
@@ -190,7 +212,8 @@ label).
 
 Radix's. Centered on whole pixels, on `--bg`, outlined, `--radius-lg`, `--shadow-lg`, over a dimmed page. An alert is
 400 wide, 20 in: its title (`--text-xl`, 600), what it's asking (`--muted`), then its buttons at the right, 32 tall,
-Cancel first.
+Cancel first. One that asks for something has it between (`.alert-body`): a command to read (Code), labeled fields, 16
+under its words and 12 apart.
 
 ### Page — `.page`
 
@@ -246,6 +269,20 @@ tall with its icon (14) and words in `--muted`.
 - **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
   chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
+- **Plugins**: a row in the sidebar under New chat, which opens the page in the main area (the sidebar only navigates). The
+  page: its bar, "Plugins" its title; under it, scrolled, a column at most 640 wide in the middle (16 in at least): a search
+  field, then its parts, each its name in a divider: Added, In your other apps, and All plugins (the registry's, more as
+  it's scrolled to its end). Each plugin a large list item: its logo, its name, a detail (an added one's state: its tools'
+  count, "Sign in needed", why it failed, in `--danger`; a listed one's description; another app's, which app and its
+  address or command), and at its right its one action as a small button (Connect, Install, Add, Sign in, Enter key,
+  Retry), a spinner while it's at it, and an added one's ⋯ (Remove…). An added one, connected, opens (its caret after its
+  name) to its tools, compact list items under its name, each with a picker at its right: Ask or Allow. Adding asks first,
+  in an alert, for what's needed (keys, as labeled fields) and, for a package, shows the command it will run (Code), its
+  button Install.
+- **Connecting plugins, in the first run** (`ConnectStep`): in the column the flow gives it, its title (`--text-xl`, 600) and
+  a line in `--muted` under it, 8 apart; then, 24 down, each part under a section label, 4 apart: In your other apps, the
+  servers set up there, each an option (checked), the apps it's in and its command or address as its detail; and Popular,
+  the registry's first six, as the Plugins page lists them; Continue (primary, large) last, 24 down, at the left.
 - **Settings**: a page; its sections down its column as list items, New projects last over each project's own. Beside
   them, every section, one under the other with nothing between, in a column at most 640 wide in the middle, each as
   tall as what's in it: its name in a divider, then its rows, undivided; each setting a row 36 tall: its name (104 wide;

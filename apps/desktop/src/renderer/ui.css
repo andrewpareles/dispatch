@@ -154,6 +154,89 @@ textarea.input {
   color: var(--faint);
 }
 
+/* A field with its name over it, and what it's for under that: in a dialog asking for keys. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-name {
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-md);
+  overflow-wrap: anywhere;
+}
+
+.field-optional {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.field-about {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  overflow-wrap: anywhere;
+}
+
+/* A command or a value shown as it is, to read before it's run: --font-mono on --bubble, wrapped anywhere. */
+.code {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bubble);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: auto;
+  user-select: text;
+}
+
+/* An image in an icon's place (a plugin's logo): 16 square, in a row as an icon is. */
+.logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  color: var(--muted);
+  object-fit: contain;
+}
+
+/* A choice with a checkbox before its words: its name, and under it a detail; all of it toggles it. */
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px var(--inset-row);
+  border-radius: var(--radius-sm);
+}
+
+.option:hover {
+  background: var(--hover);
+}
+
+.option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.option-name {
+  line-height: var(--leading-md);
+  overflow-wrap: anywhere;
+}
+
+.option-detail {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  overflow-wrap: anywhere;
+}
+
 /* Pills: a picker's button where there's no room for a field (the model, the effort, a worktree). */
 .pill {
   position: relative;
@@ -831,6 +914,14 @@ textarea.input {
   color: var(--muted);
   line-height: var(--leading-md);
   overflow-wrap: anywhere;
+}
+
+/* What an alert asks for, under its words: a command to read, fields to fill, 16 down and 12 apart. */
+.alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
 }
 
 .alert-buttons {

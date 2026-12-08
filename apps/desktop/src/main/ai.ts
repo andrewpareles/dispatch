@@ -18,6 +18,7 @@ import { allowWaiting, answerRequest, ask, requestApproval } from "./requests";
 import { worktreeChanged } from "./status";
 import { readTests } from "./tests";
 import { isRepository } from "./git";
+import { pluginTools } from "./plugins";
 import { Providers, type ProviderModel } from "./providers";
 import { fakeEncryptor, safeStorageEncryptor, Secrets } from "./secrets";
 import { shellEnv } from "./shellEnv";
@@ -313,13 +314,15 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         approve: (toolCallId, tool, summary) => {
           if (autoApprove) return Promise.resolve(true);
           notify(`${requestLabel({ kind: "approval", tool })}: ${summary}`);
-          return requestApproval({ id: toolCallId, threadId: id, tool, summary }, controller.signal, onChange);
+          return requestApproval({ id: toolCallId, threadId: id, tool, summary }, controller.signal, onChange).then((answer) => answer !== false);
         },
         ask: (toolCallId, request) => {
           notify(requestLabel(request));
           return ask({ id: toolCallId, threadId: id, ...request }, controller.signal, onChange);
         },
         native: await nativeTools(option),
+        // Once the reply's begun (see streamReply).
+        plugins: {},
         notify,
         // Its own mode, or the app's.
         ...(await promptContext(thread, thread.mode ?? mode, option.id, window)),
@@ -438,8 +441,18 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     const send = (chunk: UIMessageChunk | null) => {
       if (!page.isDestroyed()) page.send("ai:chunk", thread.id, chunk);
     };
+    let releasePlugins = () => {};
     try {
       const { convertToModelMessages, experimental_createSteering, readUIMessageStream, stepCountIs, streamText, toUIMessageStream, wrapLanguageModel } = await import("ai");
+      // The plugins' tools, their servers connected (one slow to be is left out of this reply), each asking the user first
+      // (allow it once, or from then on) unless it's allowed, or asking's turned off.
+      const plugins = await pluginTools((toolCallId, tool, summary) => {
+        if (autoApprove) return Promise.resolve(true);
+        ctx.notify(`${requestLabel({ kind: "approval", tool })}: ${summary}`);
+        return requestApproval({ id: toolCallId, threadId: thread.id, tool, summary, always: true }, ctx.signal, onChange);
+      }, ctx.signal);
+      ctx.plugins = plugins.tools;
+      releasePlugins = plugins.release;
       const tools = createTools(ctx, store);
       const history: UIMessage[] = thread.messages.map((m) => ({
         id: m.id,
@@ -613,6 +626,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       failed.add(thread.id);
       send({ type: "error", errorText: errorText(err) });
     } finally {
+      releasePlugins();
       send(null);
     }
   }

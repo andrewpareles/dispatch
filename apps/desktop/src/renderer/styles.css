@@ -161,6 +161,9 @@ textarea,
 }
 
 .sidebar-top {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 0 8px 8px;
 }
 

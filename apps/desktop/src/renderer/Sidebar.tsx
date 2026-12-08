@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Bot, Download, GitBranch, LoaderCircle, MessageSquare, Plus, Settings, SquarePen } from "lucide-react";
+import { Blocks, Bot, Download, GitBranch, LoaderCircle, MessageSquare, Plus, Settings, SquarePen } from "lucide-react";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppState, Project, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { chatActivity, isUnread, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
@@ -60,6 +60,8 @@ export interface SidebarActions {
   deleteWorktree(projectId: string, worktreePath: string): void;
   reorder(kind: SortableKind, parent: string | null, ids: string[]): void;
   openSettings(): void;
+  /** The Plugins page, in the main area. */
+  openPlugins(): void;
   /** A project with this name and no folder, with its settings open to add one; resolves once it's there. */
   createProject(name: string): Promise<void>;
   openProjectSettings(projectId: string): void;
@@ -89,6 +91,8 @@ interface SidebarProps {
   /** The chat that's shown, if one is: an app chat's id, or another agent's chat's key. */
   shownKey: string | null;
   newChatShown: boolean;
+  /** The Plugins page is what's shown. */
+  pluginsShown: boolean;
   actions: SidebarActions;
 }
 
@@ -135,7 +139,7 @@ const sameList: CollisionDetection = (args) => {
   return underPointer.length > 0 ? underPointer : closestCenter(scoped);
 };
 
-export const Sidebar = memo(function Sidebar({ state, currentProject, current, openThreadId, shownKey, newChatShown, actions }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ state, currentProject, current, openThreadId, shownKey, newChatShown, pluginsShown, actions }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   /** A new project's name is being typed, where it will show: under the projects. */
   const [naming, setNaming] = useState(false);
@@ -215,6 +219,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
             menu={newMenu}
             buttons={<MoreMenu entries={newMenu} />}
           />
+          <Row icon={<Blocks size={14} />} label="Plugins" selected={pluginsShown} onClick={actions.openPlugins} />
         </div>
         <DndContext sensors={sensors} collisionDetection={sameList} modifiers={VERTICAL} onDragEnd={onDragEnd}>
           {/* Right-clicking a row opens its own menu instead: the innermost menu wins. */}
