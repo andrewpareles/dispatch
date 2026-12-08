@@ -111,11 +111,12 @@ h1 {
   text-underline-offset: 3px;
 }
 
-/* Download and GitHub, stacked, in the middle of the copy's column. */
+/* Download and GitHub, stacked, in the middle of the copy's column, 240 wide (less where the column is narrower). */
 .downloads {
   display: flex;
   flex-direction: column;
   align-self: center;
+  width: min(100%, 240px);
   gap: max(10px, 0.6cqw);
   margin-top: max(26px, 1.8cqw);
 }
