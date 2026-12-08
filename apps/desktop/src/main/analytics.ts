@@ -37,14 +37,13 @@ const LOCAL = new Set(["ollama", "lmstudio", "vllm"]);
 const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { darwin: "Mac OS X", win32: "Windows", linux: "Linux" };
 
 /**
- * What analytics.json keeps: the install's ID (random, made the first time), whether Privacy mode's on, whether getting
- * started's usage-data step has been answered here, and the account the install was last tied to in PostHog.
+ * What analytics.json keeps: the install's ID (random, made the first time), whether sharing's off (privacy, Settings' Share
+ * anonymous analytics? turned off), and whether getting started's old last step, usage data, was answered here.
  */
 interface Saved {
   id: string;
   privacy: boolean;
   asked?: boolean;
-  aliased?: string;
 }
 
 let saved: Saved = { id: "", privacy: false };
@@ -54,8 +53,6 @@ let made = false;
 /** Whether this run sends at all: see registerAnalytics. */
 let sending = false;
 let client: PostHog | null = null;
-/** The account signed in (its Supabase ID), if any: its events once it's agreed to share usage data (see `identified`). */
-let user: string | null = null;
 const privacyListeners: ((on: boolean) => void)[] = [];
 
 const save = () => writeJson(file, saved);
@@ -83,14 +80,15 @@ export const newInstall = (): boolean => made;
 /** The install's random ID: what its usage data goes by until someone signs in, and its row in the account's devices. */
 export const installId = (): string => saved.id;
 
+/** Whether sharing's off: Settings' Share anonymous analytics?, turned off. */
 export const privacyMode = (): boolean => saved.privacy;
 
-/** Calls `listener` as Privacy mode's turned on or off (the account keeps it as analytics_enabled). */
+/** Calls `listener` as sharing's turned off (true) or on (the account keeps it as analytics_enabled). */
 export function onPrivacyChange(listener: (on: boolean) => void): void {
   privacyListeners.push(listener);
 }
 
-/** Turns Privacy mode on or off. On, what was captured before it goes, and nothing after. */
+/** Turns sharing off (true) or on. Off, what was captured before it goes, and nothing after. */
 export async function setPrivacyMode(on: boolean): Promise<void> {
   saved.privacy = on;
   await save();
@@ -98,46 +96,24 @@ export async function setPrivacyMode(on: boolean): Promise<void> {
   for (const listener of privacyListeners) listener(on);
 }
 
-/** Whether getting started's usage-data step has been answered on this install. */
+/** Whether getting started's old last step, usage data, was answered on this install: it's gone through getting started. */
 export const usageAsked = (): boolean => saved.asked === true;
-
-export async function setUsageAsked(): Promise<void> {
-  saved.asked = true;
-  await save();
-}
-
-/** The account signed in, its Supabase ID, or null once signed out. */
-export function identify(userId: string | null): void {
-  user = userId;
-}
-
-/**
- * Whose events these are: the account's, a person in PostHog by its ID alone (who it is stays in Supabase), once it's agreed
- * to share usage data in getting started's last step (and Privacy mode's off, or nothing's sent at all); else the install's,
- * with no person profile.
- */
-const identified = (): string | null => (user && saved.asked ? user : null);
 
 function capture(): PostHog | null {
   if (!sending || saved.privacy || !saved.id) return null;
   client ??= new PostHog(TOKEN, { host: process.env.DISPATCH_ANALYTICS_HOST || "https://us.i.posthog.com", flushAt: 20, flushInterval: 10_000 });
-  // The install's earlier events tied to the account, once.
-  const account = identified();
-  if (account && saved.aliased !== account) {
-    client.alias({ distinctId: account, alias: saved.id });
-    saved.aliased = account;
-    void save();
-  }
   return client;
 }
 
-/** Sends the event, unless Privacy mode's on (or this run doesn't send): with the app's version, the system, and the chip. */
+/**
+ * Sends the event, unless sharing's off (or this run doesn't send): anonymous, the install's random ID its only name (never
+ * the account's, nor a person in PostHog), with the app's version, the system, and the chip.
+ */
 export function track<E extends keyof Events>(event: E, ...[properties]: Events[E] extends Record<string, never> ? [] : [Events[E]]): void {
   const posthog = capture();
   if (!posthog) return;
-  const account = identified();
   posthog.capture({
-    distinctId: account ?? saved.id,
+    distinctId: saved.id,
     event,
     properties: {
       ...properties,
@@ -146,8 +122,7 @@ export function track<E extends keyof Events>(event: E, ...[properties]: Events[
       $os_version: process.getSystemVersion(),
       arch: process.arch,
     },
-    // An install isn't a person: a profile's made only for an account.
-    options: { process_person_profile: account !== null },
+    options: { process_person_profile: false },
   });
 }
 
@@ -159,7 +134,7 @@ export async function flushAnalytics(): Promise<void> {
 }
 
 /**
- * Usage data, and Settings' Privacy mode, which turns it off: kept in analytics.json with the install's ID. Only the packaged app
+ * Usage data, and Settings' Share anonymous analytics?, which turns it off: kept in analytics.json with the install's ID. Only the packaged app
  * sends, and not for the smoke test or the checks that drive it (--hidden); DISPATCH_ANALYTICS=1 makes any run send, to
  * DISPATCH_ANALYTICS_HOST if it's given (a check's own server). Call it as the app starts, before anything's tracked.
  */
@@ -174,7 +149,7 @@ export async function registerAnalytics(dir: string): Promise<void> {
 
   ipcMain.handle("privacy:get", () => saved.privacy);
   ipcMain.handle("privacy:set", async (_event, on: unknown) => {
-    if (typeof on !== "boolean") throw new Error("Privacy mode is on or off.");
+    if (typeof on !== "boolean") throw new Error("Sharing is on or off.");
     await setPrivacyMode(on);
     return saved.privacy;
   });

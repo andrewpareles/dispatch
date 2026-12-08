@@ -1,6 +1,6 @@
 /* Getting started, the first run's Welcome screen (docs/design.md, Layouts): the cube in dots behind, a step's words in a column
-   at the left. Always dark: the app asks for the dark theme while it shows (setup.ts). All of it moves the window but its
-   fields and buttons. A step's own title and words are the column's children: what's nested (an error note, step 3) keeps
+   at the left. Always dark: the app asks for the dark theme while it shows (setup.ts). Only its top, the title bar's strip,
+   moves the window. A step's own title and words are the column's children: what's nested (an error note, step 3) keeps
    its own. */
 .welcome {
   position: fixed;
@@ -8,7 +8,14 @@
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  -webkit-app-region: drag;
+}
+
+/* The strip that moves the window (styles.css), across the top. */
+.welcome > .titlebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
 }
 
 .welcome-art {
@@ -27,6 +34,28 @@
   flex-direction: column;
   justify-content: center;
   width: 400px;
+  view-transition-name: welcome-copy;
+}
+
+/* From one screen to the next (fade() in Welcome.tsx): the one before fades out, then the next fades in, never both at once. */
+::view-transition-old(welcome-copy) {
+  animation: welcome-out 0.15s ease-in both;
+}
+
+::view-transition-new(welcome-copy) {
+  animation: welcome-in 0.2s ease-out 0.15s both;
+}
+
+@keyframes welcome-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .welcome-copy > h1 {
@@ -48,12 +77,10 @@
   display: flex;
   gap: 8px;
   margin-top: 32px;
-  -webkit-app-region: no-drag;
 }
 
 .welcome-error {
   margin-top: 12px;
-  -webkit-app-region: no-drag;
 }
 
 /* Logging in or signing up: Continue with Google, "or", the email, then the password and its button, one under the other;
@@ -63,7 +90,6 @@
   flex-direction: column;
   gap: 8px;
   margin-top: 32px;
-  -webkit-app-region: no-drag;
 }
 
 .welcome-column .welcome-column {
@@ -85,7 +111,6 @@
   font-size: var(--text-md);
   line-height: var(--leading-md);
   text-align: center;
-  -webkit-app-region: no-drag;
 }
 
 :is(.welcome-row, .welcome-form) .input {
@@ -97,7 +122,6 @@
   display: flex;
   gap: 8px;
   margin-top: 12px;
-  -webkit-app-region: no-drag;
 }
 
 .welcome-links.welcome-actions {
@@ -112,7 +136,6 @@
 .welcome-copy .welcome-code {
   margin-top: 32px;
   color: var(--text);
-  -webkit-app-region: no-drag;
 }
 
 .welcome-copy .welcome-waiting {
@@ -124,11 +147,10 @@
 .welcome-command {
   align-self: flex-start;
   margin-top: 32px;
-  -webkit-app-region: no-drag;
 }
 
 /* Step 3, AI connections: the Plugins page's step, as it draws itself; taller than the window, it scrolls in the column,
-   40 from the window's top and bottom. */
+   40 from the window's top and bottom. Scrolled up under the window's strip, it's still clicked rather than dragged. */
 .welcome-connections {
   min-height: 0;
   padding: 40px 0;

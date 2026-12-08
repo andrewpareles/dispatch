@@ -2,10 +2,11 @@
 // (account.ts: fake-account.json, the emailed code 123456, the password "wrong" wrong). With nothing set up, it shows instead
 // of the app, in the dark theme whatever the one chosen: "Welcome to Dispatch", its words, the cube in dots (none of it near
 // the words), then logging in: Continue with Google, "or", an email and a password with Continue, Forgot password? in the
-// middle under them, and Don't have an account? Sign up under the form. A wrong password says so, in the error note's own
+// middle under them, and Don't have an account? Sign up under the form; Continue with Google primary, and only the strip along
+// the top moving the window. A wrong password says so, in the error note's own
 // words. Sign up: a new account's email is confirmed with the code emailed (its Back, back to signing up; a wrong code says
-// so), then, GitHub signed in already, usage data: Not now turns on Privacy mode, and the app opens, in its own theme again,
-// the account keeping the choice and this computer. Opened again, straight in. Settings › Account signs out, back to it;
+// so), then, GitHub signed in already, the app opens, in its own theme again, getting started kept as done, the account
+// keeping this computer and that it shares anonymous analytics (on unless turned off). Opened again, straight in. Settings › Account signs out, back to it;
 // signing up with that email again says to log in; Google signs in at once. Google, waiting in the browser: Cancel goes
 // back to where it came from, quietly; Google failing goes back, saying so. A forgotten password is chosen anew with a code
 // (each one's Back, back a view). Signed out of GitHub, its step comes after signing in. And someone who used the app before
@@ -30,8 +31,8 @@ const USED = path.join(WORK, "used");
 const OUT = path.join(TMP, "shots");
 const EMAIL = "someone@example.com";
 const WELCOME = "Welcome to Dispatch";
-const LOG_IN = "Log in to start working with specs, swarms, and dispatch agents";
-const SIGN_UP = "Sign up to start working with specs, swarms, and dispatch agents";
+const LOG_IN = "Log in to start working with specs, swarms, and dispatch agents.";
+const SIGN_UP = "Sign up to start working with specs, swarms, and dispatch agents.";
 
 let failures = 0;
 function check(ok, what, got) {
@@ -92,10 +93,9 @@ const saved = (dir) => JSON.parse(fs.readFileSync(path.join(dir, "analytics.json
 const button = (page, name) => page.locator(".welcome").getByRole("button", { name, exact: true });
 const field = (page, name) => page.locator(`.welcome input[placeholder="${name}"]`);
 const waiting = (page) => page.locator(".welcome .welcome-waiting").count();
-// Step 3, AI connections (plugins/ConnectStep.tsx), where the app has it: gone past with nothing brought over, to the step
-// titled `next`.
-const pastConnections = async (page, next) => {
-  const at = await until(() => page.evaluate((next) => (document.querySelector(".welcome-connections") ? "connections" : document.querySelector(".welcome-copy > h1")?.innerText.replace(/\s+/g, " ") === next ? "next" : null), next));
+// Step 3, AI connections (plugins/ConnectStep.tsx), where the app has it: gone past with nothing brought over, to the app.
+const pastConnections = async (page) => {
+  const at = await until(() => page.evaluate(() => (document.querySelector(".welcome-connections") ? "connections" : document.querySelector(".sidebar") ? "app" : null)));
   if (at !== "connections") return;
   const step = page.locator(".welcome-connections");
   const ticked = step.locator('[role="checkbox"][aria-checked="true"], input[type="checkbox"]:checked');
@@ -105,7 +105,7 @@ const pastConnections = async (page, next) => {
 };
 
 (async () => {
-  // ---- the first run: getting started, dark; a wrong password; Sign up, the code, then usage data
+  // ---- the first run: getting started, dark; a wrong password; Sign up, the code, then the app
   {
     const { app, page, logs } = await launch(FRESH);
     check((await shown(page)) === "welcome", "with nothing set up, getting started shows instead of the app", await shown(page));
@@ -134,6 +134,11 @@ const pastConnections = async (page, next) => {
         fields: [...document.querySelectorAll(".welcome input")].map((i) => i.placeholder),
         or: document.querySelector(".welcome .divider")?.innerText,
         forgot: { link: document.querySelector(".welcome-forgot").classList.contains("link"), off: Math.round(forgot.left + forgot.width / 2 - (row.left + row.width / 2)), under: forgot.top >= row.bottom },
+        google: document.querySelector(".welcome-column > .button").className,
+        // What moves the window: each part of the screen that drags it.
+        drags: [document.querySelector(".welcome"), ...document.querySelectorAll(".welcome *")]
+          .filter((el) => [getComputedStyle(el).getPropertyValue("-webkit-app-region"), getComputedStyle(el).getPropertyValue("app-region")].includes("drag"))
+          .map((el) => ({ class: el.className, top: Math.round(el.getBoundingClientRect().top), height: Math.round(el.getBoundingClientRect().height), width: Math.round(el.getBoundingClientRect().width) })),
       };
     });
     check(
@@ -152,6 +157,12 @@ const pastConnections = async (page, next) => {
       { look, first, switch: await switchLine(page) },
     );
     check(look.forgot.link && Math.abs(look.forgot.off) <= 1 && look.forgot.under, "Forgot password?, a link, in the middle under the password field", look.forgot);
+    check(look.google.split(" ").includes("primary"), "Continue with Google: primary, as Continue is", look.google);
+    check(
+      look.drags.length === 1 && look.drags[0].class === "titlebar" && look.drags[0].top === 0 && look.drags[0].height === (process.platform === "darwin" ? 48 : 12) && look.drags[0].width === 1280,
+      "only the strip along the window's top moves it, not the rest of the screen",
+      look.drags,
+    );
     await shot(app, "welcome");
 
     check(await button(page, "Continue").isDisabled(), "Continue waits for an email and a password");
@@ -202,20 +213,18 @@ const pastConnections = async (page, next) => {
     check((await error(page)) === "That code is wrong or has expired.", "a wrong code says so", await error(page));
     await field(page, "Code").fill("123456");
     await button(page, "Continue").click();
-    // GitHub's signed in (the stand-in CLI): its step's skipped, to usage data.
-    await pastConnections(page, "Usage data");
-    check(!!(await titled(page, "Usage data")), "the code right, GitHub signed in already: usage data", await title(page));
-    await shot(app, "usage");
-    await button(page, "Not now").click();
+    // GitHub's signed in (the stand-in CLI): its step's skipped; AI connections gone past, the app.
+    await pastConnections(page);
     const opened = await until(async () => (await shown(page)) === "app");
-    check(opened === true, "Not now: the app opens", await shown(page));
+    check(opened === true, "the code right, GitHub signed in already: the app opens", await shown(page));
     const after = await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
-    check(saved(FRESH).privacy === true && saved(FRESH).asked === true && after === "system", "Privacy mode's on, asked's kept, and the theme's back to the app's own", { saved: saved(FRESH), after });
+    const kept = JSON.parse(fs.readFileSync(path.join(FRESH, "getting-started.json"), "utf8"));
+    check(kept.done === true && saved(FRESH).privacy === false && after === "system", "getting started's kept as done, sharing's on (as it is unless turned off), and the theme's back to the app's own", { kept, saved: saved(FRESH), after });
     const account = await until(() => {
       const f = fake(FRESH);
-      return f.user?.email === EMAIL && f.profile.analytics_enabled === false && f.devices.length === 1 && f;
+      return f.user?.email === EMAIL && f.profile.analytics_enabled === true && f.devices.length === 1 && f;
     });
-    check(!!account && account.devices[0].install === saved(FRESH).id && account.devices[0].platform === process.platform, "the account keeps the choice (not sharing) and this computer, by the install's ID", fake(FRESH));
+    check(!!account && account.devices[0].install === saved(FRESH).id && account.devices[0].platform === process.platform, "the account keeps this computer, by the install's ID, and that it shares anonymous analytics", fake(FRESH));
     check(logs.length === 0, "no errors", logs);
     await app.close();
   }
@@ -242,7 +251,7 @@ const pastConnections = async (page, next) => {
     await button(page, "Log in").click();
     check(!!(await worded(page, LOG_IN)) && (await noted(page)) === 0, "Log in: back to logging in, the note gone", { words: await words(page), noted: await noted(page) });
     await button(page, "Continue with Google").click();
-    check((await until(async () => (await shown(page)) === "app")) === true && fake(FRESH).user?.email === "google-user@example.com", "Google: signed in, and (usage data answered) the app", { shown: await shown(page), user: fake(FRESH).user });
+    check((await until(async () => (await shown(page)) === "app")) === true && fake(FRESH).user?.email === "google-user@example.com", "Google: signed in, and (getting started gone through before) the app", { shown: await shown(page), user: fake(FRESH).user });
     check(logs.length === 0, "no errors", logs);
     await app.close();
   }
@@ -255,7 +264,7 @@ const pastConnections = async (page, next) => {
     await until(() => waiting(page));
     const asked = { title: await title(page), words: await words(page), line: await page.locator(".welcome .welcome-waiting").innerText(), buttons: await buttons(page) };
     check(
-      asked.title === WELCOME && asked.words === "Sign in with Google in your browser, and you’ll be back here." && asked.line === "Waiting for Google" && JSON.stringify(asked.buttons) === JSON.stringify(["Cancel"]),
+      asked.title === WELCOME && asked.words === "Sign in with Google in your browser to continue." && asked.line === "Waiting for Google" && JSON.stringify(asked.buttons) === JSON.stringify(["Cancel"]),
       "Continue with Google: waiting for it in the browser, with Cancel alone",
       asked,
     );

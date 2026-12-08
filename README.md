@@ -38,19 +38,17 @@ or chat name goes to either. Model keys and MCP servers' settings stay on the co
 
 ### Usage data (PostHog)
 
-Sent by the packaged desktop app's main process (`apps/desktop/src/main/analytics.ts`). Events go by a random ID made for
-the install the first time it runs (kept in `analytics.json` in the app's data folder), with no PostHog person profile,
-until someone's signed in, has answered getting started's usage-data step, and shares usage data. Then they go by the
-account's Supabase user ID, a person in PostHog known by that ID alone (the email stays in Supabase), and the install's ID
-is tied to it once (`$create_alias`). Not sent at all with Privacy mode on (Settings › Configurations, or Not now in
-getting started), nor by builds run from source, the smoke test or the e2e tests (`DISPATCH_ANALYTICS=1` makes a run
-send, to `DISPATCH_ANALYTICS_HOST` if it's given; `e2e/analytics.js` uses a stand-in server). Every event also has
-`$app_version`, `$os`, `$os_version` and `arch`.
+Sent by the packaged desktop app's main process (`apps/desktop/src/main/analytics.ts`), anonymously: events go by a random
+ID made for the install the first time it runs (kept in `analytics.json` in the app's data folder), with no PostHog person
+profile, and are never tied to an account. Sent unless Settings › Configurations › Share anonymous analytics? is turned
+off, and never by builds run from source, the smoke test or the e2e tests (`DISPATCH_ANALYTICS=1` makes a run send, to
+`DISPATCH_ANALYTICS_HOST` if it's given; `e2e/analytics.js` uses a stand-in server). Every event also has `$app_version`,
+`$os`, `$os_version` and `arch`.
 
 | Event | Properties | When |
 |---|---|---|
 | `app_opened` | `first_open` | The app opens (`first_open`: a new install that's never been used) |
-| `welcome_completed` | none | Getting started is done: its usage-data step answered, the first time on the install |
+| `welcome_completed` | none | Getting started is done, the first time on the install |
 | `provider_connected` | `provider` (its ID, or `custom` for one the user named), `method` | A model provider is connected in Settings |
 | `project_added` | `how`: `existing_folder` or `new_project` | A project is added, or made |
 | `chat_created` | `mode`: `spec` or `chat`; `new_worktree`, `with_files` | A chat is started |
@@ -70,9 +68,11 @@ The desktop app asks everyone to sign in before it opens (getting started, `apps
    is confirmed with a 6-digit code emailed to it, as is choosing a new password once it's forgotten.
 2. **GitHub**, as the app signs in to it (the GitHub CLI); its login and numeric ID go on the profile.
 3. **AI connections**, where the app has them (the Plugins page's step, `apps/desktop/src/renderer/plugins/ConnectStep.tsx`):
-   MCP servers brought over from the person's other apps. They stay on the computer; that the step's done is kept in
-   `getting-started.json`.
-4. **Usage data**: Share usage data, or Not now (Privacy mode on); kept on the profile as `analytics_enabled`.
+   MCP servers brought over from the person's other apps. They stay on the computer; that the step's done, and then that
+   getting started is, are kept in `getting-started.json`.
+
+Whether the app shares anonymous analytics (Settings › Configurations › Share anonymous analytics?, on unless it's turned
+off) is kept on the profile as `analytics_enabled`.
 
 The main process signs in (`apps/desktop/src/main/account.ts`, `@supabase/supabase-js` with the project's publishable key)
 and keeps the session in `account.json` in the app's data folder, encrypted with `safeStorage`. Google's sign-in opens in the
@@ -94,7 +94,7 @@ read and change only their own rows, and only the columns the migration grants.
 | `id` | The account (`auth.users.id`) |
 | `email` | The account's email, as Supabase Auth has it (kept by a trigger, not written by the app) |
 | `github_login`, `github_id` | The GitHub account signed in to in the app, as the app reports it |
-| `analytics_enabled` | Whether the person shares usage data: Privacy mode off |
+| `analytics_enabled` | Whether the person shares anonymous analytics: Settings › Configurations › Share anonymous analytics? |
 | `created_at`, `updated_at` | |
 
 `devices`, one per computer each person signs in on (added, or seen again, by `device_seen()` as the app opens):

@@ -307,9 +307,7 @@ export interface SetupState {
   email: string | null;
   /** Step 3, AI connections, is done on this computer (where the app has it: plugins/ConnectStep.tsx). */
   connectionsDone: boolean;
-  /** The usage-data step's been answered on this computer. */
-  usageAsked: boolean;
-  /** It shows, rather than the app: signed out, or usage data not asked yet. */
+  /** It shows, rather than the app: signed out, or not gone through on this computer yet. */
   needed: boolean;
   /** The email given on the Welcome screen before there were accounts, to start the sign-in's field with. */
   suggestedEmail: string | null;
@@ -645,8 +643,8 @@ export interface Api {
   signOut(): Promise<SetupState>;
   /** Getting started's step 3, AI connections, done. */
   finishConnections(): Promise<SetupState>;
-  /** Getting started's last step: whether to share usage data (Privacy mode off). */
-  answerUsage(share: boolean): Promise<SetupState>;
+  /** Getting started's last step gone past: it's done on this computer. */
+  finishSetup(): Promise<SetupState>;
   /** The app's skills, as the user has them. */
   skills(): Promise<Skill[]>;
   /** Changes a skill; resolves to all of them. */
@@ -713,10 +711,10 @@ export interface Api {
   setTheme(theme: Theme): Promise<Theme>;
   getSearchEngine(): Promise<SearchEngine>;
   setSearchEngine(engine: SearchEngine): Promise<SearchEngine>;
-  /** Settings › Configurations › Privacy mode: on, the app sends no usage data at all. */
+  /** Whether sharing's off (Settings › Configurations › Share anonymous analytics?, turned off): the app sends no usage data at all. */
   getPrivacyMode(): Promise<boolean>;
   setPrivacyMode(on: boolean): Promise<boolean>;
-  /** Usage data from the page: a pane opened (sent unless Privacy mode's on). */
+  /** Usage data from the page: a pane opened (sent unless sharing's off). */
   trackPane(pane: Pane): void;
   getWorktreesFolder(): Promise<WorktreesFolder>;
   /** Asks for a folder when there's no path; null goes back to the default one. Worktrees made before stay where they are. */

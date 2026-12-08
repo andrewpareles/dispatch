@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { createClient, type SupabaseClient, type SupportedStorage } from "@supabase/supabase-js";
-import { identify, installId, onPrivacyChange, privacyMode } from "./analytics";
+import { installId, onPrivacyChange, privacyMode } from "./analytics";
 import { gh, gitHubAccount } from "./github";
 import { fakeEncryptor, safeStorageEncryptor, type Encryptor } from "./secrets";
 import { readJson, writeJson } from "./store";
@@ -246,12 +246,11 @@ export async function currentAccount(): Promise<Account | null> {
 }
 
 /**
- * What follows a sign-in: PostHog goes by the account; then, not waited for (offline, it's done next time), this computer, the
- * usage-data choice and the GitHub account are kept on it.
+ * What follows a sign-in, not waited for (offline, it's done next time): this computer, whether it shares anonymous
+ * analytics, and the GitHub account are kept on the account.
  */
 async function signedIn(): Promise<void> {
   const account = await currentAccount();
-  identify(account?.id ?? null);
   if (!account) return;
   savedGitHub = undefined;
   void Promise.all([backend.deviceSeen(), backend.saveProfile({ analytics_enabled: !privacyMode() }), syncGitHub()]).catch((err) =>
@@ -342,19 +341,17 @@ export const account = {
   },
   async signOut(): Promise<void> {
     await backend.signOut();
-    identify(null);
   },
 };
 
 /**
- * Dispatch's account (Supabase): signed in from the session kept last time, if there is one, which PostHog then goes by, and
- * this computer seen again. Call it once analytics is registered, before the window opens. `setUpBefore`: the app was set up
+ * Dispatch's account (Supabase): signed in from the session kept last time, if there is one, and this computer seen again. Call it once analytics is registered, before the window opens. `setUpBefore`: the app was set up
  * before there were accounts (the checks' stand-in starts signed in then).
  */
 export async function registerAccount(dir: string, setUpBefore: boolean): Promise<void> {
   const checks = process.argv.includes("--mock-ai");
   backend = checks && !process.env.DISPATCH_SUPABASE_URL ? standIn(dir, setUpBefore) : supabase(dir, checks ? fakeEncryptor : safeStorageEncryptor);
   onPrivacyChange((on) => void backend.saveProfile({ analytics_enabled: !on }).catch(() => {}));
-  // So the app's first events are the account's; but the app doesn't wait long for it (a session to refresh, offline).
+  // The app doesn't wait long for it (a session to refresh, offline).
   await Promise.race([signedIn(), new Promise((wait) => setTimeout(wait, 1500))]);
 }

@@ -1,10 +1,10 @@
 // Usage data, in the built app, hidden, with a mock model (--mock-ai), sent to a stand-in for PostHog here (never PostHog
 // itself): DISPATCH_ANALYTICS=1 makes a run from source send, to DISPATCH_ANALYTICS_HOST. The first run sends app_opened
-// (first_open) from a random ID kept in analytics.json, with no person profile; signed in (the stand-in account) and sharing
-// usage data, the install's tied to the account, whose events the rest are, a person by its ID alone: getting started done, a project added, a spec
+// (first_open) from a random ID kept in analytics.json, with no person profile, and so, anonymous, are the rest, signed in (the
+// stand-in account) or not, never tied to the account: getting started done, a project added, a spec
 // made in a new worktree, its reply, an item sent to it, a pane chosen from a new tab and the Tests tab; each with the app's
-// version, the system and the chip. None says what was typed, a name, a path or the email. A pane that isn't one is sent nowhere. Settings › Configurations › Privacy mode, on, sends nothing more, then or the
-// next time the app opens (not even app_opened); off again, it does, and an install opened before sends first_open false.
+// version, the system and the chip. None says what was typed, a name, a path, the email or the account. A pane that isn't one is sent nowhere. Settings › Configurations › Share anonymous analytics?, on till it's turned off, then sends nothing more, then or the
+// next time the app opens (not even app_opened); on again, it does, and an install opened before sends first_open false.
 // Usage: node e2e/analytics.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -98,10 +98,9 @@ const shot = async (app, name) => {
 const names = (list) => list.map((e) => e.event);
 const props = (e) => Object.fromEntries(Object.entries(e.properties).filter(([k]) => !k.startsWith("$") && k !== "arch"));
 const saved = () => JSON.parse(fs.readFileSync(path.join(DATA, "analytics.json"), "utf8"));
-// Step 3, AI connections (plugins/ConnectStep.tsx), where the app has it: gone past with nothing brought over, to the step
-// titled `next`.
-const pastConnections = async (page, next) => {
-  const at = await until(() => page.evaluate((next) => (document.querySelector(".welcome-connections") ? "connections" : document.querySelector(".welcome-copy > h1")?.innerText.replace(/\s+/g, " ") === next ? "next" : null), next));
+// Step 3, AI connections (plugins/ConnectStep.tsx), where the app has it: gone past with nothing brought over, to the app.
+const pastConnections = async (page) => {
+  const at = await until(() => page.evaluate(() => (document.querySelector(".welcome-connections") ? "connections" : document.querySelector(".sidebar") ? "app" : null)));
   if (at !== "connections") return;
   const step = page.locator(".welcome-connections");
   const ticked = step.locator('[role="checkbox"][aria-checked="true"], input[type="checkbox"]:checked');
@@ -112,7 +111,7 @@ const openConfigurations = async (page) => {
   await page.locator(".sidebar-bottom .row-main").click();
   await page.locator(".page.settings").waitFor();
   await page.locator(".settings-nav").getByRole("button", { name: "Configurations", exact: true }).click();
-  const row = page.locator(".setting-switch", { hasText: "Privacy mode" });
+  const row = page.locator(".setting-switch", { hasText: "Share anonymous analytics?" });
   await row.waitFor();
   return row.getByRole("switch");
 };
@@ -125,13 +124,12 @@ const openConfigurations = async (page) => {
   let user;
   {
     const { app, page, logs } = await launch();
-    // Getting started: logged in (the stand-in account), GitHub signed in already (the stand-in CLI), sharing usage data.
+    // Getting started: logged in (the stand-in account), GitHub signed in already (the stand-in CLI), AI connections gone past.
     await page.waitForSelector(".welcome");
     await page.locator('.welcome input[placeholder="Email"]').fill(EMAIL);
     await page.locator('.welcome input[placeholder="Password"]').fill("a-good-password");
     await page.locator(".welcome").getByRole("button", { name: "Continue", exact: true }).click();
-    await pastConnections(page, "Usage data");
-    await page.locator(".welcome").getByRole("button", { name: "Share usage data" }).click();
+    await pastConnections(page);
     await page.waitForSelector(".sidebar");
     const { projectId } = await page.evaluate((dir) => window.api.addProject(dir), REPO);
     const { threadId } = await page.evaluate(({ projectId, text }) => window.api.createThread({ projectId, worktreePath: null, text, spec: true }), { projectId, text: PROMPT });
@@ -157,14 +155,12 @@ const openConfigurations = async (page) => {
     id = saved().id;
     user = JSON.parse(fs.readFileSync(path.join(DATA, "fake-account.json"), "utf8")).user.id;
 
-    check(typeof id === "string" && /^[0-9a-f-]{36}$/.test(id) && saved().privacy === false && saved().aliased === user, "a random ID for the install, kept with Privacy mode off and the account it's tied to (analytics.json)", saved());
+    check(typeof id === "string" && /^[0-9a-f-]{36}$/.test(id) && saved().privacy === false && saved().aliased === undefined, "a random ID for the install, kept with sharing on (as it is unless turned off) and tied to no account (analytics.json)", saved());
     check(
-      JSON.stringify(names(events)) === JSON.stringify(["app_opened", "$create_alias", "welcome_completed", "project_added", "chat_created", "reply_finished", "message_sent", "reply_finished", "pane_opened", "pane_opened"]),
-      "each thing done, in order: opened, signed in (the install tied to the account), getting started done, a project, a spec, its reply, an item, its reply, two panes",
+      JSON.stringify(names(events)) === JSON.stringify(["app_opened", "welcome_completed", "project_added", "chat_created", "reply_finished", "message_sent", "reply_finished", "pane_opened", "pane_opened"]),
+      "each thing done, in order: opened, getting started done, a project, a spec, its reply, an item, its reply, two panes (signed in, nothing ties the install to the account)",
       names(events),
     );
-    const alias = events.find((e) => e.event === "$create_alias");
-    check(alias.distinct_id === user && alias.properties.alias === id, "signed in: the install's ID tied to the account's (its Supabase ID)", alias);
     const by = (name, i = 0) => events.filter((e) => e.event === name)[i];
     check(JSON.stringify(props(by("app_opened"))) === JSON.stringify({ first_open: true }), "app_opened: a first open", props(by("app_opened")));
     check(JSON.stringify(props(by("welcome_completed"))) === "{}", "welcome_completed: nothing more (not the email)", props(by("welcome_completed")));
@@ -174,10 +170,10 @@ const openConfigurations = async (page) => {
     check(reply.provider === "anthropic" && typeof reply.model === "string" && reply.model.startsWith("claude-") && reply.outcome === "done" && reply.steps >= 1 && Number.isInteger(reply.seconds), "reply_finished: the provider and its listed model, done, its steps and seconds", reply);
     check(JSON.stringify(props(by("message_sent"))) === JSON.stringify({ mode: "spec", kind: "item", with_files: false }), "message_sent: a spec's new item, no files", props(by("message_sent")));
     check(JSON.stringify(events.filter((e) => e.event === "pane_opened").map((e) => e.properties.pane)) === JSON.stringify(["changes", "tests"]), "pane_opened: Changes from a new tab, then Tests", events.filter((e) => e.event === "pane_opened").map(props));
-    const tracked = events.filter((e) => e.event !== "$create_alias");
+    const tracked = events;
     check(
-      tracked[0].distinct_id === id && tracked[0].options?.process_person_profile === false && tracked.slice(1).every((e) => e.distinct_id === user && e.options?.process_person_profile === true),
-      "before signing in, the install's, with no person profile; after, the account's, a person by its ID alone",
+      tracked.every((e) => e.distinct_id === id && e.options?.process_person_profile === false),
+      "every event the install's, anonymous, with no person profile, before signing in and after",
       tracked.map((e) => [e.event, e.distinct_id, e.options]),
     );
     check(
@@ -187,25 +183,25 @@ const openConfigurations = async (page) => {
     );
     check(bodies.length > 0 && bodies.every((b) => b.token.startsWith("phc_")), "sent with the project's public token", bodies.map((b) => b.token.slice(0, 4)));
     const all = bodies.map((b) => b.text).join("\n");
-    const leaks = [EMAIL, PROMPT, ITEM, "hidden-orchid", "velvet-falcon", "secret-repo", WORK, os.homedir(), os.userInfo().username].filter((s) => all.includes(s));
-    check(leaks.length === 0, "nothing typed, no name, path or email in anything sent", leaks);
+    const leaks = [EMAIL, user, PROMPT, ITEM, "hidden-orchid", "velvet-falcon", "secret-repo", WORK, os.homedir(), os.userInfo().username].filter((s) => all.includes(s));
+    check(leaks.length === 0, "nothing typed, no name, path, email or account in anything sent", leaks);
   }
 
-  // ---- Privacy mode, on: nothing more, then or the next time
+  // ---- Share anonymous analytics?, turned off: nothing more, then or the next time
   {
     const before = events.length;
     const { app, page, logs } = await launch();
     await page.waitForSelector(".sidebar");
     const toggle = await openConfigurations(page);
-    check((await toggle.getAttribute("aria-checked")) === "false", "Settings › Configurations › Privacy mode, off");
-    await shot(app, "privacy-off");
+    check((await toggle.getAttribute("aria-checked")) === "true", "Settings › Configurations › Share anonymous analytics?, on");
+    await shot(app, "sharing-on");
     await toggle.click();
     await until(() => saved().privacy === true);
-    check(saved().privacy === true && saved().id === id, "on, it's kept (the same ID)", saved());
+    check(saved().privacy === true && saved().id === id, "turned off, it's kept (the same ID)", saved());
     await until(() => events.length > before, 5000);
-    await shot(app, "privacy-on");
-    // What was sent before it went on is there: this run's app_opened.
-    check(JSON.stringify(names(events.slice(before))) === JSON.stringify(["app_opened"]) && events.at(-1).properties.first_open === false, "what came before it went on was sent as it did: app_opened, not a first open", names(events.slice(before)));
+    await shot(app, "sharing-off");
+    // What was sent before it was turned off is there: this run's app_opened.
+    check(JSON.stringify(names(events.slice(before))) === JSON.stringify(["app_opened"]) && events.at(-1).properties.first_open === false, "what came before it was turned off was sent as it did: app_opened, not a first open", names(events.slice(before)));
     const at = events.length;
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.api.trackPane("files"));
@@ -221,10 +217,10 @@ const openConfigurations = async (page) => {
     await page.waitForSelector(".sidebar");
     await sleep(500);
     const toggle = await openConfigurations(page);
-    check((await toggle.getAttribute("aria-checked")) === "true", "opened again, it's still on");
+    check((await toggle.getAttribute("aria-checked")) === "false", "opened again, it's still off");
     await page.evaluate(() => window.api.trackPane("terminal"));
     await sleep(300);
-    // Off again: it sends from then on.
+    // On again: it sends from then on.
     await toggle.click();
     await until(() => saved().privacy === false);
     await page.evaluate(() => window.api.trackPane("browser"));
@@ -232,7 +228,7 @@ const openConfigurations = async (page) => {
     await app.close();
     check(
       JSON.stringify(events.slice(at).map((e) => [e.event, e.properties.pane ?? null])) === JSON.stringify([["pane_opened", "browser"]]),
-      "opened with it on: no app_opened, nor a pane; turned off, the next pane's sent",
+      "opened with it off: no app_opened, nor a pane; turned on, the next pane's sent",
       events.slice(at).map((e) => [e.event, e.properties.pane ?? null]),
     );
   }

@@ -3,7 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { SetupState } from "../shared/types";
 import { account, currentAccount, type CodeKind } from "./account";
-import { setPrivacyMode, setUsageAsked, track, usageAsked } from "./analytics";
+import { track, usageAsked } from "./analytics";
 import { readJson, writeJson } from "./store";
 
 /** What the first run kept before there were accounts: the email given on the Welcome screen, and when. */
@@ -55,27 +55,30 @@ const codeKind = (value: unknown): CodeKind => {
 };
 
 /**
- * Getting started (welcome/Welcome.tsx): until the app's signed in to a Dispatch account and its usage-data step is answered
- * on this computer, the window shows it instead of the app (its GitHub step too, if need be), in the dark theme whatever the
- * one chosen, which comes back once it's done. Call it after the saved theme's applied (registerAppearance) and the account's
- * registered, before the window opens, so the window starts out dark.
+ * Getting started (welcome/Welcome.tsx): until the app's signed in to a Dispatch account and getting started's been gone
+ * through on this computer, the window shows it instead of the app (its GitHub step too, if need be), in the dark theme
+ * whatever the one chosen, which comes back once it's done. Call it after the saved theme's applied (registerAppearance) and
+ * the account's registered, before the window opens, so the window starts out dark.
  */
 export async function registerSetup(dir: string): Promise<void> {
   const suggestedEmail = await emailGiven(dir);
-  // Step 3, AI connections (plugins/ConnectStep.tsx, where the app has it): done once on this computer.
+  // Step 3, AI connections (plugins/ConnectStep.tsx, where the app has it), and getting started as a whole: each done once on
+  // this computer. One that answered its old last step, usage data, has gone through it.
   const progress = path.join(dir, "getting-started.json");
-  let connectionsDone = (await readJson<{ connections?: unknown }>(progress).catch(() => null))?.connections === true;
-  // The checks' seeded data (used before) counts as having answered it too, so they open on the app, as they did.
+  const kept = await readJson<{ connections?: unknown; done?: unknown }>(progress).catch(() => null);
+  let connectionsDone = kept?.connections === true;
+  let done = kept?.done === true || usageAsked();
+  const save = () => writeJson(progress, { connections: connectionsDone, done });
+  // The checks' seeded data (used before) counts as having gone through it too, so they open on the app, as they did.
   const checks = process.argv.includes("--mock-ai") && !process.env.DISPATCH_SUPABASE_URL && (await setUpBefore(dir));
   const theme = nativeTheme.themeSource;
   let dark = false;
   const state = async (): Promise<SetupState> => {
     const signedIn = await currentAccount();
-    const asked = usageAsked() || checks;
-    const needed = !signedIn || !asked;
+    const needed = !signedIn || !(done || checks);
     if (needed !== dark) nativeTheme.themeSource = needed ? "dark" : theme;
     dark = needed;
-    return { email: signedIn?.email ?? null, connectionsDone, usageAsked: asked, needed, suggestedEmail };
+    return { email: signedIn?.email ?? null, connectionsDone, needed, suggestedEmail };
   };
   await state();
 
@@ -106,16 +109,16 @@ export async function registerSetup(dir: string): Promise<void> {
   });
   ipcMain.handle("setup:connections", async () => {
     connectionsDone = true;
-    await writeJson(progress, { connections: true });
+    await save();
     return state();
   });
-  // The last step: whether to share usage data (Privacy mode off), the same as Settings' Privacy mode; getting started's done.
-  ipcMain.handle("setup:usage", async (_event, share: unknown) => {
-    if (typeof share !== "boolean") throw new Error("Share usage data, or not.");
-    const first = !usageAsked();
-    await setPrivacyMode(!share);
-    await setUsageAsked();
-    if (first) track("welcome_completed");
+  // Its last step gone past: getting started's done, and the app opens.
+  ipcMain.handle("setup:finish", async () => {
+    if (!done) {
+      done = true;
+      await save();
+      track("welcome_completed");
+    }
     return state();
   });
 }

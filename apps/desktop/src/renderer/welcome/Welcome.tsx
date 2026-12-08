@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { CodeKind, GitHubAccount, SetupState } from "../../shared/types";
 import { api, errorMessage } from "../api";
 import { ErrorNote } from "../ErrorNote";
@@ -19,8 +20,7 @@ const connectStep = Object.values(import.meta.glob<{ ConnectStep: ComponentType<
 /**
  * Getting started (docs/design.md, Layouts), before the app opens: over the cube in dots with the V through it, a step at a
  * time, each skipped once it's done. 1, a Dispatch account (signing up or logging in: Google, or an email and a password);
- * 2, GitHub (as the app signs in to it); 3, AI connections, where the app has them; 4, whether to share usage data. Then
- * the app.
+ * 2, GitHub (as the app signs in to it); 3, AI connections, where the app has them. Then the app.
  */
 export function Welcome({ state: first, onDone }: { state: SetupState; onDone(): void }) {
   const root = useRef<HTMLDivElement>(null);
@@ -42,12 +42,14 @@ export function Welcome({ state: first, onDone }: { state: SetupState; onDone():
     ["account", !!state.email],
     ["github", github?.signedIn],
     ["connections", !connectStep || state.connectionsDone || (Connect ? false : undefined)],
-    ["usage", state.usageAsked],
   ];
   const next = steps.find(([, done]) => done !== true);
   const step = !next ? "done" : next[1] === undefined ? null : next[0];
+  // What the column shows: the step, as it changes, the one before fading out as it fades in.
+  const [shown, setShown] = useState(step);
   useEffect(() => {
-    if (step === "done") onDone();
+    if (step === "done") void api.finishSetup().finally(onDone);
+    else if (step !== shown) fade(() => setShown(step));
   }, [step]);
 
   // The art, drawn for the window's size before it's first shown, and again as the window's resized or the theme's colors
@@ -84,19 +86,28 @@ export function Welcome({ state: first, onDone }: { state: SetupState; onDone():
 
   return (
     <div ref={root} className="welcome">
+      <div className="titlebar" />
       <canvas ref={art} className="welcome-art" aria-hidden />
       <main ref={copy} className="welcome-copy">
-        {step === "account" && <AccountStep suggestedEmail={state.suggestedEmail} onSignedIn={setState} />}
-        {step === "github" && github && <GitHubStep account={github} />}
-        {step === "connections" && Connect && (
+        {shown === "account" && <AccountStep suggestedEmail={state.suggestedEmail} onSignedIn={setState} />}
+        {shown === "github" && github && <GitHubStep account={github} />}
+        {shown === "connections" && Connect && (
           <div className="welcome-connections">
             <Connect onDone={() => void api.finishConnections().then(setState, () => setState({ ...state, connectionsDone: true }))} />
           </div>
         )}
-        {step === "usage" && <UsageStep onAnswered={setState} />}
       </main>
     </div>
   );
+}
+
+/**
+ * Changes what getting started shows, the screen before fading out, then the next fading in (Welcome.css): a view
+ * transition. For reduced motion, at once.
+ */
+function fade(change: () => void) {
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) change();
+  else document.startViewTransition(() => flushSync(change));
 }
 
 /** A step's title and words, then what it asks. */
@@ -132,11 +143,12 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
   const googling = useRef(0);
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
-  const go = (next: AccountView) => {
-    setError(null);
-    if (next === "sign up" || next === "log in") setForm(next);
-    setView(next);
-  };
+  const go = (next: AccountView) =>
+    fade(() => {
+      setError(null);
+      if (next === "sign up" || next === "log in") setForm(next);
+      setView(next);
+    });
   /** Runs `work`, the step busy meanwhile; its error shown. */
   const run = <T,>(work: () => Promise<T>, then: (result: T) => void) => {
     if (busy) return;
@@ -178,18 +190,19 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
   const google = () => {
     const mine = ++googling.current;
     const from = form;
-    setError(null);
-    setView("google");
+    go("google");
     api.signInWithGoogle().then(
       (state) => {
         if (mine !== googling.current) return;
         if (state) onSignedIn(state);
-        else setView(from);
+        else go(from);
       },
       (err: unknown) => {
         if (mine !== googling.current) return;
-        setView(from);
-        setError(errorMessage(err));
+        fade(() => {
+          setView(from);
+          setError(errorMessage(err));
+        });
       },
     );
   };
@@ -207,7 +220,7 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
 
   if (view === "google") {
     return (
-      <Step title="Welcome to Dispatch" words="Sign in with Google in your browser, and you’ll be back here.">
+      <Step title="Welcome to Dispatch" words="Sign in with Google in your browser to continue.">
         <p className="sign-in-waiting welcome-waiting">
           <LoaderCircle size={14} className="spin" />
           Waiting for Google
@@ -277,9 +290,9 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
   }
   const signingUp = view === "sign up";
   return (
-    <Step title="Welcome to Dispatch" words={`${signingUp ? "Sign up" : "Log in"} to start working with specs, swarms, and dispatch agents`}>
+    <Step title="Welcome to Dispatch" words={`${signingUp ? "Sign up" : "Log in"} to start working with specs, swarms, and dispatch agents.`}>
       <div className="welcome-column">
-        <button type="button" className="button large" disabled={busy} onClick={google}>
+        <button type="button" className="button primary large" disabled={busy} onClick={google}>
           <GoogleMark />
           Continue with Google
         </button>
@@ -374,32 +387,6 @@ function GitHubStep({ account }: { account: GitHubAccount }) {
         </button>
       </div>
       {errorNote}
-    </Step>
-  );
-}
-
-/** The last step: whether to share usage data, the same as Settings' Privacy mode (on is not sharing). */
-function UsageStep({ onAnswered }: { onAnswered(state: SetupState): void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const answer = (share: boolean) => {
-    setBusy(true);
-    api.answerUsage(share).then(onAnswered, (err: unknown) => {
-      setBusy(false);
-      setError(errorMessage(err));
-    });
-  };
-  return (
-    <Step title={<>Usage<br />data</>} words="Which features get used, never your code, prompts or file names. Privacy mode, in Settings, turns it off.">
-      <div className="welcome-links welcome-actions">
-        <button type="button" className="button primary large" disabled={busy} onClick={() => answer(true)}>
-          Share usage data
-        </button>
-        <button type="button" className="button ghost large" disabled={busy} onClick={() => answer(false)}>
-          Not now
-        </button>
-      </div>
-      {error && <ErrorNote className="welcome-error">{error}</ErrorNote>}
     </Step>
   );
 }
