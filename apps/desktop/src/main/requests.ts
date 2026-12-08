@@ -25,13 +25,14 @@ export function ask(request: UserRequest, signal: AbortSignal, onChange: () => v
   });
 }
 
-/** Resolves to whether the user allows the tool call. */
+/** Resolves to whether the user allows the tool call; or, offered (`always`), "always": the tool from now on. */
 export async function requestApproval(
   approval: Omit<Approval, "kind">,
   signal: AbortSignal,
   onChange: () => void,
-): Promise<boolean> {
-  return (await ask({ kind: "approval", ...approval }, signal, onChange)) === true;
+): Promise<boolean | "always"> {
+  const answer = await ask({ kind: "approval", ...approval }, signal, onChange);
+  return answer === "always" ? "always" : answer === true;
 }
 
 /** An answer of the kind the request asked for; anything else counts as skipping it. */
@@ -39,7 +40,7 @@ export function answerRequest(id: string, answer: unknown): void {
   const waiting = pending.get(id);
   if (!waiting) return;
   const { request } = waiting;
-  if (request.kind === "approval") waiting.resolve(answer === true);
+  if (request.kind === "approval") waiting.resolve(answer === true || (answer === "always" && request.always === true) ? answer : false);
   else if (request.kind === "env") {
     const value = (answer as { value?: unknown } | null)?.value;
     waiting.resolve(typeof value === "string" && value !== "" ? { value } : null);

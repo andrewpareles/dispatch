@@ -236,7 +236,7 @@ export interface Question {
  * (an environment variable) the agent's commands will have but the agent never sees.
  */
 export type UserRequest = { id: string; threadId: string } & (
-  | { kind: "approval"; tool: string; summary: string }
+  | { kind: "approval"; tool: string; summary: string; always?: boolean }
   | { kind: "questions"; questions: Question[] }
   | { kind: "env"; name: string; reason: string }
 );
@@ -244,8 +244,11 @@ export type UserRequest = { id: string; threadId: string } & (
 /** A tool call waiting for the user to allow it. `id` is the tool call's. */
 export type Approval = Extract<UserRequest, { kind: "approval" }>;
 
-/** What the user said to a request: whether they allow it, their answer to each question (by question), or the secret. null: skipped. */
-export type RequestAnswer = boolean | Record<string, string> | { value: string } | null;
+/**
+ * What the user said to a request: whether they allow it (or, a plugin's tool, "always": from then on, without asking), their
+ * answer to each question (by question), or the secret. null: skipped.
+ */
+export type RequestAnswer = boolean | "always" | Record<string, string> | { value: string } | null;
 
 /** The browser panel's page, for its toolbar. */
 export interface BrowserState {
@@ -700,4 +703,118 @@ export interface Api {
   onCommand(listener: (command: AppCommand, inBrowser: boolean) => void): () => void;
   /** Settings… was chosen from the menu (⌘,). Returns an unsubscribe function. */
   onOpenSettings(listener: () => void): () => void;
+
+  /** The MCP registry's servers that can be added, `search`ed: its first page, or (`cursor`) the one after that page. */
+  pluginRegistry(search: string, cursor: string | null): Promise<RegistryPage>;
+  /** An icon a registry entry or plugin names (an https address), as a data: URL; null if it can't be read. */
+  pluginIcon(url: string): Promise<string | null>;
+  /** The plugins added, each with how it is: reading this connects to them, to list their tools. */
+  plugins(): Promise<PluginInfo[]>;
+  /**
+   * Adds a registry entry as a plugin, connecting to its server (or, a package, starting it), with what it asked for
+   * (`values`, by input id); resolves once it's added, whether or not it's connected (it may need signing in, or keys).
+   */
+  addPlugin(name: string, values: Record<string, string>): Promise<PluginInfo>;
+  /** Signs in to the plugin's server in the browser, as its authorization server asks; resolves once it's connected. */
+  signInPlugin(id: string): Promise<PluginInfo>;
+  /** Stops signing in: signInPlugin rejects with an AbortError. */
+  cancelPluginSignIn(id: string): Promise<void>;
+  /** Gives the plugin the keys its server asked for (by input id), and connects again. */
+  setPluginKeys(id: string, values: Record<string, string>): Promise<PluginInfo>;
+  /** Tries the plugin's server again, after it failed. */
+  reconnectPlugin(id: string): Promise<PluginInfo>;
+  /** Takes the plugin out: its sign-in and keys are forgotten. */
+  removePlugin(id: string): Promise<void>;
+  /** Whether a plugin's tool runs without asking. */
+  setToolPermission(id: string, tool: string, permission: ToolPermission): Promise<PluginInfo>;
+  /** The MCP servers set up in other apps on this computer (Claude Code, Codex, Cursor, …), to bring over. */
+  importableServers(): Promise<ImportableServer[]>;
+  /** Brings those servers over (by key) as plugins: resolves once each is connected (or not), unless `wait` is false. */
+  importServers(keys: string[], wait?: boolean): Promise<PluginInfo[]>;
+  /** A plugin was added, taken out or changed how it is. Returns an unsubscribe function. */
+  onPluginsChanged(listener: () => void): () => void;
+}
+
+/** Something a plugin's server needs given before it's added: a key, or part of its address or command. */
+export interface PluginInput {
+  /** What the value's given as: "header:<name>", "env:<name>" or "var:<name>" (a part of an address, a header or a command). */
+  id: string;
+  /** As the server's maker wrote it, e.g. CONTEXT7_API_KEY. */
+  name: string;
+  description: string;
+  secret: boolean;
+  required: boolean;
+}
+
+/** An MCP server the registry lists that can be added. */
+export interface RegistryServer {
+  /** Its name in the registry, e.g. "io.github.upstash/context7": what it's added by. */
+  name: string;
+  /** What it's called: its title, else its name's last part. */
+  title: string;
+  description: string;
+  /** Its icon's address, if it has one (see pluginIcon). */
+  icon: string | null;
+  /** Connected to on the web (a remote), or installed: a package run on this computer, by `command`. */
+  add: "remote" | "package";
+  /** What it needs given before it's added. */
+  inputs: PluginInput[];
+  /** A package's: the command that runs it, as it will run. */
+  command?: string;
+}
+
+export interface RegistryPage {
+  servers: RegistryServer[];
+  /** Where the next page starts; null at the last. */
+  next: string | null;
+}
+
+/** Whether a plugin's tool runs without asking ("allow"), or asks the user each time. */
+export type ToolPermission = "allow" | "ask";
+
+export interface PluginTool {
+  name: string;
+  /** Its title, else its name. */
+  title: string;
+  description: string;
+  permission: ToolPermission;
+}
+
+/**
+ * How an added plugin is: being reached; connected, with its tools; needing the user to sign in (or signing in); needing keys
+ * its server turned it away without; or failed, and why.
+ */
+export type PluginStatus =
+  | { state: "connecting" }
+  | { state: "connected"; tools: PluginTool[] }
+  | { state: "sign-in" }
+  | { state: "signing-in" }
+  | { state: "keys"; inputs: PluginInput[]; error?: string }
+  | { state: "failed"; error: string };
+
+/** A plugin: an MCP server whose tools the agent uses. */
+export interface PluginInfo {
+  id: string;
+  /** Its server's name in the registry; or, brought over from another app, its key there (ImportableServer's). */
+  name: string;
+  title: string;
+  description: string;
+  icon: string | null;
+  /** Reached on the web, or run on this computer. */
+  kind: "remote" | "package";
+  /** Its address, or the command that runs it. */
+  where: string;
+  status: PluginStatus;
+}
+
+/** An MCP server set up in another app on this computer, which can be brought over as a plugin. */
+export interface ImportableServer {
+  /** The app's id and the server's name there, e.g. "claude-code:linear". */
+  key: string;
+  name: string;
+  /** The app it's set up in, e.g. "Claude Code"; and the others it's set up in, the same. */
+  app: string;
+  alsoIn: string[];
+  /** Its address, or the command that runs it. */
+  where: string;
 }

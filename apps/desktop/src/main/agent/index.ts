@@ -33,6 +33,7 @@ export function createTools(ctx: ToolContext, store: Store, { subagent = false }
     ...webTools(ctx),
     ...browserTools(ctx),
     ...historyTools(ctx, store),
+    ...ctx.plugins,
   };
   return subagent
     ? tools

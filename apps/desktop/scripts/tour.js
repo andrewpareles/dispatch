@@ -67,8 +67,88 @@ thread(CHAT, WT, "checkout-flow", "Add the checkout flow");
 thread(SPEC, WT2, "fix-totals", "Fix totals", { mode: "spec" });
 thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 });
 
+// Plugins: a registry, and MCP servers, on this computer: Notes, added and connected (its tools); Calendar, added, its
+// server asking to sign in; Tracker, added, unreachable; and a server set up in another app (a Claude Code file).
+const lib = (name) => require(require.resolve(name, { paths: [APP] }));
+const { McpServer } = lib("@modelcontextprotocol/sdk/server/mcp.js");
+const { StreamableHTTPServerTransport } = lib("@modelcontextprotocol/sdk/server/streamableHttp.js");
+const { z } = lib("zod");
+const PLUGIN_HOME = path.join(WORK, "home");
+fs.mkdirSync(PLUGIN_HOME, { recursive: true });
+fs.writeFileSync(path.join(PLUGIN_HOME, ".claude.json"), JSON.stringify({ mcpServers: { "error-tracker": { command: "npx", args: ["-y", "@example/error-tracker-mcp"] } } }));
+const logo = (color, shape) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${color}"/>${shape}</svg>`;
+const LOGOS = {
+  notes: logo("#e5a50a", '<path d="M5 5h6M5 8h6M5 11h4" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>'),
+  calendar: logo("#3b82f6", '<rect x="4" y="5" width="8" height="7" rx="1" fill="none" stroke="#fff" stroke-width="1.5"/>'),
+  docs: logo("#10b981", '<path d="M5 4h4l2 2v6H5z" fill="none" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>'),
+};
+const registry = (base) => [
+  { name: "io.example/notes", title: "Notes", description: "Read, search and tidy your notes", icons: [{ src: `${base}/logo/notes.svg` }], remotes: [{ type: "streamable-http", url: `${base}/notes/mcp` }] },
+  { name: "io.example/calendar", title: "Calendar", description: "Your events and free time, to plan around", icons: [{ src: `${base}/logo/calendar.svg` }], remotes: [{ type: "streamable-http", url: `${base}/calendar/mcp` }] },
+  { name: "io.example/docs", title: "Docs", description: "Up-to-date docs for the libraries you use", icons: [{ src: `${base}/logo/docs.svg` }], packages: [{ registryType: "pypi", identifier: "docs-mcp", version: "0.4.2", transport: { type: "stdio" } }] },
+  {
+    name: "io.example/weather",
+    title: "Weather",
+    description: "Forecasts and alerts by city",
+    remotes: [{ type: "streamable-http", url: `${base}/weather/mcp`, headers: [{ name: "X-Api-Key", description: "Your Weather API key, from its dashboard", isRequired: true, isSecret: true }] }],
+  },
+  {
+    name: "io.example/files",
+    title: "Files",
+    description: "Lists and reads the files in a folder you choose",
+    packages: [{ registryType: "npm", identifier: "@example/files-mcp", version: "2.1.0", transport: { type: "stdio" }, environmentVariables: [{ name: "FILES_ROOT", description: "The folder it may read" }] }],
+  },
+  { name: "io.example/tracker", title: "Tracker", description: "Issues and projects from your team's tracker", remotes: [{ type: "streamable-http", url: "http://127.0.0.1:1/mcp" }] },
+  { name: "io.example/browser", title: "Browser automation", description: "Drives a browser through its accessibility tree", packages: [{ registryType: "npm", identifier: "@example/browser-mcp", version: "1.0.3", transport: { type: "stdio" } }] },
+  { name: "io.example/database", title: "Database", description: "Queries Postgres and MySQL, read-only unless you allow writes", packages: [{ registryType: "oci", identifier: "ghcr.io/example/db-mcp", version: "1.3.0", transport: { type: "stdio" } }] },
+];
+const pluginServer = require("node:http").createServer(async (req, res) => {
+  const base = `http://127.0.0.1:${pluginServer.address().port}`;
+  const url = new URL(req.url, base);
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const json = (data) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(data));
+  if (url.pathname === "/v0.1/servers") return json({ servers: registry(base).map((server) => ({ server })), metadata: { nextCursor: null } });
+  const shown = /^\/logo\/(\w+)\.svg$/.exec(url.pathname);
+  if (shown && LOGOS[shown[1]]) return res.writeHead(200, { "content-type": "image/svg+xml" }).end(LOGOS[shown[1]]);
+  if (url.pathname === "/calendar/mcp") return res.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/calendar/mcp"` }).end();
+  if (url.pathname === "/.well-known/oauth-protected-resource/calendar/mcp") return json({ resource: `${base}/calendar/mcp`, authorization_servers: [`${base}/as`] });
+  if (url.pathname === "/.well-known/oauth-authorization-server/as") {
+    return json({ issuer: `${base}/as`, authorization_endpoint: `${base}/as/authorize`, token_endpoint: `${base}/as/token`, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"], client_id_metadata_document_supported: true });
+  }
+  if (url.pathname === "/notes/mcp") {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    server.registerTool("search_notes", { title: "Search notes", description: "Finds notes by their words", inputSchema: { query: z.string() }, annotations: { readOnlyHint: true } }, async () => ({ content: [{ type: "text", text: "2 notes" }] }));
+    server.registerTool("delete_note", { title: "Delete a note", description: "Deletes a note for good", inputSchema: { id: z.number() }, annotations: { destructiveHint: true } }, async ({ id }) => ({ content: [{ type: "text", text: `Deleted note ${id}` }] }));
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on("close", () => void transport.close());
+    await server.connect(transport);
+    return transport.handleRequest(req, res, chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : undefined);
+  }
+  res.writeHead(404).end();
+});
+
 (async () => {
-  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }, timeout: 30000 });
+  await new Promise((r) => pluginServer.listen(0, "127.0.0.1", r));
+  const pluginBase = `http://127.0.0.1:${pluginServer.address().port}`;
+  const added = (id, name, title, description, icon, url) => ({ id, name, title, description, icon, kind: "remote", where: url, transport: "http", inputs: [], tools: {}, addedAt: at });
+  const listed = registry(pluginBase);
+  const seeded = [
+    added("notes", "io.example/notes", "Notes", listed[0].description, listed[0].icons[0].src, `${pluginBase}/notes/mcp`),
+    added("calendar", "io.example/calendar", "Calendar", listed[1].description, listed[1].icons[0].src, `${pluginBase}/calendar/mcp`),
+    added("tracker", "io.example/tracker", "Tracker", listed[5].description, null, "http://127.0.0.1:1/mcp"),
+  ];
+  fs.writeFileSync(path.join(DATA, "plugins.json"), JSON.stringify(seeded));
+  fs.writeFileSync(
+    path.join(DATA, "plugin-secrets.json"),
+    JSON.stringify(Object.fromEntries(seeded.map((p) => [`${p.id}:connection`, { encrypted: Buffer.from(JSON.stringify({ transport: { kind: "http", url: p.where }, headers: {}, env: {} })).toString("base64"), hint: "" }]))),
+  );
+  const app = await electron.launch({
+    executablePath: ELECTRON,
+    args: [APP, "--hidden", "--mock-ai"],
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MCP_REGISTRY: pluginBase, DISPATCH_PLUGIN_HOME: PLUGIN_HOME },
+    timeout: 30000,
+  });
   const page = await app.firstWindow();
   const errors = [];
   page.on("pageerror", (e) => errors.push(`[pageerror] ${e.message}`));
@@ -171,6 +251,35 @@ thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 })
   await shot("dialog");
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
 
+  // Plugins: the page (added, from other apps, the registry's), a plugin's tools, Install's and a key's dialogs; then a
+  // plugin's tool asking in a chat.
+  await page.locator(".sidebar-top .row-main", { hasText: "Plugins" }).click();
+  await page.locator('.plugin-row[data-plugin="io.example/notes"]').waitFor();
+  await until(async () => (await page.locator('.plugin-row[data-plugin="notes"] .list-detail').textContent()) === "2 tools" && (await page.locator('.plugin-row[data-plugin="tracker"] button:text-is("Retry")').count()) > 0);
+  await sleep(600);
+  await shot("plugins");
+  await page.locator('.plugin-row[data-plugin="notes"] .plugin-open').click();
+  await page.mouse.move(0, 400);
+  await shot("plugins-tools");
+  await page.locator('.plugin-row[data-plugin="io.example/files"]').getByRole("button", { name: "Install" }).click();
+  await page.locator(".alert").waitFor();
+  await shot("plugins-install");
+  await page.locator(".alert").getByRole("button", { name: "Cancel" }).click();
+  await page.locator('.plugin-row[data-plugin="io.example/weather"]').getByRole("button", { name: "Connect" }).click();
+  await page.locator(".alert").waitFor();
+  await shot("plugins-key");
+  await page.locator(".alert").getByRole("button", { name: "Cancel" }).click();
+  await page.evaluate(() => window.api.setAutoApprove(false));
+  await row("checkout-flow").click();
+  await page.locator(".thread-composer textarea").waitFor();
+  await page.fill(".thread-composer textarea", '/tool mcp__notes__delete_note {"id":2}');
+  await page.press(".thread-composer textarea", "Enter");
+  await page.locator(".approval").waitFor();
+  await shot("plugins-approval");
+  await page.locator(".approval").getByRole("button", { name: "Deny" }).click();
+  await until(async () => !(await replying(CHAT)), 30000);
+  await page.evaluate(() => window.api.setAutoApprove(true));
+
   await page.locator(".sidebar-bottom .row-main").click();
   await page.locator(".page.settings").waitFor();
   await sleep(400);
@@ -201,6 +310,7 @@ thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 })
 
   if (errors.length) console.log(errors.join("\n"));
   await app.close();
+  pluginServer.close();
 
   // The first run, with nothing set up: the Welcome screen. It's dark whatever the theme (the app asks for the dark one while
   // it shows), so it's captured once, as the app's theme draws it (Playwright pins a page to light otherwise).

@@ -136,7 +136,7 @@ const threads = () =>
   };
   const top = await page.locator(".sidebar-top .row .label").allInnerTexts();
   const entries = await newChatMenu();
-  check(same(top, ["New chat"]) && same(entries, ["New project"]), "New project is in New chat's ⋯, not a row of its own", { top, entries });
+  check(same(top, ["New chat", "Plugins"]) && same(entries, ["New project"]), "New project is in New chat's ⋯, not a row of its own", { top, entries });
   await page.getByRole("menuitem", { name: /New project/ }).click();
   const nameInput = page.locator(".tree .row-input");
   await nameInput.waitFor();

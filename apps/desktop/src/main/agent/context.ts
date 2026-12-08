@@ -1,5 +1,5 @@
 import type { anthropic } from "@ai-sdk/anthropic";
-import type { LanguageModel, Tool } from "ai";
+import type { LanguageModel, Tool, ToolSet } from "ai";
 import type { BrowserWindow } from "electron";
 import path from "node:path";
 import type { Item } from "../../shared/specState";
@@ -27,6 +27,8 @@ export interface ToolContext {
   env: EnvAccess | null;
   /** Tools the model's provider defines, which the chat's tools are made with. */
   native: NativeTools;
+  /** The plugins' tools for this reply (their MCP servers'), each asking the user first unless it's allowed. */
+  plugins: ToolSet;
   /** Tells the user (with a notification, if they're in another app) that this chat waits on them for `what`. */
   notify(what: string): void;
   /** The project's instructions (its AGENTS.md and CLAUDE.md), for the system prompt. */

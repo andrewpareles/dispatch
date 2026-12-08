@@ -684,7 +684,7 @@ function checkSettings(theme, page, s) {
     }
 
     // ---- the new chat page in the task: other agents' chats to go on with
-    await page.locator(".sidebar-top .row-main").click();
+    await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
     await page.locator(".new-chat-agent").first().waitFor({ timeout: 15000 });
     await sleep(200);
     checkNewChat(theme, await page.evaluate(newChat));

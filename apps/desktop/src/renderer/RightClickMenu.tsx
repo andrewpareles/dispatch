@@ -147,12 +147,12 @@ export function MenuOn({ entries, children }: { entries: () => MenuEntry[]; chil
 }
 
 /** A row's ⋯ button: the same menu as right-clicking it. No tooltip: ⋯ says what it is. */
-export function MoreMenu({ entries }: { entries: MenuEntry[] }) {
+export function MoreMenu({ entries, className = "row-button" }: { entries: MenuEntry[]; className?: string }) {
   const menu = useEntries(entries, DropdownMenu);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <button type="button" className="row-button" aria-label="More">
+        <button type="button" className={className} aria-label="More">
           <Ellipsis size={14} />
         </button>
       </DropdownMenu.Trigger>

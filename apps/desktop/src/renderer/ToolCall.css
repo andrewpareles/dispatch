@@ -125,6 +125,13 @@ button.tool-call-head:hover,
   border-radius: 0;
 }
 
+/* A plugin's tool, asking: its input, as it's to be given. */
+.tool-call-input {
+  max-height: 240px;
+  margin: 0 10px 8px;
+  overflow-y: auto;
+}
+
 .approval {
   display: flex;
   align-items: center;

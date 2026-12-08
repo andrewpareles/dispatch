@@ -29,6 +29,7 @@ import { instructionsIn } from "./instructions";
 import { branchName, userMessage } from "./messages";
 import { arrange, sameList, serialized } from "./layout";
 import { pendingRequests } from "./requests";
+import { registerPluginsIpc } from "./plugins";
 import { isSkillId, Skills } from "./skills";
 import { PendingReviews } from "./reviews";
 import { branchCommits, isCommit, reviewDiff } from "./review";
@@ -294,6 +295,7 @@ function handleState(channel: string, arity: number, handler: (event: IpcMainInv
 
 async function registerIpc(): Promise<void> {
   await registerAiIpc(store, stateChanged);
+  registerPluginsIpc(store.dir);
   onTasksChange(stateChanged);
   registerTerminalIpc();
   await registerBrowserIpc(store.dir);
