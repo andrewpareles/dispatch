@@ -207,7 +207,7 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
 
   if (view === "start") {
     return (
-      <Step title="Welcome." words="Log in to start working with swarms and specs.">
+      <Step title="Welcome to Dispatch" words="Log in to start working with specs, swarms, and dispatch agents">
         <div className="welcome-links welcome-actions">
           <button type="button" className="button primary large" onClick={() => go("sign up")}>
             Sign up
@@ -221,7 +221,7 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
   }
   if (view === "google") {
     return (
-      <Step title="Welcome." words="Sign in with Google in your browser, and you’ll be back here.">
+      <Step title="Welcome to Dispatch" words="Sign in with Google in your browser, and you’ll be back here.">
         <p className="sign-in-waiting welcome-waiting">
           <LoaderCircle size={14} className="spin" />
           Waiting for Google

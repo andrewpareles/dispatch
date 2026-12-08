@@ -1,16 +1,15 @@
-// Getting started, in the built app, hidden, with a mock model (--mock-ai), whose account is a stand-in for Supabase (account.ts:
-// fake-account.json, the emailed code 123456, the password "wrong" wrong). With nothing set up, it shows instead of the app,
-// in the dark theme whatever the one chosen: "Welcome.", its words, the cube in dots (none of it near the words), then Sign up
-// and Log in. Log in: Continue with Google, "or", an email and a password; a wrong password says so, in the error note's own
-// words. Back, to the first screen; Sign up: a new account's email is confirmed with the code emailed (its Back, back to Sign
-// up; a wrong code says so), then, GitHub signed in already, usage data: Not now turns on Privacy mode, and the app opens, in
-// its own theme again, the account keeping the choice and this computer. Opened again, straight in. Settings › Account signs
-// out, back to it; signing up with that email again says to log in; Google signs in at once. Google, waiting in the browser:
-// Cancel goes back to where it came from, quietly; Google failing goes back, saying so. A forgotten password is chosen anew
-// with a code (each one's Back, back a view). Signed out of GitHub, its step comes after signing in. And someone who used the
-// app before (projects on file) goes straight in. Step 3, AI connections, where the app has it, is gone past with nothing
-// brought over.
-// Usage: node e2e/welcome.js [shots-prefix]
+// Getting started, in the built app, hidden, with a mock model (--mock-ai), whose account is a stand-in for Supabase
+// (account.ts: fake-account.json, the emailed code 123456, the password "wrong" wrong). With nothing set up, it shows instead
+// of the app, in the dark theme whatever the one chosen: "Welcome to Dispatch", its words, the cube in dots (none of it near
+// the words), then Sign up and Log in. Log in: Continue with Google, "or", an email and a password; a wrong password says so,
+// in the error note's own words. Back, to the first screen; Sign up: a new account's email is confirmed with the code emailed
+// (its Back, back to Sign up; a wrong code says so), then, GitHub signed in already, usage data: Not now turns on Privacy mode,
+// and the app opens, in its own theme again, the account keeping the choice and this computer. Opened again, straight in.
+// Settings › Account signs out, back to it; signing up with that email again says to log in; Google signs in at once. Google,
+// waiting in the browser: Cancel goes back to where it came from, quietly; Google failing goes back, saying so. A forgotten
+// password is chosen anew with a code (each one's Back, back a view). Signed out of GitHub, its step comes after signing in.
+// And someone who used the app before (projects on file) goes straight in. Step 3, AI connections, where the app has it, is
+// gone past with nothing brought over. Usage: node e2e/welcome.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -126,7 +125,7 @@ const pastConnections = async (page, next) => {
     });
     const said = await words(page);
     check(
-      (await title(page)) === "Welcome." && said === "Log in to start working with swarms and specs." && theme.source === "dark" && theme.dark && look.background === "rgb(20, 20, 22)" && look.inked > 2000,
+      (await title(page)) === "Welcome to Dispatch" && said === "Log in to start working with specs, swarms, and dispatch agents" && theme.source === "dark" && theme.dark && look.background === "rgb(20, 20, 22)" && look.inked > 2000,
       "titled Welcome., with its words, over the cube in dots, in the dark theme",
       { title: await title(page), said, theme, look },
     );
@@ -175,7 +174,7 @@ const pastConnections = async (page, next) => {
     await shot(app, "log-in-wrong");
 
     await button(page, "Back").click();
-    check(!!(await titled(page, "Welcome.")) && (await noted(page)) === 0, "Back: the first screen again, the note gone", { title: await title(page), noted: await noted(page) });
+    check(!!(await titled(page, "Welcome to Dispatch")) && (await noted(page)) === 0, "Back: the first screen again, the note gone", { title: await title(page), noted: await noted(page) });
     await button(page, "Sign up").click();
     await titled(page, "Sign up");
     const signUp = await buttons(page);
@@ -229,7 +228,7 @@ const pastConnections = async (page, next) => {
     await shot(app, "settings-account");
     await row.getByRole("button", { name: "Sign out" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
-    check(!!(await titled(page, "Welcome.")), "signed out: back to the first screen", await title(page));
+    check(!!(await titled(page, "Welcome to Dispatch")), "signed out: back to the first screen", await title(page));
     check(fake(FRESH).user === null, "signed out of the account", fake(FRESH).user);
     await button(page, "Sign up").click();
     await page.locator('.welcome input[placeholder="Email"]').fill(EMAIL);
@@ -247,13 +246,13 @@ const pastConnections = async (page, next) => {
   // ---- Google, in the browser: Cancel goes back to where it came from, with nothing to say; failing, back, saying so
   {
     const { app, page, logs } = await launch(GOOGLE, { google: "wait" });
-    await titled(page, "Welcome.");
+    await titled(page, "Welcome to Dispatch");
     await button(page, "Log in").click();
     await button(page, "Continue with Google").click();
     await until(() => page.locator(".welcome .welcome-waiting").count());
     const waiting = { title: await title(page), words: await words(page), line: await page.locator(".welcome .welcome-waiting").innerText(), buttons: await buttons(page) };
     check(
-      waiting.title === "Welcome." && waiting.words === "Sign in with Google in your browser, and you’ll be back here." && waiting.line === "Waiting for Google" && JSON.stringify(waiting.buttons) === JSON.stringify(["Cancel"]),
+      waiting.title === "Welcome to Dispatch" && waiting.words === "Sign in with Google in your browser, and you’ll be back here." && waiting.line === "Waiting for Google" && JSON.stringify(waiting.buttons) === JSON.stringify(["Cancel"]),
       "Continue with Google: waiting for it in the browser, with Cancel alone",
       waiting,
     );
@@ -273,7 +272,7 @@ const pastConnections = async (page, next) => {
   }
   {
     const { app, page, logs } = await launch(GOOGLE, { google: "fail" });
-    await titled(page, "Welcome.");
+    await titled(page, "Welcome to Dispatch");
     await button(page, "Log in").click();
     await button(page, "Continue with Google").click();
     const failed = await error(page);
@@ -293,7 +292,7 @@ const pastConnections = async (page, next) => {
   // ---- a forgotten password, chosen anew with a code; then GitHub signed out: its step, after signing in
   {
     const { app, page, logs } = await launch(SIGNED_OUT, { bin: NO_GITHUB });
-    await titled(page, "Welcome.");
+    await titled(page, "Welcome to Dispatch");
     await button(page, "Log in").click();
     await button(page, "Forgot password?").click();
     await titled(page, "Forgot your password?");

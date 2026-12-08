@@ -301,16 +301,16 @@ tall with its icon (14) and words in `--muted`.
   the window's right and fades out toward the words, none of it under them or within 40 of them: a column 400 wide, 120
   from the left (360 wide, 40 in, in a window under 860), centered down the window. A step at a time, each its title, 16
   under it its words in `--muted`, 32 under them what it asks, its fields and buttons all large, 8 apart. The account step
-  opens on its title ("Welcome."), its words, then Sign up (primary) and Log in. Either one's form is its title alone (Sign
-  up, Log in), then Continue with Google (Google's G before its words), "or" in a divider, the email field, then the
-  password field and Sign up or Log in (primary) side by side, all as wide as the column. A step that's a field and its
-  button (a code emailed, a new password) has them side by side; one that's only buttons, its primary one first. What else
-  a step can do (Forgot password?, Back) is ghost buttons 12 under it, the first one's words in line with the fields; Back,
-  and Cancel while Google's open in the browser, go back to where they came from. An error is the error note, 12 under
-  the rest. GitHub's code, as Sign in has it, 32 under its title; its waiting line (`--text-md`) 16 under its buttons. Step 3,
-  AI connections, is the Plugins page's step (Connecting plugins, in the first run) as it draws itself; taller than the
-  window, it scrolls in the column, 40 from the window's top and bottom. All of it moves the window but its fields and
-  buttons.
+  opens on its title ("Welcome to Dispatch"), its words, then Sign up (primary) and Log in. Either one's form is its
+  title alone (Sign up, Log in), then Continue with Google (Google's G before its words), "or" in a divider, the email
+  field, then the password field and Sign up or Log in (primary) side by side, all as wide as the column. A step that's
+  a field and its button (a code emailed, a new password) has them side by side; one that's only buttons, its primary
+  one first. What else a step can do (Forgot password?, Back) is ghost buttons 12 under it, the first one's words in
+  line with the fields; Back, and Cancel while Google's open in the browser, go back to where they came from. An error
+  is the error note, 12 under the rest. GitHub's code, as Sign in has it, 32 under its title; its waiting line
+  (`--text-md`) 16 under its buttons. Step 3, AI connections, is the Plugins page's step (Connecting plugins, in the
+  first run) as it draws itself; taller than the window, it scrolls in the column, 40 from the window's top and bottom.
+  All of it moves the window but its fields and buttons.
 - **Sign in**: until there's a GitHub account, the whole window, which moves it as a bar does: in its middle, one under
   the other 12 apart, a title (`--text-xl`, 600), a line in `--muted` (400 wide at most), and a large primary button.
   Signing in, the code to enter on GitHub (`--font-mono`, `--text-2xl`) takes the line's place, with a line in `--muted`
