@@ -1,7 +1,7 @@
 // The Welcome screen's art, the brand's "Halftone, dark, through" (brand/void-logo/hero/halftone.js): the Void cube with
 // the V through its volume, resampled into a grid of square dots, each sized by how bright the cube is under its cell, in a
-// sparse sky of dots. It bleeds off the window's right edge and fades out toward the words. Its inks are the theme's text
-// colors (it's drawn in the dark theme), over the page's own background.
+// sparse sky of dots. It bleeds off the window's right edge and fades out toward the words, none of it under them or within
+// 40 of them. Its inks are the theme's text colors (it's drawn in the dark theme), over the page's own background.
 import { drawThrough, rng } from "./voidCore";
 
 /** Where the cube sits in a window w×h (css px): its front corner and its edge, as in the brand's welcome screens. */
@@ -9,7 +9,7 @@ function layout(w: number, h: number) {
   const narrow = w < 860;
   const edge = narrow ? Math.min(h * 0.46, w * 0.6) : Math.min(h * 0.575, w * 0.37);
   // The whole right face shows (it carries the V and the asteroid); the cube bleeds off the top and bottom.
-  return { narrow, edge, cx: narrow ? w - edge * 0.5 : w * 0.975 - edge * 0.866, cy: h * (narrow ? 0.64 : 0.54) };
+  return { edge, cx: narrow ? w - edge * 0.5 : w * 0.975 - edge * 0.866, cy: h * (narrow ? 0.64 : 0.54) };
 }
 
 const smoothstep = (a: number, b: number, x: number) => {
@@ -63,8 +63,9 @@ export function drawHalftone(canvas: HTMLCanvasElement, { w, h, dpr, copyRight }
   const ink1 = token("--text"); // the brightest
   const sky = `rgba(${ink1.join(",")},0.85)`;
   const rand = rng(11);
-  const fade0 = (L.narrow ? copyRight - w * 0.3 : copyRight - w * 0.015) * dpr;
-  const fade1 = (copyRight + w * 0.1) * dpr;
+  // None of it under the words, nor within 40 of them; past that, it fades in over a tenth of the window.
+  const fade0 = (copyRight + 40) * dpr;
+  const fade1 = (copyRight + 40 + w * 0.1) * dpr;
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       // the k×k block's average: brightness (over what's covered) and coverage
@@ -81,7 +82,7 @@ export function drawHalftone(canvas: HTMLCanvasElement, { w, h, dpr, copyRight }
       cov /= k * k;
       const x = i * pitch + pitch / 2;
       const y = j * pitch + pitch / 2;
-      const fade = smoothstep(fade0, fade1, x) * (L.narrow ? 0.55 : 1);
+      const fade = smoothstep(fade0, fade1, x);
       const r = rand();
       let area = 0;
       let tone = 0;

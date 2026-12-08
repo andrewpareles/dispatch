@@ -1,5 +1,6 @@
 "use client";
 
+import posthog from "posthog-js";
 import { useEffect, useState } from "react";
 import { FaGithub } from "react-icons/fa";
 import { FiDownload } from "react-icons/fi";
@@ -62,19 +63,24 @@ export function downloadFor(userAgent: string, hinted: "arm64" | "x64" | null, t
   return `${LATEST}/download/${file}`;
 }
 
+/** Tells PostHog (instrumentation-client.ts) of a click on a link that's leaving the page, sent as it goes. */
+const clicked = (event: string, properties?: Record<string, string>) => posthog.capture(event, properties, { transport: "sendBeacon", send_instantly: true });
+
 /** Download, for the visitor's platform and chip once they're known; and the code on GitHub (its circled mark). Icons first. */
 export default function Downloads() {
   const [href, setHref] = useState(LATEST);
   useEffect(() => {
     void hintedChip().then((hinted) => setHref(downloadFor(navigator.userAgent, hinted, navigator.maxTouchPoints > 1)), () => {});
   }, []);
+  // The app's file it downloads (Dispatch-arm64.dmg, say); none for the latest release's page.
+  const file = href.split("/download/")[1];
   return (
     <div className="downloads">
-      <a className="button primary" href={href}>
+      <a className="button primary" href={href} onClick={() => clicked("download_clicked", file ? { file } : undefined)}>
         <FiDownload aria-hidden="true" />
         Download
       </a>
-      <a className="button" href={REPO}>
+      <a className="button" href={REPO} onClick={() => clicked("github_clicked")}>
         <FaGithub aria-hidden="true" />
         GitHub
       </a>

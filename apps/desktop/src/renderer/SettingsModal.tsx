@@ -2,9 +2,11 @@ import { ArchiveRestore, ArrowLeft, Package, Trash2, Undo2 } from "lucide-react"
 import { Dialog, VisuallyHidden } from "radix-ui";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { AppState } from "../shared/types";
+import { AccountSettings } from "./settings/AccountSettings";
 import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { BrowserSettings } from "./settings/BrowserSettings";
+import { PrivacySettings } from "./settings/PrivacySettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { SkillsSettings } from "./settings/SkillsSettings";
 import { ProjectsSettings } from "./settings/ProjectsSettings";
@@ -12,6 +14,7 @@ import { Tip, TipIf } from "./Tip";
 
 /** Settings' sections, in its sidebar's order. */
 const SECTIONS = [
+  { id: "account", label: "Account" },
   { id: "providers", label: "Providers" },
   { id: "configurations", label: "Configurations" },
   { id: "skills", label: "Skills" },
@@ -76,6 +79,7 @@ export function SettingsModal({
   const shown = section.startsWith("project:") && !state.projects.some((p) => `project:${p.id}` === section) ? "providers" : section;
 
   const sections: Section[] = [
+    { id: "account", label: "Account", content: <AccountSettings /> },
     { id: "providers", label: "Providers", content: <ProviderSettings onUnsavedChange={setUnsaved} /> },
     {
       id: "configurations",
@@ -85,6 +89,7 @@ export function SettingsModal({
           <ChatSettings />
           <AppearanceSettings />
           <BrowserSettings />
+          <PrivacySettings />
         </>
       ),
     },

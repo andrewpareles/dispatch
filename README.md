@@ -29,6 +29,91 @@ your `node_modules`, `.env` and build caches, in a fraction of the time and disk
   <img alt="How a spec works: each item's buttons and states; what the agent can put under an item, on any number of items at once; your responses going into its followups, which show while it's open; Revoke and Unrevoke" src="docs/spec-model.png" width="720">
 </picture>
 
+## What Dispatch keeps about its users
+
+Two places: usage data in PostHog (project 786865, US Cloud), and accounts in Supabase (the `dispatch` project, in the
+VoidScript organization). Nothing a person types, no file's name or contents, no path and no project, repository, branch
+or chat name goes to either. Model keys and MCP servers' settings stay on the computer, encrypted with Electron's
+`safeStorage`.
+
+### Usage data (PostHog)
+
+Sent by the packaged desktop app's main process (`apps/desktop/src/main/analytics.ts`). Events go by a random ID made for
+the install the first time it runs (kept in `analytics.json` in the app's data folder), with no PostHog person profile,
+until someone's signed in, has answered getting started's usage-data step, and shares usage data. Then they go by the
+account's Supabase user ID, a person in PostHog known by that ID alone (the email stays in Supabase), and the install's ID
+is tied to it once (`$create_alias`). Not sent at all with Privacy mode on (Settings › Configurations, or Not now in
+getting started), nor by builds run from source, the smoke test or the e2e tests (`DISPATCH_ANALYTICS=1` makes a run
+send, to `DISPATCH_ANALYTICS_HOST` if it's given; `e2e/analytics.js` uses a stand-in server). Every event also has
+`$app_version`, `$os`, `$os_version` and `arch`.
+
+| Event | Properties | When |
+|---|---|---|
+| `app_opened` | `first_open` | The app opens (`first_open`: a new install that's never been used) |
+| `welcome_completed` | none | Getting started is done: its usage-data step answered, the first time on the install |
+| `provider_connected` | `provider` (its ID, or `custom` for one the user named), `method` | A model provider is connected in Settings |
+| `project_added` | `how`: `existing_folder` or `new_project` | A project is added, or made |
+| `chat_created` | `mode`: `spec` or `chat`; `new_worktree`, `with_files` | A chat is started |
+| `message_sent` | `mode`; `kind`: `item`, `reply`, `message`, `revoke`, `unrevoke`, `done`, `undone` or `keep_going`; `with_files` | A message is sent to a chat or a spec |
+| `reply_finished` | `provider`; `model` (only for models the app lists; none for local or custom ones); `outcome`: `done`, `stopped` or `error`; `steps`; `seconds` | An agent's reply ends |
+| `branch_started` | none | An agent hands a part of its task to a subagent in a branch of its own |
+| `pane_opened` | `pane`: `changes`, `files`, `terminal`, `browser`, `pull_request`, `ci` or `tests` | A pane is chosen from a new tab, or the Tests tab |
+
+The site (`apps/site/instrumentation-client.ts`, on the deployed site only) sends PostHog's own pageviews, page leaves and
+clicks, plus `download_clicked` (with `file`, the app's file it downloads, when it's one) and `github_clicked`, through
+the site's own `/ingest` (`next.config.ts`).
+
+### Accounts (Supabase)
+
+The desktop app asks everyone to sign in before it opens (getting started, `apps/desktop/src/renderer/welcome/Welcome.tsx`):
+1. **A Dispatch account**: Sign up or Log in, either with Google or with an email and a password. A new account's email
+   is confirmed with a 6-digit code emailed to it, as is choosing a new password once it's forgotten.
+2. **GitHub**, as the app signs in to it (the GitHub CLI); its login and numeric ID go on the profile.
+3. **AI connections**, where the app has them (the Plugins page's step, `apps/desktop/src/renderer/plugins/ConnectStep.tsx`):
+   MCP servers brought over from the person's other apps. They stay on the computer; that the step's done is kept in
+   `getting-started.json`.
+4. **Usage data**: Share usage data, or Not now (Privacy mode on); kept on the profile as `analytics_enabled`.
+
+The main process signs in (`apps/desktop/src/main/account.ts`, `@supabase/supabase-js` with the project's publishable key)
+and keeps the session in `account.json` in the app's data folder, encrypted with `safeStorage`. Google's sign-in opens in the
+browser and comes back to a page the app serves for it on this computer, `http://127.0.0.1:<a port of the moment>/auth/callback`
+(a link of the app's own, `dispatch://`, would reach only the packaged app: run from source, macOS never hands it over).
+Settings › Account shows the account's email and signs out of it. The e2e tests never reach Supabase: with `--mock-ai` the account is a stand-in
+kept in `fake-account.json` (any password but `wrong`, the code `123456`), signed in already where the seeded data has been
+used before.
+
+The tables are made by [`supabase/migrations/20261207000000_accounts.sql`](supabase/migrations/20261207000000_accounts.sql)
+(run it in the project's SQL editor, or with the Supabase CLI's `supabase db push`). Supabase Auth keeps the sign-in itself:
+the email, a password's hash or the Google identity, and when each person signed in. Row level security lets each person
+read and change only their own rows, and only the columns the migration grants.
+
+`profiles`, one per account:
+
+| Column | What |
+|---|---|
+| `id` | The account (`auth.users.id`) |
+| `email` | The account's email, as Supabase Auth has it (kept by a trigger, not written by the app) |
+| `github_login`, `github_id` | The GitHub account signed in to in the app, as the app reports it |
+| `analytics_enabled` | Whether the person shares usage data: Privacy mode off |
+| `created_at`, `updated_at` | |
+
+`devices`, one per computer each person signs in on (added, or seen again, by `device_seen()` as the app opens):
+
+| Column | What |
+|---|---|
+| `id`, `user_id` | The row, and whose computer it is |
+| `install_id` | The app's random ID for the install: the one its usage data goes by |
+| `platform`, `arch`, `os_version` | The computer: `darwin`, `arm64`, `27.2` |
+| `app_version` | The app's version, as it last opened |
+| `first_seen`, `last_seen` | |
+
+The project's settings, in Supabase's dashboard: Authentication › URL Configuration has the site URL
+(`https://void-dispatch.com`) and the one redirect URL, `http://127.0.0.1:*/auth/callback`;
+Sign In / Providers › Google, the OAuth client "Dispatch (Supabase sign-in)" of the Google Cloud project "App - Dispatch"
+(useglass.ai), its redirect Supabase's `…/auth/v1/callback`; Emails › Templates, Confirm sign up and Reset password showing
+the code (`{{ .Token }}`); Emails › SMTP Settings, Resend's `smtp.resend.com`, sending from `auth@void-dispatch.com`
+(void-dispatch.com verified in Resend, its DKIM, SPF and DMARC records in Vercel's DNS).
+
 ## Setup
 
 You need Node 20.19+, pnpm 9 and Python 3.9+. The copy-on-write path needs macOS with APFS;

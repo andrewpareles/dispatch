@@ -17,6 +17,8 @@ import type { AgentKind, AppState, CreateThreadInput, Message, Project, Sortable
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { exec, startReaper, stopChildren } from "./children";
 import { defaultChatMode, interrupt, isModel, registerAiIpc, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
+import { registerAccount, syncGitHub } from "./account";
+import { flushAnalytics, messageKind, newInstall, registerAnalytics, track } from "./analytics";
 import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
 import { registerBrowserIpc } from "./browser";
@@ -27,6 +29,7 @@ import { createProjectRepo, forgetPullRequests, gitHubAccount, pullRequest, repo
 import { fileContents, findFiles, listFiles, saveFile } from "./files";
 import { instructionsIn } from "./instructions";
 import { branchName, userMessage } from "./messages";
+import { itemIds } from "../shared/spec";
 import { arrange, sameList, serialized } from "./layout";
 import { pendingRequests } from "./requests";
 import { registerPluginsIpc } from "./plugins";
@@ -37,7 +40,7 @@ import { defaultBranchOf, projectStatus } from "./status";
 import { Store, type Layout, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
 import { onTasksChange, run, runningSubagents, stopAllTasks, stopTasksOf } from "./tasks";
-import { registerSetup } from "./setup";
+import { firstRun, registerSetup, setUpBefore } from "./setup";
 import { readTests } from "./tests";
 import { closeTerminal, closeTerminals, registerTerminalIpc, smokeShell } from "./terminal";
 import { keepUpdated } from "./updates";
@@ -327,9 +330,11 @@ async function registerIpc(): Promise<void> {
     if (!project) {
       project = { id: randomUUID(), name: path.basename(root), path: root };
       await store.saveProjects([...projects, project]);
+      track("project_added", { how: "existing_folder" });
     } else if (project.removedAt) {
       delete project.removedAt;
       await store.saveProjects(projects);
+      track("project_added", { how: "existing_folder" });
     }
     return { state: await loadState(), projectId: project.id };
   });
@@ -342,6 +347,7 @@ async function registerIpc(): Promise<void> {
     const { pushError } = await createProjectRepo(name, folder);
     const project: StoredProject = { id: randomUUID(), name, path: folder };
     await serialized(async () => store.saveProjects([...(await store.projects()), project]));
+    track("project_added", { how: "new_project" });
     const error = pushError === null ? undefined : `It’s made, and on GitHub, but pushing its first commit there didn’t work: ${pushError}`;
     return { state: await loadState(), projectId: project.id, error };
   });
@@ -403,11 +409,14 @@ async function registerIpc(): Promise<void> {
     } finally {
       if (signingIn === controller) signingIn = null;
     }
+    // Kept on the Dispatch account (getting started's step 2).
+    void syncGitHub().catch(() => {});
     return gitHubAccount();
   });
   ipcMain.handle("github:cancel-sign-in", () => signingIn?.abort());
   ipcMain.handle("github:sign-out", async () => {
     await signOutOfGitHub();
+    void syncGitHub().catch(() => {});
     return gitHubAccount();
   });
 
@@ -512,6 +521,7 @@ async function registerIpc(): Promise<void> {
       messages: [userMessage(text, files, now, [])],
     };
     await store.saveThread(thread);
+    track("chat_created", { mode: input.spec ? "spec" : "chat", new_worktree: input.worktreePath === null && !!worktree && !worktree.isMain, with_files: files.length > 0 });
     // A spec's first reply is asked for here; a chat's, by the window that made it.
     if (input.spec) replyTo(thread.id);
     return { state: await loadState(), threadId: thread.id };
@@ -526,6 +536,7 @@ async function registerIpc(): Promise<void> {
       thread.messages.push(userMessage(text, files, now, thread.messages));
       thread.updatedAt = now;
     });
+    track("message_sent", { mode: "chat", kind: "message", with_files: files.length > 0 });
     return loadState();
   });
 
@@ -535,13 +546,22 @@ async function registerIpc(): Promise<void> {
     const files = attachedFiles(attached);
     const typed = messageText(value, files);
     let sent: Message | null = null;
+    let items: number[] = [];
+    let mode: Thread["mode"];
     await updateThread(threadId, (thread) => {
       const now = Date.now();
+      items = itemIds(thread.messages);
+      mode = thread.mode;
       sent = userMessage(typed, files, now, thread.messages);
       thread.messages.push(sent);
       thread.updatedAt = now;
     });
-    if (sent) specSent(threadId, sent);
+    if (sent) {
+      specSent(threadId, sent);
+      // A chat's, while its reply goes, is a message, whatever it says.
+      const spec = (mode ?? (await defaultChatMode())) === "spec";
+      track("message_sent", { mode: spec ? "spec" : "chat", kind: spec ? messageKind((sent as Message).text, items) : "message", with_files: files.length > 0 });
+    }
     return loadState();
   });
 
@@ -988,6 +1008,10 @@ app.whenReady().then(async () => {
   // Run from source, Electron's icon would show in the Dock: the app's own, the Void cube.
   if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "build", "icon.png"));
   store = new Store(await dataDir());
+  // First, so app_opened is the first event of the run, and the account's if one's signed in.
+  await registerAnalytics(store.dir);
+  await registerAccount(store.dir, await setUpBefore(store.dir));
+  track("app_opened", { first_open: newInstall() && (await firstRun(store.dir)) });
   serveWidgets();
   await registerIpc();
   await registerAppearance(store.dir);
@@ -1002,8 +1026,8 @@ app.whenReady().then(async () => {
 });
 
 // Whatever the app's started ends with it (see children.ts): as it quits (its terminals' shells first, waited for, so
-// node-pty's last calls come while it can take them); as it's told to (Ctrl-C, kill, its terminal's hangup), by quitting;
-// and, killed outright or crashing, by the reaper.
+// node-pty's last calls come while it can take them; and the usage data still to send, sent); as it's told to (Ctrl-C, kill,
+// its terminal's hangup), by quitting; and, killed outright or crashing, by the reaper.
 let terminalsClosed: Promise<void> | null = null;
 let quitNow = false;
 app.on("before-quit", (event) => {
@@ -1011,7 +1035,7 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   if (terminalsClosed) return;
   stopAllTasks();
-  terminalsClosed = closeTerminals().finally(() => {
+  terminalsClosed = Promise.all([closeTerminals(), flushAnalytics()]).then(() => {}).finally(() => {
     quitNow = true;
     // On a later turn: with no shells to wait for, this comes within the quit being put off (Cmd-Q's, a signal's), whose
     // end would undo this one's, leaving the app running with its windows closed.

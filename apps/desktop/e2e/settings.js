@@ -160,10 +160,10 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   // ---- one page: every section, each its name in a divider over its rows, as tall as they are, the next right under it
   await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
   await modal.waitFor();
-  await page.locator(".page.settings .settings-nav-item", { hasText: /^Providers$/ }).click();
-  got = (await atTop("providers", "Providers")) || (await layout());
+  await page.locator(".page.settings .settings-nav-item", { hasText: /^Account$/ }).click();
+  got = (await atTop("account", "Account")) || (await layout());
   check(
-    same(got.sections.map((s) => s.id), ["providers", "configurations", "skills", "archived", "worktrees", "projects", "project:p-shop", "project:p-blog"]),
+    same(got.sections.map((s) => s.id), ["account", "providers", "configurations", "skills", "archived", "worktrees", "projects", "project:p-shop", "project:p-blog"]),
     "every section, in the sidebar's order, the projects' last",
     got.sections.map((s) => s.id),
   );
@@ -178,7 +178,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
     got.sections.map(({ id, top, height, filled }) => ({ id, top, height, filled })),
   );
   check(got.sections.every((s) => Math.abs(s.exact - Math.round(s.exact)) < 0.01), "each on a whole pixel", got.sections.map((s) => s.exact));
-  check(got.scrolled === 0 && same(got.chosen, ["Providers"]), "chosen there, Providers is at the page's top", got);
+  check(got.scrolled === 0 && same(got.chosen, ["Account"]), "chosen there, Account, the first, is at the page's top", got);
   await shot("providers");
 
   // ---- chosen in the sidebar: scrolled to its top, and chosen
@@ -205,7 +205,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   check(await chosen("Configurations"), "and where it's just above it: that one", await layout());
   await page.mouse.move(900, 500);
   await page.evaluate(() => (document.querySelector(".page.settings .settings-page").scrollTop = 0));
-  check(await chosen("Providers"), "scrolled back to the page's top: the first", await layout());
+  check(await chosen("Account"), "scrolled back to the page's top: the first", await layout());
   await scrollTo("configurations", 0);
   check(await chosen("Configurations"), "scrolled onto the next: chosen", await layout());
 

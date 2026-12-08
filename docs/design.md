@@ -284,7 +284,7 @@ tall with its icon (14) and words in `--muted`.
   down and 24 apart, each part under a section label, 4 apart: In your other apps, the servers set up there, each an option
   (checked), the apps it's in and its command or address as its detail; and Popular, the registry's first six, as the
   Plugins page lists them; Continue (primary, large) last, 32 down, at the left.
-- **Settings**: a page; its sections down its column as list items, New projects last over each project's own. Beside
+- **Settings**: a page; its sections down its column as list items, Account first, New projects last over each project's own. Beside
   them, every section, one under the other with nothing between, in a column at most 640 wide in the middle, each as
   tall as what's in it: its name in a divider, then its rows, undivided; each setting a row 36 tall: its name (104 wide;
   150 where the names are longer, as in Providers and New projects), then its control. Its sections' list follows the
@@ -296,11 +296,21 @@ tall with its icon (14) and words in `--muted`.
 - **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window as the app will be,
   empty: the sidebar's column (none before the Welcome screen), and in the middle of the rest the Braille cube (in
   `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
-- **The Welcome screen**: the first run, until an email's given; always dark. The cube in dots with the V through it (the
-  brand's Halftone, dark, through, in `--faint` to `--text`) bleeds off the window's right and fades out toward the words: a
-  column 400 wide, 120 from the left (360 wide, 40 in, in a window under 860), centered down the window. Its title, 16
-  under it its words in `--muted`, 32 under them the email field and Continue (primary), both large, 8 apart. All of it
-  moves the window but the field and the button.
+- **The Welcome screen**: getting started, until a Dispatch account's signed in and the usage-data step's answered; always
+  dark. The cube in dots with the V through it (the brand's Halftone, dark, through, in `--faint` to `--text`) bleeds off
+  the window's right and fades out toward the words, none of it under them or within 40 of them: a column 400 wide, 120
+  from the left (360 wide, 40 in, in a window under 860), centered down the window. A step at a time, each its title, 16
+  under it its words in `--muted`, 32 under them what it asks, its fields and buttons all large, 8 apart. The account step
+  opens on its title ("Welcome."), its words, then Sign up (primary) and Log in. Either one's form is its title alone (Sign
+  up, Log in), then Continue with Google (Google's G before its words), "or" in a divider, the email field, then the
+  password field and Sign up or Log in (primary) side by side, all as wide as the column. A step that's a field and its
+  button (a code emailed, a new password) has them side by side; one that's only buttons, its primary one first. What else
+  a step can do (Forgot password?, Back) is ghost buttons 12 under it, the first one's words in line with the fields; Back,
+  and Cancel while Google's open in the browser, go back to where they came from. An error is the error note, 12 under
+  the rest. GitHub's code, as Sign in has it, 32 under its title; its waiting line (`--text-md`) 16 under its buttons. Step 3,
+  AI connections, is the Plugins page's step (Connecting plugins, in the first run) as it draws itself; taller than the
+  window, it scrolls in the column, 40 from the window's top and bottom. All of it moves the window but its fields and
+  buttons.
 - **Sign in**: until there's a GitHub account, the whole window, which moves it as a bar does: in its middle, one under
   the other 12 apart, a title (`--text-xl`, 600), a line in `--muted` (400 wide at most), and a large primary button.
   Signing in, the code to enter on GitHub (`--font-mono`, `--text-2xl`) takes the line's place, with a line in `--muted`

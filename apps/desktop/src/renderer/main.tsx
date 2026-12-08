@@ -7,9 +7,11 @@ import { Tooltip } from "radix-ui";
 import clsx from "clsx";
 import { StrictMode, useEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
+import type { SetupState } from "../shared/types";
 import { api } from "./api";
 import { App } from "./App";
 import { ConfirmProvider } from "./ConfirmDialog";
+import { onGettingStarted } from "./gettingStarted";
 import { VoidBraille } from "./ui/VoidBraille";
 import { accountQuery, stateKey, statusQuery } from "./queries";
 import "./styles.css";
@@ -24,10 +26,10 @@ document.documentElement.dataset.platform = api.platform;
 /** How long the window waits for its projects' git status, at most, before it shows without it. */
 const STATUS_WAIT = 4000;
 
-/** The first run's Welcome screen (welcome/Welcome.tsx), loaded only for it. */
-type WelcomeScreen = ComponentType<{ onDone(): void }>;
+/** Getting started (welcome/Welcome.tsx), loaded only for it. */
+type WelcomeScreen = ComponentType<{ state: SetupState; onDone(): void }>;
 
-/** Whether it's the first run, the Welcome screen to show rather than the app: known as soon as it starts reading. */
+/** Whether getting started shows rather than the app: known as soon as it starts reading. */
 let firstRun = false;
 
 /**
@@ -35,10 +37,10 @@ let firstRun = false;
  * projects' git status (their changes' line counts, their pull requests), each until it's read or fails, for a few seconds
  * at most. So the window shows with them, rather than with them coming in a moment after.
  */
-async function readFirst(): Promise<WelcomeScreen | null> {
-  const setup = await api.setup().catch(() => ({ needed: false }));
-  firstRun = setup.needed;
-  const welcome = setup.needed ? (await import("./welcome/Welcome")).Welcome : null;
+async function readFirst(): Promise<{ welcome: WelcomeScreen; setup: SetupState } | null> {
+  const setup = await api.setup().catch(() => null);
+  firstRun = setup?.needed ?? false;
+  const welcome = setup?.needed ? { welcome: (await import("./welcome/Welcome")).Welcome, setup } : null;
   // The GitHub account too: signed out, once the Welcome's done (if it shows), the window shows the page to sign in on rather
   // than the app.
   const account = queryClient.prefetchQuery(accountQuery);
@@ -48,10 +50,22 @@ async function readFirst(): Promise<WelcomeScreen | null> {
   return welcome;
 }
 
-/** The Welcome screen on the first run, until it's done; then the app (which asks to sign in to GitHub first, if need be). */
-function Root({ welcome: Welcome }: { welcome: WelcomeScreen | null }) {
-  const [first, setFirst] = useState(Welcome !== null);
-  return first && Welcome ? <Welcome onDone={() => setFirst(false)} /> : <App />;
+/**
+ * Getting started, until it's done; then the app (which asks to sign in to GitHub first, if need be). Signed out of Dispatch
+ * (Settings › Account), getting started again.
+ */
+function Root({ welcome: first }: { welcome: { welcome: WelcomeScreen; setup: SetupState } | null }) {
+  const [welcome, setWelcome] = useState(first);
+  useEffect(
+    () =>
+      onGettingStarted((setup) => {
+        void import("./welcome/Welcome").then(({ Welcome }) => setWelcome({ welcome: Welcome, setup }));
+      }),
+    [],
+  );
+  if (!welcome) return <App />;
+  const Welcome = welcome.welcome;
+  return <Welcome state={welcome.setup} onDone={() => setWelcome(null)} />;
 }
 
 /** How long what the window first shows may take to read before the loader fades in, so a quick start shows none. */
@@ -90,7 +104,7 @@ function showWindow(): void {
  * enough, it fades out to the app.
  */
 function Boot() {
-  const [read, setRead] = useState<{ welcome: WelcomeScreen | null } | null>(null);
+  const [read, setRead] = useState<{ welcome: { welcome: WelcomeScreen; setup: SetupState } | null } | null>(null);
   const [loading, setLoading] = useState<"not yet" | "shown" | "going" | "gone">("not yet");
   const since = useRef(0);
   useEffect(() => {

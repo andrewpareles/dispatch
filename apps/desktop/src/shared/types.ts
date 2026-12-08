@@ -279,6 +279,9 @@ export type Theme = "system" | "light" | "dark";
 /** What the browser's address bar searches with. */
 export type SearchEngine = "google" | "duckduckgo" | "bing";
 
+/** A pane opened, as usage data names it: a side tab chosen from the New tab, or the Tests tab. */
+export type Pane = "changes" | "files" | "terminal" | "browser" | "pull_request" | "ci" | "tests";
+
 /** A folder Dispatch makes things in: the one chosen in Settings, or its default one. */
 export interface FolderSetting {
   path: string;
@@ -298,10 +301,22 @@ export interface GitHubAccount {
   login: string | null;
 }
 
-/** Whether the first run's Welcome screen shows: until an email's given there (or for someone who used the app before it asked). */
+/** Getting started (welcome/Welcome.tsx), before the app opens: what's left of it. */
 export interface SetupState {
+  /** The Dispatch account signed in: its email (null if it has none); null, signed out. */
+  email: string | null;
+  /** Step 3, AI connections, is done on this computer (where the app has it: plugins/ConnectStep.tsx). */
+  connectionsDone: boolean;
+  /** The usage-data step's been answered on this computer. */
+  usageAsked: boolean;
+  /** It shows, rather than the app: signed out, or usage data not asked yet. */
   needed: boolean;
+  /** The email given on the Welcome screen before there were accounts, to start the sign-in's field with. */
+  suggestedEmail: string | null;
 }
+
+/** A code emailed to confirm: a new account's email, or to choose a new password. */
+export type CodeKind = "signup" | "recovery";
 
 /** An editor installed, which files and folders can open in (Open in). */
 export interface Editor {
@@ -612,10 +627,26 @@ export interface Api {
   systemPrompt(threadId: string): Promise<string>;
   /** The app's own part of every system prompt (Settings › Skills): a spec's in a worktree, its place as placeholders, without the worktree's instructions or tests. */
   ownSystemPrompt(): Promise<string>;
-  /** Whether the first run's Welcome screen is to show. */
+  /** What's left of getting started. */
   setup(): Promise<SetupState>;
-  /** Keeps the email given on the Welcome screen: the app's set up from then on. */
-  finishSetup(email: string): Promise<SetupState>;
+  /** Signs in to Dispatch; `confirm`, its email isn't confirmed yet: a code's been emailed to (verifyCode, "signup"). */
+  signIn(email: string, password: string): Promise<{ confirm: boolean; state: SetupState }>;
+  /** Makes an account, which a code emailed to it confirms (verifyCode, "signup"). */
+  signUp(email: string, password: string): Promise<void>;
+  /** Signs in with the code emailed; for "recovery", to choose a new password with (newPassword). */
+  verifyCode(email: string, code: string, kind: CodeKind): Promise<SetupState>;
+  resendCode(email: string, kind: CodeKind): Promise<void>;
+  /** Emails a code to choose a new password with. */
+  forgotPassword(email: string): Promise<void>;
+  newPassword(password: string): Promise<SetupState>;
+  /** Signs in with Google, in the browser: resolves once it's come back signed in; null, once it's cancelled (cancelGoogle). */
+  signInWithGoogle(): Promise<SetupState | null>;
+  cancelGoogle(): Promise<void>;
+  signOut(): Promise<SetupState>;
+  /** Getting started's step 3, AI connections, done. */
+  finishConnections(): Promise<SetupState>;
+  /** Getting started's last step: whether to share usage data (Privacy mode off). */
+  answerUsage(share: boolean): Promise<SetupState>;
   /** The app's skills, as the user has them. */
   skills(): Promise<Skill[]>;
   /** Changes a skill; resolves to all of them. */
@@ -682,6 +713,11 @@ export interface Api {
   setTheme(theme: Theme): Promise<Theme>;
   getSearchEngine(): Promise<SearchEngine>;
   setSearchEngine(engine: SearchEngine): Promise<SearchEngine>;
+  /** Settings › Configurations › Privacy mode: on, the app sends no usage data at all. */
+  getPrivacyMode(): Promise<boolean>;
+  setPrivacyMode(on: boolean): Promise<boolean>;
+  /** Usage data from the page: a pane opened (sent unless Privacy mode's on). */
+  trackPane(pane: Pane): void;
   getWorktreesFolder(): Promise<WorktreesFolder>;
   /** Asks for a folder when there's no path; null goes back to the default one. Worktrees made before stay where they are. */
   setWorktreesFolder(path?: string | null): Promise<WorktreesFolder>;

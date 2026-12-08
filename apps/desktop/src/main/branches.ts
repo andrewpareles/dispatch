@@ -1,6 +1,7 @@
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import type { Thread } from "../shared/types";
+import { track } from "./analytics";
 import { createWorktree, listWorktrees } from "./git";
 import { serialized } from "./layout";
 import { branchName, userMessage } from "./messages";
@@ -90,6 +91,7 @@ export function taskBranches({ store, repo, task, projectId, model, window, repl
         messages: [userMessage(prompt, [], now, [])],
       };
       await store.saveThread(thread);
+      track("branch_started");
       reply(thread.id);
       return { branch: worktree.label, worktree: worktree.path };
     },
