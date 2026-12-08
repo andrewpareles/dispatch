@@ -133,6 +133,15 @@ const pastConnections = async (page) => {
         near,
         fields: [...document.querySelectorAll(".welcome input")].map((i) => i.placeholder),
         or: document.querySelector(".welcome .divider")?.innerText,
+        // "or" in the middle of its divider, a line from either side.
+        orMiddle: (() => {
+          const or = document.querySelector(".welcome .divider");
+          const words = document.createRange();
+          words.selectNodeContents(or);
+          const w = words.getBoundingClientRect();
+          const d = or.getBoundingClientRect();
+          return { off: Math.round(w.left + w.width / 2 - (d.left + d.width / 2)), lines: ["::before", "::after"].filter((side) => getComputedStyle(or, side).content !== "none") };
+        })(),
         forgot: { link: document.querySelector(".welcome-forgot").classList.contains("link"), off: Math.round(forgot.left + forgot.width / 2 - (row.left + row.width / 2)), under: forgot.top >= row.bottom },
         google: document.querySelector(".welcome-column > .button").className,
         // What moves the window: each part of the screen that drags it.
@@ -158,6 +167,7 @@ const pastConnections = async (page) => {
     );
     check(look.forgot.link && Math.abs(look.forgot.off) <= 1 && look.forgot.under, "Forgot password?, a link, in the middle under the password field", look.forgot);
     check(look.google.split(" ").includes("primary"), "Continue with Google: primary, as Continue is", look.google);
+    check(Math.abs(look.orMiddle.off) <= 1 && JSON.stringify(look.orMiddle.lines) === JSON.stringify(["::before", "::after"]), "\"or\" in the middle of its divider, a line from either side", look.orMiddle);
     check(
       look.drags.length === 1 && look.drags[0].class === "titlebar" && look.drags[0].top === 0 && look.drags[0].height === (process.platform === "darwin" ? 48 : 12) && look.drags[0].width === 1280,
       "only the strip along the window's top moves it, not the rest of the screen",

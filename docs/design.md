@@ -185,8 +185,10 @@ Over a group of rows, naming it: `--text-xs` 500 in `--faint`, 8 in.
 
 ### Divider — `.divider`
 
-A page's part's name, over it (Settings' sections): a row 36 tall, its words in the middle, `--text-sm` 500 in `--muted`,
-and from either side to 12 short of them a line, 1px `--border`, through the row's middle.
+A page's part's name, over it (Settings' sections, the Plugins page's): a row 36 tall, its words at the left,
+`--text-sm` 500 in `--muted`, then 12 after them a line, 1px `--border`, through the row's middle on to the right.
+`.divider.middle`, a word between two ways to do something (the Welcome screen's "or"): its word in the middle, and from
+either side to 12 short of it a line.
 
 ### Count — `.count`
 

@@ -103,11 +103,11 @@ export function Welcome({ state: first, onDone }: { state: SetupState; onDone():
 
 /**
  * Changes what getting started shows, the screen before fading out, then the next fading in (Welcome.css): a view
- * transition. For reduced motion, at once.
+ * transition. For reduced motion, at once. Another begun before it's done skips it, the change still made: no error.
  */
 function fade(change: () => void) {
   if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) change();
-  else document.startViewTransition(() => flushSync(change));
+  else document.startViewTransition(() => flushSync(change)).ready.catch(() => {});
 }
 
 /** A step's title and words, then what it asks. */
@@ -296,7 +296,7 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
           <GoogleMark />
           Continue with Google
         </button>
-        <div className="divider">or</div>
+        <div className="divider middle">or</div>
         <form className="welcome-column" onSubmit={submit} noValidate>
           <input className="input large" type="email" placeholder="Email" aria-label="Email" autoComplete="email" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} />
           <div className="welcome-row">

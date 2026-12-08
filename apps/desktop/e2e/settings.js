@@ -122,6 +122,13 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
           height: Math.round(s.getBoundingClientRect().height),
           filled: Math.round(s.lastElementChild.getBoundingClientRect().bottom - s.getBoundingClientRect().top),
           name: s.firstElementChild.matches(".divider") ? s.firstElementChild.textContent : null,
+          // Its divider: how far in from its left its name starts, and which sides of the name have a line.
+          lead: (() => {
+            const words = document.createRange();
+            words.selectNodeContents(s.firstElementChild);
+            return Math.round(words.getBoundingClientRect().left - s.firstElementChild.getBoundingClientRect().left);
+          })(),
+          lines: ["::before", "::after"].filter((side) => getComputedStyle(s.firstElementChild, side).content !== "none"),
         })),
         names: [...document.querySelectorAll(".page.settings .settings-nav-item")].map((n) => n.textContent),
         chosen: [...document.querySelectorAll('.page.settings .settings-nav-item[data-state="active"]')].map((n) => n.textContent),
@@ -171,6 +178,11 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
     same(got.sections.map((s) => s.name), got.names),
     "each its name in a divider over it, as the sidebar has it",
     { sections: got.sections.map((s) => s.name), sidebar: got.names },
+  );
+  check(
+    got.sections.every((s) => s.lead === 0 && same(s.lines, ["::after"])),
+    "each divider's name at its left, its line on to the right of it",
+    got.sections.map(({ id, lead, lines }) => ({ id, lead, lines })),
   );
   check(
     got.sections.every((s, i) => s.height === s.filled && (i === 0 || s.top === got.sections[i - 1].top + got.sections[i - 1].height)),
