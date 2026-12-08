@@ -13,7 +13,8 @@ const POPULAR = 6;
  * The first run's AI connections step (docs/design.md, Layouts): plugins for the agent. The MCP servers set up in the user's
  * other apps (Claude Code, Claude Desktop, Codex, Cursor, …), each with its address or command, checked, to bring over;
  * and the registry's most popular, to connect to or install as the Plugins page does. Continue brings the checked ones over
- * and goes on (`onDone`); with none checked, it just goes on. It fills the column it's in.
+ * and goes on (`onDone`); with none checked, it just goes on. It fills the column it's in, its title and words as the flow's
+ * other steps have theirs.
  */
 export function ConnectStep({ onDone }: { onDone(): void }) {
   const plugins = usePlugins();
@@ -39,7 +40,11 @@ export function ConnectStep({ onDone }: { onDone(): void }) {
 
   return (
     <div className="connect-step">
-      <h1 className="connect-step-title">Connect your tools</h1>
+      <h1 className="connect-step-title">
+        Your
+        <br />
+        tools
+      </h1>
       <p className="connect-step-about">Plugins give your agents the tools of the apps you work in.</p>
       {offered.length > 0 && (
         <section className="connect-step-part">

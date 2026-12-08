@@ -599,7 +599,8 @@ textarea.input {
   display: block;
 }
 
-/* Menus (Radix's menus, selects and context menus; cmdk's lists): raised, outlined, 4 in; their items rows. */
+/* Menus (Radix's menus, selects and context menus; cmdk's lists): raised, outlined, 4 in; their items rows. Like dialogs,
+   never part of the window's drag area. */
 .menu {
   z-index: 50;
   min-width: 160px;
@@ -611,6 +612,7 @@ textarea.input {
   color: var(--text);
   box-shadow: var(--shadow-md);
   font-size: var(--text-md);
+  -webkit-app-region: no-drag;
 }
 
 /* A long menu's entries, scrolling inside it (up to 420px, or the room there is), under its border and shadow, which stay put. */
@@ -872,12 +874,14 @@ textarea.input {
   opacity: 0.6;
 }
 
-/* Dialogs (Radix's): over a dimmed page; an alert over everything, Settings included. */
+/* Dialogs (Radix's): over a dimmed page; an alert over everything, Settings included. Neither is part of the window's drag
+   area: what's drawn over a part that drags the window (the Welcome screen is one) drags it too, unless it says it doesn't. */
 .overlay {
   position: fixed;
   inset: 0;
   z-index: 40;
   background: rgb(0 0 0 / 0.32);
+  -webkit-app-region: no-drag;
 }
 
 .alert-overlay {
@@ -899,6 +903,7 @@ textarea.input {
   color: var(--text);
   box-shadow: var(--shadow-lg);
   transform: translate(round(-50%, 1px), round(-50%, 1px));
+  -webkit-app-region: no-drag;
 }
 
 .alert-title {

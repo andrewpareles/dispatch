@@ -279,10 +279,11 @@ tall with its icon (14) and words in `--muted`.
   name) to its tools, compact list items under its name, each with a picker at its right: Ask or Allow. Adding asks first,
   in an alert, for what's needed (keys, as labeled fields) and, for a package, shows the command it will run (Code), its
   button Install.
-- **Connecting plugins, in the first run** (`ConnectStep`): in the column the flow gives it, its title (`--text-xl`, 600) and
-  a line in `--muted` under it, 8 apart; then, 24 down, each part under a section label, 4 apart: In your other apps, the
-  servers set up there, each an option (checked), the apps it's in and its command or address as its detail; and Popular,
-  the registry's first six, as the Plugins page lists them; Continue (primary, large) last, 24 down, at the left.
+- **Connecting plugins, in the first run** (`ConnectStep`): in the column the flow gives it, its title ("Your tools") and
+  words as the Welcome screen's other steps have theirs (the display face; `--text-2xl` in `--muted`, 16 under); then, 32
+  down and 24 apart, each part under a section label, 4 apart: In your other apps, the servers set up there, each an option
+  (checked), the apps it's in and its command or address as its detail; and Popular, the registry's first six, as the
+  Plugins page lists them; Continue (primary, large) last, 32 down, at the left.
 - **Settings**: a page; its sections down its column as list items, New projects last over each project's own. Beside
   them, every section, one under the other with nothing between, in a column at most 640 wide in the middle, each as
   tall as what's in it: its name in a divider, then its rows, undivided; each setting a row 36 tall: its name (104 wide;
