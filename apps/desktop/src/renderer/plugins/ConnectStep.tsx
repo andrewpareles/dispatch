@@ -40,7 +40,11 @@ export function ConnectStep({ onDone }: { onDone(): void }) {
 
   return (
     <div className="connect-step">
-      <h1 className="connect-step-title">Your tools</h1>
+      <h1 className="connect-step-title">
+        Your
+        <br />
+        tools
+      </h1>
       <p className="connect-step-about">Plugins give your agents the tools of the apps you work in.</p>
       {offered.length > 0 && (
         <section className="connect-step-part">

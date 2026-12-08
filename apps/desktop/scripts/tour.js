@@ -329,6 +329,11 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
     };
     await sleep(800);
     await capture("welcome");
+    // Then signing up instead, from its link under the form.
+    await welcome.locator(".welcome").getByRole("button", { name: "Sign up", exact: true }).click();
+    await welcome.locator(".welcome").getByRole("button", { name: "Create account", exact: true }).waitFor();
+    await sleep(300);
+    await capture("welcome-sign-up");
     await first.close();
   }
 })().catch((err) => {

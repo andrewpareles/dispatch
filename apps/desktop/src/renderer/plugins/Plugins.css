@@ -96,8 +96,8 @@
   color: var(--muted);
 }
 
-/* The first run's step, as getting started's other steps are: its title and its words 8 under it, centered; its parts 32
-   down, 24 apart; Continue 32 under them, as wide as the column. */
+/* The first run's step, as the Welcome screen's other steps are: its title in the display face, its words 16 under it; its
+   parts 32 down, 24 apart; Continue 32 under them. */
 .connect-step {
   display: flex;
   flex-direction: column;
@@ -106,18 +106,17 @@
 
 .connect-step-title {
   margin: 0;
-  font-size: var(--text-3xl);
-  font-weight: 400;
-  line-height: var(--leading-3xl);
-  text-align: center;
+  font-size: var(--text-display);
+  font-weight: var(--weight-light);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
 }
 
 .connect-step-about {
-  margin: 8px 0 0;
+  margin: 16px 0 0;
   color: var(--muted);
-  font-size: var(--text-lg);
-  line-height: var(--leading-lg);
-  text-align: center;
+  font-size: var(--text-2xl);
+  line-height: var(--leading-2xl);
 }
 
 .connect-step-part {
@@ -132,5 +131,6 @@
 }
 
 .connect-step-go {
+  align-self: flex-start;
   margin-top: 32px;
 }
