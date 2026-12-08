@@ -1,15 +1,16 @@
 // Getting started, in the built app, hidden, with a mock model (--mock-ai), whose account is a stand-in for Supabase
 // (account.ts: fake-account.json, the emailed code 123456, the password "wrong" wrong). With nothing set up, it shows instead
-// of the app, in the dark theme whatever the one chosen: "Welcome to Dispatch", its words, the cube in dots (none of it near
-// the words), then Sign up and Log in. Log in: Continue with Google, "or", an email and a password; a wrong password says so,
-// in the error note's own words. Back, to the first screen; Sign up: a new account's email is confirmed with the code emailed
-// (its Back, back to Sign up; a wrong code says so), then, GitHub signed in already, usage data: Not now turns on Privacy mode,
-// and the app opens, in its own theme again, the account keeping the choice and this computer. Opened again, straight in.
-// Settings › Account signs out, back to it; signing up with that email again says to log in; Google signs in at once. Google,
-// waiting in the browser: Cancel goes back to where it came from, quietly; Google failing goes back, saying so. A forgotten
-// password is chosen anew with a code (each one's Back, back a view). Signed out of GitHub, its step comes after signing in.
-// And someone who used the app before (projects on file) goes straight in. Step 3, AI connections, where the app has it, is
-// gone past with nothing brought over. Usage: node e2e/welcome.js [shots-prefix]
+// of the app, in the dark theme whatever the one chosen: a column 360 wide in the window's middle, the Braille cube (in the
+// dark theme's ink), "Welcome to Dispatch", its words, then logging in: the email and the password (Forgot password? at its
+// name's right), Continue, "or", Continue with Google, and Sign up in the line under them. A wrong password says so, in the
+// error note's own words. Sign up: a new account's email is confirmed with the code emailed (its Back, back to Sign up; a
+// wrong code says so), then, GitHub signed in already, usage data: Not now turns on Privacy mode, and the app opens, in its
+// own theme again, the account keeping the choice and this computer. Opened again, straight in. Settings › Account signs
+// out, back to it; signing up with that email again says to log in; Google signs in at once. Google, waiting in the browser:
+// Cancel goes back to where it came from, quietly; Google failing goes back, saying so. A forgotten password is chosen anew
+// with a code (each one's Back, back a view). Signed out of GitHub, its step comes after signing in. And someone who used the
+// app before (projects on file) goes straight in. Step 3, AI connections, where the app has it, is gone past with nothing
+// brought over. Usage: node e2e/welcome.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -28,6 +29,7 @@ const GOOGLE = path.join(WORK, "google");
 const USED = path.join(WORK, "used");
 const OUT = path.join(TMP, "shots");
 const EMAIL = "someone@example.com";
+const LOG_IN = "Log in to start working with specs, swarms, and dispatch agents";
 
 let failures = 0;
 function check(ok, what, got) {
@@ -76,13 +78,17 @@ const shown = (page) => until(() => page.evaluate(() => (document.querySelector(
 const title = (page) => page.evaluate(() => document.querySelector(".welcome h1")?.innerText.replace(/\s+/g, " ") ?? null);
 const titled = (page, text) => until(async () => (await title(page)) === text);
 // A step's words: the column's own paragraph, under its title.
-const words = (page) => page.evaluate(() => document.querySelector(".welcome-copy > p")?.innerText ?? null);
+const words = (page) => page.evaluate(() => document.querySelector(".welcome-copy > p:not([class])")?.innerText ?? null);
+// The line of what else a step offers, under the rest.
+const footer = (page) => page.evaluate(() => document.querySelector(".welcome-footer")?.innerText.replace(/\s+/g, " ") ?? null);
 const buttons = (page) => page.evaluate(() => [...document.querySelectorAll(".welcome button")].map((b) => b.innerText.trim()));
 const error = (page) => until(() => page.evaluate(() => document.querySelector(".welcome .error-note")?.innerText ?? null), 5000);
 const noted = (page) => page.locator(".welcome .error-note").count();
 const fake = (dir) => JSON.parse(fs.readFileSync(path.join(dir, "fake-account.json"), "utf8"));
 const saved = (dir) => JSON.parse(fs.readFileSync(path.join(dir, "analytics.json"), "utf8"));
 const button = (page, name) => page.locator(".welcome").getByRole("button", { name, exact: true });
+const field = (page, name) => page.locator(".welcome").getByLabel(name, { exact: true });
+const waiting = (page) => page.locator(".welcome .welcome-waiting").count();
 // Step 3, AI connections (plugins/ConnectStep.tsx), where the app has it: gone past with nothing brought over, to the step
 // titled `next`.
 const pastConnections = async (page, next) => {
@@ -96,66 +102,65 @@ const pastConnections = async (page, next) => {
 };
 
 (async () => {
-  // ---- the first run: getting started, dark; Log in, a wrong password; Sign up, the code, then usage data
+  // ---- the first run: getting started, dark; a wrong password; Sign up, the code, then usage data
   {
     const { app, page, logs } = await launch(FRESH);
     check((await shown(page)) === "welcome", "with nothing set up, getting started shows instead of the app", await shown(page));
     // As the app's theme draws it (Playwright pins a page to light otherwise).
     await page.emulateMedia({ colorScheme: null });
     const theme = await app.evaluate(({ nativeTheme }) => ({ source: nativeTheme.themeSource, dark: nativeTheme.shouldUseDarkColors }));
+    await titled(page, "Welcome to Dispatch");
+    // The logo's dots, light: drawn again in the dark theme's ink as the theme changes, not left in the light one's.
+    const light = await until(
+      () =>
+        page.evaluate(() => {
+          const logo = document.querySelector(".welcome-logo canvas");
+          const { data } = logo.getContext("2d").getImageData(0, 0, logo.width, logo.height);
+          let lit = 0;
+          for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 0 && data[i] > 128) lit++;
+          return lit > 100 && lit;
+        }),
+      5000,
+    );
     const look = await page.evaluate(() => {
-      const art = document.querySelector(".welcome-art");
-      const { data } = art.getContext("2d").getImageData(0, 0, art.width, art.height);
-      // 40 past the words' right edge, in the canvas's pixels
-      const clear = (document.querySelector(".welcome-copy").getBoundingClientRect().right + 40) * (art.width / art.clientWidth);
-      let inked = 0;
-      let near = 0;
-      for (let i = 3; i < data.length; i += 4 * 7) {
-        if (data[i] === 0) continue;
-        inked++;
-        if (((i - 3) / 4) % art.width < clear) near++;
-      }
+      const column = document.querySelector(".welcome-copy").getBoundingClientRect();
       return {
         background: getComputedStyle(document.querySelector(".welcome")).backgroundColor,
-        inked,
-        near,
-        fields: document.querySelectorAll(".welcome input").length,
-        buttons: [...document.querySelectorAll(".welcome button")].map((b) => ({ name: b.innerText.trim(), primary: b.classList.contains("primary"), large: b.classList.contains("large") })),
+        column: { width: column.width, off: Math.abs(column.left + column.width / 2 - innerWidth / 2) },
+        names: [...document.querySelectorAll(".welcome label")].map((l) => l.innerText),
+        placeholders: [...document.querySelectorAll(".welcome input")].map((i) => i.placeholder),
+        or: document.querySelector(".welcome .divider")?.innerText,
+        buttons: [...document.querySelectorAll(".welcome button")].map((b) => ({ name: b.innerText.trim(), primary: b.classList.contains("primary"), link: b.classList.contains("link") })),
       };
     });
     const said = await words(page);
     check(
-      (await title(page)) === "Welcome to Dispatch" && said === "Log in to start working with specs, swarms, and dispatch agents" && theme.source === "dark" && theme.dark && look.background === "rgb(20, 20, 22)" && look.inked > 2000,
-      "titled Welcome., with its words, over the cube in dots, in the dark theme",
+      said === LOG_IN && theme.source === "dark" && theme.dark && look.background === "rgb(20, 20, 22)",
+      "titled Welcome to Dispatch, with its words, in the dark theme",
       { title: await title(page), said, theme, look },
     );
-    check(look.near === 0, "none of the dots under the words, nor within 40 of them", look.near);
+    check(look.column.width === 360 && look.column.off <= 1 && light > 100, "a column 360 wide in the window's middle, under the Braille cube in light dots", { ...look, light });
     check(
-      look.fields === 0 && JSON.stringify(look.buttons) === JSON.stringify([{ name: "Sign up", primary: true, large: true }, { name: "Log in", primary: false, large: true }]),
-      "then Sign up (primary) and Log in, both large, and no fields",
-      look,
+      JSON.stringify(look.names) === JSON.stringify(["Email", "Password"]) &&
+        JSON.stringify(look.placeholders) === JSON.stringify(["Your email address", "Your password"]) &&
+        look.or === "or" &&
+        JSON.stringify(look.buttons) ===
+          JSON.stringify([
+            { name: "Forgot password?", primary: false, link: true },
+            { name: "Continue", primary: true, link: false },
+            { name: "Continue with Google", primary: false, link: false },
+            { name: "Sign up", primary: false, link: true },
+          ]) &&
+        (await footer(page)) === "Don’t have an account? Sign up",
+      "logging in: the email, the password (Forgot password? at its right), Continue, or Continue with Google; Sign up under them",
+      { look, footer: await footer(page) },
     );
     await shot(app, "welcome");
 
-    await button(page, "Log in").click();
-    await titled(page, "Log in");
-    const form = await page.evaluate(() => ({
-      fields: [...document.querySelectorAll(".welcome input")].map((i) => i.placeholder),
-      or: document.querySelector(".welcome .divider")?.innerText,
-    }));
-    const logIn = await buttons(page);
-    check(
-      (await words(page)) === null && JSON.stringify(form.fields) === JSON.stringify(["Email", "Password"]) && form.or === "or" && JSON.stringify(logIn) === JSON.stringify(["Continue with Google", "Log in", "Forgot password?", "Back"]),
-      "Log in: its title alone, Continue with Google, or an email and a password; Forgot password?, Back",
-      { words: await words(page), form, logIn },
-    );
-    await shot(app, "log-in");
-    const email = page.locator('.welcome input[placeholder="Email"]');
-    const password = page.locator('.welcome input[placeholder="Password"]');
-    check(await button(page, "Log in").isDisabled(), "Log in waits for an email and a password");
-    await email.fill(EMAIL);
-    await password.fill("wrong");
-    await button(page, "Log in").click();
+    check(await button(page, "Continue").isDisabled(), "Continue waits for an email and a password");
+    await field(page, "Email").fill(EMAIL);
+    await field(page, "Password").fill("wrong");
+    await button(page, "Continue").click();
     check((await error(page)) === "Wrong email or password.", "a wrong password says so", await error(page));
     // The note's words as the note has them (its size, the danger color), not as a step's words are.
     const note = await page.evaluate(() => {
@@ -173,31 +178,37 @@ const pastConnections = async (page, next) => {
     );
     await shot(app, "log-in-wrong");
 
-    await button(page, "Back").click();
-    check(!!(await titled(page, "Welcome to Dispatch")) && (await noted(page)) === 0, "Back: the first screen again, the note gone", { title: await title(page), noted: await noted(page) });
     await button(page, "Sign up").click();
     await titled(page, "Sign up");
-    const signUp = await buttons(page);
+    const signUp = { words: await words(page), footer: await footer(page), buttons: await buttons(page), email: await field(page, "Email").inputValue(), password: await field(page, "Password").getAttribute("placeholder"), noted: await noted(page) };
     check(
-      (await words(page)) === null && JSON.stringify(signUp) === JSON.stringify(["Continue with Google", "Sign up", "Back"]) && (await email.inputValue()) === EMAIL,
-      "Sign up: its title alone, Continue with Google, or an email (the one given) and a password; Back",
-      { words: await words(page), signUp, email: await email.inputValue() },
+      signUp.words === null &&
+        signUp.footer === "Already have an account? Log in" &&
+        JSON.stringify(signUp.buttons) === JSON.stringify(["Continue", "Continue with Google", "Log in"]) &&
+        signUp.email === EMAIL &&
+        signUp.password === "Choose a password" &&
+        signUp.noted === 0,
+      "Sign up: its title alone, the email (the one given) and a password, Continue, or Continue with Google; Log in under them",
+      signUp,
     );
     await shot(app, "sign-up");
-    await password.fill("a-good-password");
-    await button(page, "Sign up").click();
+    await field(page, "Password").fill("a-good-password");
+    await button(page, "Continue").click();
     await titled(page, "Check your email");
-    check((await words(page)) === `A code’s on its way to ${EMAIL}.`, "a new account: its code's on its way, to the email given", await words(page));
+    check(
+      (await words(page)) === `A code’s on its way to ${EMAIL}.` && (await footer(page)) === "Didn’t get it? Send it again Back",
+      "a new account: its code's on its way, to the email given; Send it again, Back",
+      { words: await words(page), footer: await footer(page) },
+    );
     await button(page, "Back").click();
     check(!!(await titled(page, "Sign up")), "the code's Back: back to Sign up", await title(page));
-    await button(page, "Sign up").click();
+    await button(page, "Continue").click();
     await titled(page, "Check your email");
     await shot(app, "code");
-    const code = page.locator('.welcome input[placeholder="Code"]');
-    await code.fill("000000");
+    await field(page, "Code").fill("000000");
     await button(page, "Continue").click();
     check((await error(page)) === "That code is wrong or has expired.", "a wrong code says so", await error(page));
-    await code.fill("123456");
+    await field(page, "Code").fill("123456");
     await button(page, "Continue").click();
     // GitHub's signed in (the stand-in CLI): its step's skipped, to usage data.
     await pastConnections(page, "Usage data");
@@ -228,15 +239,15 @@ const pastConnections = async (page, next) => {
     await shot(app, "settings-account");
     await row.getByRole("button", { name: "Sign out" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
-    check(!!(await titled(page, "Welcome to Dispatch")), "signed out: back to the first screen", await title(page));
+    check(!!(await titled(page, "Welcome to Dispatch")), "signed out: back to logging in", await title(page));
     check(fake(FRESH).user === null, "signed out of the account", fake(FRESH).user);
     await button(page, "Sign up").click();
-    await page.locator('.welcome input[placeholder="Email"]').fill(EMAIL);
-    await page.locator('.welcome input[placeholder="Password"]').fill("a-good-password");
-    await button(page, "Sign up").click();
+    await field(page, "Email").fill(EMAIL);
+    await field(page, "Password").fill("a-good-password");
+    await button(page, "Continue").click();
     check((await error(page)) === "There’s already an account with that email. Log in instead.", "signing up with an account's email: log in instead", await error(page));
-    await button(page, "Back").click();
     await button(page, "Log in").click();
+    check(!!(await titled(page, "Welcome to Dispatch")) && (await noted(page)) === 0, "Log in: back to logging in, the note gone", { title: await title(page), noted: await noted(page) });
     await button(page, "Continue with Google").click();
     check((await until(async () => (await shown(page)) === "app")) === true && fake(FRESH).user?.email === "google-user@example.com", "Google: signed in, and (usage data answered) the app", { shown: await shown(page), user: fake(FRESH).user });
     check(logs.length === 0, "no errors", logs);
@@ -247,24 +258,24 @@ const pastConnections = async (page, next) => {
   {
     const { app, page, logs } = await launch(GOOGLE, { google: "wait" });
     await titled(page, "Welcome to Dispatch");
-    await button(page, "Log in").click();
     await button(page, "Continue with Google").click();
-    await until(() => page.locator(".welcome .welcome-waiting").count());
-    const waiting = { title: await title(page), words: await words(page), line: await page.locator(".welcome .welcome-waiting").innerText(), buttons: await buttons(page) };
+    await until(() => waiting(page));
+    const asked = { title: await title(page), words: await words(page), line: await page.locator(".welcome .welcome-waiting").innerText(), buttons: await buttons(page) };
     check(
-      waiting.title === "Welcome to Dispatch" && waiting.words === "Sign in with Google in your browser, and you’ll be back here." && waiting.line === "Waiting for Google" && JSON.stringify(waiting.buttons) === JSON.stringify(["Cancel"]),
+      asked.title === "Welcome to Dispatch" && asked.words === "Sign in with Google in your browser, and you’ll be back here." && asked.line === "Waiting for Google" && JSON.stringify(asked.buttons) === JSON.stringify(["Cancel"]),
       "Continue with Google: waiting for it in the browser, with Cancel alone",
-      waiting,
+      asked,
     );
     await shot(app, "google");
     await button(page, "Cancel").click();
-    check(!!(await titled(page, "Log in")), "Cancel: back to Log in", await title(page));
+    await until(async () => (await words(page)) === LOG_IN);
+    check((await words(page)) === LOG_IN, "Cancel: back to logging in", { title: await title(page), words: await words(page) });
     await sleep(500);
-    check((await noted(page)) === 0 && (await page.locator(".welcome .welcome-waiting").count()) === 0, "with nothing to say, and not waiting", { note: await noted(page) });
-    await button(page, "Back").click();
+    check((await noted(page)) === 0 && (await waiting(page)) === 0, "with nothing to say, and not waiting", { note: await noted(page) });
     await button(page, "Sign up").click();
+    await titled(page, "Sign up");
     await button(page, "Continue with Google").click();
-    await until(() => page.locator(".welcome .welcome-waiting").count());
+    await until(() => waiting(page));
     await button(page, "Cancel").click();
     check(!!(await titled(page, "Sign up")) && (await noted(page)) === 0, "from Sign up, Cancel goes back to Sign up", await title(page));
     check(logs.length === 0, "no errors", logs);
@@ -273,12 +284,11 @@ const pastConnections = async (page, next) => {
   {
     const { app, page, logs } = await launch(GOOGLE, { google: "fail" });
     await titled(page, "Welcome to Dispatch");
-    await button(page, "Log in").click();
     await button(page, "Continue with Google").click();
     const failed = await error(page);
     check(
-      failed === "Google didn’t sign you in." && (await title(page)) === "Log in" && (await page.locator(".welcome .welcome-waiting").count()) === 0 && (await button(page, "Continue with Google").isEnabled()),
-      "Google failing: back to Log in, saying so, Continue with Google there to try again",
+      failed === "Google didn’t sign you in." && (await words(page)) === LOG_IN && (await waiting(page)) === 0 && (await button(page, "Continue with Google").isEnabled()),
+      "Google failing: back to logging in, saying so, Continue with Google there to try again",
       { failed, title: await title(page) },
     );
     await shot(app, "google-failed");
@@ -293,23 +303,22 @@ const pastConnections = async (page, next) => {
   {
     const { app, page, logs } = await launch(SIGNED_OUT, { bin: NO_GITHUB });
     await titled(page, "Welcome to Dispatch");
-    await button(page, "Log in").click();
     await button(page, "Forgot password?").click();
     await titled(page, "Forgot your password?");
     await button(page, "Back").click();
-    check(!!(await titled(page, "Log in")), "a forgotten password's Back: back to Log in", await title(page));
+    check(!!(await titled(page, "Welcome to Dispatch")), "a forgotten password's Back: back to logging in", await title(page));
     await button(page, "Forgot password?").click();
-    await page.locator('.welcome input[placeholder="Email"]').fill(EMAIL);
+    await field(page, "Email").fill(EMAIL);
     await button(page, "Send code").click();
     await titled(page, "Check your email");
     await button(page, "Back").click();
     check(!!(await titled(page, "Forgot your password?")), "its code's Back: back to the forgotten password", await title(page));
     await button(page, "Send code").click();
     await titled(page, "Check your email");
-    await page.locator('.welcome input[placeholder="Code"]').fill("123456");
+    await field(page, "Code").fill("123456");
     await button(page, "Continue").click();
     check(!!(await titled(page, "Choose a new password")), "a forgotten password: a code emailed, then a new password", await title(page));
-    await page.locator('.welcome input[placeholder="New password"]').fill("another-good-one");
+    await field(page, "New password").fill("another-good-one");
     await button(page, "Continue").click();
     check(!!(await titled(page, "Your GitHub")), "signed in, with GitHub signed out: its step", await title(page));
     const github = await buttons(page);

@@ -56,8 +56,7 @@
   --seti-yellow: #b7b73b;
   --seti-ignore: #3b4b52;
 
-  /* Type: the system font, and code's; seven sizes, each on a line of whole pixels; four weights; the Welcome screen's
-     title tracked in. */
+  /* Type: the system font, and code's; seven sizes, each on a line of whole pixels; three weights. */
   --ui-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text-xs: 11px;
@@ -72,10 +71,8 @@
   --leading-xl: 22px;
   --text-2xl: 18px;
   --leading-2xl: 26px;
-  --text-display: 56px;
-  --leading-display: 60px;
-  --tracking-display: -0.032em;
-  --weight-light: 340;
+  --text-3xl: 28px;
+  --leading-3xl: 36px;
   --weight-medium: 500;
   --weight-bold: 600;
 

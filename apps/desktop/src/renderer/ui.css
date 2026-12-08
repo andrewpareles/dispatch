@@ -491,6 +491,13 @@ textarea.input {
   cursor: pointer;
 }
 
+/* A link that acts in place, a button: as a link is, without a button's box. */
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
 .link:hover {
   text-decoration-color: currentColor;
 }

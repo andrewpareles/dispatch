@@ -57,13 +57,13 @@ on the icons' middle.
 | `--text-xs` | 11 / 16 | Section labels, counts |
 | `--text-sm` | 12 / 16 | Secondary lines: paths, details, tooltips, keys, code in the UI |
 | `--text-md` | 13 / 20 | Everything else: rows, menus, buttons, fields, settings |
-| `--text-lg` | 14 / 22 | Reading: messages and the input box |
+| `--text-lg` | 14 / 22 | Reading: messages and the input box; getting started's words |
 | `--text-xl` | 15 / 22 | Titles: a dialog's, Settings', a pull request's; a message's second heading |
-| `--text-2xl` | 18 / 26 | A message's first heading; the Welcome screen's words |
-| `--text-display` | 56 / 60 | The Welcome screen's title, tracked in (`--tracking-display`) |
+| `--text-2xl` | 18 / 26 | A message's first heading |
+| `--text-3xl` | 28 / 36 | Getting started's titles (400) |
 
 Weights: 400; `--weight-medium` (500) for a section label, a bar's title, a primary or danger button; `--weight-bold`
-(600) for titles and headings; `--weight-light` (340) for the Welcome screen's title.
+(600) for titles and headings, but getting started's.
 
 ### Corners
 
@@ -128,7 +128,8 @@ a large button.
 
 A field asked for in a dialog, where its name needs saying: its name (500) over it, a word on what it's for under that
 (`.field-about`, `--text-sm` in `--muted`), the field (`.input`) last, 4 apart; "(optional)" after the name in `--faint`
-(`.field-optional`) where it can be left empty. A key is typed into a password field.
+(`.field-optional`) where it can be left empty. A key is typed into a password field. Getting started's fields are large,
+and a link that goes with one (Forgot password?) is at its name's right.
 
 ### Code — `.code`
 
@@ -194,7 +195,8 @@ A number after words (a tab's, a menu choice's tag): 18 tall, `--radius-full`, `
 
 ### Link — `.link`
 
-Words in `--accent`, underlined in `--faint` 3px under them, the line in their color when pointed at: a reply's links,
+Words in `--accent`, underlined in `--faint` 3px under them, the line in their color when pointed at (on a button, one
+that acts in place, without a button's box: getting started's Sign up, Log in, Forgot password?): a reply's links,
 the files it names, a search's results.
 
 ### Menu — `.menu`
@@ -232,7 +234,8 @@ its stillness, for reduced motion) the SVG's own, in `--text`, as it draws itsel
 
 The brand's Braille cube (`brand/void-logo/ascii`): the Void cube in Braille dots, tumbling (held as the icon a moment,
 then turning once and settling back, 3.2s a loop), drawn as round dots 3 apart, 90 by 96, each cell as bright as its gray,
-in the color around it; still, as the icon, for reduced motion. Its frames are `assets/void-braille.json`, made by
+in the color around it (drawn again as the theme changes); still, as the icon, for reduced motion and as getting started's
+logo, there with its dots 2 apart (60 by 64). Its frames are `assets/void-braille.json`, made by
 `make-spinner.mjs` there. On the opening screen (Loading, below).
 
 ### Working — `Working`
@@ -280,10 +283,10 @@ tall with its icon (14) and words in `--muted`.
   in an alert, for what's needed (keys, as labeled fields) and, for a package, shows the command it will run (Code), its
   button Install.
 - **Connecting plugins, in the first run** (`ConnectStep`): in the column the flow gives it, its title ("Your tools") and
-  words as the Welcome screen's other steps have theirs (the display face; `--text-2xl` in `--muted`, 16 under); then, 32
+  words as getting started's other steps have theirs (`--text-3xl`; `--text-lg` in `--muted`, 8 under; centered); then, 32
   down and 24 apart, each part under a section label, 4 apart: In your other apps, the servers set up there, each an option
   (checked), the apps it's in and its command or address as its detail; and Popular, the registry's first six, as the
-  Plugins page lists them; Continue (primary, large) last, 32 down, at the left.
+  Plugins page lists them; Continue (primary, large) last, 32 down, as wide as the column.
 - **Settings**: a page; its sections down its column as list items, Account first, New projects last over each project's own. Beside
   them, every section, one under the other with nothing between, in a column at most 640 wide in the middle, each as
   tall as what's in it: its name in a divider, then its rows, undivided; each setting a row 36 tall: its name (104 wide;
@@ -296,21 +299,18 @@ tall with its icon (14) and words in `--muted`.
 - **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window as the app will be,
   empty: the sidebar's column (none before the Welcome screen), and in the middle of the rest the Braille cube (in
   `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
-- **The Welcome screen**: getting started, until a Dispatch account's signed in and the usage-data step's answered; always
-  dark. The cube in dots with the V through it (the brand's Halftone, dark, through, in `--faint` to `--text`) bleeds off
-  the window's right and fades out toward the words, none of it under them or within 40 of them: a column 400 wide, 120
-  from the left (360 wide, 40 in, in a window under 860), centered down the window. A step at a time, each its title, 16
-  under it its words in `--muted`, 32 under them what it asks, its fields and buttons all large, 8 apart. The account step
-  opens on its title ("Welcome to Dispatch"), its words, then Sign up (primary) and Log in. Either one's form is its
-  title alone (Sign up, Log in), then Continue with Google (Google's G before its words), "or" in a divider, the email
-  field, then the password field and Sign up or Log in (primary) side by side, all as wide as the column. A step that's
-  a field and its button (a code emailed, a new password) has them side by side; one that's only buttons, its primary
-  one first. What else a step can do (Forgot password?, Back) is ghost buttons 12 under it, the first one's words in
-  line with the fields; Back, and Cancel while Google's open in the browser, go back to where they came from. An error
-  is the error note, 12 under the rest. GitHub's code, as Sign in has it, 32 under its title; its waiting line
-  (`--text-md`) 16 under its buttons. Step 3, AI connections, is the Plugins page's step (Connecting plugins, in the
-  first run) as it draws itself; taller than the window, it scrolls in the column, 40 from the window's top and bottom.
-  All of it moves the window but its fields and buttons.
+- **The Welcome screen**: getting started, until a Dispatch account's signed in and the usage-data step's answered;
+  always dark. A step at a time, in a column 360 wide (480 for step 3's lists) in the window's middle, 40 from its top
+  and bottom and 24 from its sides at least; taller than the window, the window scrolls. Down the column, centered: the
+  Braille cube (still, the logo), 24 under it the step's title (`--text-3xl`, 400), 8 under that its words (`--text-lg`
+  in `--muted`); 32 under them what it asks, as wide as the column: its fields (labeled, large) 16 apart, then its
+  button (primary, large) 16 under them; a step that's only buttons has them 8 apart, its primary one first. Logging in
+  comes first: its title ("Welcome to Dispatch") and words, the email and the password (Forgot password? at its name's
+  right), Continue, then "or" in a divider (8 from each) and Continue with Google (Google's G before its words). Signing
+  up is its title alone (Sign up), then the same. An error is the error note, 16 under the rest. Under it all, 24 down,
+  a line in `--muted` of what else the step offers, its links: Don't have an account? Sign up; Already have an account?
+  Log in; Back; Cancel while Google's open in the browser. Back and Cancel go back to where they came from. GitHub's
+  code, as Sign in has it, 32 under its title; a waiting line 16 under its buttons. Around the column moves the window.
 - **Sign in**: until there's a GitHub account, the whole window, which moves it as a bar does: in its middle, one under
   the other 12 apart, a title (`--text-xl`, 600), a line in `--muted` (400 wide at most), and a large primary button.
   Signing in, the code to enter on GitHub (`--font-mono`, `--text-2xl`) takes the line's place, with a line in `--muted`

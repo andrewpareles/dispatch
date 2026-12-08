@@ -329,14 +329,11 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
     };
     await sleep(800);
     await capture("welcome");
-    // Then the form each of its buttons opens, and Back.
-    for (const [open, name] of [["Log in", "welcome-log-in"], ["Sign up", "welcome-sign-up"]]) {
-      await welcome.locator(".welcome").getByRole("button", { name: open, exact: true }).click();
-      await welcome.locator('.welcome input[placeholder="Email"]').waitFor();
-      await sleep(300);
-      await capture(name);
-      await welcome.locator(".welcome").getByRole("button", { name: "Back", exact: true }).click();
-    }
+    // Then signing up, from the link under logging in.
+    await welcome.locator(".welcome").getByRole("button", { name: "Sign up", exact: true }).click();
+    await welcome.waitForFunction(() => document.querySelector(".welcome h1")?.innerText === "Sign up");
+    await sleep(300);
+    await capture("welcome-sign-up");
     await first.close();
   }
 })().catch((err) => {

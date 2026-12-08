@@ -1,130 +1,105 @@
-/* Getting started, the first run's Welcome screen (docs/design.md, Layouts): the cube in dots behind, a step's words in a column
-   at the left. Always dark: the app asks for the dark theme while it shows (setup.ts). All of it moves the window but its
-   fields and buttons. A step's own title and words are the column's children: what's nested (an error note, step 3) keeps
-   its own. */
+/* Getting started, the first run's Welcome screen (docs/design.md, Layouts): a step at a time, in a column 360 wide in the
+   window's middle, under the Braille cube; taller than the window, the window scrolls. Always dark: the app asks for the dark
+   theme while it shows (setup.ts). Around the column moves the window. A step's own title, words and footer are the column's
+   children: what's nested (an error note, step 3) keeps its own. */
 .welcome {
   position: fixed;
   inset: 0;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 40px 24px;
+  overflow-y: auto;
   background: var(--bg);
   color: var(--text);
   -webkit-app-region: drag;
 }
 
-.welcome-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
 .welcome-copy {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 120px;
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 360px;
+  margin: auto;
+  -webkit-app-region: no-drag;
+}
+
+/* Step 3's lists, wider. */
+.welcome-copy.wide {
+  max-width: 480px;
+}
+
+.welcome-logo {
+  display: flex;
   justify-content: center;
-  width: 400px;
+  margin-bottom: 24px;
+  color: var(--text);
 }
 
 .welcome-copy > h1 {
   margin: 0;
-  font-size: var(--text-display);
-  font-weight: var(--weight-light);
-  line-height: var(--leading-display);
-  letter-spacing: var(--tracking-display);
+  font-size: var(--text-3xl);
+  font-weight: 400;
+  line-height: var(--leading-3xl);
+  text-align: center;
 }
 
-.welcome-copy > p {
-  margin: 16px 0 0;
+/* A step's words: its own paragraph, under its title. */
+.welcome-copy > p:not([class]) {
+  margin: 8px 0 0;
   color: var(--muted);
-  font-size: var(--text-2xl);
-  line-height: var(--leading-2xl);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  text-align: center;
 }
 
-.welcome-form {
+/* A step's fields, 16 apart, its button 16 under them, all as wide as the column; a step that's only buttons has them 8
+   apart. Either 32 under its words. */
+.welcome-form,
+.welcome-actions {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 16px;
   margin-top: 32px;
-  -webkit-app-region: no-drag;
+}
+
+.welcome-actions {
+  gap: 8px;
+}
+
+/* A field's name, and at its right what goes with it (Forgot password?). */
+.welcome-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+/* "or" between the form and Continue with Google, 8 from each. */
+.welcome-or {
+  margin: 8px 0;
 }
 
 .welcome-error {
-  margin-top: 12px;
-  -webkit-app-region: no-drag;
-}
-
-/* Signing up or logging in: Continue with Google, "or", the email, then the password and its button, one under the other. */
-.welcome-column {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 32px;
-  -webkit-app-region: no-drag;
-}
-
-.welcome-column .welcome-column {
-  margin-top: 0;
-}
-
-.welcome-row {
-  display: flex;
-  gap: 8px;
-}
-
-:is(.welcome-row, .welcome-form) .input {
-  flex: 1;
-}
-
-/* What else a step can do, under it (ghost buttons); a step that's only buttons has them 32 under its words. */
-.welcome-links {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-  -webkit-app-region: no-drag;
-}
-
-.welcome-links.welcome-actions {
-  margin-top: 32px;
-}
-
-/* A ghost button first in the row has its words in line with the fields over it. */
-.welcome-links > .button.ghost:first-child {
-  margin-left: -12px;
-}
-
-.welcome-copy .welcome-code {
-  margin-top: 32px;
-  color: var(--text);
-  -webkit-app-region: no-drag;
-}
-
-.welcome-copy .welcome-waiting {
   margin-top: 16px;
-  font-size: var(--text-md);
-  line-height: var(--leading-md);
+}
+
+/* What else a step offers, its links in a line of --muted, 24 under the rest. */
+.welcome-footer {
+  margin: 24px 0 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.welcome-copy > .welcome-code {
+  margin-top: 32px;
+  text-align: center;
+}
+
+.welcome-copy > .welcome-waiting {
+  justify-content: center;
+  margin-top: 16px;
 }
 
 .welcome-command {
-  align-self: flex-start;
+  align-self: center;
   margin-top: 32px;
-  -webkit-app-region: no-drag;
-}
-
-/* Step 3, AI connections: the Plugins page's step, as it draws itself; taller than the window, it scrolls in the column,
-   40 from the window's top and bottom. */
-.welcome-connections {
-  min-height: 0;
-  padding: 40px 0;
-  overflow-y: auto;
-  -webkit-app-region: no-drag;
-}
-
-@media (max-width: 859px) {
-  .welcome-copy {
-    left: 40px;
-    width: 360px;
-  }
 }
