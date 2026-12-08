@@ -1,7 +1,5 @@
 See the [website](https://void-dispatch.com) and [blog](https://void-dispatch.com/blogs/coding-agent-paradigms-in-2027) for details.
 
-This repo is an experiment; as of this commit I haven't looked at the code.
-
 
 <details>
   

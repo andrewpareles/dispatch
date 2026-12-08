@@ -252,6 +252,7 @@ h1 {
   --ap-unread: #5b93ff;
   --ap-added: #3fb950;
   --ap-removed: #f85149;
+  --ap-create: #238636;
   position: relative;
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr) 260px;
@@ -620,8 +621,43 @@ h1 {
 }
 
 .ap-composer {
+  position: relative;
   flex: none;
   padding-bottom: 14px;
+}
+
+/* Over the input box, centered: the task's next step, as the app floats it (Create PR, white on its green, a pill). The
+   spec keeps room under its last item for it. */
+.ap-suggestion {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.ap-create-pr {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--ap-create);
+  color: #fff;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.16);
+}
+
+.ap-window .ap-create-pr svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ap-main.pr .ap-spec {
+  padding-bottom: 54px;
 }
 
 .ap-input {
@@ -849,7 +885,7 @@ h1 {
   overflow: visible;
 }
 
-.ap-window.live .ap-said {
+.ap-window.live :is(.ap-said, .ap-create-pr) {
   animation: ap-rise 450ms ease-out both;
 }
 

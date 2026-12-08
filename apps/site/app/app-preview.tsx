@@ -9,6 +9,7 @@ import {
   LuCornerDownRight,
   LuFileDiff,
   LuGitBranch,
+  LuGitPullRequestArrow,
   LuInfo,
   LuLoaderCircle,
   LuMessageSquare,
@@ -48,9 +49,9 @@ const FILES: { name: string; counts: [number, number] }[] = [
 
 /** Its commits, oldest first; the pane lists them newest first. */
 const COMMITS = [
-  { title: "Renew the refresh token before it expires", detail: "7be0d14 · sam · 9m" },
-  { title: "Send an expired session to sign in", detail: "a3f9c21 · sam · 4m" },
-  { title: "Sign out of every device on logout", detail: "e41c0b7 · sam · 1m" },
+  { title: "Renew the refresh token before it expires", detail: "7be0d14 · 9m" },
+  { title: "Send an expired session to sign in", detail: "a3f9c21 · 4m" },
+  { title: "Sign out of every device on logout", detail: "e41c0b7 · 1m" },
 ];
 
 type ItemState = "done" | "working" | "asking" | "paused";
@@ -68,6 +69,8 @@ interface Frame {
   pointer: "in" | "click" | "out" | null;
   /** That answer, clicked. */
   chosen: boolean;
+  /** Every item done: Create PR, the task's next step, floating over the input box. */
+  pr: boolean;
   files: boolean[];
   commits: number;
 }
@@ -80,12 +83,13 @@ const END: Frame = {
   items: ITEMS.map((_, i) => ({ state: "done", more: i === 4 })),
   pointer: null,
   chosen: true,
+  pr: true,
   files: FILES.map(() => true),
   commits: COMMITS.length,
 };
 
 /** Where it starts: the desktop project's new chat. */
-const START: Frame = { page: "new", typed: "", pressed: false, items: [], pointer: null, chosen: false, files: FILES.map(() => false), commits: 0 };
+const START: Frame = { page: "new", typed: "", pressed: false, items: [], pointer: null, chosen: false, pr: false, files: FILES.map(() => false), commits: 0 };
 
 interface Step {
   at: number;
@@ -93,22 +97,20 @@ interface Step {
 }
 
 /**
- * The walkthrough, in milliseconds from its start: the items one by one, each, after a while with the input box empty, coming
- * into it whole and sent; and the agent at all those sent at once, so they don't come out in order.
- * 3 soon asks something, and the user answers it (their pointer comes in and clicks its first answer); 4 is at a file; 5, a
- * quick question, is answered while the first two, the big ones, go on. Once all nine are in, six at work at once, they're
- * done one by one, out of order (8, 1, 9, 3, 7, 6). Its files and commits come in as it goes. It ends at END.
+ * The walkthrough, in milliseconds from its start. The user sends 1, and a few seconds on, 2; 2 is done, and they send 3, 4
+ * and 5 (3 asks something meanwhile, and 4 is at a file); their pointer comes in and answers 3's question, 5 (a quick
+ * question) is answered, and they send 6; they send 7, 4 is done, and they send 8 and 9. A while on, 9 is done, then the
+ * rest, out of order (7, 1, 8, 3, 6), one each 1.8s, and Create PR floats over the input box. Its files and commits come in
+ * as the agent goes. It ends at END.
  */
 function walkthrough(): Step[] {
   const steps: Step[] = [];
   const at = (time: number, apply: (frame: Frame) => void) => steps.push({ at: time, apply });
-  const done = (i: number) => (f: Frame) => Object.assign(f.items[i], { state: "done", more: i === 4 });
   const sent: number[] = [];
   let time = 1000;
-  ITEMS.forEach((text, i) => {
-    // The input box empty a while (longer, the longer what comes next), then the item comes into it, whole, and is sent.
-    time += 6 * text.length;
-    at(time, (f) => void (f.typed = text));
+  /** The user sends item i: the input box empty `pause`ms, then the item comes into it, whole, and is sent. */
+  const send = (i: number, pause: number) => {
+    at((time += pause), (f) => void (f.typed = ITEMS[i]));
     at((time += 800), (f) => void (f.pressed = true));
     at((time += 120), (f) => {
       f.page = "spec";
@@ -116,36 +118,52 @@ function walkthrough(): Step[] {
       f.pressed = false;
       f.items.push({ state: "working", more: false });
     });
-    sent.push(time);
-    // Longer as the new chat becomes its chat (after the first), and as the user answers 3 (after 5).
-    time += [800, 400, 400, 400, 2200, 400, 400, 400][i] ?? 0;
-  });
-  const [one, two, three, four, five, six, seven, eight, nine] = sent;
-  at(one + 1200, (f) => void (f.files[0] = true));
-  at(one + 2600, (f) => void (f.files[1] = true));
-  at(one + 4500, (f) => void (f.commits = 1));
-  at(two + 2500, (f) => void (f.files[4] = true));
-  at(three + 900, (f) => Object.assign(f.items[2], { state: "asking", more: true }));
-  at(three + 1200, (f) => void (f.files[2] = true));
-  at(four + 800, (f) => void (f.items[3].more = true));
-  at(four + 1300, (f) => void (f.files[3] = true));
-  at(five + 500, (f) => void (f.pointer = "in"));
-  at(five + 1700, (f) => {
+    sent[i] = time;
+  };
+  /** The agent finishes item i, `after`ms on: what it told them about 5 shows; what it was doing at 4 goes. */
+  const resolve = (i: number, after: number) => {
+    at((time += after), (f) => Object.assign(f.items[i], { state: "done", more: i === 4 }));
+    return time;
+  };
+
+  send(0, 600);
+  send(1, 2500);
+  resolve(1, 2200);
+  send(2, 1000);
+  send(3, 800);
+  send(4, 800);
+  resolve(4, 3300);
+  send(5, 900);
+  send(6, 800);
+  const four = resolve(3, 1400);
+  send(7, 900);
+  send(8, 800);
+  resolve(8, 3000);
+  for (const i of [6, 0, 7, 2, 5]) resolve(i, 1800);
+  at(time + 700, (f) => void (f.pr = true));
+
+  at(sent[0] + 1200, (f) => void (f.files[0] = true));
+  at(sent[0] + 2400, (f) => void (f.files[1] = true));
+  at(sent[1] + 1200, (f) => void (f.commits = 1));
+  at(sent[1] + 1800, (f) => void (f.files[4] = true));
+  at(sent[1] + 2400, (f) => void (f.commits = 2));
+  at(sent[2] + 900, (f) => Object.assign(f.items[2], { state: "asking", more: true }));
+  at(sent[2] + 1200, (f) => void (f.files[2] = true));
+  at(sent[3] + 700, (f) => void (f.items[3].more = true));
+  at(sent[3] + 1100, (f) => void (f.files[3] = true));
+  // The user answers 3: their pointer comes in to its first answer, clicks it, and goes; 3 goes on.
+  at(sent[4] + 700, (f) => void (f.pointer = "in"));
+  at(sent[4] + 1900, (f) => {
     f.pointer = "click";
     f.chosen = true;
   });
-  at(five + 2050, (f) => Object.assign(f.items[2], { state: "working", more: false }));
-  at(five + 2200, (f) => void (f.pointer = "out"));
-  at(five + 3100, (f) => void (f.pointer = null));
-  at(six + 900, done(4));
-  at(seven + 1200, done(1));
-  at(seven + 1500, (f) => void (f.commits = 2));
-  at(seven + 2200, (f) => void (f.files[5] = true));
-  at(eight + 800, done(3));
-  at(eight + 1100, (f) => void (f.commits = 3));
-  at(eight + 1400, (f) => void (f.files[6] = true));
-  at(nine + 1200, (f) => void (f.files[7] = true));
-  [7, 0, 8, 2, 6, 5].forEach((item, k) => at(nine + [2200, 4000, 5600, 7200, 8800, 10600][k], done(item)));
+  at(sent[4] + 2250, (f) => Object.assign(f.items[2], { state: "working", more: false }));
+  at(sent[4] + 2400, (f) => void (f.pointer = "out"));
+  at(sent[4] + 3250, (f) => void (f.pointer = null));
+  at(four + 200, (f) => void (f.commits = 3));
+  at(sent[6] + 2000, (f) => void (f.files[5] = true));
+  at(sent[7] + 1200, (f) => void (f.files[6] = true));
+  at(sent[8] + 1500, (f) => void (f.files[7] = true));
   return steps.sort((a, b) => a.at - b.at);
 }
 
@@ -301,7 +319,7 @@ export default function AppPreview() {
         <Row icon={<LuSettings />} label="Settings" />
       </aside>
 
-      <main className={`ap-main ${frame.page}`}>
+      <main className={`ap-main ${frame.page}${frame.pr ? " pr" : ""}`}>
         <div className="ap-bar">
           <span className="ap-tab active">Spec</span>
           <span className="ap-tab">Tests</span>
@@ -341,6 +359,13 @@ export default function AppPreview() {
           ))}
         </div>
         <div className="ap-composer">
+          {frame.pr && (
+            <div className="ap-suggestion">
+              <span className="ap-create-pr">
+                <LuGitPullRequestArrow /> Create PR
+              </span>
+            </div>
+          )}
           <div className="ap-input">
             <span ref={typedRef} className="ap-typed">
               {frame.typed ? (
