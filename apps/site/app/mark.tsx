@@ -9,28 +9,73 @@ const REST = 1500; // ms after it has played before a click plays it again
 
 /**
  * The footer's mark: the Void cube as stardust (brand/void-logo/3d/particles-through.html), 150 px, its cube 0.70 of that
- * across. Clicked, it dissolves into a galaxy and gathers again, once: the brand's film, cut from rest back to rest, its
- * ground black and screened onto the page. Clicks while it plays and for 1.5 s after do nothing.
+ * across. Clicked, it dissolves into a galaxy and gathers again, once: the brand's film, cut from rest back to rest. Its
+ * ground is black: the still, and the film's frames as it plays, are drawn into a canvas and screened onto the page's
+ * color there, so only their light shows, the film itself playing unseen under it. (Screened onto the page by CSS, its
+ * black square could show in Safari on an iPhone.) Clicks while it plays and for 1.5 s after do nothing.
  */
 export default function Stardust() {
-  // Keep the still visible while the browser seeks and decodes the first frame.
-  const [phase, setPhase] = useState<"still" | "starting" | "playing" | "resting">("still");
-  const [showFilm, setShowFilm] = useState(false);
+  const [phase, setPhase] = useState<"still" | "playing" | "resting">("still");
+  const canvas = useRef<HTMLCanvasElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const still = useRef<HTMLImageElement | null>(null);
+  const ground = useRef("");
   const busy = useRef(false);
   const frame = useRef<number | null>(null);
-  const paint = useRef<number | null>(null);
+  const shown = useRef(-1); // the film's time last drawn
 
-  const cancelReveal = () => {
-    if (frame.current !== null) video.current?.cancelVideoFrameCallback(frame.current);
-    if (paint.current !== null) cancelAnimationFrame(paint.current);
-    frame.current = null;
-    paint.current = null;
+  /** Draws `from` (the still, or the film's frame) into the canvas, screened onto the page's color. */
+  const draw = (from: CanvasImageSource) => {
+    const c = canvas.current;
+    const context = c?.getContext("2d");
+    if (!c || !context) return;
+    context.imageSmoothingQuality = "high";
+    context.globalCompositeOperation = "copy";
+    context.drawImage(from, 0, 0, c.width, c.height);
+    context.globalCompositeOperation = "screen";
+    context.fillStyle = ground.current;
+    context.fillRect(0, 0, c.width, c.height);
   };
 
-  useEffect(() => () => {
-    busy.current = false;
-    cancelReveal();
+  const stopFrames = () => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+  };
+
+  /** Each new frame of the film into the canvas, as it plays. */
+  const frames = () => {
+    const v = video.current;
+    frame.current = null;
+    if (!v || !busy.current || v.ended) return;
+    if (v.readyState >= v.HAVE_CURRENT_DATA && !v.seeking && v.currentTime !== shown.current) {
+      shown.current = v.currentTime;
+      draw(v);
+    }
+    frame.current = requestAnimationFrame(frames);
+  };
+
+  // The canvas at the screen's resolution, then the still in it once it's loaded.
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    c.width = c.height = Math.round(SIZE * (window.devicePixelRatio || 1));
+    ground.current = getComputedStyle(c).getPropertyValue("--bg");
+    let gone = false;
+    const image = new Image();
+    image.src = STILL;
+    image.decode().then(
+      () => {
+        if (gone) return;
+        still.current = image;
+        if (!busy.current) draw(image);
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+      busy.current = false;
+      stopFrames();
+    };
   }, []);
 
   useEffect(() => {
@@ -42,47 +87,28 @@ export default function Stardust() {
     return () => clearTimeout(id);
   }, [phase]);
 
-  const reset = () => {
-    cancelReveal();
-    busy.current = false;
-    setShowFilm(false);
-    setPhase("still");
+  const rest = () => {
+    stopFrames();
+    if (still.current) draw(still.current);
   };
 
-  const reveal = () => {
-    const v = video.current;
-    if (!v || !busy.current || phase !== "starting") return;
-    cancelReveal();
-    const ready = () => {
-      frame.current = null;
-      paint.current = null;
-      if (!busy.current || v.paused || v.ended) return;
-      setShowFilm(true);
-      setPhase("playing");
-    };
-    if (typeof v.requestVideoFrameCallback === "function") {
-      frame.current = v.requestVideoFrameCallback(ready);
-    } else {
-      // Older browsers: the playing event confirms data is available; allow it to paint first.
-      paint.current = requestAnimationFrame(() => {
-        paint.current = requestAnimationFrame(ready);
-      });
-    }
+  const reset = () => {
+    rest();
+    busy.current = false;
+    setPhase("still");
   };
 
   const play = () => {
     const v = video.current;
     if (busy.current || !v) return;
     busy.current = true;
-    cancelReveal();
-    setShowFilm(false);
-    setPhase("starting");
-    // Put the still back before resetting a previously played video to its first frame.
-    paint.current = requestAnimationFrame(() => {
-      paint.current = null;
-      v.currentTime = 0;
-      v.play().catch(reset);
-    });
+    shown.current = -1;
+    setPhase("playing");
+    v.currentTime = 0;
+    v.play().then(() => {
+      stopFrames();
+      frame.current = requestAnimationFrame(frames);
+    }, reset);
   };
 
   return (
@@ -92,18 +118,16 @@ export default function Stardust() {
           ref={video}
           className="mark-film"
           src={FILM}
-          poster={STILL}
           muted
           playsInline
           preload="auto"
-          onPlaying={reveal}
           onError={reset}
           onEnded={() => {
-            cancelReveal();
+            rest();
             setPhase("resting");
           }}
         />
-        <img className="mark-still" src={STILL} alt="" aria-hidden="true" data-playing={showFilm} />
+        <canvas ref={canvas} className="mark-canvas" aria-hidden="true" />
       </span>
     </button>
   );

@@ -351,7 +351,7 @@ export default function AppPreview() {
                 <More open={more} tucked>
                   <div className="ap-told">
                     <LuInfo />
-                    <span>Yes, we are: sign-in, magic links and Google both, already goes through Supabase Auth. Sessions still live in our own Postgres table, and item 6 moves it all to AWS.</span>
+                    <span>Yes, we are: sign-in, magic links and Google both, already goes through Supabase Auth.</span>
                   </div>
                 </More>
               )}
