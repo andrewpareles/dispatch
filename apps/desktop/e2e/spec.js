@@ -877,7 +877,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(() => saved().messages.at(-1)?.role === "assistant" && saved().messages.at(-1).text.includes("spec"), 15000);
   const system = saved().messages.at(-1).text;
   check(
-    ["- [text 3] Add a settings page: item 3, if there's none yet", "- [revoke 3]: drop item 3", "- [done 3]: they marked item 3 done", "- [keep going]: they stopped you", "item_status(3, in_progress | done)", "tell_user(3, text)", "ask_user_options(3, questions)", "ask_user_text(3, what, message)", "ask_user_env_var(3, name, reason)", "list_items(states?)", "You can use several of these at once", "mark each done the moment it's finished", "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it"].every((line) => system.includes(line)) &&
+    ["- [text 3] Add a settings page: item 3, if there's none yet", "- [revoke 3]: drop item 3", "- [done 3]: they marked item 3 done", "- [keep going]: they stopped you", "item_status(3, in_progress | done)", "tell_user(3, text)", "ask_user_options(3, questions)", "ask_user_text(3, what, message)", "ask_user_env_var(3, name, reason)", "list_items(states?)", "You can use several of these at once", "Mark each done the moment it's finished", "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it"].every((line) => system.includes(line)) &&
       !["answer_question", "[add to", "[response", "irrelevant"].some((gone) => system.includes(gone)),
     "the system prompt lists the messages and what shows under each item",
     system.slice(-900),
