@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ComponentType, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import type { CodeKind, GitHubAccount, SetupState } from "../../shared/types";
 import { api, errorMessage } from "../api";
 import { ErrorNote } from "../ErrorNote";
 import { accountQuery } from "../queries";
 import { useGitHubSignIn } from "../SignIn";
 import { VoidBraille } from "../ui/VoidBraille";
+import { drawHalftone } from "./halftone";
 import "../SignIn.css";
 import "./Welcome.css";
 
@@ -16,14 +17,24 @@ import "./Welcome.css";
  */
 const connectStep = Object.values(import.meta.glob<{ ConnectStep: ComponentType<{ onDone(): void }> }>("../plugins/ConnectStep.tsx"))[0];
 
+/** Step 1's forms, as its first screen's buttons open them. */
+type AccountForm = "sign up" | "log in";
+
 /**
- * Getting started (docs/design.md, Layouts), before the app opens: a step at a time, in a column in the window's middle under
- * the Braille cube, each skipped once it's done. 1, a Dispatch account (logging in or signing up: an email and a password, or
- * Google); 2, GitHub (as the app signs in to it); 3, AI connections, where the app has them; 4, whether to share usage data.
- * Then the app.
+ * Getting started (docs/design.md, Layouts), before the app opens, a step at a time, each skipped once it's done. 1, a
+ * Dispatch account: its first screen, over the cube in dots with the V through it, then signing up or logging in (an email
+ * and a password, or Google); 2, GitHub (as the app signs in to it); 3, AI connections, where the app has them; 4, whether
+ * to share usage data. Past the first screen, each in a column in the window's middle under the Braille cube. Then the app.
  */
 export function Welcome({ state: first, onDone }: { state: SetupState; onDone(): void }) {
+  const root = useRef<HTMLDivElement>(null);
+  const art = useRef<HTMLCanvasElement>(null);
+  const copy = useRef<HTMLElement>(null);
   const [state, setState] = useState(first);
+  // What the first screen opened: null, the first screen itself.
+  const [form, setForm] = useState<AccountForm | null>(null);
+  // The email given, kept from one form to the other, through the first screen.
+  const [email, setEmail] = useState(first.suggestedEmail ?? "");
   const github = useQuery(accountQuery).data;
   const [Connect, setConnect] = useState<ComponentType<{ onDone(): void }> | null>(null);
   useEffect(() => {
@@ -46,21 +57,61 @@ export function Welcome({ state: first, onDone }: { state: SetupState; onDone():
   useEffect(() => {
     if (step === "done") onDone();
   }, [step]);
+  const landing = step === "account" && !form;
+
+  // The first screen's art, drawn for the window's size as it shows, and again as the window's resized or the theme's colors
+  // change (its inks are the theme's).
+  useLayoutEffect(() => {
+    const el = root.current;
+    const canvas = art.current;
+    if (!landing || !el || !canvas) return;
+    let drawn = "";
+    let frame = 0;
+    const draw = () => {
+      const { width: w, height: h } = el.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const scheme = matchMedia("(prefers-color-scheme: dark)").matches;
+      if (drawn === `${w}×${h}@${dpr} ${scheme}`) return;
+      drawn = `${w}×${h}@${dpr} ${scheme}`;
+      drawHalftone(canvas, { w, h, dpr, copyRight: copy.current?.getBoundingClientRect().right ?? 0 });
+    };
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(draw);
+    };
+    draw();
+    const resized = new ResizeObserver(later);
+    resized.observe(el);
+    const colors = matchMedia("(prefers-color-scheme: dark)");
+    colors.addEventListener("change", later);
+    return () => {
+      resized.disconnect();
+      colors.removeEventListener("change", later);
+      cancelAnimationFrame(frame);
+    };
+  }, [landing]);
 
   return (
-    <div className="welcome">
-      <main className={step === "connections" ? "welcome-copy wide" : "welcome-copy"}>
-        <div className="welcome-logo">
-          <VoidBraille still pitch={2} />
-        </div>
-        {step === "account" && <AccountStep suggestedEmail={state.suggestedEmail} onSignedIn={setState} />}
-        {step === "github" && github && <GitHubStep account={github} />}
-        {step === "connections" && Connect && (
-          <div className="welcome-connections">
-            <Connect onDone={() => void api.finishConnections().then(setState, () => setState({ ...state, connectionsDone: true }))} />
-          </div>
+    <div ref={root} className={landing ? "welcome landing" : "welcome"}>
+      {landing && <canvas ref={art} className="welcome-art" aria-hidden />}
+      <main ref={copy} className={step === "connections" ? "welcome-copy wide" : "welcome-copy"}>
+        {landing ? (
+          <Landing onPick={setForm} />
+        ) : (
+          <>
+            <div className="welcome-logo">
+              <VoidBraille still pitch={2} />
+            </div>
+            {step === "account" && form && <AccountStep first={form} email={email} onEmail={setEmail} onSignedIn={setState} onBack={() => setForm(null)} />}
+            {step === "github" && github && <GitHubStep account={github} />}
+            {step === "connections" && Connect && (
+              <div className="welcome-connections">
+                <Connect onDone={() => void api.finishConnections().then(setState, () => setState({ ...state, connectionsDone: true }))} />
+              </div>
+            )}
+            {step === "usage" && <UsageStep onAnswered={setState} />}
+          </>
         )}
-        {step === "usage" && <UsageStep onAnswered={setState} />}
       </main>
     </div>
   );
@@ -75,6 +126,22 @@ function Step({ title, words, footer, children }: { title: ReactNode; words?: Re
       {children}
       {footer && <p className="welcome-footer">{footer}</p>}
     </>
+  );
+}
+
+/** Getting started's first screen: the welcome, then Sign up or Log in, each opening its form. */
+function Landing({ onPick }: { onPick(form: AccountForm): void }) {
+  return (
+    <Step title="Welcome to Dispatch" words="Log in to start working with specs, swarms, and dispatch agents">
+      <div className="welcome-actions">
+        <button type="button" className="button primary large" onClick={() => onPick("sign up")}>
+          Sign up
+        </button>
+        <button type="button" className="button large" onClick={() => onPick("log in")}>
+          Log in
+        </button>
+      </div>
+    </Step>
   );
 }
 
@@ -103,19 +170,19 @@ function LinkButton({ children, onClick, disabled }: { children: ReactNode; onCl
   );
 }
 
-/** Where step 1 is: logging in (its first screen) or signing up; a code emailed; a forgotten password; Google, in the browser. */
-type AccountView = "log in" | "sign up" | "code" | "forgot" | "new password" | "google";
+/** Where step 1 is, past its first screen: signing up or logging in; a code emailed; a forgotten password; Google, in the browser. */
+type AccountView = AccountForm | "code" | "forgot" | "new password" | "google";
 
 /**
- * Step 1, a Dispatch account: logging in, or signing up, with an email and a password, or Google (in the browser, then
- * back). A new account's email is confirmed with the code emailed to it, as is choosing a new password once it's forgotten.
- * Back, and Google's Cancel, go back to where they came from.
+ * Step 1's forms: signing up or logging in (`first`, as the first screen's button chose), with an email and a password, or
+ * Google (in the browser, then back). A new account's email is confirmed with the code emailed to it, as is choosing a new
+ * password once it's forgotten. Back goes back to where it came from, the forms' to the first screen (`onBack`), as does
+ * Google's Cancel to its form. The email's the screen's (`email`), kept through the first screen.
  */
-function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | null; onSignedIn(state: SetupState): void }) {
-  const [view, setView] = useState<AccountView>("log in");
-  // Where Back (and Google's Cancel) go: the form it was, logging in or signing up.
-  const [form, setForm] = useState<"log in" | "sign up">("log in");
-  const [email, setEmail] = useState(suggestedEmail ?? "");
+function AccountStep({ first, email, onEmail: setEmail, onSignedIn, onBack }: { first: AccountForm; email: string; onEmail(email: string): void; onSignedIn(state: SetupState): void; onBack(): void }) {
+  const [view, setView] = useState<AccountView>(first);
+  // Where the code's Back (and Google's Cancel) go: the form it was, signing up or logging in.
+  const [form, setForm] = useState<AccountForm>(first);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [codeKind, setCodeKind] = useState<CodeKind>("signup");
@@ -193,10 +260,11 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
   };
   const errorNote = error && <ErrorNote className="welcome-error">{error}</ErrorNote>;
   const back = (to: AccountView) => <LinkButton onClick={() => go(to)}>Back</LinkButton>;
+  const titled = form === "sign up" ? "Sign up" : "Log in";
 
   if (view === "google") {
     return (
-      <Step title="Welcome to Dispatch" words="Sign in with Google in your browser, and you’ll be back here." footer={<LinkButton onClick={cancelGoogle}>Cancel</LinkButton>}>
+      <Step title={titled} words="Sign in with Google in your browser, and you’ll be back here." footer={<LinkButton onClick={cancelGoogle}>Cancel</LinkButton>}>
         <p className="sign-in-waiting welcome-waiting">
           <LoaderCircle size={14} className="spin" />
           Waiting for Google
@@ -261,18 +329,14 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
   const signingUp = view === "sign up";
   return (
     <Step
-      title={signingUp ? "Sign up" : "Welcome to Dispatch"}
-      words={signingUp ? undefined : "Log in to start working with specs, swarms, and dispatch agents"}
+      title={titled}
       footer={
-        signingUp ? (
-          <>
-            Already have an account? <LinkButton onClick={() => go("log in")}>Log in</LinkButton>
-          </>
-        ) : (
-          <>
-            Don’t have an account? <LinkButton onClick={() => go("sign up")}>Sign up</LinkButton>
-          </>
-        )
+        <>
+          {signingUp ? "Already have an account? " : "Don’t have an account? "}
+          <LinkButton onClick={() => go(signingUp ? "log in" : "sign up")}>{signingUp ? "Log in" : "Sign up"}</LinkButton>
+          <br />
+          <LinkButton onClick={onBack}>Back</LinkButton>
+        </>
       }
     >
       <form className="welcome-form" onSubmit={submit} noValidate>

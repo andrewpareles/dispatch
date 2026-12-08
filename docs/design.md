@@ -59,11 +59,12 @@ on the icons' middle.
 | `--text-md` | 13 / 20 | Everything else: rows, menus, buttons, fields, settings |
 | `--text-lg` | 14 / 22 | Reading: messages and the input box; getting started's words |
 | `--text-xl` | 15 / 22 | Titles: a dialog's, Settings', a pull request's; a message's second heading |
-| `--text-2xl` | 18 / 26 | A message's first heading |
-| `--text-3xl` | 28 / 36 | Getting started's titles (400) |
+| `--text-2xl` | 18 / 26 | A message's first heading; the Welcome screen's first words |
+| `--text-3xl` | 28 / 36 | Getting started's titles past its first screen (400) |
+| `--text-display` | 56 / 60 | The Welcome screen's first title, tracked in (`--tracking-display`) |
 
 Weights: 400; `--weight-medium` (500) for a section label, a bar's title, a primary or danger button; `--weight-bold`
-(600) for titles and headings, but getting started's.
+(600) for titles and headings, but getting started's; `--weight-light` (340) for the Welcome screen's first title.
 
 ### Corners
 
@@ -300,17 +301,22 @@ tall with its icon (14) and words in `--muted`.
   empty: the sidebar's column (none before the Welcome screen), and in the middle of the rest the Braille cube (in
   `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
 - **The Welcome screen**: getting started, until a Dispatch account's signed in and the usage-data step's answered;
-  always dark. A step at a time, in a column 360 wide (480 for step 3's lists) in the window's middle, 40 from its top
-  and bottom and 24 from its sides at least; taller than the window, the window scrolls. Down the column, centered: the
-  Braille cube (still, the logo), 24 under it the step's title (`--text-3xl`, 400), 8 under that its words (`--text-lg`
-  in `--muted`); 32 under them what it asks, as wide as the column: its fields (labeled, large) 16 apart, then its
-  button (primary, large) 16 under them; a step that's only buttons has them 8 apart, its primary one first. Logging in
-  comes first: its title ("Welcome to Dispatch") and words, the email and the password (Forgot password? at its name's
-  right), Continue, then "or" in a divider (8 from each) and Continue with Google (Google's G before its words). Signing
-  up is its title alone (Sign up), then the same. An error is the error note, 16 under the rest. Under it all, 24 down,
-  a line in `--muted` of what else the step offers, its links: Don't have an account? Sign up; Already have an account?
-  Log in; Back; Cancel while Google's open in the browser. Back and Cancel go back to where they came from. GitHub's
-  code, as Sign in has it, 32 under its title; a waiting line 16 under its buttons. Around the column moves the window.
+  always dark. Its first screen: the cube in dots with the V through it (the brand's Halftone, dark, through, in
+  `--faint` to `--text`) bleeds off the window's right and fades out toward the words, none of it under them or within
+  40 of them: a column 400 wide, 120 from the left (360 wide, 40 in, in a window under 860), centered down the window;
+  its title ("Welcome to Dispatch", the display face), 16 under it its words (`--text-2xl` in `--muted`), 32 under them
+  Sign up (primary) and Log in, both large, 8 apart; all of it moves the window but its buttons. Each button opens its
+  form; past the first screen, a step at a time in a column 360 wide (480 for step 3's lists) in the window's middle, 40
+  from its top and bottom and 24 from its sides at least (taller than the window, the window scrolls). Down the column,
+  centered: the Braille cube (still, the logo), 24 under it the step's title (`--text-3xl`, 400), 8 under that its words
+  (`--text-lg` in `--muted`); 32 under them what it asks, as wide as the column: its fields (labeled, large) 16 apart,
+  then its button (primary, large) 16 under them; a step that's only buttons has them 8 apart, its primary one first.
+  Log in and Sign up are their titles alone, then the email and the password (Forgot password? at its name's right, in
+  Log in), Continue, then "or" in a divider (8 from each) and Continue with Google (Google's G before its words). An
+  error is the error note, 16 under the rest. Under it all, 24 down, a line in `--muted` of what else the step offers,
+  its links: Don't have an account? Sign up, or Already have an account? Log in, then Back to the first screen; Back;
+  Cancel while Google's open in the browser. Back and Cancel go back to where they came from. GitHub's code, as Sign in
+  has it, 32 under its title; a waiting line 16 under its buttons. Around the column moves the window.
 - **Sign in**: until there's a GitHub account, the whole window, which moves it as a bar does: in its middle, one under
   the other 12 apart, a title (`--text-xl`, 600), a line in `--muted` (400 wide at most), and a large primary button.
   Signing in, the code to enter on GitHub (`--font-mono`, `--text-2xl`) takes the line's place, with a line in `--muted`

@@ -1,7 +1,8 @@
-/* Getting started, the first run's Welcome screen (docs/design.md, Layouts): a step at a time, in a column 360 wide in the
-   window's middle, under the Braille cube; taller than the window, the window scrolls. Always dark: the app asks for the dark
-   theme while it shows (setup.ts). Around the column moves the window. A step's own title, words and footer are the column's
-   children: what's nested (an error note, step 3) keeps its own. */
+/* Getting started, the first run's Welcome screen (docs/design.md, Layouts). Always dark: the app asks for the dark theme
+   while it shows (setup.ts). Its first screen (.landing): the cube in dots behind, its words and buttons in a column at the
+   left, and all of it moves the window but its buttons. Past it, a step at a time in a column 360 wide in the window's
+   middle, under the Braille cube; taller than the window, the window scrolls; around the column moves the window. A step's
+   own title, words and footer are the column's children: what's nested (an error note, step 3) keeps its own. */
 .welcome {
   position: fixed;
   inset: 0;
@@ -102,4 +103,53 @@
 .welcome-command {
   align-self: center;
   margin-top: 32px;
+}
+
+/* The first screen: the cube in dots with the V through it behind; its title in the display face, its words 16 under it,
+   then Sign up and Log in side by side, 32 under them, in a column 400 wide, 120 from the left (360 wide, 40 in, in a window
+   under 860), in the window's middle down. */
+.welcome-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.landing .welcome-copy {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 120px;
+  justify-content: center;
+  width: 400px;
+  max-width: none;
+  margin: 0;
+  -webkit-app-region: drag;
+}
+
+.landing .welcome-copy > h1 {
+  font-size: var(--text-display);
+  font-weight: var(--weight-light);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+  text-align: left;
+}
+
+.landing .welcome-copy > p:not([class]) {
+  margin-top: 16px;
+  font-size: var(--text-2xl);
+  line-height: var(--leading-2xl);
+  text-align: left;
+}
+
+.landing .welcome-actions {
+  flex-direction: row;
+  -webkit-app-region: no-drag;
+}
+
+@media (max-width: 859px) {
+  .landing .welcome-copy {
+    left: 40px;
+    width: 360px;
+  }
 }

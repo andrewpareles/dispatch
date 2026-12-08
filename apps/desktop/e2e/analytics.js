@@ -127,6 +127,7 @@ const openConfigurations = async (page) => {
     const { app, page, logs } = await launch();
     // Getting started: logged in (the stand-in account), GitHub signed in already (the stand-in CLI), sharing usage data.
     await page.waitForSelector(".welcome");
+    await page.locator(".welcome").getByRole("button", { name: "Log in", exact: true }).click();
     await page.locator(".welcome").getByLabel("Email", { exact: true }).fill(EMAIL);
     await page.locator(".welcome").getByLabel("Password", { exact: true }).fill("a-good-password");
     await page.locator(".welcome").getByRole("button", { name: "Continue", exact: true }).click();
