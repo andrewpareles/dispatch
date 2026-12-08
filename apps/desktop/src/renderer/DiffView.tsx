@@ -224,7 +224,7 @@ function History({ commits, prs, scope, onShow, onOpenPr }: { commits: CommitSum
       <Tabs.Content value="commits" className="review-history-list">
         {choice("all", "All changes")}
         {choice("uncommitted", "Uncommitted changes")}
-        {commits.map((c) => choice(c.hash, c.subject, `${c.short} · ${c.author} · ${ago(c.at, true)}`))}
+        {commits.map((c) => choice(c.hash, c.subject, `${c.short} · ${ago(c.at, true)}`))}
       </Tabs.Content>
       <Tabs.Content value="prs" className="review-history-list">
         {prs.length === 0 ? (
@@ -236,7 +236,7 @@ function History({ commits, prs, scope, onShow, onOpenPr }: { commits: CommitSum
                 <PullRequestIcon pr={pr} size={13} />
                 {pr.title}
               </span>
-              <span className="review-scope-detail">{`#${pr.number} · ${pr.author} · ${ago(pr.createdAt, true)}`}</span>
+              <span className="review-scope-detail">{`#${pr.number} · ${ago(pr.createdAt, true)}`}</span>
             </button>
           ))
         )}

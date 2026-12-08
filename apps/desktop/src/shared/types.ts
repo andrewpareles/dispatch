@@ -263,7 +263,6 @@ export interface CommitSummary {
   short: string;
   /** Its message's first line. */
   subject: string;
-  author: string;
   /** When it was made, in ms. */
   at: number;
 }

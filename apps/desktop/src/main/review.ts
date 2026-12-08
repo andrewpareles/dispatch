@@ -28,14 +28,14 @@ async function baseOf(worktree: string, baseBranch: string | null): Promise<stri
 export async function branchCommits(worktree: string, baseBranch: string | null): Promise<CommitSummary[]> {
   const base = await baseOf(worktree, baseBranch);
   if (!base) return [];
-  const out = await git(worktree, "log", "-n", "200", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%at%x1e", `${base}..HEAD`).catch(() => "");
+  const out = await git(worktree, "log", "-n", "200", "--format=%H%x1f%h%x1f%s%x1f%at%x1e", `${base}..HEAD`).catch(() => "");
   return out
     .split("\x1e")
     .map((record) => record.trim())
     .filter(Boolean)
     .map((record) => {
-      const [hash, short, subject, author, at] = record.split("\x1f");
-      return { hash, short, subject, author, at: Number(at) * 1000 };
+      const [hash, short, subject, at] = record.split("\x1f");
+      return { hash, short, subject, at: Number(at) * 1000 };
     });
 }
 

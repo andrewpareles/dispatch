@@ -418,7 +418,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await until(async () => (await commitsCount()) === "1", 8000);
   check(same(await scopes(), ["All changes *", "Uncommitted changes", "Port from the editor"]), "the branch's commit is listed under Commits", await scopes());
   const commitDetail = await page.locator(".review-scope").nth(2).locator(".review-scope-detail").textContent();
-  check(/^[0-9a-f]{7} · t · (just now|\dm ago)$/.test(commitDetail), "with its short hash, its author and when", commitDetail);
+  check(/^[0-9a-f]{7} · (just now|\dm ago)$/.test(commitDetail), "with its short hash and when (not its author: the branch's are the user's own)", commitDetail);
   check(same(await listed(), [".gitkeep", "app.ts", "big.txt", "notes.txt"]), "all the changes are still those since main", await listed());
   await page.locator(".review-scope", { hasText: "Uncommitted changes" }).click();
   await until(async () => same(await listed(), ["big.txt", "notes.txt"]), 5000);
