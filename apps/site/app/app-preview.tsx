@@ -29,7 +29,7 @@ const ITEMS = [
   "Implement tokens in the keychain too",
   "Make it so logout signs out on all devices now",
   "Are we using supabase for this?",
-  "Migrate to supabase",
+  "Migrate off of supabase to AWS",
   "I tested this and noticed switching tabs is slow. Please add & run tests to ensure switches happen within 50ms, ideally faster.",
   "The magic link email looks off in Gmail's dark mode, can you fix its colors?",
   "Show which devices are signed in, in Settings, each with a button to sign it out",
@@ -351,7 +351,7 @@ export default function AppPreview() {
                 <More open={more} tucked>
                   <div className="ap-told">
                     <LuInfo />
-                    <span>Yes, we are: sign-in, magic links and Google both, already goes through Supabase Auth. Sessions still live in our own Postgres table, and item 6 moves them over.</span>
+                    <span>Yes, we are: sign-in, magic links and Google both, already goes through Supabase Auth. Sessions still live in our own Postgres table, and item 6 moves it all to AWS.</span>
                   </div>
                 </More>
               )}
