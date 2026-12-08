@@ -1,6 +1,6 @@
 // A tour of the app, to look a design change over (docs/design.md): seeds a repository with worktrees, chats, tests and
 // changes, then opens each screen of the built app (hidden, --mock-ai, scratch data) and captures it, light and dark; then
-// the first run's Welcome screen, with nothing set up, once (it's always dark).
+// the first run's Welcome screen, with nothing set up, once (it's always dark), and the Log in and Sign up forms it opens.
 // Usage: node scripts/tour.js <out-dir> [screen ...]   (all of them without names)
 const path = require("node:path");
 const fs = require("node:fs");
@@ -212,10 +212,21 @@ thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 })
     await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800));
     await welcome.waitForSelector(".welcome");
     await welcome.emulateMedia({ colorScheme: null });
+    const capture = async (name) => {
+      const png = await first.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
+      fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(png, "base64"));
+      console.log(`shot ${name}`);
+    };
     await sleep(800);
-    const png = await first.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
-    fs.writeFileSync(path.join(OUT, "welcome.png"), Buffer.from(png, "base64"));
-    console.log("shot welcome");
+    await capture("welcome");
+    // Then the form each of its buttons opens, and Back.
+    for (const [open, name] of [["Log in", "welcome-log-in"], ["Sign up", "welcome-sign-up"]]) {
+      await welcome.locator(".welcome").getByRole("button", { name: open, exact: true }).click();
+      await welcome.locator('.welcome input[placeholder="Email"]').waitFor();
+      await sleep(300);
+      await capture(name);
+      await welcome.locator(".welcome").getByRole("button", { name: "Back", exact: true }).click();
+    }
     await first.close();
   }
 })().catch((err) => {

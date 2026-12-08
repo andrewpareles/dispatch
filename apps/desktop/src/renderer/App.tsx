@@ -114,7 +114,7 @@ export function App() {
   const skills = useQuery({ queryKey: ["skills"], queryFn: api.skills, staleTime: Infinity }).data;
   const [chosenView, setView] = useState<View | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("providers");
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("account");
   /** Each chat's terminal and the tabs beside it, by its tab's key; NEW_TAB: the new-chat page's (all new chats' tabs share it). */
   const [panesByTab, setPanesByTab] = useState<Record<string, Panes>>({});
   // The tab each link opened beside each chat (by the chat's key and the link's address; its page's id, or null while it's
@@ -949,6 +949,7 @@ export function App() {
     );
   };
   const pickTab = (tab: MainView) => {
+    if (tab === "tests" && mainTab !== "tests") api.trackPane("tests");
     setMainTabs((tabs) => new Map(tabs).set(mainKey, tab === "tests" ? "tests" : "chat"));
     const mode = tab === "spec" ? "spec" : "legacy";
     if (!thread || tab === "tests" || modeOf(thread) === mode) return;

@@ -5,6 +5,8 @@ import { FileDiff, Files, GitPullRequest, Globe, Plus, SquareTerminal, Workflow,
 import { Tabs } from "radix-ui";
 import { useEffect, useRef, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import type { Pane } from "../shared/types";
+import { api } from "./api";
 import { isAttachment } from "./attachmentFiles";
 import { BrowserView } from "./BrowserView";
 import { CiView, ciQuery } from "./CiView";
@@ -94,6 +96,7 @@ export function SidePanel({ panes, cwd, projectId, browserVisible, actions, togg
                 if (cwd !== null) void readFor(client, kind, cwd)?.catch(() => {});
               }}
               onChoose={(kind) => {
+                api.trackPane(PANES[kind]);
                 if (kind === "browser") return actions.openBrowser(tab.key);
                 const choose = () => actions.update((p) => chooseSide(p, tab.key, kind));
                 const read = cwd === null ? null : readFor(client, kind, cwd);
@@ -221,6 +224,9 @@ const NEW_TAB_GROUPS = [
   ["terminal", "browser"],
   ["pr", "ci"],
 ] as const;
+
+/** Each pane a new tab can become, as usage data names it. */
+const PANES: Record<SingleKind | "browser" | "pr" | "files", Pane> = { changes: "changes", files: "files", terminal: "terminal", browser: "browser", pr: "pull_request", ci: "ci" };
 
 /** What a new tab can become, in the middle of the column; changes or CI, open already, goes to its tab. What one shows is read as the pointer (or the focus) comes to it. */
 function NewTab({

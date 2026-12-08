@@ -8,11 +8,10 @@ import { accountQuery } from "./queries";
 import "./SignIn.css";
 
 /**
- * The app until there's a GitHub account, each new project being a private repository on it (docs/design.md, Sign in). Signing
- * in goes through the browser, as the GitHub CLI does it: a code to enter on GitHub's page, then approving it there. With no
- * GitHub CLI, how to get it.
+ * Signing in to GitHub, as the GitHub CLI does it, through the browser: a code to enter on GitHub's page, then approving it
+ * there; once it's approved, the account (accountQuery) is signed in. For the page to sign in on, here and in getting started.
  */
-export function SignIn({ account }: { account: GitHubAccount }) {
+export function useGitHubSignIn() {
   const client = useQueryClient();
   const [signingIn, setSigningIn] = useState(false);
   const [code, setCode] = useState<{ code: string; url: string } | null>(null);
@@ -39,6 +38,23 @@ export function SignIn({ account }: { account: GitHubAccount }) {
     cancelled.current = true;
     void api.cancelGitHubSignIn();
   };
+  /** The code to the clipboard, and GitHub's page to enter it on in the browser. */
+  const copyAndOpen = (shown: { code: string; url: string }) => {
+    void navigator.clipboard.writeText(shown.code).catch(() => {});
+    void api.openExternal(shown.url);
+  };
+  /** Looks for the GitHub CLI again, once it's installed. */
+  const retry = () => void client.refetchQueries({ queryKey: accountQuery.queryKey });
+  return { signingIn, code, error, signIn, cancel, copyAndOpen, retry };
+}
+
+/**
+ * The app until there's a GitHub account, each new project being a private repository on it (docs/design.md, Sign in). Signing
+ * in goes through the browser, as the GitHub CLI does it: a code to enter on GitHub's page, then approving it there. With no
+ * GitHub CLI, how to get it.
+ */
+export function SignIn({ account }: { account: GitHubAccount }) {
+  const { signingIn, code, error, signIn, cancel, copyAndOpen, retry } = useGitHubSignIn();
 
   return (
     <main className="sign-in">
@@ -47,7 +63,7 @@ export function SignIn({ account }: { account: GitHubAccount }) {
           <h1 className="sign-in-title">Sign in to GitHub</h1>
           <p className="sign-in-text">Dispatch signs in with the GitHub CLI, which isn’t installed. Install it, then try again.</p>
           <code className="sign-in-command">brew install gh</code>
-          <button type="button" className="button large" onClick={() => void client.refetchQueries({ queryKey: accountQuery.queryKey })}>
+          <button type="button" className="button large" onClick={retry}>
             Try again
           </button>
         </>
@@ -58,10 +74,7 @@ export function SignIn({ account }: { account: GitHubAccount }) {
           <button
             type="button"
             className="button primary large"
-            onClick={() => {
-              void navigator.clipboard.writeText(code.code).catch(() => {});
-              void api.openExternal(code.url);
-            }}
+            onClick={() => copyAndOpen(code)}
           >
             Copy code and open GitHub
           </button>

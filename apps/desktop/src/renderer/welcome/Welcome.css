@@ -1,5 +1,7 @@
-/* The first run's Welcome screen (docs/design.md, Layouts): the cube in dots behind, the words in a column at the left. Always
-   dark: the app asks for the dark theme while it shows (setup.ts). All of it moves the window but the field and the button. */
+/* Getting started, the first run's Welcome screen (docs/design.md, Layouts): the cube in dots behind, a step's words in a column
+   at the left. Always dark: the app asks for the dark theme while it shows (setup.ts). All of it moves the window but its
+   fields and buttons. A step's own title and words are the column's children: what's nested (an error note, step 3) keeps
+   its own. */
 .welcome {
   position: fixed;
   inset: 0;
@@ -27,7 +29,7 @@
   width: 400px;
 }
 
-.welcome-copy h1 {
+.welcome-copy > h1 {
   margin: 0;
   font-size: var(--text-display);
   font-weight: var(--weight-light);
@@ -35,7 +37,7 @@
   letter-spacing: var(--tracking-display);
 }
 
-.welcome-copy p {
+.welcome-copy > p {
   margin: 16px 0 0;
   color: var(--muted);
   font-size: var(--text-2xl);
@@ -51,6 +53,72 @@
 
 .welcome-error {
   margin-top: 12px;
+  -webkit-app-region: no-drag;
+}
+
+/* Signing up or logging in: Continue with Google, "or", the email, then the password and its button, one under the other. */
+.welcome-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 32px;
+  -webkit-app-region: no-drag;
+}
+
+.welcome-column .welcome-column {
+  margin-top: 0;
+}
+
+.welcome-row {
+  display: flex;
+  gap: 8px;
+}
+
+:is(.welcome-row, .welcome-form) .input {
+  flex: 1;
+}
+
+/* What else a step can do, under it (ghost buttons); a step that's only buttons has them 32 under its words. */
+.welcome-links {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  -webkit-app-region: no-drag;
+}
+
+.welcome-links.welcome-actions {
+  margin-top: 32px;
+}
+
+/* A ghost button first in the row has its words in line with the fields over it. */
+.welcome-links > .button.ghost:first-child {
+  margin-left: -12px;
+}
+
+.welcome-copy .welcome-code {
+  margin-top: 32px;
+  color: var(--text);
+  -webkit-app-region: no-drag;
+}
+
+.welcome-copy .welcome-waiting {
+  margin-top: 16px;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.welcome-command {
+  align-self: flex-start;
+  margin-top: 32px;
+  -webkit-app-region: no-drag;
+}
+
+/* Step 3, AI connections: the Plugins page's step, as it draws itself; taller than the window, it scrolls in the column,
+   40 from the window's top and bottom. */
+.welcome-connections {
+  min-height: 0;
+  padding: 40px 0;
+  overflow-y: auto;
   -webkit-app-region: no-drag;
 }
 

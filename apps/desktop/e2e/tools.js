@@ -196,7 +196,7 @@ const server = http.createServer((req, res) => {
   async function setAsking(on) {
     await page.click('.sidebar-bottom button:has-text("Settings")');
     await page.locator(".settings-nav").getByRole("button", { name: "Configurations", exact: true }).click();
-    const toggle = page.getByRole("switch");
+    const toggle = page.getByRole("switch", { name: /^Ask before running commands/ });
     const was = (await toggle.getAttribute("aria-checked")) === "true";
     if (was !== on) await toggle.click();
     await until(async () => (await toggle.getAttribute("aria-checked")) === String(on), "the switch");

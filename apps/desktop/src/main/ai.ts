@@ -5,6 +5,7 @@ import type { Experimental_Steering as Steering, ModelMessage, UIMessage, UIMess
 import { forAgent, itemIds, userCall, weave } from "../shared/spec";
 import { logOf, open, savedLog, specOf } from "../shared/specState";
 import type { AiSettings, ChatMode, ConnectMethod, Effort, Message, ModelOption, Thread } from "../shared/types";
+import { modelOf, providerOf, track } from "./analytics";
 import { requestLabel } from "../shared/waiting";
 import { createTools, systemPrompt, type NativeTools, type PromptContext, type ToolContext } from "./agent";
 import { ceiling, checkpointMessage, checkpointText, estimate, estimateMessages, hasHistory, isCheckpoint, isOverflow, KEEP, recentText, SHRINK, summarize, summaryRoom, UNKNOWN_WINDOW, type Compaction } from "./compaction";
@@ -229,6 +230,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
 
   ipcMain.handle("ai:save-key", async (_event, provider: unknown, key: unknown) => {
     await providers.connect(String(provider), "key", { key: typeof key === "string" ? key : "" });
+    track("provider_connected", { provider: providerOf(String(provider)), method: "key" });
     return settings();
   });
 
@@ -237,6 +239,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   ipcMain.handle("providers:connect", async (_event, id: unknown, method: unknown, values: unknown) => {
     const typed = values && typeof values === "object" ? Object.fromEntries(Object.entries(values).filter((e): e is [string, string] => typeof e[1] === "string")) : {};
     await providers.connect(String(id), String(method) as ConnectMethod, typed);
+    track("provider_connected", { provider: providerOf(String(id)), method: String(method) as ConnectMethod });
     return settings();
   });
 
@@ -438,6 +441,9 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     const send = (chunk: UIMessageChunk | null) => {
       if (!page.isDestroyed()) page.send("ai:chunk", thread.id, chunk);
     };
+    // Its steps (each a model call) as they start, and when it began: for usage data, once it's ended.
+    let steps = 0;
+    const began = Date.now();
     try {
       const { convertToModelMessages, experimental_createSteering, readUIMessageStream, stepCountIs, streamText, toUIMessageStream, wrapLanguageModel } = await import("ai");
       const tools = createTools(ctx, store);
@@ -600,7 +606,6 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
         for await (const message of readUIMessageStream({ message: resumed, stream: toLive })) kept.message = message;
       })().catch(() => {});
       // A compaction shows in the reply where it was made: before the step it was made for.
-      let steps = 0;
       for await (const chunk of toPage) {
         if (chunk.type === "start-step") {
           const compacted = made.get(steps++);
@@ -614,6 +619,8 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       send({ type: "error", errorText: errorText(err) });
     } finally {
       send(null);
+      const outcome = halted.has(thread.id) ? "stopped" : failed.has(thread.id) ? "error" : "done";
+      track("reply_finished", { ...modelOf(option), outcome, steps, seconds: Math.round((Date.now() - began) / 1000) });
     }
   }
 
