@@ -10,12 +10,8 @@ export default function Home() {
       <header className="hero">
         <Sky />
         <div className="copy">
-          <h1>Dispatch</h1>
-          <p className="tagline">Dispatch is an experimental AI coding tool.</p>
-          <p className="subtext">
-            Work on the spec level, not the chat level. See the{" "}
-            <a href="/blogs/coding-agent-paradigms-in-2027">blog</a> for more details.
-          </p>
+          <h1>Get more done with your AI agents.</h1>
+          <p className="tagline">New interfaces for working with specs, swarms, and dispatch agents.</p>
           <Downloads />
         </div>
       </header>

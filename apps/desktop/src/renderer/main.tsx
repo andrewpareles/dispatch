@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { App } from "./App";
 import { ConfirmProvider } from "./ConfirmDialog";
-import loader from "./assets/void-loader.svg?raw";
+import { VoidBraille } from "./ui/VoidBraille";
 import { accountQuery, stateKey, statusQuery } from "./queries";
 import "./styles.css";
 
@@ -132,7 +132,9 @@ function Boot() {
           {/* The Welcome screen to come has none. */}
           {!firstRun && <div className="loading-sidebar" />}
           <div className="loading-main">
-            <span className="loading-mark" dangerouslySetInnerHTML={{ __html: loader }} />
+            <span className="loading-mark">
+              <VoidBraille />
+            </span>
           </div>
         </div>
       )}

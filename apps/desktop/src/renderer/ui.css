@@ -510,6 +510,11 @@ textarea.input {
   mask: url("./assets/void-loader.svg") center / contain no-repeat;
 }
 
+/* The Braille cube (ui/VoidBraille.tsx): the Void cube in Braille dots, tumbling, drawn on a canvas as round dots 3 apart
+   (90 by 96), in the color around it. */
+.void-braille {
+  display: block;
+}
 
 /* Menus (Radix's menus, selects and context menus; cmdk's lists): raised, outlined, 4 in; their items rows. */
 .menu {
@@ -957,8 +962,8 @@ textarea.input {
 
 /*
  * Loading (main.tsx's Boot): while the app reads what it first shows, if that takes a moment, the window as the app will be,
- * empty: the sidebar's column, as wide as it'll be, and the brand's loader (the cube, its V through it) in the middle of the
- * rest, in --muted, fading in; then, the app drawn under it, all of it fading out to that.
+ * empty: the sidebar's column, as wide as it'll be, and the Braille cube in the middle of the rest, in --muted, fading in;
+ * then, the app drawn under it, all of it fading out to that.
  */
 .loading {
   position: fixed;

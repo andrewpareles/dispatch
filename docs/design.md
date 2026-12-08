@@ -205,6 +205,13 @@ The brand's loader (`assets/void-loader.svg`, the cube with its V running throug
 its stillness, for reduced motion) the SVG's own, in `--text`, as it draws itself faint. Where an agent's at work; lucide's
 `LoaderCircle` spins everywhere else.
 
+### Braille cube — `VoidBraille`, `.void-braille`
+
+The brand's Braille cube (`brand/void-logo/ascii`): the Void cube in Braille dots, tumbling (held as the icon a moment,
+then turning once and settling back, 3.2s a loop), drawn as round dots 3 apart, 90 by 96, each cell as bright as its gray,
+in the color around it; still, as the icon, for reduced motion. Its frames are `assets/void-braille.json`, made by
+`make-spinner.mjs` there. On the opening screen (Loading, below).
+
 ### Working — `Working`
 
 Under a spec while its agent works. The plan it keeps for this reply, if it has one: its steps in a box, as a checklist's
@@ -249,8 +256,8 @@ tall with its icon (14) and words in `--muted`.
 - **An update, ready**: a small round button beside the sidebar's Settings row, not in it, in `--text` with the page's
   color for its icon, named by its tooltip.
 - **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window as the app will be,
-  empty: the sidebar's column (none before the Welcome screen), and in the middle of the rest the brand's loader (the cube,
-  the V through it, in `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
+  empty: the sidebar's column (none before the Welcome screen), and in the middle of the rest the Braille cube (in
+  `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
 - **The Welcome screen**: the first run, until an email's given; always dark. The cube in dots with the V through it (the
   brand's Halftone, dark, through, in `--faint` to `--text`) bleeds off the window's right and fades out toward the words: a
   column 400 wide, 120 from the left (360 wide, 40 in, in a window under 860), centered down the window. Its title, 16
