@@ -24,6 +24,7 @@ const WORK = path.join(TMP, "plugins");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin"); // a stand-in GitHub CLI, and a stand-in npx
 const HOME = path.join(WORK, "home"); // other apps' settings, as the app reads them
+const ELSEWHERE = path.join(WORK, "codex-elsewhere"); // a Codex home outside it (CODEX_HOME), which a check never reads
 const OUT = path.join(TMP, "shots");
 const CALLS = path.join(WORK, "npx-calls.txt");
 
@@ -60,7 +61,7 @@ const readJson = (file) => {
 
 // ---- the app's data: set up, a chat provider's key (the mock model replies), plain chats
 fs.rmSync(WORK, { recursive: true, force: true });
-for (const dir of [path.join(DATA, "threads"), BIN, path.join(HOME, ".codex"), OUT]) fs.mkdirSync(dir, { recursive: true });
+for (const dir of [path.join(DATA, "threads"), BIN, path.join(HOME, ".codex"), ELSEWHERE, OUT]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(DATA, "setup.json"), JSON.stringify({ email: "t@example.com", at: Date.now() }));
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
@@ -287,13 +288,14 @@ async function browse(url) {
     JSON.stringify({ mcpServers: { "open-notes": { type: "http", url: `${base}/open/mcp` }, scratch: { command: "npx", args: ["-y", "@test/scratch-mcp"], env: { SCRATCH_TOKEN: "scratch-secret-1" } } } }),
   );
   fs.writeFileSync(path.join(HOME, ".codex", "config.toml"), '[mcp_servers.scratch]\ncommand = "npx"\nargs = ["-y", "@test/scratch-mcp"]\n\n[mcp_servers.off]\ncommand = "off-server"\nenabled = false\n');
+  fs.writeFileSync(path.join(ELSEWHERE, "config.toml"), '[mcp_servers.elsewhere]\ncommand = "elsewhere-server"\n');
 
   const errors = [];
   const launch = async () => {
     const app = await electron.launch({
       executablePath: ELECTRON,
       args: [APP, "--hidden", "--mock-ai"],
-      env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MCP_REGISTRY: base, DISPATCH_PLUGIN_HOME: HOME },
+      env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MCP_REGISTRY: base, DISPATCH_PLUGIN_HOME: HOME, CODEX_HOME: ELSEWHERE },
       timeout: 30000,
     });
     const page = await app.firstWindow();
@@ -342,7 +344,7 @@ async function browse(url) {
   );
   await until(() => row("io.test/notes").locator("img.logo").count(), "Notes' logo");
   check((await row("io.test/notes").locator("img.logo").getAttribute("src"))?.startsWith("data:image/svg+xml;base64,"), "its logo shows, read by the app (the page loads no images from the web)");
-  check((await part("In your other apps").locator(".plugin-row").evaluateAll((rows) => rows.map((r) => [r.dataset.plugin, r.querySelector(".list-detail").textContent]))).length === 2, "servers set up in other apps are offered");
+  check((await part("In your other apps").locator(".plugin-row").evaluateAll((rows) => rows.map((r) => [r.dataset.plugin, r.querySelector(".list-detail").textContent]))).length === 2, "servers set up in other apps are offered: only the given home's, whatever CODEX_HOME says");
   check(
     same(await part("In your other apps").locator(".plugin-row").evaluateAll((rows) => rows.map((r) => [r.dataset.plugin, r.querySelector(".list-detail").textContent])), [
       ["claude-code:open-notes", `Claude Code · ${base}/open/mcp`],

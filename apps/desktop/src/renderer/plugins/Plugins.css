@@ -96,7 +96,8 @@
   color: var(--muted);
 }
 
-/* The first run's step: its title and line, its parts 24 down, Continue last. */
+/* The first run's step, as the Welcome screen's other steps are: its title in the display face, its words 16 under it; its
+   parts 32 down, 24 apart; Continue 32 under them. */
 .connect-step {
   display: flex;
   flex-direction: column;
@@ -105,15 +106,17 @@
 
 .connect-step-title {
   margin: 0;
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-xl);
+  font-size: var(--text-display);
+  font-weight: var(--weight-light);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
 }
 
 .connect-step-about {
-  margin: 8px 0 0;
+  margin: 16px 0 0;
   color: var(--muted);
-  line-height: var(--leading-md);
+  font-size: var(--text-2xl);
+  line-height: var(--leading-2xl);
 }
 
 .connect-step-part {
@@ -123,7 +126,11 @@
   margin-top: 24px;
 }
 
+.connect-step-about + .connect-step-part {
+  margin-top: 32px;
+}
+
 .connect-step-go {
   align-self: flex-start;
-  margin-top: 24px;
+  margin-top: 32px;
 }

@@ -19,8 +19,15 @@ export function pluginTools(approve: Approver, signal: AbortSignal): ReturnType<
   return hub ? hub.forReply(approve, signal) : Promise.resolve({ tools: {}, release() {} });
 }
 
-/** Where other apps' settings are read from: the user's home (for checks, the one given). */
-const home = () => process.env.DISPATCH_PLUGIN_HOME || os.homedir();
+/**
+ * The MCP servers set up in the user's other apps, as their settings in the user's home have them. Checks never read the real
+ * ones: only those in the home they give (DISPATCH_PLUGIN_HOME), Codex's there too whatever CODEX_HOME says; none without one.
+ */
+const foundServers = (): Promise<FoundServer[]> => {
+  if (!mock) return findServers(os.homedir());
+  const home = process.env.DISPATCH_PLUGIN_HOME;
+  return home ? findServers(home, process.platform, { ...process.env, CODEX_HOME: undefined, APPDATA: undefined }) : Promise.resolve([]);
+};
 
 /** An imported server's address, or command line. */
 const whereOf = (found: FoundServer) => (found.transport.kind === "stdio" ? commandLine([found.transport.command, ...found.transport.args]) : found.transport.url);
@@ -111,14 +118,14 @@ export function registerPluginsIpc(dir: string): void {
   });
 
   ipcMain.handle("plugins:importable", async (): Promise<ImportableServer[]> =>
-    (await findServers(home())).map((server) => ({ key: server.key, name: server.name, app: server.app, alsoIn: server.alsoIn, where: whereOf(server) })),
+    (await foundServers()).map((server) => ({ key: server.key, name: server.name, app: server.app, alsoIn: server.alsoIn, where: whereOf(server) })),
   );
 
   ipcMain.handle("plugins:import", async (_event, keys: unknown, wait: unknown) => {
     const wanted = new Set(Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : []);
     const added = await store.list();
     const imported: SavedPlugin[] = [];
-    for (const server of await findServers(home())) {
+    for (const server of await foundServers()) {
       if (!wanted.has(server.key) || added.some((p) => p.name === server.key || p.where === whereOf(server))) continue;
       const transport = server.transport.kind === "stdio" ? { ...server.transport, ...(server.cwd && { cwd: server.cwd }) } : server.transport;
       imported.push(
