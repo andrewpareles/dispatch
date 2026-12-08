@@ -6,6 +6,12 @@
 // the point its flight vanishes at, smaller, dimmer and slower the farther it gets, never quite reaching it, its tail the
 // stretch of flight just behind it. As the page scrolls, the cube rises a little faster than the page. Runs only while the
 // hero is on screen; with reduced motion it is one still, as the concept's rest.
+//
+// The cube costs most of a frame (its faces' grain and the V's light, many times the sky), and once the camera has
+// swung round it doesn't change: it's drawn, multisampled, into a layer of its own, again only while the camera swings
+// or when the screen's size or the copy's place changes, and each frame the sky is drawn and the layer laid over it.
+// The layer reaches further down than the screen, as far as the scroll raises the cube: raising it is a shift of the
+// lens, the same picture moved up, so scrolling only moves the layer.
 import { createCube, createInterior, fullscreen, I3 } from './gl-cube.js';
 
 // 'solid': "Monolith", the band and smudge on the cube's faces; 'through': "Monolith, through"
@@ -68,7 +74,8 @@ function reach(eye, target) {
  * (BESIDE of the width, by the copy) to a little past the right edge (OVER of the width), and past the bottom edge.
  */
 export function mountMonolith(canvas, { topAt } = {}) {
-  const gl = canvas.getContext('webgl2', { antialias: true });
+  // The page's own buffer gets only full-screen passes, the sky and the cube's layer: nothing in it to antialias.
+  const gl = canvas.getContext('webgl2', { antialias: false });
   if (!gl) return () => {};
   // The two front walls keep their texture; the rear walls and caps close the cube in solid black.
   const cube = createCube(gl, { faces: ['left', 'right'] });
@@ -80,6 +87,7 @@ export function mountMonolith(canvas, { topAt } = {}) {
   const sky = fullscreen(gl, `#version 300 es
     precision highp float;
     uniform vec2 uRes; uniform float uDpr, uT, uLife, uBright, uWH, uWE; uniform vec2 uHead, uEnd; uniform vec2 uGlow;
+    uniform sampler2D uLayer; uniform int uOff; // the cube's layer, and how far up in it this pixel is (it's raised)
     out vec4 o;
     uint pcg(uint v){ uint s=v*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
     float h(ivec2 p, uint k){ return float(pcg(uint(p.x)*1597334677u ^ pcg(uint(p.y)^k)))/4294967295.0; }
@@ -87,6 +95,9 @@ export function mountMonolith(canvas, { topAt } = {}) {
       return mix(mix(h(c,k),h(c+ivec2(1,0),k),w.x), mix(h(c+ivec2(0,1),k),h(c+ivec2(1,1),k),w.x), w.y); }
     float fbm(vec2 x){ float s=0.0, a=0.5; for(int i=0;i<5;i++){ s+=a*vn(x, uint(i)*31u); x*=2.03; a*=0.5; } return s; }
     void main(){
+      // the cube in front, its light premultiplied: where it's solid there's no sky to see
+      vec4 cube = texelFetch(uLayer, ivec2(gl_FragCoord.xy) + ivec2(0, uOff), 0);
+      if (cube.a > 0.999) { o = vec4(cube.rgb, 1.0); return; }
       vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); // top-left origin, device px
       vec2 q = p / uRes.y; // height units
       // night, warming toward the horizon under the hero
@@ -127,16 +138,73 @@ export function mountMonolith(canvas, { topAt } = {}) {
         float head = exp(-dot(d, d) / (2.0 * pow(uWH * 1.5, 2.0)));
         c += vec3(0.86, 0.84, 0.8) * (0.55 * tail + 0.9 * head) * uLife * uBright;
       }
-      o = vec4(c, 1.0);
+      o = vec4(cube.rgb + c * (1.0 - cube.a), 1.0);
     }`);
+
+  // The cube's layer: a texture as wide as the screen and e px taller, drawn into through a multisampled buffer (kept
+  // only while it's being drawn again and again, as the camera swings); the sky's pass lays it over the sky, raised.
+  const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0);
+  let layer = null; // { W, H, e, tex, fb, ms: { fb, color, depth } | null, key }
+  const freeMs = () => {
+    if (!layer?.ms) return;
+    gl.deleteFramebuffer(layer.ms.fb);
+    gl.deleteRenderbuffer(layer.ms.color);
+    gl.deleteRenderbuffer(layer.ms.depth);
+    layer.ms = null;
+  };
+  const freeLayer = () => {
+    if (!layer) return;
+    freeMs();
+    gl.deleteTexture(layer.tex);
+    gl.deleteFramebuffer(layer.fb);
+    layer = null;
+  };
+  const layerFor = (W, H, e) => {
+    if (layer && (layer.W !== W || layer.H !== H || layer.e !== e)) freeLayer();
+    if (!layer) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H + e);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      layer = { W, H, e, tex, fb, ms: null, key: null };
+    }
+    if (!layer.ms) {
+      const store = (format) => {
+        const rb = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, W, H + e);
+        return rb;
+      };
+      const color = store(gl.RGBA8);
+      const depth = store(gl.DEPTH_COMPONENT24);
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+      layer.ms = { fb, color, depth };
+    }
+    return layer;
+  };
 
   let w = 0;
   let h = 0;
   let dpr = 1;
+  let device = 0; // the screen's pixel ratio, as of the last fit (dpr is it, at most 2, or less on a big screen)
+  let roof = null; // where the cube's top is, CSS px down the canvas, beside the copy (topAt's)
+  let dirty = true; // the canvas's size (or the copy's place) to be read again
+  const readRoof = () => {
+    roof = topAt?.() ?? null;
+  };
   const fit = () => {
+    dirty = false;
     w = canvas.clientWidth;
     h = canvas.clientHeight;
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    device = window.devicePixelRatio || 1;
+    dpr = Math.min(2, device);
     if (w * h * dpr * dpr > 5.2e6) dpr = Math.sqrt(5.2e6 / (w * h)); // a big screen at full density costs too much
     const W = Math.max(1, Math.round(w * dpr));
     const H = Math.max(1, Math.round(h * dpr));
@@ -144,44 +212,17 @@ export function mountMonolith(canvas, { topAt } = {}) {
       canvas.width = W;
       canvas.height = H;
     }
+    readRoof();
   };
 
-  function draw(t) {
-    const W = canvas.width, H = canvas.height;
-    const narrow = w < 860;
-    gl.viewport(0, 0, W, H);
-    gl.clearColor(0, 0, 0, 1);
+  /** The cube, at time t (its camera swinging till SWING), into its layer: the screen's W × H and e px more below. */
+  function drawCube(t, W, H, e, narrow) {
+    const L = layerFor(W, H, e);
+    const Hc = H + e;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, L.ms.fb);
+    gl.viewport(0, 0, W, Hc);
+    gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const tt = ((t % T) + T) % T;
-    const roof = narrow ? null : (topAt?.() ?? null); // where the cube's top is, CSS px down the canvas, beside the copy
-    // the asteroid, high over the cube: where it appears, and the point its flight vanishes at, 0.36 of the width on at
-    // 33.6°, or short of that so the point stays clear above the cube's top (nor is the end of its trail hidden behind
-    // it). At depth z it's 1/z of the way from that point back to where it appeared, 1/z its size there; its tail
-    // reaches back to where it was TAIL seconds before (nearer, so wider), and it dims as it goes, to nothing to speak
-    // of by the loop's end, when it starts again
-    const ang = (33.6 * Math.PI) / 180;
-    const start = [(narrow ? 0.55 : 0.5) * W, 0.06 * H];
-    const fly = roof == null ? 0.36 * W : Math.min(0.36 * W, Math.max(0.1 * W, ((roof * H) / h - 0.07 * H - start[1]) / Math.sin(ang)));
-    const vanish = [start[0] + Math.cos(ang) * fly, start[1] + Math.sin(ang) * fly];
-    const at = (z) => [vanish[0] + (start[0] - vanish[0]) / z, vanish[1] + (start[1] - vanish[1]) / z];
-    const ct = tt - COMET_AT;
-    const z = 1 + RECEDE * Math.max(ct, 0);
-    const zEnd = Math.max(z - RECEDE * TAIL, 0.35);
-    const wide = 0.0042 * 1.25 * H;
-    const head = at(z);
-    const end = at(zEnd);
-    gl.useProgram(sky.prog);
-    gl.uniform2f(sky.u('uRes'), W, H);
-    gl.uniform1f(sky.u('uDpr'), dpr);
-    gl.uniform1f(sky.u('uT'), tt);
-    gl.uniform1f(sky.u('uLife'), ct > 0 ? smooth(0, 1, ct) * smooth(T, T - 1.5, tt) : 0); // by then a far, faint dot
-    gl.uniform1f(sky.u('uBright'), 1 / z);
-    gl.uniform1f(sky.u('uWH'), Math.max(wide / z, 0.6 * dpr));
-    gl.uniform1f(sky.u('uWE'), Math.max(wide / zEnd, 0.6 * dpr));
-    gl.uniform2f(sky.u('uHead'), head[0], head[1]);
-    gl.uniform2f(sky.u('uEnd'), end[0], end[1]);
-    gl.uniform2f(sky.u('uGlow'), (narrow ? 0.8 : 0.74) * W, 1.02 * H);
-    sky.draw();
 
     // a low camera; it swings round to its rest as the page loads (t: seconds since then), and stays
     const yaw = Math.PI / 4 + (REST - Math.PI / 4) * Math.sin((Math.PI / 2) * Math.min(t / SWING, 1));
@@ -190,17 +231,16 @@ export function mountMonolith(canvas, { topAt } = {}) {
     // the camera aims off to the left so the cube sits right of center. Beside the copy, its top is level with the
     // copy's name (roof), it reaches from by the copy to a little past the right edge, and past the bottom edge (all from
     // the camera's rest, so its swing doesn't change its size); without roof, its middle is the hero's. On a narrow
-    // screen, under the copy, it rises from the bottom edge (lower on a phone held upright). As the page scrolls the lens
-    // shifts up, so the cube rises a little faster than the page, at a share of the scroll
+    // screen, under the copy, it rises from the bottom edge (lower on a phone held upright). (As the page scrolls the lens
+    // shifts up, so the cube rises a little faster than the page: the layer, raised.)
     const low = h > w ? 0.24 : 0;
-    const rise = reduced ? 0 : (PARALLAX * Math.min(Math.max(window.scrollY, 0), h) * dpr * 2) / H;
     let aim = [0, 0.55, 0];
     let fov = 0.62;
-    let shift = [0.62, -0.32 - low + rise];
+    let shift = [0.62, -0.32 - low];
     if (!narrow) {
       aim = [0, 0, 0];
       fov = 0.68;
-      shift = [0.5 * (h / w) * 1.6, -0.04 + rise]; // seen from below its middle, it looks a touch high
+      shift = [0.5 * (h / w) * 1.6, -0.04]; // seen from below its middle, it looks a touch high
       if (roof != null) {
         const r = reach([Math.sin(REST) * dist, -0.32, Math.cos(REST) * dist], aim);
         const aspect = W / H;
@@ -211,14 +251,16 @@ export function mountMonolith(canvas, { topAt } = {}) {
         // side kept by the copy, so then it runs further off the right
         const f = Math.max((aspect * (right - left)) / (r.right - r.left), (top + 1 + 2 * FOOT) / (r.top - r.bottom));
         fov = 2 * Math.atan(1 / f);
-        shift = [left - (f * r.left) / aspect, top - f * r.top + rise];
+        shift = [left - (f * r.left) / aspect, top - f * r.top];
       }
     }
+    // the layer is e px taller than the screen, below it: the same lens, so that its top H rows are the screen's
+    const f = H / Hc / Math.tan(fov / 2);
     const state = {
       R: I3,
       width: W,
-      height: H,
-      camera: { kind: 'persp', eye, target: aim, fov, shift },
+      height: Hc,
+      camera: { kind: 'persp', eye, target: aim, fov: 2 * Math.atan(1 / f), shift: [shift[0], (shift[1] * H + e) / Hc] },
       cells: 520,
       grain: 0.85,
       stars: 1.3,
@@ -239,26 +281,103 @@ export function mountMonolith(canvas, { topAt } = {}) {
     } else cube.draw(state);
     // Draw last, with depth testing against the front walls, so interior light cannot brighten these faces.
     rear.draw({ ...state, gain: 0, hairLum: 0 });
+
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, L.ms.fb);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, L.fb);
+    gl.blitFramebuffer(0, 0, W, Hc, 0, 0, W, Hc, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  // reduced motion: one still, the concept's rest, redrawn on resize
+  /** A frame at time t: the cube's layer drawn again if what it shows has changed (or is changing), then the sky, under it. */
+  function draw(t) {
+    const W = canvas.width, H = canvas.height;
+    const narrow = w < 860;
+    const top = narrow ? null : roof;
+    const e = Math.ceil(PARALLAX * h * dpr) + 1; // as far as the scroll raises the cube, in px
+    const key = `${W} ${H} ${e} ${dpr} ${narrow} ${top}`;
+    const swinging = t < SWING;
+    if (swinging || !layer || layer.key !== key) {
+      drawCube(t, W, H, e, narrow);
+      layer.key = swinging ? null : key;
+      if (!swinging) freeMs();
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    const tt = ((t % T) + T) % T;
+    // the asteroid, high over the cube: where it appears, and the point its flight vanishes at, 0.36 of the width on at
+    // 33.6°, or short of that so the point stays clear above the cube's top (nor is the end of its trail hidden behind
+    // it). At depth z it's 1/z of the way from that point back to where it appeared, 1/z its size there; its tail
+    // reaches back to where it was TAIL seconds before (nearer, so wider), and it dims as it goes, to nothing to speak
+    // of by the loop's end, when it starts again
+    const ang = (33.6 * Math.PI) / 180;
+    const start = [(narrow ? 0.55 : 0.5) * W, 0.06 * H];
+    const fly = top == null ? 0.36 * W : Math.min(0.36 * W, Math.max(0.1 * W, ((top * H) / h - 0.07 * H - start[1]) / Math.sin(ang)));
+    const vanish = [start[0] + Math.cos(ang) * fly, start[1] + Math.sin(ang) * fly];
+    const at = (z) => [vanish[0] + (start[0] - vanish[0]) / z, vanish[1] + (start[1] - vanish[1]) / z];
+    const ct = tt - COMET_AT;
+    const z = 1 + RECEDE * Math.max(ct, 0);
+    const zEnd = Math.max(z - RECEDE * TAIL, 0.35);
+    const wide = 0.0042 * 1.25 * H;
+    const head = at(z);
+    const end = at(zEnd);
+    gl.useProgram(sky.prog);
+    gl.uniform2f(sky.u('uRes'), W, H);
+    gl.uniform1f(sky.u('uDpr'), dpr);
+    gl.uniform1f(sky.u('uT'), tt);
+    gl.uniform1f(sky.u('uLife'), ct > 0 ? smooth(0, 1, ct) * smooth(T, T - 1.5, tt) : 0); // by then a far, faint dot
+    gl.uniform1f(sky.u('uBright'), 1 / z);
+    gl.uniform1f(sky.u('uWH'), Math.max(wide / z, 0.6 * dpr));
+    gl.uniform1f(sky.u('uWE'), Math.max(wide / zEnd, 0.6 * dpr));
+    gl.uniform2f(sky.u('uHead'), head[0], head[1]);
+    gl.uniform2f(sky.u('uEnd'), end[0], end[1]);
+    gl.uniform2f(sky.u('uGlow'), (narrow ? 0.8 : 0.74) * W, 1.02 * H);
+    // the cube over it, raised as the page scrolls: a share of the scroll, to the pixel
+    const rise = reduced ? 0 : Math.round(PARALLAX * Math.min(Math.max(window.scrollY, 0), h) * dpr);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, layer.tex);
+    gl.uniform1i(sky.u('uLayer'), 0);
+    gl.uniform1i(sky.u('uOff'), e - Math.min(rise, e));
+    sky.draw();
+  }
+
+  // reduced motion: one still, the concept's rest, drawn again when the canvas's size changes or the copy's font loads
   if (reduced) {
+    let stopped = false;
     const still = () => {
+      if (stopped) return;
       fit();
       draw(6);
     };
     const ro = new ResizeObserver(still);
     ro.observe(canvas);
+    document.fonts?.ready.then(still);
     still();
-    return () => ro.disconnect();
+    return () => {
+      stopped = true;
+      ro.disconnect();
+      freeLayer();
+    };
   }
+
+  // The canvas's size is read again when it changes (and the copy's place with it, once its font has loaded, and now and
+  // then besides), not every frame.
+  const ro = new ResizeObserver(() => {
+    dirty = true;
+  });
+  ro.observe(canvas);
+  document.fonts?.ready.then(() => {
+    dirty = true;
+  });
 
   // otherwise the loop, while the hero is on screen
   let raf = 0;
   let visible = true;
+  let frames = 0;
   const t0 = performance.now();
   const tick = (now) => {
-    fit();
+    if (dirty || (window.devicePixelRatio || 1) !== device) fit();
+    else if (++frames % 60 === 0) readRoof();
     draw((now - t0) / 1000);
     raf = visible ? requestAnimationFrame(tick) : 0;
   };
@@ -270,8 +389,10 @@ export function mountMonolith(canvas, { topAt } = {}) {
   raf = requestAnimationFrame(tick);
   return () => {
     io.disconnect();
+    ro.disconnect();
     cancelAnimationFrame(raf);
     raf = 0;
     visible = false;
+    freeLayer();
   };
 }
