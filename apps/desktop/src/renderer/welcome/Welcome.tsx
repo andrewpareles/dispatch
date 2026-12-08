@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
-import type { CodeKind, GitHubAccount, SetupState } from "../../shared/types";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import type { GitHubAccount, SetupState } from "../../shared/types";
 import { api, errorMessage } from "../api";
 import { ErrorNote } from "../ErrorNote";
 import { accountQuery } from "../queries";
@@ -17,24 +17,17 @@ import "./Welcome.css";
  */
 const connectStep = Object.values(import.meta.glob<{ ConnectStep: ComponentType<{ onDone(): void }> }>("../plugins/ConnectStep.tsx"))[0];
 
-/** Step 1's forms, as its first screen's buttons open them. */
-type AccountForm = "sign up" | "log in";
-
 /**
  * Getting started (docs/design.md, Layouts), before the app opens, a step at a time, each skipped once it's done. 1, a
- * Dispatch account: its first screen, over the cube in dots with the V through it, then signing up or logging in (an email
- * and a password, or Google); 2, GitHub (as the app signs in to it); 3, AI connections, where the app has them; 4, whether
- * to share usage data. Past the first screen, each in a column in the window's middle under the Braille cube. Then the app.
+ * Dispatch account, with Google: the first screen, over the cube in dots with the V through it; 2, GitHub (as the app signs
+ * in to it); 3, AI connections, where the app has them; 4, whether to share usage data, each of these in a column in the
+ * window's middle under the Braille cube. Then the app.
  */
 export function Welcome({ state: first, onDone }: { state: SetupState; onDone(): void }) {
   const root = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLCanvasElement>(null);
   const copy = useRef<HTMLElement>(null);
   const [state, setState] = useState(first);
-  // What the first screen opened: null, the first screen itself.
-  const [form, setForm] = useState<AccountForm | null>(null);
-  // The email given, kept from one form to the other, through the first screen.
-  const [email, setEmail] = useState(first.suggestedEmail ?? "");
   const github = useQuery(accountQuery).data;
   const [Connect, setConnect] = useState<ComponentType<{ onDone(): void }> | null>(null);
   useEffect(() => {
@@ -57,7 +50,7 @@ export function Welcome({ state: first, onDone }: { state: SetupState; onDone():
   useEffect(() => {
     if (step === "done") onDone();
   }, [step]);
-  const landing = step === "account" && !form;
+  const landing = step === "account";
 
   // The first screen's art, drawn for the window's size as it shows, and again as the window's resized or the theme's colors
   // change (its inks are the theme's).
@@ -96,13 +89,12 @@ export function Welcome({ state: first, onDone }: { state: SetupState; onDone():
       {landing && <canvas ref={art} className="welcome-art" aria-hidden />}
       <main ref={copy} className={step === "connections" ? "welcome-copy wide" : "welcome-copy"}>
         {landing ? (
-          <Landing onPick={setForm} />
+          <AccountStep onSignedIn={setState} />
         ) : (
           <>
             <div className="welcome-logo">
               <VoidBraille still pitch={2} />
             </div>
-            {step === "account" && form && <AccountStep first={form} email={email} onEmail={setEmail} onSignedIn={setState} onBack={() => setForm(null)} />}
             {step === "github" && github && <GitHubStep account={github} />}
             {step === "connections" && Connect && (
               <div className="welcome-connections">
@@ -129,237 +121,67 @@ function Step({ title, words, footer, children }: { title: ReactNode; words?: Re
   );
 }
 
-/** Getting started's first screen: the welcome, then Sign up or Log in, each opening its form. */
-function Landing({ onPick }: { onPick(form: AccountForm): void }) {
-  return (
-    <Step title="Welcome to Dispatch" words="Log in to start working with specs, swarms, and dispatch agents">
-      <div className="welcome-actions">
-        <button type="button" className="button primary large" onClick={() => onPick("sign up")}>
-          Sign up
-        </button>
-        <button type="button" className="button large" onClick={() => onPick("log in")}>
-          Log in
-        </button>
-      </div>
-    </Step>
-  );
-}
-
-/** A field with its name over it (docs/design.md, Labeled field), and at the name's right what goes with it. */
-function Field({ name, aside, ...input }: { name: string; aside?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
-  const id = useId();
-  return (
-    <div className="field">
-      <div className="welcome-field-head">
-        <label className="field-name" htmlFor={id}>
-          {name}
-        </label>
-        {aside}
-      </div>
-      <input id={id} className="input large" {...input} />
-    </div>
-  );
-}
-
 /** A link that acts in place (docs/design.md, Link). */
-function LinkButton({ children, onClick, disabled }: { children: ReactNode; onClick(): void; disabled?: boolean }) {
+function LinkButton({ children, onClick }: { children: ReactNode; onClick(): void }) {
   return (
-    <button type="button" className="link" disabled={disabled} onClick={onClick}>
+    <button type="button" className="link" onClick={onClick}>
       {children}
     </button>
   );
 }
 
-/** Where step 1 is, past its first screen: signing up or logging in; a code emailed; a forgotten password; Google, in the browser. */
-type AccountView = AccountForm | "code" | "forgot" | "new password" | "google";
-
 /**
- * Step 1's forms: signing up or logging in (`first`, as the first screen's button chose), with an email and a password, or
- * Google (in the browser, then back). A new account's email is confirmed with the code emailed to it, as is choosing a new
- * password once it's forgotten. Back goes back to where it came from, the forms' to the first screen (`onBack`), as does
- * Google's Cancel to its form. The email's the screen's (`email`), kept through the first screen.
+ * Step 1, the first screen: a Dispatch account, with Google, in the browser, then back. While it's open there, Waiting for
+ * Google and Cancel; signed in, the next step; cancelled, as it was, quietly; failed, saying why.
  */
-function AccountStep({ first, email, onEmail: setEmail, onSignedIn, onBack }: { first: AccountForm; email: string; onEmail(email: string): void; onSignedIn(state: SetupState): void; onBack(): void }) {
-  const [view, setView] = useState<AccountView>(first);
-  // Where the code's Back (and Google's Cancel) go: the form it was, signing up or logging in.
-  const [form, setForm] = useState<AccountForm>(first);
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [codeKind, setCodeKind] = useState<CodeKind>("signup");
-  const [busy, setBusy] = useState(false);
+function AccountStep({ onSignedIn }: { onSignedIn(state: SetupState): void }) {
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Google's sign-in going, by which click: only the last one's end is acted on (another begun in its place ends it).
   const googling = useRef(0);
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-
-  const go = (next: AccountView) => {
-    setError(null);
-    if (next === "log in" || next === "sign up") setForm(next);
-    setView(next);
-  };
-  /** Runs `work`, the step busy meanwhile; its error shown. */
-  const run = <T,>(work: () => Promise<T>, then: (result: T) => void) => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    work().then(
-      (result) => {
-        setBusy(false);
-        then(result);
-      },
-      (err: unknown) => {
-        setBusy(false);
-        setError(errorMessage(err));
-      },
-    );
-  };
-  const askForCode = (kind: CodeKind) => {
-    setCodeKind(kind);
-    setCode("");
-    go("code");
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (view === "log in") run(() => api.signIn(email.trim(), password), (result) => (result.confirm ? askForCode("signup") : onSignedIn(result.state)));
-    else if (view === "sign up") run(() => api.signUp(email.trim(), password), () => askForCode("signup"));
-    else if (view === "code")
-      run(
-        () => api.verifyCode(email.trim(), code, codeKind),
-        (state) => {
-          setPassword("");
-          if (codeKind === "recovery") go("new password");
-          else onSignedIn(state);
-        },
-      );
-    else if (view === "forgot") run(() => api.forgotPassword(email.trim()), () => askForCode("recovery"));
-    else if (view === "new password") run(() => api.newPassword(password), onSignedIn);
-  };
-  /** Google, in the browser: signed in, the next step; cancelled, back to the form quietly; failed, back to it, saying why. */
   const google = () => {
     const mine = ++googling.current;
-    const from = form;
     setError(null);
-    setView("google");
+    setWaiting(true);
     api.signInWithGoogle().then(
       (state) => {
         if (mine !== googling.current) return;
+        setWaiting(false);
         if (state) onSignedIn(state);
-        else setView(from);
       },
       (err: unknown) => {
         if (mine !== googling.current) return;
-        setView(from);
+        setWaiting(false);
         setError(errorMessage(err));
       },
     );
   };
-  const cancelGoogle = () => {
+  const cancel = () => {
     googling.current++;
     void api.cancelGoogle();
-    go(form);
+    setWaiting(false);
   };
-  const errorNote = error && <ErrorNote className="welcome-error">{error}</ErrorNote>;
-  const back = (to: AccountView) => <LinkButton onClick={() => go(to)}>Back</LinkButton>;
-  const titled = form === "sign up" ? "Sign up" : "Log in";
-
-  if (view === "google") {
-    return (
-      <Step title={titled} words="Sign in with Google in your browser, and you’ll be back here." footer={<LinkButton onClick={cancelGoogle}>Cancel</LinkButton>}>
-        <p className="sign-in-waiting welcome-waiting">
-          <LoaderCircle size={14} className="spin" />
-          Waiting for Google
-        </p>
-      </Step>
-    );
-  }
-  if (view === "code") {
-    const sendAgain = (
-      <LinkButton disabled={busy} onClick={() => run(() => api.resendCode(email.trim(), codeKind), () => {})}>
-        Send it again
-      </LinkButton>
-    );
-    return (
-      <Step
-        title="Check your email"
-        words={<>A code’s on its way to {email.trim()}.</>}
-        footer={
-          <>
-            Didn’t get it? {sendAgain}
-            <br />
-            {back(codeKind === "recovery" ? "forgot" : form)}
-          </>
-        }
-      >
-        <form className="welcome-form" onSubmit={submit} noValidate>
-          <Field name="Code" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code" autoFocus value={code} onChange={(event) => setCode(event.target.value)} />
-          <button type="submit" className="button primary large" disabled={code.trim().length < 6 || busy}>
-            Continue
-          </button>
-        </form>
-        {errorNote}
-      </Step>
-    );
-  }
-  if (view === "forgot") {
-    return (
-      <Step title="Forgot your password?" words="We’ll email you a code to choose a new one with." footer={back("log in")}>
-        <form className="welcome-form" onSubmit={submit} noValidate>
-          <Field name="Email" type="email" placeholder="Your email address" autoComplete="email" spellCheck={false} autoFocus value={email} onChange={(event) => setEmail(event.target.value)} />
-          <button type="submit" className="button primary large" disabled={!validEmail || busy}>
-            Send code
-          </button>
-        </form>
-        {errorNote}
-      </Step>
-    );
-  }
-  if (view === "new password") {
-    return (
-      <Step title="Choose a new password">
-        <form className="welcome-form" onSubmit={submit} noValidate>
-          <Field name="New password" type="password" placeholder="Your new password" autoComplete="new-password" autoFocus value={password} onChange={(event) => setPassword(event.target.value)} />
-          <button type="submit" className="button primary large" disabled={!password || busy}>
-            Continue
-          </button>
-        </form>
-        {errorNote}
-      </Step>
-    );
-  }
-  const signingUp = view === "sign up";
   return (
-    <Step
-      title={titled}
-      footer={
-        <>
-          {signingUp ? "Already have an account? " : "Don’t have an account? "}
-          <LinkButton onClick={() => go(signingUp ? "log in" : "sign up")}>{signingUp ? "Log in" : "Sign up"}</LinkButton>
-          <br />
-          <LinkButton onClick={onBack}>Back</LinkButton>
-        </>
-      }
-    >
-      <form className="welcome-form" onSubmit={submit} noValidate>
-        <Field name="Email" type="email" placeholder="Your email address" autoComplete="email" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} />
-        <Field
-          name="Password"
-          aside={!signingUp && <LinkButton onClick={() => go("forgot")}>Forgot password?</LinkButton>}
-          type="password"
-          placeholder={signingUp ? "Choose a password" : "Your password"}
-          autoComplete={signingUp ? "new-password" : "current-password"}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        <button type="submit" className="button primary large" disabled={!validEmail || !password || busy}>
-          Continue
-        </button>
-      </form>
-      <div className="divider welcome-or">or</div>
-      <button type="button" className="button large" disabled={busy} onClick={google}>
-        <GoogleMark />
-        Continue with Google
-      </button>
-      {errorNote}
+    <Step title="Welcome to Dispatch" words="Log in to start working with specs, swarms, and dispatch agents">
+      <div className="welcome-actions">
+        {waiting ? (
+          <>
+            <button type="button" className="button primary large" disabled>
+              <LoaderCircle size={14} className="spin" />
+              Waiting for Google
+            </button>
+            <button type="button" className="button large" onClick={cancel}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button type="button" className="button primary large" onClick={google}>
+            <GoogleMark />
+            Continue with Google
+          </button>
+        )}
+      </div>
+      {error && <ErrorNote className="welcome-error">{error}</ErrorNote>}
     </Step>
   );
 }

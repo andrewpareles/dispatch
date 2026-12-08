@@ -1,8 +1,8 @@
 /* Getting started, the first run's Welcome screen (docs/design.md, Layouts). Always dark: the app asks for the dark theme
-   while it shows (setup.ts). Its first screen (.landing): the cube in dots behind, its words and buttons in a column at the
-   left, and all of it moves the window but its buttons. Past it, a step at a time in a column 360 wide in the window's
-   middle, under the Braille cube; taller than the window, the window scrolls; around the column moves the window. A step's
-   own title, words and footer are the column's children: what's nested (an error note, step 3) keeps its own. */
+   while it shows (setup.ts). Its first screen (.landing): the cube in dots behind, its words and Continue with Google in a
+   column at the left, and all of it moves the window but its buttons. Past it, a step at a time in a column 360 wide in the
+   window's middle, under the Braille cube; taller than the window, the window scrolls; around the column moves the window. A
+   step's own title, words and footer are the column's children: what's nested (an error note, step 3) keeps its own. */
 .welcome {
   position: fixed;
   inset: 0;
@@ -53,30 +53,12 @@
   text-align: center;
 }
 
-/* A step's fields, 16 apart, its button 16 under them, all as wide as the column; a step that's only buttons has them 8
-   apart. Either 32 under its words. */
-.welcome-form,
+/* A step's buttons, as wide as the column, 8 apart, 32 under its words. */
 .welcome-actions {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  margin-top: 32px;
-}
-
-.welcome-actions {
   gap: 8px;
-}
-
-/* A field's name, and at its right what goes with it (Forgot password?). */
-.welcome-field-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-/* "or" between the form and Continue with Google, 8 from each. */
-.welcome-or {
-  margin: 8px 0;
+  margin-top: 32px;
 }
 
 .welcome-error {
@@ -106,8 +88,8 @@
 }
 
 /* The first screen: the cube in dots with the V through it behind; its title in the display face, its words 16 under it,
-   then Sign up and Log in side by side, 32 under them, in a column 400 wide, 120 from the left (360 wide, 40 in, in a window
-   under 860), in the window's middle down. */
+   then Continue with Google (or, while Google's open in the browser, Waiting for Google and Cancel, side by side) 32 under
+   them, in a column 400 wide, 120 from the left (360 wide, 40 in, in a window under 860), in the window's middle down. */
 .welcome-art {
   position: absolute;
   inset: 0;

@@ -23,7 +23,7 @@ const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const REPO = path.join(WORK, "secret-repo");
 const OUT = path.join(TMP, "shots");
-const EMAIL = "someone@example.com";
+const EMAIL = "google-user@example.com"; // the stand-in Google's account (account.ts)
 const PROMPT = "Rename the hidden-orchid module";
 const ITEM = "Then bring back the velvet-falcon tests";
 
@@ -125,12 +125,10 @@ const openConfigurations = async (page) => {
   let user;
   {
     const { app, page, logs } = await launch();
-    // Getting started: logged in (the stand-in account), GitHub signed in already (the stand-in CLI), sharing usage data.
+    // Getting started: Google (the stand-in account's, signed in at once), GitHub signed in already (the stand-in CLI),
+    // sharing usage data.
     await page.waitForSelector(".welcome");
-    await page.locator(".welcome").getByRole("button", { name: "Log in", exact: true }).click();
-    await page.locator(".welcome").getByLabel("Email", { exact: true }).fill(EMAIL);
-    await page.locator(".welcome").getByLabel("Password", { exact: true }).fill("a-good-password");
-    await page.locator(".welcome").getByRole("button", { name: "Continue", exact: true }).click();
+    await page.locator(".welcome").getByRole("button", { name: "Continue with Google", exact: true }).click();
     await pastConnections(page, "Usage data");
     await page.locator(".welcome").getByRole("button", { name: "Share usage data" }).click();
     await page.waitForSelector(".sidebar");

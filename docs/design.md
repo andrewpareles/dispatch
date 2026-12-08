@@ -129,8 +129,7 @@ a large button.
 
 A field asked for in a dialog, where its name needs saying: its name (500) over it, a word on what it's for under that
 (`.field-about`, `--text-sm` in `--muted`), the field (`.input`) last, 4 apart; "(optional)" after the name in `--faint`
-(`.field-optional`) where it can be left empty. A key is typed into a password field. Getting started's fields are large,
-and a link that goes with one (Forgot password?) is at its name's right.
+(`.field-optional`) where it can be left empty. A key is typed into a password field.
 
 ### Code — `.code`
 
@@ -197,7 +196,7 @@ A number after words (a tab's, a menu choice's tag): 18 tall, `--radius-full`, `
 ### Link — `.link`
 
 Words in `--accent`, underlined in `--faint` 3px under them, the line in their color when pointed at (on a button, one
-that acts in place, without a button's box: getting started's Sign up, Log in, Forgot password?): a reply's links,
+that acts in place, without a button's box: getting started's Cancel, while GitHub's code is shown): a reply's links,
 the files it names, a search's results.
 
 ### Menu — `.menu`
@@ -305,18 +304,15 @@ tall with its icon (14) and words in `--muted`.
   `--faint` to `--text`) bleeds off the window's right and fades out toward the words, none of it under them or within
   40 of them: a column 400 wide, 120 from the left (360 wide, 40 in, in a window under 860), centered down the window;
   its title ("Welcome to Dispatch", the display face), 16 under it its words (`--text-2xl` in `--muted`), 32 under them
-  Sign up (primary) and Log in, both large, 8 apart; all of it moves the window but its buttons. Each button opens its
-  form; past the first screen, a step at a time in a column 360 wide (480 for step 3's lists) in the window's middle, 40
-  from its top and bottom and 24 from its sides at least (taller than the window, the window scrolls). Down the column,
-  centered: the Braille cube (still, the logo), 24 under it the step's title (`--text-3xl`, 400), 8 under that its words
-  (`--text-lg` in `--muted`); 32 under them what it asks, as wide as the column: its fields (labeled, large) 16 apart,
-  then its button (primary, large) 16 under them; a step that's only buttons has them 8 apart, its primary one first.
-  Log in and Sign up are their titles alone, then the email and the password (Forgot password? at its name's right, in
-  Log in), Continue, then "or" in a divider (8 from each) and Continue with Google (Google's G before its words). An
-  error is the error note, 16 under the rest. Under it all, 24 down, a line in `--muted` of what else the step offers,
-  its links: Don't have an account? Sign up, or Already have an account? Log in, then Back to the first screen; Back;
-  Cancel while Google's open in the browser. Back and Cancel go back to where they came from. GitHub's code, as Sign in
-  has it, 32 under its title; a waiting line 16 under its buttons. Around the column moves the window.
+  Continue with Google (primary, large, Google's G before its words), the only way in; while Google's open in the
+  browser, Waiting for Google (a spinner before it) and Cancel in its place, 8 apart; an error, the error note, 16 under
+  them. All of it moves the window but its buttons. Past the first screen, a step at a time in a column 360 wide (480 for
+  step 3's lists) in the window's middle, 40 from its top and bottom and 24 from its sides at least (taller than the
+  window, the window scrolls). Down the column, centered: the Braille cube (still, the logo), 24 under it the step's
+  title (`--text-3xl`, 400), 8 under that its words (`--text-lg` in `--muted`); 32 under them its buttons, large, as
+  wide as the column, 8 apart, its primary one first. An error is the error note, 16 under the rest. GitHub's code, as
+  Sign in has it, 32 under its title; a waiting line 16 under its buttons; Cancel, a link, 24 under it all in `--muted`.
+  Around the column moves the window.
 - **Sign in**: until there's a GitHub account, the whole window, which moves it as a bar does: in its middle, one under
   the other 12 apart, a title (`--text-xl`, 600), a line in `--muted` (400 wide at most), and a large primary button.
   Signing in, the code to enter on GitHub (`--font-mono`, `--text-2xl`) takes the line's place, with a line in `--muted`
