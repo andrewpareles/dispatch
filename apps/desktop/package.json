@@ -2,7 +2,7 @@
   "name": "@dispatch/desktop",
   "productName": "Dispatch",
   "private": true,
-  "version": "0.2.18",
+  "version": "0.2.19",
   "description": "Dispatch: chats with coding agents, each in its own git worktree.",
   "homepage": "https://void-dispatch.com",
   "desktopName": "dispatch.desktop",
