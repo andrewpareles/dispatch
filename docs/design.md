@@ -336,7 +336,9 @@ tall with its icon (14) and words in `--muted`.
   ⌘Enter adds it to Unassigned.
 - **Review Bots**: at the bottom of the Kanban's column, apart from its tasks (32 under them at least), "Review Bots" in
   a divider with + (a small icon button, "New review bot") at its right; then a list item per bot, its robot (14, its
-  color) and its name, which opens its page.
+  color) and its name, which opens its page. With bots, until you've linked GitHub (Settings' Account), a line under its
+  divider (`.empty`, in line with its rows' words): They review your pull requests once you connect GitHub, a link that
+  does (while it waits, Waiting for GitHub… and Cancel).
 - **A review bot**: its page, in the Kanban's place, as the Plugins page is laid out: its title bar (its robot, its name),
   and under it a bar with Back (and Delete…, a ghost button, at the right); then settings' rows: Name (a field), Color (the swatches), System prompt (a
   field in `--font-mono` `--text-sm`, 160 tall at least, its name on its first line); Save (primary) at the right, 12
@@ -381,7 +383,9 @@ tall with its icon (14) and words in `--muted`.
   150 where the names are longer, as in Providers and New projects), then its control. A section chosen is scrolled to
   24 down, just under the page's top fade. Its sections' list follows the page: the one across the line a divider's
   height down (so one scrolled to is) is chosen, or at the page's end, the last. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to its words and
-  its box; no lines between skills.
+  its box; no lines between skills. Account: Email (Sign out at its right), then GitHub: the GitHub account linked to the
+  Dispatch account (`@login`), which review bots go by, or Connect (GitHub's sign-in in the browser; while it waits,
+  Waiting for GitHub… and Cancel).
 - **The org switcher**: once there's an account, at the sidebar's top over New chat, a row with the org picked's name
   (`Users` its icon) and `ChevronsUpDown` (12, `--faint`) at its right; it opens a menu of the account's orgs (the one
   picked checked, at the item's right) and, after a separator, Share with friends…, which opens Settings there. The org

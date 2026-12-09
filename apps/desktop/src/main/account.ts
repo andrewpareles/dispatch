@@ -21,7 +21,9 @@ const SUPABASE_KEY = "sb_publishable_iOU8OSq5qCafYZJcCgXBhA_89EBMZ-b";
  * would reach only the packaged app: run from source, macOS never hands it over.
  */
 const CALLBACK_PATH = "/auth/callback";
-const SIGNED_IN_PAGE = `<!doctype html><meta charset="utf-8"><title>Dispatch</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#141416;color:#ececf0;font:15px/22px system-ui,sans-serif"><p>Signed in. You can close this tab and go back to Dispatch.</p>`;
+/** The page the browser comes back to, saying what's done. */
+const backPage = (done: string) =>
+  `<!doctype html><meta charset="utf-8"><title>Dispatch</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#141416;color:#ececf0;font:15px/22px system-ui,sans-serif"><p>${done} You can close this tab and go back to Dispatch.</p>`;
 
 /** A code emailed to confirm: a new account's email, or to choose a new password. */
 export type CodeKind = "signup" | "recovery";
@@ -52,12 +54,14 @@ interface Backend {
   google(redirect: string): Promise<string | null>;
   /** Opens Google's page in the browser (the stand-in has none: what it gives back never comes back, but for Cancel). */
   openBrowser(url: string): void;
-  /** Signs in with the code Google's sign-in came back with. */
+  /** GitHub's page to link a GitHub account to the account (Supabase Auth's GitHub identity), which comes back to `redirect`; null, linked already (the stand-in). */
+  gitHub(redirect: string): Promise<string | null>;
+  /** Signs in with the code Google's sign-in (or GitHub's, linking it) came back with. */
   exchange(code: string): Promise<void>;
   signOut(): Promise<void>;
   saveProfile(change: ProfileChange): Promise<void>;
-  /** The GitHub account the person signed in to GitHub as, through their account (its linked identity), copied to their profile. */
-  linkGitHub(): Promise<void>;
+  /** The GitHub account linked to the account (its identity's), copied to its profile, where review bots find it: its login, or null. */
+  linkGitHub(): Promise<string | null>;
   deviceSeen(): Promise<void>;
   /** Supabase itself, signed in as the account, for what's shared with its orgs (cloud.ts); the stand-in has none. */
   client(): SupabaseClient | null;
@@ -146,6 +150,9 @@ function supabase(dir: string, encryptor: Encryptor): Backend {
     async google(redirect) {
       return ok(await client.auth.signInWithOAuth({ provider: "google", options: { redirectTo: redirect, skipBrowserRedirect: true } })).url;
     },
+    async gitHub(redirect) {
+      return ok(await client.auth.linkIdentity({ provider: "github", options: { redirectTo: redirect, skipBrowserRedirect: true } })).url;
+    },
     openBrowser: (url) => void shell.openExternal(url),
     async exchange(code) {
       ok(await client.auth.exchangeCodeForSession(code));
@@ -158,7 +165,7 @@ function supabase(dir: string, encryptor: Encryptor): Backend {
       if (u) ok(await client.from("profiles").update(change).eq("id", u.id));
     },
     async linkGitHub() {
-      if (await user()) ok(await client.rpc("link_github"));
+      return (await user()) ? (ok(await client.rpc("link_github")) as string | null) : null;
     },
     async deviceSeen() {
       if (await user()) ok(await client.rpc("device_seen", device()));
@@ -182,6 +189,8 @@ function standIn(dir: string, setUpBefore: boolean): Backend {
     pending?: { email: string; kind: CodeKind };
     // The emails with an account: signed in to once.
     known?: string[];
+    // The GitHub account linked to it: its login.
+    github?: string | null;
   }
   const read = async (): Promise<Fake> =>
     (await readJson<Fake>(file).catch(() => null)) ?? { user: setUpBefore ? { id: randomUUID(), email: "someone@example.com" } : null, profile: {}, devices: [] };
@@ -227,11 +236,16 @@ function standIn(dir: string, setUpBefore: boolean): Backend {
       await change(signedIn("google-user@example.com"));
       return null;
     },
+    async gitHub() {
+      if (process.env.DISPATCH_FAKE_GITHUB === "fail") throw new Error("GitHub didn’t connect.");
+      await change((fake) => void (fake.github = "dispatch-tester"));
+      return null;
+    },
     openBrowser: () => {},
     exchange: async () => {},
     signOut: () => change((fake) => void (fake.user = null)),
     saveProfile: (profile) => change((fake) => void (fake.profile = { ...fake.profile, ...profile })),
-    linkGitHub: async () => {},
+    linkGitHub: async () => (await read()).github ?? null,
     deviceSeen: () =>
       change((fake) => {
         const seen = device();
@@ -242,8 +256,8 @@ function standIn(dir: string, setUpBefore: boolean): Backend {
 }
 
 let backend: Backend;
-/** Google's sign-in going: what ends it, as cancelled. */
-let googleWaiting: { cancel(): void } | null = null;
+/** A sign-in going in the browser (Google's, or GitHub's linking it): what ends it, as cancelled. */
+let browserWaiting: { cancel(): void } | null = null;
 
 /** The account signed in, if any. Offline, the one kept from last time. */
 export async function currentAccount(): Promise<Account | null> {
@@ -283,6 +297,60 @@ export async function syncGitHub(): Promise<void> {
   await backend.linkGitHub();
 }
 
+/**
+ * A sign-in in the browser, at the page `start` gives for coming back to the page the app serves for it (none: done at once,
+ * the stand-in's): true once it's back, its code exchanged for the session; false once it's cancelled (Cancel, or another
+ * begun in its place); it rejects if it fails, saying `failed` if the page doesn't say why. The app's window comes forward as
+ * it comes back.
+ */
+async function inBrowser(start: (redirect: string) => Promise<string | null>, done: string, failed: string): Promise<boolean> {
+  browserWaiting?.cancel();
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const redirect = `http://127.0.0.1:${(server.address() as AddressInfo).port}${CALLBACK_PATH}`;
+  // Cancelled at any point, even before the page is open: it ends then, as cancelled.
+  let cancelled = false;
+  let settle: ((back: URL | null) => void) | null = null;
+  const waiting = {
+    cancel() {
+      cancelled = true;
+      settle?.(null);
+    },
+  };
+  browserWaiting = waiting;
+  try {
+    const url = await start(redirect);
+    if (cancelled) return false;
+    if (url) {
+      const back = await new Promise<URL | null>((resolve) => {
+        settle = resolve;
+        server.on("request", (request, response) => {
+          const at = new URL(request.url ?? "/", redirect);
+          if (at.pathname !== CALLBACK_PATH) return void response.writeHead(404).end();
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(backPage(done));
+          resolve(at);
+        });
+        backend.openBrowser(url);
+      });
+      if (!back) return false;
+      const win = BrowserWindow.getAllWindows()[0];
+      if (win) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        app.focus({ steal: true });
+      }
+      const error = back.searchParams.get("error_description") ?? back.searchParams.get("error");
+      const code = back.searchParams.get("code");
+      if (error || !code) throw new Error(error ?? failed);
+      await backend.exchange(code);
+    }
+  } finally {
+    if (browserWaiting === waiting) browserWaiting = null;
+    server.close();
+  }
+  return true;
+}
+
 export const account = {
   async signIn(email: string, password: string): Promise<"signed in" | "unconfirmed"> {
     const result = await backend.signIn(email, password);
@@ -297,61 +365,25 @@ export const account = {
   resend: (email: string, kind: CodeKind) => backend.resend(email, kind),
   forgot: (email: string) => backend.forgot(email),
   newPassword: (password: string) => backend.newPassword(password),
-  /**
-   * Google's sign-in, in the browser: resolves once it's come back (to the page the app serves for it), signed in (true), or
-   * once it's cancelled (false: Cancel, or another Google sign-in begun in its place); rejects if it fails. The app's window
-   * comes forward as it comes back.
-   */
+  /** Google's sign-in, in the browser: true once it's come back signed in; false, cancelled. */
   async google(): Promise<boolean> {
-    googleWaiting?.cancel();
-    const server = createServer();
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const redirect = `http://127.0.0.1:${(server.address() as AddressInfo).port}${CALLBACK_PATH}`;
-    // Cancelled at any point, even before Google's page is open: it ends then, as cancelled.
-    let cancelled = false;
-    let settle: ((back: URL | null) => void) | null = null;
-    const waiting = {
-      cancel() {
-        cancelled = true;
-        settle?.(null);
-      },
-    };
-    googleWaiting = waiting;
-    try {
-      const url = await backend.google(redirect);
-      if (cancelled) return false;
-      if (url) {
-        const back = await new Promise<URL | null>((resolve) => {
-          settle = resolve;
-          server.on("request", (request, response) => {
-            const at = new URL(request.url ?? "/", redirect);
-            if (at.pathname !== CALLBACK_PATH) return void response.writeHead(404).end();
-            response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(SIGNED_IN_PAGE);
-            resolve(at);
-          });
-          backend.openBrowser(url);
-        });
-        if (!back) return false;
-        const win = BrowserWindow.getAllWindows()[0];
-        if (win) {
-          if (win.isMinimized()) win.restore();
-          win.show();
-          app.focus({ steal: true });
-        }
-        const error = back.searchParams.get("error_description") ?? back.searchParams.get("error");
-        const code = back.searchParams.get("code");
-        if (error || !code) throw new Error(error ?? "Google didn’t sign you in.");
-        await backend.exchange(code);
-      }
-    } finally {
-      if (googleWaiting === waiting) googleWaiting = null;
-      server.close();
-    }
+    if (!(await inBrowser((redirect) => backend.google(redirect), "Signed in.", "Google didn’t sign you in."))) return false;
     await signedIn();
     return true;
   },
-  cancelGoogle(): void {
-    googleWaiting?.cancel();
+  /** Ends the sign-in going in the browser, Google's or GitHub's, as cancelled. */
+  cancelBrowser(): void {
+    browserWaiting?.cancel();
+  },
+  /** The GitHub account linked to the account, which review bots go by (its pull requests' author): its login; null, none. */
+  gitHub: async (): Promise<string | null> => ((await currentAccount()) ? backend.linkGitHub() : null),
+  /** GitHub's sign-in, in the browser, linking the GitHub account signed in to the account: its login once it's back; null, cancelled. */
+  async connectGitHub(): Promise<string | null> {
+    if (!(await currentAccount())) throw new Error("Sign in to Dispatch first.");
+    if (!(await inBrowser((redirect) => backend.gitHub(redirect), "GitHub connected.", "GitHub didn’t connect."))) return null;
+    const login = await backend.linkGitHub();
+    if (!login) throw new Error("GitHub didn’t connect.");
+    return login;
   },
   async signOut(): Promise<void> {
     await backend.signOut();

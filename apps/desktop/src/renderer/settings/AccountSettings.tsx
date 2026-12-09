@@ -4,16 +4,18 @@ import { api, errorMessage } from "../api";
 import { useConfirm } from "../ConfirmDialog";
 import { ErrorNote } from "../ErrorNote";
 import { showGettingStarted } from "../gettingStarted";
+import { useGitHubLink } from "../gitHubLink";
 import "./Settings.css";
 
 /**
  * Settings › Account: the Dispatch account signed in (its email), and signing out of it, after which the window shows getting
- * started again, to sign in.
+ * started again, to sign in; and the GitHub account linked to it, which review bots go by, or Connect, linking one.
  */
 export function AccountSettings() {
   const confirm = useConfirm();
   const setup = useQuery({ queryKey: ["setup"], queryFn: api.setup }).data;
   const [error, setError] = useState<string | null>(null);
+  const github = useGitHubLink();
   // Its row from the first frame, the email once it's read: nothing under it moves as it comes.
   const signOut = () =>
     void confirm({ title: "Sign out of Dispatch?", description: "You sign in again before you go on.", action: "Sign out" }).then((yes) => {
@@ -30,6 +32,22 @@ export function AccountSettings() {
         </button>
       </div>
       {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
+      <div className="setting">
+        <span className="setting-label">GitHub</span>
+        <span className="setting-value">{github.login ? `@${github.login}` : github.connecting ? "Waiting for GitHub…" : ""}</span>
+        {github.connecting ? (
+          <button type="button" className="button" onClick={github.cancel}>
+            Cancel
+          </button>
+        ) : (
+          github.login === null && (
+            <button type="button" className="button" onClick={github.connect}>
+              Connect
+            </button>
+          )
+        )}
+      </div>
+      {github.error && <ErrorNote>{github.error}</ErrorNote>}
     </>
   );
 }

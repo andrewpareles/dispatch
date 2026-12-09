@@ -7,6 +7,7 @@ import { BOT_COLORS, type BotColor, type BotRun, type PrBot, type Project } from
 import { api, errorMessage } from "./api";
 import { useConfirm } from "./ConfirmDialog";
 import { ErrorNote } from "./ErrorNote";
+import { useGitHubLink } from "./gitHubLink";
 import { Markdown } from "./Markdown";
 import { ago } from "./time";
 import { Tip } from "./Tip";
@@ -96,6 +97,7 @@ export function BotBadges({ bots, runs }: { bots: PrBot[]; runs: Map<string, Bot
 /** At the Kanban's bottom (docs/design.md, Review Bots): its name in a divider with + at its right, then a row per bot. */
 export function BotsSection({ project, onOpen }: { project: Project; onOpen(botId: string | null): void }) {
   const bots = useBots(project.id);
+  const github = useGitHubLink();
   return (
     <section className="kanban-group kanban-bots" data-group="bots">
       <div className="kanban-bots-head">
@@ -106,6 +108,27 @@ export function BotsSection({ project, onOpen }: { project: Project; onOpen(botI
           </button>
         </Tip>
       </div>
+      {/* Its bots review a pull request by its author's linked GitHub account: until you've linked one, a line saying so. */}
+      {bots.length > 0 && github.login === null && (
+        <p className="empty kanban-bots-note">
+          {github.connecting ? (
+            <>
+              Waiting for GitHub…{" "}
+              <button type="button" className="link" onClick={github.cancel}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              They review your pull requests once you{" "}
+              <button type="button" className="link" onClick={github.connect}>
+                connect GitHub
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {github.error && <ErrorNote>{github.error}</ErrorNote>}
       {bots.map((bot) => (
         <button key={bot.id} type="button" className="list-item bot-row" data-bot={bot.name} onClick={() => onOpen(bot.id)}>
           <BotIcon color={bot.color} />

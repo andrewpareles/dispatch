@@ -197,6 +197,13 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   );
   check(got.sections.every((s) => Math.abs(s.exact - Math.round(s.exact)) < 0.01), "each on a whole pixel", got.sections.map((s) => s.exact));
   check(got.scrolled === 0 && same(got.chosen, ["Account"]), "chosen there, Account, the first, is at the page's top", got);
+  // Account's GitHub: the account linked to it, which review bots go by; Connect links one (the checks' stand-in at once).
+  const gitHubRow = page.locator('.page.settings [data-section="account"] .setting', { has: page.locator('.setting-label:text-is("GitHub")') });
+  await gitHubRow.getByRole("button", { name: "Connect" }).waitFor({ timeout: 5000 });
+  check((await gitHubRow.locator(".setting-value").innerText()) === "", "Account: GitHub, with Connect while none's linked", await gitHubRow.innerText());
+  await gitHubRow.getByRole("button", { name: "Connect" }).click();
+  await gitHubRow.locator(".setting-value", { hasText: "@dispatch-tester" }).waitFor({ timeout: 5000 });
+  check((await gitHubRow.getByRole("button", { name: "Connect" }).count()) === 0, "Connect links it: its login, and no Connect", await gitHubRow.innerText());
   await shot("providers");
 
   // ---- chosen in the sidebar: scrolled to its top, and chosen

@@ -102,7 +102,12 @@ export async function registerSetup(dir: string): Promise<void> {
   });
   // Signed in with Google: what's left of getting started; null, cancelled.
   ipcMain.handle("account:google", async () => ((await account.google()) ? state() : null));
-  ipcMain.handle("account:cancel-google", () => account.cancelGoogle());
+  ipcMain.handle("account:cancel-google", () => account.cancelBrowser());
+  // The GitHub account linked to the Dispatch account, which review bots go by: its login, or null; linking one, in the
+  // browser (null, cancelled).
+  ipcMain.handle("account:github", () => account.gitHub());
+  ipcMain.handle("account:connect-github", () => account.connectGitHub());
+  ipcMain.handle("account:cancel-github", () => account.cancelBrowser());
   ipcMain.handle("account:sign-out", async () => {
     await account.signOut();
     return state();

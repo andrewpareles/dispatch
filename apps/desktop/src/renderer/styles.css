@@ -1203,6 +1203,11 @@ textarea,
   flex: 1;
 }
 
+/* Until you've linked GitHub: a line under its divider, in line with its rows' words. */
+.kanban-bots-note {
+  padding: 0 var(--inset-row);
+}
+
 /* A review bot's page (docs/design.md, A review bot): as the Plugins page, its bar, then a column at most 640 wide in the middle. */
 .bot-page {
   display: flex;

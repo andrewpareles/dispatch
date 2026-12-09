@@ -780,6 +780,11 @@ export interface Api {
   /** Signs in with Google, in the browser: resolves once it's come back signed in; null, once it's cancelled (cancelGoogle). */
   signInWithGoogle(): Promise<SetupState | null>;
   cancelGoogle(): Promise<void>;
+  /** The GitHub account linked to the Dispatch account (signed in to through it), which review bots go by: its login, or null. */
+  gitHubLinked(): Promise<string | null>;
+  /** Links one, in the browser: its login once it's back; null, once it's cancelled (cancelGitHub). */
+  connectGitHub(): Promise<string | null>;
+  cancelGitHub(): Promise<void>;
   signOut(): Promise<SetupState>;
   /** Getting started's step 3, AI connections, done. */
   finishConnections(): Promise<SetupState>;

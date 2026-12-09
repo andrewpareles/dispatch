@@ -142,7 +142,9 @@ The project's settings, in Supabase's dashboard: Authentication › URL Configur
 (`https://void-dispatch.com`) and the redirect URLs, `http://127.0.0.1:*/auth/callback` and the join page,
 `https://void-dispatch.com/join/**`;
 Sign In / Providers › Google, the OAuth client "Dispatch (Supabase sign-in)" of the Google Cloud project "App - Dispatch"
-(useglass.ai), its redirect Supabase's `…/auth/v1/callback`; Emails › Templates, Confirm sign up and Reset password showing
+(useglass.ai), its redirect Supabase's `…/auth/v1/callback`; Sign In / Providers › GitHub, the GitHub OAuth app "Dispatch
+(Supabase sign-in)" (glassdevtools), its callback Supabase's `…/auth/v1/callback`, with Allow manual linking on, so
+Settings › Account › GitHub can link a person's GitHub account, which review bots go by; Emails › Templates, Confirm sign up and Reset password showing
 the code (`{{ .Token }}`); Emails › SMTP Settings, Resend's `smtp.resend.com`, sending from `auth@void-dispatch.com`
 (void-dispatch.com verified in Resend, its DKIM, SPF and DMARC records in Vercel's DNS).
 
