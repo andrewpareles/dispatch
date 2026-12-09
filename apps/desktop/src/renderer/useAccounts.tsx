@@ -38,18 +38,21 @@ export function useAccounts(report: (cause: unknown) => void): { account: Accoun
   const [open, setOpen] = useState<Open>(null);
   if (!account) return { account, menu: null, dialogs: null };
   const showOrg = (orgId: string) => setOpen({ kind: "org", orgId });
-  // Signed in, it's the org shown's; in Personal, a new org's, since Personal isn't shared.
-  const collaborate = () => {
-    if (!account.person) setOpen({ kind: "signIn" });
-    else if (account.current) showOrg(account.current);
-    else call("createOrg").then(showOrg, report);
+  // An org of theirs, since Personal isn't shared: the one shown; else the first they're in (one joined on the join
+  // page, say), shown now; else a new one, theirs.
+  const anOrg = () => {
+    const org = account.current ?? account.orgs.at(0)?.id;
+    if (!org) call("createOrg").then(showOrg, report);
+    else if (org === account.current) showOrg(org);
+    else void call("pickAccount", org).then(() => showOrg(org), report);
   };
-  // Just signed in to collaborate: an org they're in already (an invite accepted on the join page), not a new one.
+  const collaborate = () => {
+    if (account.person) anOrg();
+    else setOpen({ kind: "signIn" });
+  };
   const signedIn = () => {
     setOpen(null);
-    const joined = account.orgs.at(0);
-    if (joined) void call("pickAccount", joined.id).then(() => showOrg(joined.id), report);
-    else collaborate();
+    anOrg();
   };
   const close = () => setOpen(null);
   const menu = <AccountMenu account={account} actions={{ pick: (orgId) => void call("pickAccount", orgId).catch(report), collaborate }} />;

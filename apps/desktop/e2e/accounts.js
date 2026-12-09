@@ -143,6 +143,16 @@ async function signIn(page, email) {
   await ada.shot("2-ada-account-menu");
   await ada.page.keyboard.press("Escape");
 
+  // ---- From Personal, Collaborate with friends… opens her org, shown, and makes no other
+  await accountButton.click();
+  await ada.page.getByRole("menuitem", { name: "Personal" }).click();
+  await until(async () => (await shownOf(ada.page)) === "Personal");
+  await accountButton.click();
+  await ada.page.getByRole("menuitem", { name: "Collaborate with friends…" }).click();
+  check((await until(() => orgDialog.isVisible())) === true && (await until(async () => (await shownOf(ada.page)) === "Acme Friends")) === true, "from Personal, Collaborate with friends… opens her org, shown", await shownOf(ada.page));
+  check((await ada.api("account")).orgs.length === 1, "and makes no other org", (await ada.api("account")).orgs.length);
+  await ada.page.keyboard.press("Escape");
+
   // ---- Grace accepts the invite link in the browser, on the join page: she signs in there, and she's in the org. Signed
   // in to Dispatch after (Collaborate with friends…), she sees it, not as its owner, and no org's made for her. Ada, its
   // settings open, sees her join.
