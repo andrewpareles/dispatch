@@ -225,27 +225,23 @@ the left, where the sidebar is, as wide and on `--sidebar`, a column of what's i
 in `--muted`) at the top where New chat is, 12 over the rest. Beside it, what's chosen. Both start under the title bar's
 height, and only that moves the window.
 
-### Void loader — `VoidLoader`, `.void-loader`
-
-The brand's loader (`assets/void-loader.svg`, the cube with its V running through it), small: 14 by 16, its motion (and
-its stillness, for reduced motion) the SVG's own, in `--text`, as it draws itself faint. Where an agent's at work; lucide's
-`LoaderCircle` spins everywhere else.
-
 ### Braille cube — `VoidBraille`, `.void-braille`
 
 The brand's Braille cube (`brand/void-logo/ascii`): the Void cube in Braille dots, tumbling (held as the icon a moment,
-then turning once and settling back, 3.2s a loop), drawn as round dots 3 apart, 90 by 96, each cell as bright as its gray,
-in the color around it; still, as the icon, for reduced motion. Its frames are `assets/void-braille.json`, made by
-`make-spinner.mjs` there. On the opening screen (Loading, below).
+then turning once and settling back, 3.2s a loop), drawn as round dots, each cell as bright as its gray, in the color
+around it, as far as its dots reach; still, as the icon, for reduced motion. Large, on the opening screen (Loading,
+below): six cells tall, its dots 3 apart, 72 by 78 (`assets/void-braille.json`). Small (`<VoidBraille small />`), where an
+agent's at work: two and a half, its dots 1.5 apart, 15 by 18 (`assets/void-braille-small.json`). Both made by
+`make-spinner.mjs` there (`--size 2.5`, the small one). Lucide's `LoaderCircle` spins everywhere else.
 
 ### Working — `Working`
 
 Under a spec while its agent works. The plan it keeps for this reply, if it has one: its steps in a box, as a checklist's
-are, not opened or closed. Under it a line: the Void loader under the plan's icons; what the agent's doing, in `--muted`
-(the tool it's running as its line says it, "Editing cart.ts"; "Waiting on you" while a request holds it; else
+are, not opened or closed. Under it a line: the Braille cube, small, under the plan's icons; what the agent's doing, in
+`--muted` (the tool it's running as its line says it, "Editing cart.ts"; "Waiting on you" while a request holds it; else
 "Thinking"); and how long the reply's been going, in `--faint` ("11m 14s"). Under that, under its words, "N subagents
 running" in `--faint` (`--text-sm`): its own and a task's branches' agents. With no reply going and subagents still at
-it, that line alone, by the loader.
+it, that line alone, by the cube.
 
 ### Empty — `EmptyState`, `.empty`
 

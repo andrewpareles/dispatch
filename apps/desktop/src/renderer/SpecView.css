@@ -335,9 +335,9 @@
 }
 
 /*
- * Under the spec while its agent works (Working.tsx; docs/design.md, Working): its plan in its box; then a line, the Void
- * loader under the plan's icons and the words under its words (12 in, past the box's 1px line), what it's doing in --muted
- * and for how long in --faint; under that, its subagents working, in --faint, under the words.
+ * Under the spec while its agent works (Working.tsx; docs/design.md, Working): its plan in its box; then a line, the Braille
+ * cube, small, under the plan's icons and the words under its words (12 in, past the box's 1px line), what it's doing in
+ * --muted and for how long in --faint; under that, its subagents working, in --faint, under the words.
  */
 .working {
   display: flex;
@@ -359,6 +359,11 @@
   color: var(--muted);
   font-size: var(--text-md);
   line-height: var(--leading-md);
+}
+
+/* The cube, 15 wide, centered in the 14 of the plan's icons over it, so the words start under the plan's. */
+.working-line > .void-braille {
+  margin: 0 -0.5px;
 }
 
 .working-what {

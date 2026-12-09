@@ -589,22 +589,11 @@ button.link {
     transform: rotate(360deg);
   }
 }
-/*
- * The brand's loader, small (ui/VoidLoader.tsx): the cube with its V running through it, 14 by 16 (its own 48 by 54, as near as
- * whole pixels go), in --text, as it draws itself faint; its motion, and its stillness for reduced motion, the SVG's own.
- */
-.void-loader {
-  flex: none;
-  width: 14px;
-  height: 16px;
-  background: var(--text);
-  mask: url("./assets/void-loader.svg") center / contain no-repeat;
-}
-
-/* The Braille cube (ui/VoidBraille.tsx): the Void cube in Braille dots, tumbling, drawn on a canvas as round dots 3 apart
-   (90 by 96), in the color around it. */
+/* The Braille cube (ui/VoidBraille.tsx): the Void cube in Braille dots, tumbling, drawn on a canvas as round dots, in the color
+   around it: large, 3 apart (72 by 78); small, 1.5 apart (15 by 18). */
 .void-braille {
   display: block;
+  flex: none;
 }
 
 /* Menus (Radix's menus, selects and context menus; cmdk's lists): raised, outlined, 4 in; their items rows. Like dialogs,
