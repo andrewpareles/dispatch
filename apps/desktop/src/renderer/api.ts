@@ -1,70 +1,165 @@
-import type { Api, AppState, KnownThreads, StateDelta, Thread } from "../shared/types";
+import { useEffect, useMemo, useState } from "react";
+import type { Account, AgentInfo, AppSettings, Bridge, Calls, Events, Member } from "../shared/ipc";
+import { messageOf, type Board, type Chat, type Live, type Project } from "../shared/model";
 
-const raw = window.api;
-
-/**
- * The threads the page has, as the main process last sent each, with its version. Calls that
- * answer with the state say so, and get back only the threads that changed (a `StateDelta`): the
- * others are these same objects again, so nothing that shows them draws again either.
- */
-const known = new Map<string, { version: number; thread: Thread }>();
-/** Calls on their way: threads no answer has are forgotten only once none is, as one may still answer with them. */
-let pending = 0;
-const has = (): KnownThreads => {
-  pending++;
-  return Object.fromEntries([...known].map(([id, k]) => [id, k.version]));
-};
-
-/** The state the main process answered with, whole again. */
-function whole(delta: StateDelta): AppState {
-  pending--;
-  const { versions, ...state } = delta;
-  const threads = delta.threads.map((t) => {
-    if (typeof t === "string") return known.get(t)!.thread;
-    known.set(t.id, { version: versions[t.id], thread: t });
-    return t;
-  });
-  if (pending === 0 && known.size > threads.length) {
-    const shown = new Set(threads.map((t) => t.id));
-    for (const id of known.keys()) if (!shown.has(id)) known.delete(id);
+declare global {
+  interface Window {
+    /** The preload script's bridge to the main process. */
+    dispatch: Bridge;
   }
-  return { ...state, threads };
 }
-const answer = <T>(call: Promise<T>) => call.then((state) => whole(state as unknown as StateDelta), (err: unknown) => {
-  pending--;
-  throw err;
-});
-const answerWith = <T extends { state: AppState }>(call: Promise<T>) => call.then((r) => ({ ...r, state: whole(r.state as unknown as StateDelta) }), (err: unknown) => {
-  pending--;
-  throw err;
-});
 
-export const api: Api = {
-  ...raw,
-  getState: () => answer(raw.getState(has())),
-  addProject: (path) => answerWith(raw.addProject(path, has())),
-  removeProject: (projectId) => answer(raw.removeProject(projectId, has())),
-  createProject: (name) => answerWith(raw.createProject(name, has())),
-  renameProject: (projectId, name) => answer(raw.renameProject(projectId, name, has())),
-  setProjectFolder: (projectId, path) => answerWith(raw.setProjectFolder(projectId, path, has())),
-  deleteWorktree: (projectId, worktreePath) => answerWith(raw.deleteWorktree(projectId, worktreePath, has())),
-  createThread: (input) => answerWith(raw.createThread(input, has())),
-  sendMessage: (threadId, text, files) => answer(raw.sendMessage(threadId, text, files, has())),
-  renameThread: (threadId, title) => answer(raw.renameThread(threadId, title, has())),
-  archiveThread: (threadId, archived) => answer(raw.archiveThread(threadId, archived, has())),
-  markRead: (threadId) => answer(raw.markRead(threadId, has())),
-  setThreadModel: (threadId, model) => answer(raw.setThreadModel(threadId, model, has())),
-  setThreadMode: (threadId, mode) => answer(raw.setThreadMode(threadId, mode, has())),
-  deleteThread: (threadId) => answer(raw.deleteThread(threadId, has())),
-  renameWorktree: (projectId, worktreePath, name) => answer(raw.renameWorktree(projectId, worktreePath, name, has())),
-  archiveWorktree: (projectId, worktreePath, archived) => answer(raw.archiveWorktree(projectId, worktreePath, archived, has())),
-  setAgentTab: (agent, id, open) => answer(raw.setAgentTab(agent, id, open, has())),
-  reorder: (kind, parent, ids) => answer(raw.reorder(kind, parent, ids, has())),
-  sendSpec: (threadId, text, files) => answer(raw.sendSpec(threadId, text, files, has())),
-};
+const bridge = window.dispatch;
+export const platform = bridge.platform;
 
-/** ipcRenderer.invoke reports errors as "Error invoking remote method 'x': Error: <message>". */
-export function errorMessage(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
-  return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "");
+/** Calls the main process (see Calls). */
+export function call<K extends keyof Calls>(name: K, ...args: Parameters<Calls[K]>): Promise<Awaited<ReturnType<Calls[K]>>> {
+  return bridge.invoke(name, ...args) as Promise<Awaited<ReturnType<Calls[K]>>>;
+}
+
+/** Listens for a message from the main process (see Events); returns the unsubscribe function. */
+export function on<K extends keyof Events>(name: K, listener: Events[K]): () => void {
+  return bridge.on(name, listener as (...args: unknown[]) => void);
+}
+
+/** An error's message, for the user, without Electron's "Error invoking remote method" before it. */
+export function errorText(cause: unknown): string {
+  return messageOf(cause).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+}
+
+/** Where a value comes from: the main process, by key; and the event that says a key's value changed, if any. */
+interface Source<T> {
+  load: (key: string) => Promise<T>;
+  event: "board" | "chat" | null;
+}
+
+/** `source`'s value for `key`, loaded again whenever its event says it changed. */
+function useLoaded<T>(source: Source<T>, key: string | null): T | undefined {
+  const [value, setValue] = useState<T>();
+  useEffect(() => {
+    if (key === null) return;
+    let current = true;
+    const reload = () => {
+      source.load(key).then(
+        (loaded) => {
+          if (current) setValue(loaded);
+        },
+        (error: unknown) => {
+          console.error("Couldn't load.", { key, error });
+        },
+      );
+    };
+    reload();
+    const off = source.event ? on(source.event, (changed) => changed === key && reload()) : () => undefined;
+    return () => {
+      current = false;
+      off();
+    };
+  }, [source, key]);
+  return value;
+}
+
+const PROJECTS: Source<Project[]> = { load: () => call("projects"), event: null };
+const BOARD: Source<Board> = { load: (projectId) => call("board", projectId), event: "board" };
+const CHAT: Source<Chat | null> = { load: (chatId) => call("chat", chatId), event: "chat" };
+const TITLES: Source<Record<string, string>> = { load: (chatIds) => call("titles", chatIds.split(",").filter(Boolean)), event: null };
+const AGENTS: Source<AgentInfo[]> = { load: () => call("agents"), event: null };
+const APP_SETTINGS: Source<AppSettings> = { load: () => call("appSettings"), event: null };
+
+/** The account shown's projects, loaded again as `version` changes, and as the account shown does. */
+export function useProjects(version: number): Project[] {
+  const [account, setAccount] = useState(0);
+  useEffect(() => on("account", () => setAccount((n) => n + 1)), []);
+  return useLoaded(PROJECTS, `${String(version)}.${String(account)}`) ?? [];
+}
+export function useBoard(projectId: string | null): Board | undefined {
+  return useLoaded(BOARD, projectId);
+}
+export function useChat(chatId: string): Chat | null | undefined {
+  return useLoaded(CHAT, chatId);
+}
+/** Chats' titles by their IDs (agents' names, which don't change), loaded again as the IDs do. */
+export function useTitles(chatIds: string[]): Record<string, string> {
+  return useLoaded(TITLES, chatIds.join(",")) ?? {};
+}
+export function useAgents(): AgentInfo[] {
+  return useLoaded(AGENTS, "") ?? [];
+}
+export function useAppSettings(version: number): AppSettings | undefined {
+  return useLoaded(APP_SETTINGS, String(version));
+}
+
+/** What `load` gives, loaded again whenever the account changes (who's signed in, their orgs, their members). */
+function useOfAccount<T>(load: () => Promise<T>): T | undefined {
+  const [value, setValue] = useState<T>();
+  useEffect(() => {
+    let current = true;
+    const reload = () => {
+      load().then(
+        (loaded) => {
+          if (current) setValue(loaded);
+        },
+        (error: unknown) => {
+          console.error("Couldn't load the account.", { error });
+        },
+      );
+    };
+    reload();
+    const off = on("account", reload);
+    return () => {
+      current = false;
+      off();
+    };
+  }, [load]);
+  return value;
+}
+
+const loadAccount = () => call("account");
+
+/** The account: null if this build has no cloud; undefined while it loads. */
+export function useAccount(): Account | null | undefined {
+  return useOfAccount(loadAccount);
+}
+
+/** An org's members. */
+export function useMembers(orgId: string): Member[] {
+  const load = useMemo(() => () => call("members", orgId), [orgId]);
+  return useOfAccount(load) ?? [];
+}
+
+const NOTHING_LIVE: Live = { replying: [], failed: [], requests: [], ais: [] };
+
+export function useLive(): Live {
+  const [live, setLive] = useState(NOTHING_LIVE);
+  useEffect(() => {
+    void call("live").then(setLive);
+    return on("live", setLive);
+  }, []);
+  return live;
+}
+
+/** The time now, again every `ms`, for times that count. */
+export function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, ms);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [ms]);
+  return now;
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MINUTES = 60;
+const DAY_MINUTES = 1440;
+
+/** A short time since `at`: "now", "4m", "3h", "2d". */
+export function since(at: number, now: number): string {
+  const minutes = Math.round((now - at) / MINUTE_MS);
+  if (minutes < 1) return "now";
+  if (minutes < HOUR_MINUTES) return `${String(minutes)}m`;
+  return minutes < DAY_MINUTES ? `${String(Math.round(minutes / HOUR_MINUTES))}h` : `${String(Math.round(minutes / DAY_MINUTES))}d`;
 }

@@ -1,103 +1,34 @@
-import { Play } from "lucide-react";
-import { createContext, isValidElement, memo, useContext, useMemo, type ReactElement, type ReactNode } from "react";
+import { memo, type ReactElement } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { decoded, FileLink, parseFileRef, useFileLinks } from "./fileLinks";
-import { Tip } from "./Tip";
-import "./Markdown.css";
 
-const remarkPlugins = [remarkGfm];
-const SHELLS = new Set(["bash", "sh", "shell", "zsh", "console"]);
-
-interface MarkdownProps {
-  text: string;
-  /** Runs a command in the chat's terminal; single-line shell blocks get a button for it. */
-  onRun?: (command: string) => void;
-}
-
-/** What a reply's code blocks, code spans and links do: run in the terminal, and open the files it mentions. */
-const Reply = createContext<{ links: ReturnType<typeof useFileLinks>; onRun?: (command: string) => void }>({ links: null });
-
-/** The same for every reply, so its text is parsed once (see `parsed`): what they do comes from `Reply`. */
+const plugins = [remarkGfm];
+// Links open in the user's browser.
 const components: Components = {
-  pre({ children, node: _node, ...props }) {
-    const { onRun } = useContext(Reply);
-    const command = onRun && runnable(children);
-    return (
-      <div className="code-block">
-        <pre {...props}>{children}</pre>
-        {command && (
-          <Tip label="Run in terminal">
-            <button type="button" className="run-button" aria-label="Run in terminal" onClick={() => onRun(command)}>
-              <Play size={12} />
-            </button>
-          </Tip>
-        )}
-      </div>
-    );
-  },
-  code({ children, node: _node, ...props }) {
-    const { links } = useContext(Reply);
-    const code = <code {...props}>{children}</code>;
-    // Code spans only: a block's text ends in a newline.
-    const ref = links && typeof children === "string" && !children.includes("\n") ? parseFileRef(children) : null;
-    const file = ref && links?.found[ref.path];
-    return file && links ? (
-      <FileLink file={file} line={ref.line} target={links.target}>
-        {code}
-      </FileLink>
-    ) : (
-      code
-    );
-  },
-  a({ children, href, node: _node, ...props }) {
-    const { links } = useContext(Reply);
-    const ref = links && href ? parseFileRef(decoded(href)) : null;
-    const file = ref && links?.found[ref.path];
-    return file && links ? (
-      <FileLink file={file} line={ref.line} target={links.target}>
-        {children}
-      </FileLink>
-    ) : (
-      <a href={href} {...props}>
-        {children}
-      </a>
-    );
-  },
+  a: ({ href, children }) => (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  ),
 };
 
-/** Texts as parsed, latest last: a chat shown again, or a reply drawn again as its links come, isn't parsed again. */
-const parsed = new Map<string, ReactElement>();
-
-/** The text, parsed as Markdown, once. */
-function markdown(text: string): ReactElement {
-  let element = parsed.get(text);
-  if (element) parsed.delete(text);
-  else element = ReactMarkdown({ children: text, remarkPlugins, components }) as ReactElement;
-  parsed.set(text, element);
-  // A few long chats' worth.
-  while (parsed.size > 4000) parsed.delete(parsed.keys().next().value!);
-  return element;
+/** With `breaks`, a line break where the text has one (a spec as it was written), outside code. */
+function withBreaks(text: string): string {
+  return text
+    .split(/(```[\s\S]*?(?:```|$))/)
+    .map((part, i) => (i % 2 ? part : part.replace(/([^\n])\n(?!\n)/g, "$1  \n")))
+    .join("");
 }
 
-/**
- * An assistant reply, with links to the files it mentions (in `code` or as a link's target) where
- * a chat's worktree has them. Memoized, so earlier replies don't re-render while a new one streams.
- */
-export const Markdown = memo(function Markdown({ text, onRun }: MarkdownProps) {
-  const links = useFileLinks(text);
-  const reply = useMemo(() => ({ links, onRun }), [links, onRun]);
+/** Markdown, as GitHub shows it. */
+function MarkdownView({ text, breaks = false }: { text: string; breaks?: boolean }): ReactElement {
   return (
     <div className="markdown">
-      <Reply.Provider value={reply}>{markdown(text)}</Reply.Provider>
+      <ReactMarkdown remarkPlugins={plugins} components={components}>
+        {breaks ? withBreaks(text) : text}
+      </ReactMarkdown>
     </div>
   );
-});
-
-/** The command in a one-line bash (or sh, zsh…) code block, if `children` is one. */
-function runnable(children: ReactNode): string | null {
-  if (!isValidElement<{ className?: string; children?: ReactNode }>(children)) return null;
-  const language = /language-(\S+)/.exec(children.props.className ?? "")?.[1];
-  const code = typeof children.props.children === "string" ? children.props.children.replace(/\n$/, "") : "";
-  return language && SHELLS.has(language) && code.trim() && !code.includes("\n") ? code.trim() : null;
 }
+
+export const Markdown = memo(MarkdownView);

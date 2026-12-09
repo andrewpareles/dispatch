@@ -1,93 +1,86 @@
-import { execFile, spawn, type ChildProcess, type ExecFileOptions, type SpawnOptions } from "node:child_process";
-import path from "node:path";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 
 /**
- * Every process the app starts, so that none outlives it. A command (a tool's, a task's) and a
- * terminal's shell each lead a process group of their own, stopped with whatever they start; a
- * short one (git, gh) is just itself. The app stops them all as it quits, or is told to (SIGTERM,
- * SIGINT, SIGHUP); killed outright (SIGKILL, a crash), it can't, so the reaper does: a process of
- * its own, started with the app and told of each one as it starts and ends, which stops those
- * left once the app's gone, as its pipe from the app closes, however the app went.
+ * Every process the app starts leads a process group of its own, stopped whole when it's aborted,
+ * runs out of time, or the app quits. (After a crash, the agents' servers end as their pipes close.)
  */
+const groups = new Set<number>();
 
-interface Child {
-  pid: number;
-  /** It leads a process group of its own, stopped with it. */
-  group: boolean;
-  /** What stops it: SIGTERM; a terminal's shell, SIGHUP, as its terminal going does (it ignores SIGTERM, and passes SIGHUP to its jobs). */
-  stop: NodeJS.Signals;
-}
-
-const children = new Map<number, Child>();
-let reaper: ChildProcess | null = null;
-
-function tell(line: string): void {
-  if (reaper?.stdin?.writable) reaper.stdin.write(`${line}\n`);
-}
-
-/** Starts the reaper (see above): first thing, before anything else is started. */
-export function startReaper(): void {
-  if (reaper) return;
-  reaper = spawn(process.execPath, [path.join(__dirname, "reaper.js")], {
-    stdio: ["pipe", "ignore", "ignore"],
-    detached: true,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-  });
-  reaper.on("error", () => (reaper = null));
-  reaper.stdin?.on("error", () => {});
-  reaper.unref();
-  for (const child of children.values()) tell(`+ ${child.pid} ${child.group ? "g" : "p"} ${child.stop}`);
-}
-
-/** A process the app's started, to stop with the app (with `stop`): the group it leads, if `group`. */
-export function adopt(pid: number | undefined, group: boolean, stop: NodeJS.Signals = "SIGTERM"): void {
-  if (pid === undefined) return;
-  children.set(pid, { pid, group, stop });
-  tell(`+ ${pid} ${group ? "g" : "p"} ${stop}`);
-}
-
-/** One that's ended. */
-export function release(pid: number | undefined): void {
-  if (pid === undefined || !children.delete(pid)) return;
-  tell(`- ${pid}`);
-}
-
-/** Signals a process, and the group it leads (or just it, if that's gone). */
-export function signal(pid: number | undefined, group: boolean, sig: NodeJS.Signals = "SIGTERM"): void {
-  if (pid === undefined) return;
-  try {
-    process.kill(group ? -pid : pid, sig);
-  } catch {
-    try {
-      process.kill(pid, sig);
-    } catch {
-      // gone already
-    }
+/** A command that failed: what it printed, and its exit code (null if it never ran, or was stopped). */
+export class ExecError extends Error {
+  constructor(
+    message: string,
+    readonly ran: { stdout: string; stderr: string; code: number | null },
+  ) {
+    super(message);
   }
 }
 
-/** Stops every process the app's started; the reaper SIGKILLs any still there a moment after the app's gone. */
-export function stopChildren(): void {
-  for (const child of children.values()) signal(child.pid, child.group, child.stop);
+/** Signals the process group `pid` leads, or, if it leads none, the process. */
+export function signal(pid: number, sig: NodeJS.Signals): boolean {
+  try {
+    process.kill(-pid, sig);
+    return true;
+  } catch {
+    return kill(pid, sig);
+  }
 }
 
-/** spawn, leading a process group of its own, adopted until it exits. */
-export function spawnChild(file: string, args: readonly string[], options: SpawnOptions): ChildProcess {
-  const child = spawn(file, args, { ...options, detached: true });
-  adopt(child.pid, true);
-  child.once("exit", () => release(child.pid));
-  child.once("error", () => release(child.pid));
+function kill(pid: number, sig: NodeJS.Signals): boolean {
+  try {
+    process.kill(pid, sig);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stops every process group the app started, as it quits. */
+export function stopChildren(): void {
+  for (const pid of groups) signal(pid, "SIGTERM");
+}
+
+/** spawn, leading a process group of its own until it exits. */
+export function spawnChild(file: string, options: SpawnOptions & { args: readonly string[] }): ChildProcess {
+  const child = spawn(file, options.args, { ...options, detached: true });
+  const pid = child.pid;
+  if (pid !== undefined) {
+    groups.add(pid);
+    child.once("exit", () => groups.delete(pid));
+  }
   return child;
 }
 
-/** execFile, promised as util.promisify has it (its error has stdout and stderr too), adopted until it exits. */
-export function exec(file: string, args: readonly string[], options: ExecFileOptions = {}): Promise<{ stdout: string; stderr: string }> {
+export interface Run {
+  file: string;
+  args: readonly string[];
+  cwd?: string | undefined;
+  env?: NodeJS.ProcessEnv | undefined;
+  /** What it reads on its stdin. */
+  input?: string | undefined;
+  timeout?: number | undefined;
+  signal?: AbortSignal | undefined;
+}
+
+/** Runs a command to its end: what it printed; rejects with an ExecError if it fails, times out or is stopped. */
+export function exec(run: Run): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = execFile(file, args, { ...options, encoding: "utf8" }, (err, stdout, stderr) => {
-      release(child.pid);
-      if (err) reject(Object.assign(err, { stdout, stderr }));
-      else resolve({ stdout, stderr });
+    const child = spawnChild(run.file, { args: run.args, cwd: run.cwd, env: run.env, stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.setEncoding("utf8").on("data", (data: string) => (stdout += data));
+    child.stderr?.setEncoding("utf8").on("data", (data: string) => (stderr += data));
+    const stop = () => child.pid !== undefined && signal(child.pid, "SIGKILL");
+    const timer = run.timeout ? setTimeout(stop, run.timeout) : undefined;
+    run.signal?.addEventListener("abort", stop, { once: true });
+    child.once("error", (error) => reject(new ExecError(error.message, { stdout, stderr, code: null })));
+    child.once("close", (code: number | null, sig: NodeJS.Signals | null) => {
+      clearTimeout(timer);
+      run.signal?.removeEventListener("abort", stop);
+      if (code === 0) return resolve({ stdout, stderr });
+      reject(new ExecError(stderr.trim() || `${run.file} ${sig ? `was stopped (${sig})` : `exited with code ${String(code)}`}.`, { stdout, stderr, code }));
     });
-    adopt(child.pid, false);
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end(run.input ?? "");
   });
 }

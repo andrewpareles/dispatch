@@ -1,0 +1,5 @@
+# Only the page goes up (no local files such as .env.local).
+/*
+!/index.html
+!/icon.png
+!/vercel.json

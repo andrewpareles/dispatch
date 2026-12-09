@@ -1,203 +1,125 @@
 import { app } from "electron";
-import { existsSync } from "node:fs";
-import { mkdir, readdir, stat } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
-import { getSystemErrorMessage } from "node:util";
-import type { Worktree, WorktreesFolder } from "../shared/types";
-import { exec } from "./children";
+import { exec, ExecError } from "./children";
+import { messageOf } from "../shared/model";
+import { shellEnv } from "./shellEnv";
 
-// The copy-on-write tool new worktrees are made with: in the packaged app, in its Resources, where python3 can read it
-// (electron-builder.yml's extraResources); running from the monorepo, in packages/cow-worktree (from dist/main).
-const COW_WORKTREE = app.isPackaged
-  ? path.join(process.resourcesPath, "cow-worktree", "cow_worktree.py")
-  : path.join(__dirname, "..", "..", "..", "..", "packages", "cow-worktree", "cow_worktree.py");
-
-/** A repository's worktrees as git listed them, every one it knows (`paths`, pruned ones too), and its files as they were just before. */
-interface Listing {
-  signature: string;
-  worktrees: Worktree[];
-  paths: string[];
+/** git in `cwd`: what it printed; rejects with what git said. */
+export async function git(cwd: string, ...args: string[]): Promise<string> {
+  const done = await exec({ file: "git", args, cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  return done.stdout;
 }
-const listings = new Map<string, Listing>();
+
+const quiet = (cwd: string, ...args: string[]) => git(cwd, ...args).catch(() => "");
+
+const GH_TIMEOUT_MS = 60_000;
+
+/** The GitHub CLI, signed in as the user: on the app's PATH, else the login shell's (an app opened from the Dock doesn't get Homebrew's). */
+export async function gh(cwd: string, run: { args: string[]; input?: string }): Promise<string> {
+  const env = await shellEnv();
+  try {
+    const done = await exec({ file: "gh", args: run.args, cwd, input: run.input, timeout: GH_TIMEOUT_MS, env: { ...env, PATH: `${process.env.PATH ?? ""}:${env.PATH ?? ""}`, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" } });
+    return done.stdout;
+  } catch (error) {
+    throw new Error(messageOf(error).includes("ENOENT") ? "The GitHub CLI (gh) isn't installed." : messageOf(error));
+  }
+}
+
+// The copy-on-write tool new worktrees are made with (packages/cow-worktree): a new branch with the checkout's ignored files
+// (node_modules and the like) cloned, in a fraction of the time and space of a plain checkout.
+const COW = app.isPackaged ? path.join(process.resourcesPath, "cow-worktree", "cow_worktree.py") : path.join(__dirname, "..", "..", "..", "..", "packages", "cow-worktree", "cow_worktree.py");
+const WORKTREES = path.join(homedir(), ".void", "worktrees");
+const BRANCH_CHARS = 40;
+
+/** A branch's name from a task's title: "add-dark-mode-3f2a". */
+const branchName = (title: string) => `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, BRANCH_CHARS) || "task"}-${randomBytes(2).toString("hex")}`;
+
+/** Where a new worktree goes, and its new branch. */
+export interface WorktreePlan {
+  path: string;
+  branch: string;
+}
+
+/** Where a new worktree from `source` goes, at once; null if the repository has no commit to branch from (it works in its own checkout). */
+export async function planWorktree(source: string, title: string): Promise<WorktreePlan | null> {
+  if (!(await quiet(source, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")).trim()) return null;
+  const branch = branchName(title);
+  // Kept by project: an agent's worktree, made from its task's, goes with the project's others.
+  const shared = (await quiet(source, "rev-parse", "--path-format=absolute", "--git-common-dir")).trim();
+  return { path: path.join(WORKTREES, path.basename(shared ? path.dirname(shared) : source), branch), branch };
+}
 
 /**
- * The repository's worktrees, as git lists them. Asked again only once what it lists them from
- * has changed since (see `listingSignature`), so asking often, as the app does, costs no git.
+ * Makes a planned worktree: a new branch from `source`'s last commit (a project's checkout, or a task's worktree for one
+ * of its agents), with its ignored files (node_modules and the like) but not its uncommitted changes. It takes seconds.
  */
-export async function listWorktrees(repo: string): Promise<Worktree[]> {
-  const gitDir = await ownGitFolder(repo);
-  if (!gitDir) return (await gitWorktreeList(repo)).worktrees;
-  const last = listings.get(repo);
-  // Taken before git is asked: any change from then on is seen next time.
-  const signature = await listingSignature(gitDir, last?.paths ?? []);
-  if (last?.signature !== signature) listings.set(repo, { signature, ...(await gitWorktreeList(repo)) });
-  // Callers change what they're given.
-  return listings.get(repo)!.worktrees.map((w) => ({ ...w }));
-}
-
-/** The repository's own git folder, `.git` in its checkout; null for anything else (a submodule's, say), which git is asked about each time. */
-async function ownGitFolder(repo: string): Promise<string | null> {
-  const dir = path.join(repo, ".git");
-  return (await stat(dir).catch(() => null))?.isDirectory() ? dir : null;
-}
-
-/**
- * What `git worktree list` goes by, as it is now: the repository's HEAD (its branch), its
- * worktrees' folders in .git/worktrees (each one's HEAD and gitdir, and the files in it, a lock
- * say), and whether each worktree it knows is still there (a gone one is pruned).
- */
-async function listingSignature(gitDir: string, paths: string[]): Promise<string> {
-  const look = (file: string) => stat(file).then((s) => `${s.mtimeMs}/${s.size}`, () => "-");
-  const admin = path.join(gitDir, "worktrees");
-  const names = (await readdir(admin).catch(() => [] as string[])).sort();
-  const looks = await Promise.all([
-    look(path.join(gitDir, "HEAD")),
-    look(admin),
-    ...names.flatMap((name) => [look(path.join(admin, name)), look(path.join(admin, name, "HEAD")), look(path.join(admin, name, "gitdir"))]),
-    ...paths.map((p) => look(path.join(p, ".git"))),
-  ]);
-  return JSON.stringify([names, paths, looks]);
-}
-
-async function gitWorktreeList(repo: string): Promise<{ worktrees: Worktree[]; paths: string[] }> {
-  const { stdout } = await exec("git", ["worktree", "list", "--porcelain", "-z"], {
-    cwd: repo,
-    maxBuffer: 16 * 1024 * 1024,
+export async function makeWorktree(source: string, plan: WorktreePlan): Promise<void> {
+  await mkdir(path.dirname(plan.path), { recursive: true });
+  await exec({ file: "python3", args: [COW, plan.branch, plan.path], cwd: source }).catch((error: unknown) => {
+    throw new Error(messageOf(error).replace(/^cow_worktree: /gm, ""));
   });
-  // Records of NUL-terminated "key value" lines, each starting with "worktree <path>".
-  const records: Record<string, string>[] = [];
-  for (const line of stdout.split("\0")) {
-    if (line.startsWith("worktree ")) {
-      records.push({ worktree: line.slice("worktree ".length) });
-    } else if (line && records.length > 0) {
-      const space = line.indexOf(" ");
-      records[records.length - 1][space < 0 ? line : line.slice(0, space)] = space < 0 ? "" : line.slice(space + 1);
-    }
-  }
-  const worktrees = records
-    .map((r, i) => ({ r, isMain: i === 0 }))
-    .filter(({ r }) => !("bare" in r) && !("prunable" in r))
-    .map(({ r, isMain }) => {
-      const branch = r.branch?.replace(/^refs\/heads\//, "") ?? null;
-      return { path: r.worktree, label: branch ?? path.basename(r.worktree), branch, isMain };
-    });
-  return { worktrees, paths: records.map((r) => r.worktree) };
 }
 
-/**
- * `git symbolic-ref --short <ref>` in the repository, as git last said, until the ref's file (or
- * the reftable it may be in instead) changes; "" when it's not there.
- */
-export async function symbolicRef(repo: string, ref: string): Promise<string> {
-  const ask = () => exec("git", ["symbolic-ref", "--quiet", "--short", ref], { cwd: repo }).then(({ stdout }) => stdout.trim(), () => "");
-  const gitDir = await ownGitFolder(repo);
-  if (!gitDir) return ask();
-  const look = (file: string) => stat(file).then((s) => `${s.mtimeMs}/${s.size}`, () => "-");
-  const signature = (await Promise.all([look(path.join(gitDir, ref)), look(path.join(gitDir, "reftable", "tables.list"))])).join("|");
-  const key = `${repo}\0${ref}`;
-  const last = symbolicRefs.get(key);
-  if (last?.signature === signature) return last.value;
-  const value = await ask();
-  symbolicRefs.set(key, { signature, value });
-  return value;
-}
-const symbolicRefs = new Map<string, { signature: string; value: string }>();
-
-/** Whether the repository has a commit to branch from. */
-export async function hasCommit(repo: string): Promise<boolean> {
-  return exec("git", ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], { cwd: repo }).then(() => true, () => false);
+/** A new worktree from `source`, planned and made: its folder. */
+export async function createWorktree(source: string, title: string): Promise<string> {
+  const plan = await planWorktree(source, title);
+  if (plan) await makeWorktree(source, plan);
+  return plan?.path ?? source;
 }
 
-/** Whether `dir` is in a git repository. */
-export async function isRepository(dir: string): Promise<boolean> {
-  return exec("git", ["rev-parse", "--git-dir"], { cwd: dir }).then(() => true, () => false);
+/** The branch a worktree is on. */
+export async function branchOf(cwd: string): Promise<string> {
+  return (await quiet(cwd, "rev-parse", "--abbrev-ref", "HEAD")).trim() || "HEAD";
 }
 
-/**
- * The worktrees of the repository at `dir`, and whether it is one. A plain folder, which isn't,
- * is its own one worktree: its chats work in it, as a repository's with no commit to branch from do.
- */
-export async function worktreesOf(dir: string): Promise<{ git: boolean; worktrees: Worktree[] }> {
-  try {
-    return { git: true, worktrees: await listWorktrees(dir) };
-  } catch {
-    return { git: false, worktrees: [{ path: dir, label: path.basename(dir), branch: null, isMain: true }] };
-  }
+/** Deletes a task's worktree, changes and all, and its branch. Its repository's own checkout stays. */
+export async function removeWorktree(repo: string, worktree: string): Promise<void> {
+  if (path.resolve(worktree) === path.resolve(repo)) return;
+  const branch = (await quiet(worktree, "rev-parse", "--abbrev-ref", "HEAD")).trim();
+  await git(repo, "worktree", "remove", "--force", worktree);
+  if (branch && branch !== "HEAD") await quiet(repo, "branch", "-D", branch);
 }
 
-/** A project's folder for `dir`: its repository's own checkout, or the folder itself, a plain one. */
-export async function projectRoot(dir: string): Promise<string> {
-  return mainWorktreePath(dir).catch(() => dir);
+/** The branch a worktree's work goes into: origin's default, else main or master. */
+export async function baseBranch(cwd: string): Promise<string> {
+  const remote = (await quiet(cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")).trim();
+  if (remote) return remote.replace(/^origin\//, "");
+  const local = await Promise.all(["main", "master"].map(async (name) => ((await quiet(cwd, "rev-parse", "--verify", "--quiet", name)).trim() ? name : null)));
+  return local.find((name) => name !== null) ?? "HEAD";
 }
 
-/** The main worktree of the repository containing `dir`. */
-export async function mainWorktreePath(dir: string): Promise<string> {
-  let worktrees: Worktree[];
-  try {
-    worktrees = await listWorktrees(dir);
-  } catch {
-    throw new Error(`${path.basename(dir)} isn’t a git repository.`);
-  }
-  const main = worktrees.find((w) => w.isMain);
-  if (!main) throw new Error(`${path.basename(dir)} has no main worktree.`);
-  return main.path;
+/** Where the worktree's branch left its base branch. */
+async function forkPoint(cwd: string): Promise<string> {
+  return (await quiet(cwd, "merge-base", "HEAD", await baseBranch(cwd))).trim() || "HEAD";
 }
 
-/** Delete a worktree's folder, uncommitted changes and all, then its branch. */
-export async function deleteWorktree(repo: string, worktree: Worktree): Promise<void> {
-  try {
-    await exec("git", ["worktree", "remove", "--force", worktree.path], { cwd: repo });
-    if (worktree.branch) await exec("git", ["branch", "-D", worktree.branch], { cwd: repo });
-  } catch (err) {
-    throw new Error((err as { stderr?: string }).stderr?.trim() || (err as Error).message);
-  }
+const PATCH = ["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"];
+const NEW_FILES_SHOWN = 200;
+
+/** Everything the worktree's branch changed since it left its base branch, committed or not, new files too, as a unified diff. */
+export async function diff(cwd: string): Promise<string> {
+  const tracked = await quiet(cwd, ...PATCH, await forkPoint(cwd));
+  const untracked = (await quiet(cwd, "ls-files", "--others", "--exclude-standard", "-z")).split("\0").filter(Boolean).slice(0, NEW_FILES_SHOWN);
+  // A new file, against nothing: git exits with 1 when the two differ.
+  const added = await Promise.all(untracked.map((file) => exec({ file: "git", args: [...PATCH, "--no-index", "--", "/dev/null", file], cwd }).then((done) => done.stdout, (error: unknown) => (error instanceof ExecError ? error.ran.stdout : ""))));
+  return tracked + added.join("");
 }
 
-/** Renames a worktree's branch; git says why if it can't (a name that isn't allowed, or is taken). */
-export async function renameBranch(worktree: string, from: string, to: string): Promise<void> {
-  try {
-    await exec("git", ["branch", "-m", from, to], { cwd: worktree });
-  } catch (err) {
-    // Its reason, without the hints about git's docs that follow it.
-    const reason = (err as { stderr?: string }).stderr
-      ?.split("\n")
-      .filter((line) => line.trim() && !line.startsWith("hint:"))
-      .join("\n")
-      .replace(/^(fatal|error): /gm, "");
-    throw new Error(reason || (err as Error).message);
-  }
+/** The files the worktree's branch changed, as git's --stat lists them. */
+export async function stat(cwd: string): Promise<string> {
+  return (await quiet(cwd, "diff", "--stat", await forkPoint(cwd))).trim();
 }
 
-/**
- * Make a new worktree on a new branch with the copy-on-write tool from packages/cow-worktree, in
- * <folder>/<repository's folder name>/<branch>. `repo` is the project's folder, its main worktree.
- */
-export async function createWorktree(repo: string, branch: string, folder: WorktreesFolder, from: string = repo): Promise<Worktree> {
-  // One chosen in Settings can be on a drive that's out; the default one is made if need be.
-  if (folder.custom && !existsSync(folder.path)) throw new Error(`${folder.path} isn’t there any more.`);
-  const dir = path.join(folder.path, path.basename(repo));
-  try {
-    await mkdir(folder.path, { recursive: true });
-    // On its own, so a read-only volume says so: a recursive mkdir says the folder isn't there.
-    await mkdir(dir).catch((err: NodeJS.ErrnoException) => {
-      if (err.code !== "EEXIST") throw err;
-    });
-  } catch (err) {
-    const errno = (err as NodeJS.ErrnoException).errno;
-    throw new Error(`Couldn’t make ${dir}: ${errno ? getSystemErrorMessage(errno) : (err as Error).message}.`);
-  }
-  try {
-    // From `from`: a new branch off its last commit, with its ignored files (node_modules…) copied.
-    // On another volume it can't clone them, so it checks the branch out as git would, without them.
-    // Not how its tests went there (.void/test-state.json): each starts out cleared in the new one,
-    // which keeps which tests there are (.void/tests.json).
-    const args = [COW_WORKTREE, branch, path.join(dir, branch.replaceAll("/", "-")), "--exclude", ".void/test-state.json"];
-    const { stdout } = await exec("python3", args, { cwd: from, maxBuffer: 16 * 1024 * 1024 });
-    const dest = stdout.trim().split("\n").pop();
-    if (!dest) throw new Error("cow_worktree didn't print the new worktree's path.");
-    return { path: dest, label: branch, branch, isMain: false };
-  } catch (err) {
-    const stderr = (err as { stderr?: string }).stderr?.trim();
-    throw new Error(stderr ? stderr.replace(/^cow_worktree: /gm, "") : (err as Error).message);
-  }
+const PEOPLE = 12;
+
+/** The user (git's user.name) and the repository's authors, most commits first. */
+export async function people(repo: string): Promise<{ me: string | null; people: string[] }> {
+  const me = (await quiet(repo, "config", "user.name")).trim() || null;
+  const counts = new Map<string, number>();
+  for (const name of (await quiet(repo, "log", "-n", "400", "--format=%an")).split("\n").filter(Boolean)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const authors = [...counts].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+  return { me, people: [...new Set([...(me ? [me] : []), ...authors])].slice(0, PEOPLE) };
 }

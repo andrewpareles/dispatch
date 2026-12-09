@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- An invite link lets anyone with it into an org: kept out of search engines, and not passed on to other sites. -->
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Join an org on Dispatch</title>
+    <link rel="icon" href="/icon.png" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --text: #1a1a1a;
+        --muted: #5c5c5c;
+        --border: #d4d4d4;
+        --page: #ffffff;
+        --danger: #c62828;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #ececec;
+          --muted: #a3a3a3;
+          --border: #3d3d3d;
+          --page: #111111;
+          --danger: #ef6b6b;
+        }
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--text);
+        font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      main {
+        max-width: 40rem;
+        margin: 0 auto;
+        padding: 6rem 1rem 4rem;
+      }
+      h1 {
+        font-size: 2rem;
+        line-height: 1.2;
+        margin: 0 0 1.5rem;
+      }
+      .sign-in {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        max-width: 22rem;
+      }
+      .button,
+      input {
+        box-sizing: border-box;
+        height: 2.5rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--page);
+        color: var(--text);
+        font: inherit;
+        font-size: 1rem;
+      }
+      .button {
+        padding: 0 1rem;
+        cursor: pointer;
+      }
+      .button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      /* Neutral, like Dispatch's own: filled with the text's color. */
+      .button.primary {
+        border-color: var(--text);
+        background: var(--text);
+        color: var(--page);
+      }
+      input {
+        padding: 0 0.75rem;
+      }
+      input:focus {
+        border-color: var(--text);
+        outline: none;
+      }
+      p {
+        margin: 1rem 0 0;
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+      .problem {
+        color: var(--danger);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 id="title">Join an org on Dispatch</h1>
+      <div id="sign-in" class="sign-in" hidden>
+        <div id="providers" class="sign-in"></div>
+        <form id="email-form" class="sign-in">
+          <input id="email" type="email" aria-label="Email" placeholder="Email" autocomplete="email" />
+          <input id="code" aria-label="Code" placeholder="Code from the email" inputmode="numeric" autocomplete="one-time-code" hidden />
+          <button id="send" type="submit" class="button primary">Email me a code</button>
+        </form>
+      </div>
+      <p id="note" hidden></p>
+      <p id="problem" class="problem" role="alert" hidden></p>
+    </main>
+    <script>
+      // Where Dispatch's cloud is (the hosted Supabase project "dispatch-m"): its address and publishable key, made to be public.
+      const CLOUD = { url: "https://jiwggitppzenokqeoiqq.supabase.co", key: "sb_publishable_UbVCV6D3wVTl49iMX_W7Vg_Jn_AmIzl" };
+      const PROVIDERS = { github: "GitHub", google: "Google" };
+      // A sign-in with GitHub or Google under way: its code verifier, kept in this tab while the browser's away.
+      const VERIFIER = "dispatch-join-verifier";
+      const $ = (id) => document.getElementById(id);
+
+      // The invite's token: the address's last part (join.void-dispatch.com/<token>, or …/join/<token>).
+      const token = location.pathname.split("/").filter(Boolean).at(-1) ?? "";
+      // Where GitHub and Google send the person back to: this page, as it was opened.
+      const back = location.origin + location.pathname;
+
+      /** A request to the cloud, as the person signed in (`access`) or as no one: its answer, or an Error saying what went wrong. */
+      async function ask(path, { method = "POST", body, access } = {}) {
+        const headers = { apikey: CLOUD.key, "Content-Type": "application/json" };
+        if (access) headers.Authorization = `Bearer ${access}`;
+        const response = await fetch(CLOUD.url + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+        const text = await response.text();
+        let answer = null;
+        try {
+          answer = text ? JSON.parse(text) : null;
+        } catch {
+          answer = { message: text };
+        }
+        if (!response.ok) throw new Error(answer?.msg ?? answer?.message ?? answer?.error_description ?? answer?.error ?? `The cloud answered ${response.status}.`);
+        return answer;
+      }
+
+      function say(problem) {
+        $("problem").textContent = problem ?? "";
+        $("problem").hidden = !problem;
+      }
+
+      /** Joins the org as the person just signed in, and says so; then signs this browser out (the org's in Dispatch, not here). */
+      async function join(session) {
+        $("sign-in").hidden = true;
+        say(null);
+        $("title").textContent = "Joining…";
+        try {
+          const org = await ask("/rest/v1/rpc/join_org", { body: { invite: token }, access: session.access_token });
+          const [found] = await ask(`/rest/v1/orgs?select=name&id=eq.${encodeURIComponent(org)}`, { method: "GET", access: session.access_token });
+          $("title").textContent = `You're in ${found?.name ?? "the org"}`;
+          $("note").textContent = `Joined as ${session.user?.email ?? "you"}. To see it in Dispatch, sign in there with the same account: click the name at the top of the sidebar, then Collaborate with friends…`;
+          $("note").hidden = false;
+        } catch (error) {
+          $("title").textContent = "Join an org on Dispatch";
+          say(error.message);
+        } finally {
+          await ask("/auth/v1/logout?scope=local", { access: session.access_token }).catch(() => undefined);
+        }
+      }
+
+      // Signing in with a code by email: a code's asked for once it's sent to the email as it's written now.
+      let sentTo = null;
+      let busy = false;
+      const sent = () => sentTo !== null && sentTo === $("email").value.trim();
+      function update() {
+        $("code").hidden = !sent();
+        $("send").textContent = sent() ? "Join" : "Email me a code";
+        $("send").disabled = busy || !$("email").value.trim() || (sent() && !$("code").value.trim());
+      }
+      function setBusy(on) {
+        busy = on;
+        for (const button of $("providers").querySelectorAll("button")) button.disabled = on;
+        update();
+      }
+      $("email").addEventListener("input", update);
+      $("code").addEventListener("input", update);
+      $("email-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const email = $("email").value.trim();
+        const verifying = sent();
+        setBusy(true);
+        say(null);
+        try {
+          if (verifying) await join(await ask("/auth/v1/verify", { body: { type: "email", email, token: $("code").value.trim() } }));
+          else {
+            await ask("/auth/v1/otp", { body: { email, create_user: true } });
+            sentTo = email;
+          }
+        } catch (error) {
+          say(error.message);
+        } finally {
+          setBusy(false);
+          if (!verifying && sent()) $("code").focus();
+        }
+      });
+
+      // Signing in with GitHub or Google: away to them, and back here with a code (PKCE).
+      const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+      async function continueWith(provider) {
+        setBusy(true);
+        const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+        const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+        sessionStorage.setItem(VERIFIER, verifier);
+        const query = new URLSearchParams({ provider, redirect_to: back, code_challenge: challenge, code_challenge_method: "s256" });
+        location.assign(`${CLOUD.url}/auth/v1/authorize?${query}`);
+      }
+      // Come back with the browser's Back button: its buttons work again.
+      addEventListener("pageshow", (event) => event.persisted && setBusy(false));
+
+      async function start() {
+        if (!/^[0-9a-f]{32}$/.test(token)) {
+          document.title = "Not an invite link";
+          $("title").textContent = "This isn't an invite link";
+          return;
+        }
+        // Back from GitHub or Google: with a code to finish signing in with, or what went wrong.
+        const query = new URLSearchParams(location.search);
+        const fragment = new URLSearchParams(location.hash.slice(1));
+        const code = query.get("code");
+        const failed = query.get("error_description") ?? fragment.get("error_description") ?? query.get("error") ?? fragment.get("error");
+        const verifier = sessionStorage.getItem(VERIFIER);
+        sessionStorage.removeItem(VERIFIER);
+        if (code || failed) history.replaceState(null, "", back);
+        if (code && verifier) {
+          try {
+            await join(await ask("/auth/v1/token?grant_type=pkce", { body: { auth_code: code, code_verifier: verifier } }));
+            return;
+          } catch (error) {
+            say(error.message);
+          }
+        } else if (code) say("Signing in didn't finish in this tab. Try again.");
+        else if (failed) say(failed);
+        // The ways to sign in, as the cloud has them.
+        const settings = await ask("/auth/v1/settings", { method: "GET" }).catch(() => null);
+        for (const [provider, name] of Object.entries(PROVIDERS)) {
+          if (!settings?.external?.[provider]) continue;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button";
+          button.textContent = `Continue with ${name}`;
+          button.addEventListener("click", () => void continueWith(provider));
+          $("providers").append(button);
+        }
+        $("providers").hidden = !$("providers").childElementCount;
+        $("sign-in").hidden = false;
+        update();
+      }
+      void start();
+    </script>
+  </body>
+</html>

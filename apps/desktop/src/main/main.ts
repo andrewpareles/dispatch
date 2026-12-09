@@ -1,842 +1,114 @@
-import {
-  app,
-  BrowserWindow,
-  dialog,
-  ipcMain,
-  Menu,
-  shell,
-  type IpcMainInvokeEvent,
-  type MenuItemConstructorOptions,
-} from "electron";
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, shell } from "electron";
 import path from "node:path";
-import type { FileUIPart } from "ai";
-import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
-import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
-import { startReaper, stopChildren } from "./children";
-import { defaultChatMode, interrupt, isModel, registerAiIpc, replyingThreads, replyTo, specSent } from "./ai";
-import { registerAppearance, windowBackground } from "./appearance";
-import { handleShortcuts } from "./shortcuts";
-import { registerBrowserIpc } from "./browser";
-import { registerEditorIpc } from "./editors";
-import { ciConfigs } from "./ci";
-import { createWorktree, deleteWorktree, hasCommit, listWorktrees, projectRoot, renameBranch, worktreesOf } from "./git";
-import { forgetPullRequests, pullRequest, repoPullRequests } from "./github";
-import { fileContents, findFiles, listFiles, saveFile } from "./files";
-import { instructionsIn } from "./instructions";
-import { branchName, userMessage } from "./messages";
-import { arrange, sameList, serialized } from "./layout";
-import { pendingRequests } from "./requests";
-import { isSkillId, Skills } from "./skills";
-import { PendingReviews } from "./reviews";
-import { branchCommits, isCommit, reviewDiff } from "./review";
-import { defaultBranchOf, projectStatus } from "./status";
-import { Store, type Layout, type StoredProject } from "./store";
-import { suggestProjects } from "./suggestions";
-import { onTasksChange, runningSubagents, stopAllTasks, stopTasksOf } from "./tasks";
-import { readTests } from "./tests";
-import { closeTerminals, registerTerminalIpc } from "./terminal";
-import { keepUpdated } from "./updates";
+import { newId } from "../shared/model";
+import { Agents } from "./agents";
+import { registerBoard } from "./board/register-board";
+import { Chats } from "./chats";
+import { stopChildren } from "./children";
+import { registerCloud } from "./cloud";
+import { git } from "./git";
+import { emit, handle } from "./ipc";
+import { allowAll, answer, live, stopAi } from "./live";
+import { quiet } from "./quiet";
+import { Store } from "./store";
 
-// `--smoke-test` loads the window without showing it, checks that the UI rendered,
-// saves a screenshot and quits (exit code 1 on failure). `--hidden` only keeps the
-// window hidden, for driving the app from automated checks.
-// First, before anything's started: what stops whatever the app starts if it's killed outright.
-startReaper();
-const smokeTest = process.argv.includes("--smoke-test");
-const hidden = smokeTest || process.argv.includes("--hidden");
+// --hidden keeps the window hidden (tests, see quiet.ts); --mock-ai runs the mock agent in place of real ones.
+const store = new Store(process.env.DISPATCH_DATA_DIR ?? path.join(app.getPath("appData"), "dispatch"));
+const agents = new Agents({ dir: store.dir, mocked: process.argv.includes("--mock-ai") });
+const chats = new Chats({ store, agents, settings: () => store.app.get() });
 
-let store: Store;
+const orgs = registerCloud(store);
+registerBoard({ store, chats, agents, orgs });
 
-/**
- * The app's data: its folder in the platform's app-data directory (~/Library/Application Support/dispatch on macOS), or the
- * one given (for tests); Chromium's own storage (localStorage, the browser pane's cookies) in it too, so there's one folder,
- * and a test run never touches the real one.
- */
-const DATA_DIR = process.env.DISPATCH_DATA_DIR || path.join(app.getPath("appData"), "dispatch");
-if (!process.env.DISPATCH_DATA_DIR) {
-  // From when the app was Efficient Worktrees: its data, then Chromium's storage, moved here once, never over what's here.
-  const was = path.join(app.getPath("appData"), "efficient-worktrees");
-  if (!existsSync(DATA_DIR) && existsSync(was)) renameSync(was, DATA_DIR);
-  const chromium = path.join(app.getPath("appData"), "Efficient Worktrees");
-  if (!existsSync(path.join(DATA_DIR, "chromium")) && existsSync(chromium)) {
-    mkdirSync(DATA_DIR, { recursive: true });
-    renameSync(chromium, path.join(DATA_DIR, "chromium"));
-  }
-}
-app.setPath("userData", path.join(DATA_DIR, "chromium"));
-
-async function dataDir(): Promise<string> {
-  return DATA_DIR;
-}
-
-/** Its folder's worktrees as git lists them, plus any a chat still points at after git forgot them (or the folder went). */
-async function projectWorktrees(project: StoredProject, threads: Thread[]): Promise<{ git: boolean; worktrees: Worktree[] }> {
-  const { git, worktrees } = project.path ? await worktreesOf(project.path) : { git: false, worktrees: [] as Worktree[] };
-  for (const t of threads) {
-    if (t.projectId === project.id && t.worktreePath !== null && !worktrees.some((w) => w.path === t.worktreePath)) {
-      worktrees.push({ path: t.worktreePath, label: t.worktreeLabel, branch: null, isMain: false });
-    }
-  }
-  return { git, worktrees };
-}
-
-/** Whether the sidebar has a worktree: not the repository's own checkout, unless chats are in it (with no commit to branch from, they go there). */
-function listed(project: StoredProject, threads: Thread[]): (w: Worktree) => boolean {
-  return (w) => !w.isMain || threads.some((t) => t.projectId === project.id && t.worktreePath === w.path);
-}
-
-/** Archived worktrees: those archived, and a task's branches with it. */
-function archivedWorktrees(layout: Layout): Set<string> {
-  const archived = new Set(layout.archivedWorktrees);
-  for (const [branch, task] of Object.entries(layout.branches)) if (archived.has(task)) archived.add(branch);
-  return archived;
-}
-
-/** Marks each branch a task started as that task's, while the task's among `worktrees`. */
-function markBranches(worktrees: Worktree[], layout: Layout): void {
-  for (const w of worktrees) {
-    const task = layout.branches[w.path];
-    if (task && worktrees.some((t) => t.path === task)) w.task = task;
-  }
-}
-
-/** The project's worktrees in the sidebar (a task's branches marked its), but archived ones. */
-async function shownWorktrees(project: StoredProject): Promise<Worktree[]> {
-  const [threads, layout] = await Promise.all([store.threads(), store.layout()]);
-  const archived = archivedWorktrees(layout);
-  const shown = (await projectWorktrees(project, threads)).worktrees.filter((w) => listed(project, threads)(w) && !archived.has(w.path));
-  markBranches(shown, layout);
-  return shown;
-}
-
-/**
- * Projects and their worktrees in sidebar order: the order the user dragged them into, with
- * anything new on top, and that position saved so it stays put afterwards. Chats oldest first.
- */
-function loadState(): Promise<AppState> {
-  return serialized(async () => {
-    const [allProjects, allThreads, layout] = await Promise.all([store.projects(), store.threads(), store.layout()]);
-    // Removed projects stay on file, chats and all, in case they're added again.
-    const stored = allProjects.filter((p) => !p.removedAt);
-    const shown = new Set(stored.map((p) => p.id));
-    const threads = allThreads.filter((t) => t.projectId === null || shown.has(t.projectId));
-    let changed = false;
-    const keep = (saved: string[] | undefined, order: string[]) => {
-      if (!sameList(saved, order)) changed = true;
-      return order;
-    };
-
-    // New projects go under the others, in the order they were added (as projects.json has them).
-    const ordered = arrange(stored, (p) => p.id, layout.projects, true);
-    layout.projects = keep(layout.projects, ordered.order);
-
-    const archived = archivedWorktrees(layout);
-    const projects = await Promise.all(
-      ordered.items.map(async (project): Promise<Project> => {
-        const [{ git, worktrees: all }, defaultBranch] = await Promise.all([projectWorktrees(project, threads), project.path ? defaultBranchOf(project.path) : null]);
-        const worktrees = all.filter(listed(project, threads));
-        markBranches(worktrees, layout);
-        worktrees.sort((a, b) => a.label.localeCompare(b.label));
-        const arranged = arrange(worktrees, (w) => w.path, layout.worktrees[project.id]);
-        layout.worktrees[project.id] = keep(layout.worktrees[project.id], arranged.order);
-        // Archived ones keep their place in the order, for when they're back.
-        return {
-          ...project,
-          path: project.path ?? null,
-          git,
-          defaultBranch,
-          worktrees: arranged.items.filter((w) => !archived.has(w.path)),
-          archived: arranged.items.filter((w) => archived.has(w.path)),
-        };
-      }),
-    );
-
-    if (changed) await store.saveLayout(layout);
-    return {
-      projects,
-      threads: threads.sort((a, b) => a.createdAt - b.createdAt),
-      agentTabs: layout.agentTabs,
-      replying: replyingThreads(),
-      subagents: runningSubagents(),
-      requests: pendingRequests(),
-    };
+// The account shown's: Personal's, or an org's.
+handle("projects", async () => {
+  const { account } = await store.app.get();
+  return (await store.projects.get()).filter((p) => p.orgId === account);
+});
+// Added to the account shown: Personal, or an org.
+handle("addProject", async (folder) => {
+  const picked = folder ?? (await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"] })).filePaths[0];
+  if (!picked) return null;
+  const repo = await git(picked, "rev-parse", "--show-toplevel").catch(() => Promise.reject(new Error(`${path.basename(picked)} isn't a git repository.`)));
+  const project = { id: newId(), name: path.basename(repo.trim()), path: repo.trim(), orgId: (await store.app.get()).account };
+  await store.projects.update((list) => void list.push(project));
+  return project;
+});
+handle("renameProject", (id, name) =>
+  store.projects.update((list) => {
+    for (const project of list) if (project.id === id) project.name = name;
+  }),
+);
+// Where a shared project's repo is on this Mac: on this Mac alone.
+handle("locateProject", async (id) => {
+  const picked = (await dialog.showOpenDialog({ properties: ["openDirectory"] })).filePaths[0];
+  if (!picked) return;
+  const repo = (await git(picked, "rev-parse", "--show-toplevel").catch(() => Promise.reject(new Error(`${path.basename(picked)} isn't a git repository.`)))).trim();
+  await store.projects.update((list) => {
+    for (const project of list) if (project.id === id) project.path = repo;
   });
-}
+  emit("board", id);
+});
+handle("removeProject", (id) =>
+  store.projects.update((list) => {
+    list.splice(0, list.length, ...list.filter((p) => p.id !== id));
+  }),
+);
+handle("chat", (id) => chats.get(id));
+handle("stop", (id) => chats.stop(id));
+handle("answer", answer);
+handle("live", live);
+handle("stopAi", stopAi);
+handle("agents", () => agents.info());
+handle("appSettings", () => store.app.get());
+handle("saveAppSettings", async (patch) => {
+  const settings = await store.app.update((s) => Object.assign(s, patch));
+  nativeTheme.themeSource = settings.theme;
+  if (settings.autoApprove) allowAll();
+});
 
-/** A message's text; with a file, it can be just that. */
-function messageText(value: unknown, files: FileUIPart[]): string {
-  const text = typeof value === "string" ? value.trim() : "";
-  if (!text && files.length === 0) throw new Error("Message is empty.");
-  return text;
-}
+const WIDTH = 1200;
+const HEIGHT = 780;
+const MIN_WIDTH = 760;
+const MIN_HEIGHT = 480;
+const TRAFFIC_LIGHTS_AT = 16;
 
-/** Files sent with a message, as the app attaches them: data URLs. */
-function attachedFiles(value: unknown): FileUIPart[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error("Couldn’t attach that.");
-  return value.map((file: Partial<FileUIPart> | null): FileUIPart => {
-    if (typeof file?.mediaType !== "string" || typeof file.url !== "string" || !file.url.startsWith("data:")) {
-      throw new Error("Couldn’t attach that file.");
-    }
-    return { type: "file", mediaType: file.mediaType, filename: typeof file.filename === "string" ? file.filename : undefined, url: file.url };
-  });
-}
-
-/** A project's name: one line, not empty. */
-function projectName(value: unknown): string {
-  const name = typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 200) : "";
-  if (!name) throw new Error("Name is empty.");
-  return name;
-}
-
-/** Changes a saved project, serialized with the other writes to the list. */
-function updateProject(id: unknown, change: (project: StoredProject) => void): Promise<void> {
-  return serialized(async () => {
-    const projects = await store.projects();
-    const project = projects.find((p) => p.id === id && !p.removedAt);
-    if (!project) throw new Error("Project not found.");
-    change(project);
-    await store.saveProjects(projects);
-  });
-}
-
-async function requireThread(id: unknown): Promise<Thread> {
-  const thread = await store.thread(String(id));
-  if (!thread) throw new Error("Chat not found.");
-  return thread;
-}
-
-/** Changes a saved chat, serialized with every other write to it (replies too), so none is lost. */
-function updateThread(id: unknown, change: (thread: Thread) => void): Promise<void> {
-  return serialized(async () => {
-    const thread = await requireThread(id);
-    change(thread);
-    await store.saveThread(thread);
-  });
-}
-
-/** A chat deleted or archived: its reply stopped, and what it had working in the background. */
-function stopChat(threadId: string): void {
-  interrupt(threadId);
-  stopTasksOf(threadId);
-}
-
-/** Tells every window the state changed without it asking, so it fetches it again. */
-function stateChanged(): void {
-  // A reply that just ended may have opened or merged a pull request.
-  forgetPullRequests();
-  for (const win of BrowserWindow.getAllWindows()) win.webContents.send("state:changed");
-}
-
-/** The state as a window that has the threads `known` needs it (a `StateDelta`); as it is for one that didn't say. */
-function forWindow(result: AppState | { state: AppState }, known: unknown): unknown {
-  if (!known || typeof known !== "object") return result;
-  const has = known as Record<string, unknown>;
-  const delta = (state: AppState): StateDelta => {
-    const versions: Record<string, number> = {};
-    const threads = state.threads.map((t) => {
-      const version = store.versionOf(t);
-      versions[t.id] = version;
-      return version > 0 && has[t.id] === version ? t.id : t;
-    });
-    return { ...state, threads, versions };
-  };
-  return "state" in result ? { ...result, state: delta(result.state) } : delta(result);
-}
-
-/**
- * Handles a call that answers with the state, or with `{ state, … }`: for a window that says what
- * threads it has (in its last argument, after `arity` others), only those that changed.
- */
-function handleState(channel: string, arity: number, handler: (event: IpcMainInvokeEvent, ...args: any[]) => Promise<AppState | { state: AppState }>): void {
-  ipcMain.handle(channel, async (event, ...args: unknown[]) => forWindow(await handler(event, ...args.slice(0, arity)), args[arity]));
-}
-
-async function registerIpc(): Promise<void> {
-  await registerAiIpc(store, stateChanged);
-  onTasksChange(stateChanged);
-  registerTerminalIpc();
-  await registerBrowserIpc(store.dir);
-  await registerEditorIpc(store.dir);
-
-  handleState("state:get", 0, () => loadState());
-
-  ipcMain.handle("project:suggest", async () =>
-    suggestProjects((await store.projects()).flatMap((p) => (p.path && !p.removedAt ? [p.path] : []))),
-  );
-
-  /** `dir`, or a folder the user picks; null if they cancel. */
-  async function folderFor(sender: Electron.WebContents, dir: unknown): Promise<string | null> {
-    if (typeof dir === "string" && dir) return dir;
-    const win = BrowserWindow.fromWebContents(sender);
-    const options = { properties: ["openDirectory" as const] };
-    const choice = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-    return choice.canceled || choice.filePaths.length === 0 ? null : choice.filePaths[0];
-  }
-
-  handleState("project:add", 1, async (event, dir?: unknown) => {
-    const folder = await folderFor(event.sender, dir);
-    if (!folder) return { state: await loadState(), projectId: null };
-
-    // A repository's own checkout, or a plain folder, whose chats work in it.
-    const root = await projectRoot(folder);
-    const projects = await store.projects();
-    let project = projects.find((p) => p.path === root);
-    if (!project) {
-      project = { id: randomUUID(), name: path.basename(root), path: root };
-      await store.saveProjects([...projects, project]);
-    } else if (project.removedAt) {
-      delete project.removedAt;
-      await store.saveProjects(projects);
-    }
-    return { state: await loadState(), projectId: project.id };
-  });
-
-  handleState("project:create", 1, async (_event, value: unknown) => {
-    const name = projectName(value);
-    const project: StoredProject = { id: randomUUID(), name };
-    await serialized(async () => store.saveProjects([...(await store.projects()), project]));
-    return { state: await loadState(), projectId: project.id };
-  });
-
-  handleState("project:rename", 2, async (_event, projectId: unknown, value: unknown) => {
-    const name = projectName(value);
-    await updateProject(projectId, (project) => {
-      project.name = name;
-    });
-    return loadState();
-  });
-
-  handleState("project:folder", 2, async (event, projectId: unknown, dir?: unknown) => {
-    if (dir === null) {
-      await updateProject(projectId, (project) => {
-        delete project.path;
-      });
-      return { state: await loadState() };
-    }
-    const folder = await folderFor(event.sender, dir);
-    if (!folder) return { state: await loadState() };
-    const root = await projectRoot(folder);
-    const other = (await store.projects()).find((p) => p.path === root && p.id !== projectId && !p.removedAt);
-    if (other) return { state: await loadState(), error: `That folder is already ${other.name}’s.` };
-    await updateProject(projectId, (project) => {
-      project.path = root;
-    });
-    return { state: await loadState() };
-  });
-
-  handleState("project:remove", 1, async (_event, projectId: unknown) => {
-    const projects = await store.projects();
-    const project = projects.find((p) => p.id === projectId);
-    if (!project) throw new Error("Project not found.");
-    project.removedAt = Date.now();
-    await store.saveProjects(projects);
-    return loadState();
-  });
-
-  // Where new worktrees go: a folder the user picks, or (null) the default one again.
-  ipcMain.handle("worktrees-folder:get", () => store.worktreesFolder());
-  ipcMain.handle("worktrees-folder:set", async (event, dir?: unknown) => {
-    if (dir === null) return store.saveWorktreesFolder(null);
-    const folder = await folderFor(event.sender, dir);
-    if (!folder) return store.worktreesFolder();
-    if (!path.isAbsolute(folder)) throw new Error("That isn’t a folder.");
-    return store.saveWorktreesFolder(folder);
-  });
-
-  /** A worktree that can be deleted (not the main one), with its chats. */
-  async function deletable(projectId: unknown, worktreePath: unknown) {
-    const project = (await store.projects()).find((p) => p.id === projectId);
-    if (!project) throw new Error("Project not found.");
-    const worktree = project.path ? (await worktreesOf(project.path)).worktrees.find((w) => w.path === worktreePath) : undefined;
-    if (worktree?.isMain) throw new Error("The main worktree can't be deleted.");
-    const chats = (await store.threads()).filter((t) => t.projectId === project.id && t.worktreePath === worktreePath);
-    if (!worktree && chats.length === 0) throw new Error("Worktree not found.");
-    return { project, worktree, chats, label: worktree?.label ?? chats[0].worktreeLabel };
-  }
-
-  ipcMain.handle("worktree:deletion", async (_event, projectId: unknown, worktreePath: unknown) => {
-    const { worktree, chats, label } = await deletable(projectId, worktreePath);
-    const has: string[] = [];
-    if (worktree?.branch) has.push(`the ${worktree.branch} branch`);
-    if (chats.length > 0) has.push(`its ${chats.length} ${chats.length === 1 ? "chat" : "chats"}`);
-    const detail =
-      has.length > 0
-        ? `This worktree has ${has.join(", and ")}. Are you sure you want to delete them? This is irreversible.`
-        : "Are you sure you want to delete this worktree? This is irreversible.";
-    return { label, detail };
-  });
-
-  handleState("worktree:delete", 2, async (_event, projectId: unknown, worktreePath: unknown) => {
-    const { project, worktree, chats } = await deletable(projectId, worktreePath);
-    const failure = worktree && project.path ? await deleteWorktree(project.path, worktree).then(() => null, (err: Error) => err) : null;
-    // The chats go with the folder; if it's still there, they stay.
-    const remaining = project.path ? await listWorktrees(project.path).catch(() => null) : [];
-    const deleted = remaining !== null && !remaining.some((w) => w.path === worktreePath);
-    if (deleted) {
-      for (const t of chats) stopChat(t.id);
-      await Promise.all(chats.map((t) => store.deleteThread(t.id)));
-      // A task's branches are tasks of their own once it's gone; a branch is no longer its task's.
-      await serialized(async () => {
-        const layout = await store.layout();
-        for (const [branch, task] of Object.entries(layout.branches)) if (branch === worktreePath || task === worktreePath) delete layout.branches[branch];
-        await store.saveLayout(layout);
-      });
-    }
-    if (failure) throw failure; // for the app to show, once the chats are settled
-    return { state: await loadState(), deleted };
-  });
-
-  handleState("thread:create", 1, async (_event, input: CreateThreadInput) => {
-    const files = attachedFiles(input?.files);
-    // With a file, the message can be just that, and the chat is named after it.
-    const text = messageText(input?.text, files);
-    const name = text || path.parse(files[0]?.filename ?? "").name;
-    // Outside a project, or in one without a folder, the chat has none.
-    const project = input?.projectId === null ? null : (await store.projects()).find((p) => p.id === input?.projectId && !p.removedAt);
-    if (project === undefined) throw new Error("Project not found.");
-    if (project?.path && !existsSync(project.path)) throw new Error(`${project.path} isn’t there any more.`);
-
-    let worktree: Worktree | null = null;
-    if (project?.path && input.worktreePath === null) {
-      const branch = typeof input.worktreeName === "string" && input.worktreeName.trim() ? input.worktreeName : name;
-      // With no commit to branch from (a plain folder has none), the chat works in the folder itself.
-      worktree = (await hasCommit(project.path))
-        ? await createWorktree(project.path, branchName(branch), await store.worktreesFolder())
-        : ((await worktreesOf(project.path)).worktrees.find((w) => w.isMain) ?? null);
-      if (!worktree) throw new Error("Worktree not found.");
-    } else if (input.worktreePath !== null) {
-      worktree = (project?.path ? (await worktreesOf(project.path)).worktrees : []).find((w) => w.path === input.worktreePath) ?? null;
-      if (!worktree) throw new Error("Worktree not found.");
-    }
-
-    const now = Date.now();
-    const thread: Thread = {
-      id: randomUUID(),
-      projectId: project?.id ?? null,
-      worktreePath: worktree?.path ?? null,
-      worktreeLabel: worktree?.label ?? "",
-      title: name.split("\n")[0].trim().slice(0, 80),
-      createdAt: now,
-      updatedAt: now,
-      model: isModel(input.model) ? input.model : undefined,
-      mode: input.spec ? "spec" : "legacy",
-      // Its first message: item 1.
-      messages: [userMessage(text, files, now, [])],
-    };
-    await store.saveThread(thread);
-    // A spec's first reply is asked for here; a chat's, by the window that made it.
-    if (input.spec) replyTo(thread.id);
-    return { state: await loadState(), threadId: thread.id };
-  });
-
-  handleState("thread:send", 3, async (_event, threadId: string, value: unknown, attached: unknown) => {
-    const files = attachedFiles(attached);
-    const text = messageText(value, files);
-    await updateThread(threadId, (thread) => {
-      const now = Date.now();
-      // Numbered (the page numbers it as it shows it).
-      thread.messages.push(userMessage(text, files, now, thread.messages));
-      thread.updatedAt = now;
-    });
-    return loadState();
-  });
-
-  // What the user sends in spec mode: a new item, numbered, or an action on one or a reply to it, as typed; or in a chat while its
-  // reply goes, numbered as a chat's are. The agent gets it as soon as it can: between the reply's steps, or in a reply of its own.
-  handleState("spec:send", 3, async (_event, threadId: string, value: unknown, attached: unknown) => {
-    const files = attachedFiles(attached);
-    const typed = messageText(value, files);
-    let sent: Message | null = null;
-    await updateThread(threadId, (thread) => {
-      const now = Date.now();
-      sent = userMessage(typed, files, now, thread.messages);
-      thread.messages.push(sent);
-      thread.updatedAt = now;
-    });
-    if (sent) specSent(threadId, sent);
-    return loadState();
-  });
-
-  handleState("thread:rename", 2, async (_event, threadId: string, value: unknown) => {
-    const title = typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 200) : "";
-    if (!title) throw new Error("Name is empty.");
-    await updateThread(threadId, (thread) => {
-      thread.title = title;
-    });
-    return loadState();
-  });
-
-  handleState("thread:archive", 2, async (_event, threadId: string, archived: unknown) => {
-    await updateThread(threadId, (thread) => {
-      if (archived) thread.archivedAt = Date.now();
-      else delete thread.archivedAt;
-    });
-    if (archived) stopChat(threadId);
-    return loadState();
-  });
-
-  // A chat's mode, its own from now on. Those that went by the app's (from before chats had their own) keep showing as they did,
-  // now theirs; the app's, new chats start in, the page sets apart (setChatMode), once this is done.
-  handleState("thread:mode", 2, async (_event, threadId: string, mode: unknown) => {
-    if (mode !== "legacy" && mode !== "spec") throw new Error("Unknown mode.");
-    const was = await defaultChatMode();
-    // Its own first: the others can take a while, and if it's picked again meanwhile, this mustn't be saved over that.
-    await updateThread(threadId, (thread) => {
-      thread.mode = mode;
-    });
-    // The app's mode, which new chats start in, can become this one (the page makes Spec it): the chats with none of their
-    // own (from before chats had their own) keep how they show, but for one given its own meanwhile.
-    if (mode !== was) {
-      for (const thread of await store.threads()) {
-        if (thread.mode) continue;
-        await updateThread(thread.id, (t) => {
-          t.mode ??= was;
-        });
-      }
-    }
-    return loadState();
-  });
-
-  handleState("thread:model", 2, async (_event, threadId: string, model: unknown) => {
-    if (!isModel(model)) throw new Error("Unknown model.");
-    await updateThread(threadId, (thread) => {
-      thread.model = model;
-    });
-    return loadState();
-  });
-
-  handleState("thread:read", 1, async (_event, threadId: string) => {
-    await updateThread(threadId, (thread) => {
-      thread.readAt = Date.now();
-    });
-    return loadState();
-  });
-
-  handleState("thread:delete", 1, async (_event, threadId: string) => {
-    const thread = await requireThread(threadId);
-    stopChat(thread.id);
-    await store.deleteThread(thread.id);
-    return loadState();
-  });
-
-  ipcMain.handle("status:get", async (_event, projectId: string) => {
-    const project = (await store.projects()).find((p) => p.id === projectId);
-    if (!project?.path) return {};
-    return projectStatus(project.path, await shownWorktrees(project));
-  });
-
-  ipcMain.handle("agents:threads", async (_event, projectId: string) => {
-    const project = (await store.projects()).find((p) => p.id === projectId);
-    if (!project?.path) return [];
-    return findAgentThreads((await shownWorktrees(project)).map((w) => w.path));
-  });
-
-  ipcMain.handle("agents:read", (_event, agent: unknown, id: unknown) => {
-    if (typeof agent !== "string" || typeof id !== "string") throw new Error("No such chat.");
-    return readAgentThread(agent as AgentKind, id);
-  });
-
-  /** The branch a worktree's work started from: its task's branch for a task's branch, else its repository's default one. */
-  const baseBranchOf = async (worktreePath: string): Promise<string | null> => {
-    for (const project of await store.projects()) {
-      if (!project.path || project.removedAt) continue;
-      const worktrees = await shownWorktrees(project);
-      const worktree = worktrees.find((w) => w.path === worktreePath);
-      if (!worktree) continue;
-      const task = worktree.task ? worktrees.find((w) => w.path === worktree.task) : undefined;
-      return task ? task.branch : defaultBranchOf(project.path);
-    }
-    return null;
-  };
-  ipcMain.handle("diff:get", async (_event, worktreePath: unknown, scope: unknown = "uncommitted") => {
-    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
-    if (typeof scope !== "string" || !(scope === "all" || scope === "uncommitted" || isCommit(scope))) throw new Error("No such changes.");
-    return reviewDiff(worktreePath, scope, scope === "all" ? await baseBranchOf(worktreePath) : null);
-  });
-  ipcMain.handle("diff:commits", async (_event, worktreePath: unknown) => {
-    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
-    return branchCommits(worktreePath, await baseBranchOf(worktreePath));
-  });
-
-  ipcMain.handle("ci:list", (_event, worktreePath: unknown) => {
-    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
-    return ciConfigs(worktreePath);
-  });
-
-  ipcMain.handle("instructions:get", (_event, worktreePath: unknown) => {
-    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
-    return instructionsIn(worktreePath);
-  });
-  ipcMain.handle("tests:get", (_event, worktreePath: unknown) => {
-    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
-    return readTests(worktreePath);
-  });
-
-  // Files that replies mention: which are files, a file's text for its tab, and showing one in Finder.
-  ipcMain.handle("files:find", (_event, worktreePath: unknown, paths: unknown) => {
-    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath) || !Array.isArray(paths)) return {};
-    return findFiles(worktreePath, paths.filter((p): p is string => typeof p === "string" && p.length > 0 && p.length < 1024));
-  });
-  ipcMain.handle("files:read", (_event, file: unknown) => {
-    if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("No such file.");
-    return fileContents(file);
-  });
-  ipcMain.handle("files:reveal", (_event, file: unknown) => {
-    if (typeof file === "string" && path.isAbsolute(file)) shell.showItemInFolder(file);
-  });
-  // The Files tab: a worktree's files, and saving one edited there.
-  ipcMain.handle("files:list", (_event, worktreePath: unknown) => {
-    if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("No such folder.");
-    return listFiles(worktreePath);
-  });
-  ipcMain.handle("files:save", (_event, file: unknown, text: unknown) => {
-    if (typeof file !== "string" || !path.isAbsolute(file) || typeof text !== "string") throw new Error("No such file.");
-    return saveFile(file, text);
-  });
-
-  /** A project's folder, where its repository's pull requests are looked up by number. */
-  const projectFolder = async (projectId: unknown) =>
-    typeof projectId === "string" ? ((await store.projects()).find((p) => p.id === projectId && !p.removedAt)?.path ?? null) : null;
-
-  ipcMain.handle("pr:list", async (_event, projectId: unknown) => {
-    const folder = await projectFolder(projectId);
-    return folder ? (await repoPullRequests(folder)).slice(0, 30) : [];
-  });
-
-  ipcMain.handle("pr:get", async (_event, ref: unknown, projectId: unknown) => {
-    if (typeof ref !== "string") throw new Error("That isn’t a pull request.");
-    return pullRequest(ref, await projectFolder(projectId));
-  });
-
-  const reviews = new PendingReviews(path.join(store.dir, "pending-reviews.json"));
-
-  // The app's skills: built in, unless the user changed one in Settings.
-  const skills = new Skills(path.join(store.dir, "skills"));
-  ipcMain.handle("skills:list", () => skills.list());
-  ipcMain.handle("skills:save", (_event, id: unknown, content: unknown) => {
-    if (!isSkillId(id) || typeof content !== "string") throw new Error("No such skill.");
-    return skills.save(id, content);
-  });
-  ipcMain.handle("skills:reset", (_event, id: unknown) => {
-    if (!isSkillId(id)) throw new Error("No such skill.");
-    return skills.reset(id);
-  });
-  ipcMain.handle("review:pending", (_event, url: unknown) => reviews.list(String(url)));
-  ipcMain.handle("review:add", (_event, url: unknown, comment: unknown) => reviews.add(String(url), comment));
-  ipcMain.handle("review:remove", (_event, url: unknown, id: unknown) => reviews.remove(String(url), String(id)));
-  ipcMain.handle("review:submit", (_event, url: unknown) => reviews.submit(String(url)));
-
-  handleState("layout:reorder", 3, async (_event, kind: SortableKind, parent: string | null, ids: unknown) => {
-    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Invalid order.");
-    await serialized(async () => {
-      const layout = await store.layout();
-      if (kind === "project") layout.projects = ids;
-      else if (kind === "worktree" && parent) layout.worktrees[parent] = ids;
-      else throw new Error("Invalid list.");
-      await store.saveLayout(layout);
-    });
-    return loadState();
-  });
-
-  handleState("worktree:rename", 3, async (_event, projectId: unknown, worktreePath: unknown, value: unknown) => {
-    const project = (await store.projects()).find((p) => p.id === projectId && !p.removedAt);
-    const worktree = project?.path ? (await listWorktrees(project.path)).find((w) => w.path === worktreePath) : undefined;
-    if (!worktree?.branch || worktree.isMain) throw new Error("That worktree has no branch to rename.");
-    // A branch's name has no spaces: words are joined with "-", as a new worktree's are.
-    const name = typeof value === "string" ? value.trim().replace(/\s+/g, "-") : "";
-    if (!name || name.startsWith("-")) throw new Error("That isn’t a branch name.");
-    if (name === worktree.branch) return loadState();
-    await renameBranch(worktree.path, worktree.branch, name);
-    // Its chats keep its name, for when it's gone.
-    await serialized(async () => {
-      for (const thread of await store.threads()) {
-        if (thread.worktreePath === worktree.path) await store.saveThread({ ...thread, worktreeLabel: name });
-      }
-    });
-    return loadState();
-  });
-
-  handleState("worktree:archive", 3, async (_event, projectId: unknown, worktreePath: unknown, archived: unknown) => {
-    const project = (await store.projects()).find((p) => p.id === projectId);
-    if (!project || typeof worktreePath !== "string" || typeof archived !== "boolean") throw new Error("No such worktree.");
-    // The main worktree is the repository itself.
-    if (project.path && path.resolve(worktreePath) === path.resolve(project.path)) throw new Error("The default working tree stays.");
-    await serialized(async () => {
-      const layout = await store.layout();
-      const others = layout.archivedWorktrees.filter((p) => p !== worktreePath);
-      layout.archivedWorktrees = archived ? [...others, worktreePath] : others;
-      await store.saveLayout(layout);
-    });
-    // Its chats put away with it.
-    if (archived) for (const t of await store.threads()) if (t.projectId === projectId && t.worktreePath === worktreePath) stopChat(t.id);
-    return loadState();
-  });
-
-  handleState("layout:agentTab", 3, async (_event, agent: unknown, id: unknown, open: unknown) => {
-    if (!isAgentKind(agent) || typeof id !== "string" || !/^[\w.:-]+$/.test(id) || typeof open !== "boolean") throw new Error("No such chat.");
-    await serialized(async () => {
-      const layout = await store.layout();
-      layout.agentTabs[`${agent}:${id}`] = open;
-      await store.saveLayout(layout);
-    });
-    return loadState();
-  });
-}
-
-/** Electron's default menus, with Settings… (⌘,) where the platform keeps it, and Close Window on ⇧⌘W: ⌘W closes a chat's tab. */
-function setMenu(): void {
-  const settings: MenuItemConstructorOptions = {
-    id: "settings",
-    label: "Settings…",
-    accelerator: "CmdOrCtrl+,",
-    click: () => (BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0])?.webContents.send("settings:open"),
-  };
-  const separator = { type: "separator" } as const;
-  const closeWindow: MenuItemConstructorOptions = { role: "close", accelerator: "CmdOrCtrl+Shift+W" };
-  const template: MenuItemConstructorOptions[] =
-    process.platform === "darwin"
-      ? [
-          {
-            label: app.name,
-            submenu: [
-              { role: "about" },
-              separator,
-              settings,
-              separator,
-              { role: "services" },
-              separator,
-              { role: "hide" },
-              { role: "hideOthers" },
-              { role: "unhide" },
-              separator,
-              { role: "quit" },
-            ],
-          },
-          { label: "File", submenu: [closeWindow] },
-          { role: "editMenu" },
-          { role: "viewMenu" },
-          { role: "windowMenu" },
-        ]
-      : [
-          { label: "File", submenu: [settings, separator, { role: "quit" }] },
-          { role: "editMenu" },
-          { role: "viewMenu" },
-          { label: "Window", submenu: [{ role: "minimize" }, closeWindow] },
-        ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
-}
-
-function createWindow(): BrowserWindow {
+function createWindow(): void {
   const win = new BrowserWindow({
-    width: 1200,
-    height: 780,
-    minWidth: 760,
-    minHeight: 480,
+    width: WIDTH,
+    height: HEIGHT,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     title: "Dispatch",
     show: false,
-    // A click while another app's in front acts at once, as it would in front (a double-click is one), rather than only
-    // bringing the window to the front.
     acceptFirstMouse: true,
-    backgroundColor: windowBackground(),
-    ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 16 } }
-      : {}),
-    webPreferences: {
-      preload: path.join(__dirname, "..", "preload", "preload.js"),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      backgroundThrottling: !hidden,
-    },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#191817" : "#ffffff",
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: TRAFFIC_LIGHTS_AT, y: TRAFFIC_LIGHTS_AT } } : {}),
+    webPreferences: { preload: path.join(__dirname, "..", "preload", "preload.js"), contextIsolation: true, sandbox: true, backgroundThrottling: !quiet },
   });
-
-  // Links in replies open in the user's browser; the app's window never navigates away. (The
-  // browser panel's page is a separate web contents, which navigates freely.)
-  const openOutside = (url: string) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
-  };
+  // Links open in the user's browser; the window never navigates away.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    openOutside(url);
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
-  win.webContents.on("will-navigate", (event) => {
-    event.preventDefault();
-    openOutside(event.url);
-  });
-  handleShortcuts(win, win.webContents, false);
-
-  win.loadFile(path.join(__dirname, "..", "renderer", "index.html"));
-
-  if (smokeTest) {
-    win.webContents.once("did-finish-load", () => void runSmokeTest(win));
-  } else if (!hidden) {
-    win.once("ready-to-show", () => win.show());
-  }
-  return win;
+  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  void win.loadFile(path.join(__dirname, "..", "renderer", "index.html"));
+  if (!quiet) win.once("ready-to-show", () => win.show());
 }
 
-async function runSmokeTest(win: BrowserWindow): Promise<void> {
-  try {
-    const rendered = await win.webContents.executeJavaScript(`new Promise((resolve) => {
-      const start = Date.now();
-      (function check() {
-        if (document.querySelector(".sidebar") && typeof window.api?.getState === "function") resolve(true);
-        else if (Date.now() - start > 5000) resolve(false);
-        else setTimeout(check, 50);
-      })();
-    })`);
-    if (!rendered) throw new Error("the sidebar never rendered");
-    const image = await win.webContents.capturePage();
-    if (image.isEmpty()) throw new Error("captured an empty page");
-    const out = path.join(tmpdir(), "dispatch-smoke.png");
-    writeFileSync(out, image.toPNG());
-    console.log(`smoke test passed; screenshot: ${out}`);
-    app.exit(0);
-  } catch (err) {
-    console.error(`smoke test failed: ${err instanceof Error ? err.message : err}`);
-    app.exit(1);
-  }
-}
+const menu = Menu.buildFromTemplate([
+  { role: "appMenu", submenu: [{ role: "about" }, { label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => emit("openSettings") }, { type: "separator" }, { role: "hide" }, { role: "quit" }] },
+  { role: "editMenu" },
+  { role: "viewMenu" },
+  { role: "windowMenu" },
+]);
 
-app.whenReady().then(async () => {
-  // Run from source, Electron's icon would show in the Dock: the app's own, the Void cube.
-  if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "build", "icon.png"));
-  store = new Store(await dataDir());
-  await registerIpc();
-  await registerAppearance(store.dir);
-  setMenu();
+void app.whenReady().then(async () => {
+  nativeTheme.themeSource = (await store.app.get()).theme;
+  Menu.setApplicationMenu(menu);
   createWindow();
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-  void keepUpdated();
+  app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });
-
-// Whatever the app's started ends with it (see children.ts): as it quits (its terminals' shells first, waited for, so
-// node-pty's last calls come while it can take them); as it's told to (Ctrl-C, kill, its terminal's hangup), by quitting;
-// and, killed outright or crashing, by the reaper.
-let terminalsClosed: Promise<void> | null = null;
-let quitNow = false;
-app.on("before-quit", (event) => {
-  if (quitNow) return;
-  event.preventDefault();
-  if (terminalsClosed) return;
-  stopAllTasks();
-  terminalsClosed = closeTerminals().finally(() => {
-    quitNow = true;
-    // On a later turn: with no shells to wait for, this comes within the quit being put off (Cmd-Q's, a signal's), whose
-    // end would undo this one's, leaving the app running with its windows closed.
-    setImmediate(() => app.quit());
-  });
-});
+app.on("window-all-closed", () => app.quit());
 app.on("will-quit", stopChildren);
-process.on("exit", stopChildren);
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => app.quit());
-
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});

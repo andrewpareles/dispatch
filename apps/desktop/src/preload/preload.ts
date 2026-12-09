@@ -1,113 +1,14 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { Api } from "../shared/types";
+import type { Bridge } from "../shared/ipc";
 
-/** Subscribes to messages the main process sends on `channel`; returns the unsubscribe function. */
-function listen<ARGS extends unknown[]>(channel: string, listener: (...args: ARGS) => void): () => void {
-  const handler = (_event: IpcRendererEvent, ...args: unknown[]) => listener(...(args as ARGS));
-  ipcRenderer.on(channel, handler);
-  return () => ipcRenderer.removeListener(channel, handler);
-}
-
-// Everything the page can do goes through these calls (see registerIpc in main.ts).
-const api: Api = {
+// The window's one way to the main process: its calls by name, and its messages (see shared/ipc.ts).
+const bridge: Bridge = {
   platform: process.platform,
-  getState: (known) => ipcRenderer.invoke("state:get", known),
-  suggestProjects: () => ipcRenderer.invoke("project:suggest"),
-  addProject: (path, known) => ipcRenderer.invoke("project:add", path, known),
-  removeProject: (projectId, known) => ipcRenderer.invoke("project:remove", projectId, known),
-  createProject: (name, known) => ipcRenderer.invoke("project:create", name, known),
-  renameProject: (projectId, name, known) => ipcRenderer.invoke("project:rename", projectId, name, known),
-  setProjectFolder: (projectId, path, known) => ipcRenderer.invoke("project:folder", projectId, path, known),
-  deleteWorktree: (projectId, worktreePath, known) => ipcRenderer.invoke("worktree:delete", projectId, worktreePath, known),
-  worktreeDeletion: (projectId, worktreePath) => ipcRenderer.invoke("worktree:deletion", projectId, worktreePath),
-  createThread: (input, known) => ipcRenderer.invoke("thread:create", input, known),
-  sendMessage: (threadId, text, files, known) => ipcRenderer.invoke("thread:send", threadId, text, files, known),
-  renameThread: (threadId, title, known) => ipcRenderer.invoke("thread:rename", threadId, title, known),
-  archiveThread: (threadId, archived, known) => ipcRenderer.invoke("thread:archive", threadId, archived, known),
-  markRead: (threadId, known) => ipcRenderer.invoke("thread:read", threadId, known),
-  setThreadModel: (threadId, model, known) => ipcRenderer.invoke("thread:model", threadId, model, known),
-  setThreadMode: (threadId, mode, known) => ipcRenderer.invoke("thread:mode", threadId, mode, known),
-  onStateChanged: (listener) => listen("state:changed", listener),
-  deleteThread: (threadId, known) => ipcRenderer.invoke("thread:delete", threadId, known),
-  getStatus: (projectId) => ipcRenderer.invoke("status:get", projectId),
-  getDiff: (worktreePath, scope) => ipcRenderer.invoke("diff:get", worktreePath, scope),
-  branchCommits: (worktreePath) => ipcRenderer.invoke("diff:commits", worktreePath),
-  getAgentThreads: (projectId) => ipcRenderer.invoke("agents:threads", projectId),
-  readAgentThread: (agent, id) => ipcRenderer.invoke("agents:read", agent, id),
-  setAgentTab: (agent, id, open, known) => ipcRenderer.invoke("layout:agentTab", agent, id, open, known),
-  archiveWorktree: (projectId, worktreePath, archived, known) => ipcRenderer.invoke("worktree:archive", projectId, worktreePath, archived, known),
-  renameWorktree: (projectId, worktreePath, name, known) => ipcRenderer.invoke("worktree:rename", projectId, worktreePath, name, known),
-  reorder: (kind, parent, ids, known) => ipcRenderer.invoke("layout:reorder", kind, parent, ids, known),
-  getAiSettings: () => ipcRenderer.invoke("ai:settings"),
-  saveApiKey: (provider, key) => ipcRenderer.invoke("ai:save-key", provider, key),
-  providerChoices: () => ipcRenderer.invoke("providers:choices"),
-  connectProvider: (id, method, values) => ipcRenderer.invoke("providers:connect", id, method, values),
-  disconnectProvider: (id) => ipcRenderer.invoke("providers:disconnect", id),
-  setModel: (modelId) => ipcRenderer.invoke("ai:set-model", modelId),
-  reply: (threadId) => ipcRenderer.invoke("ai:reply", threadId),
-  stopReply: (threadId) => ipcRenderer.invoke("ai:stop", threadId),
-  compactChat: (threadId) => ipcRenderer.invoke("ai:compact", threadId),
-  onReplyChunk: (listener) => listen("ai:chunk", listener),
-  setAutoApprove: (on) => ipcRenderer.invoke("ai:set-auto-approve", on),
-  setEffort: (model, effort) => ipcRenderer.invoke("ai:set-effort", model, effort),
-  setChatMode: (mode) => ipcRenderer.invoke("ai:set-mode", mode),
-  sendSpec: (threadId, text, files, known) => ipcRenderer.invoke("spec:send", threadId, text, files, known),
-  answerRequest: (id, answer) => ipcRenderer.invoke("ai:answer", id, answer),
-  envVarNames: (projectId) => ipcRenderer.invoke("env:names", projectId),
-  removeEnvVar: (projectId, name) => ipcRenderer.invoke("env:remove", projectId, name),
-
-  listPullRequests: (projectId) => ipcRenderer.invoke("pr:list", projectId),
-  getPullRequest: (ref, projectId) => ipcRenderer.invoke("pr:get", ref, projectId),
-  pendingComments: (url) => ipcRenderer.invoke("review:pending", url),
-  addPendingComment: (url, comment) => ipcRenderer.invoke("review:add", url, comment),
-  removePendingComment: (url, id) => ipcRenderer.invoke("review:remove", url, id),
-  submitReview: (url) => ipcRenderer.invoke("review:submit", url),
-  ciConfigs: (worktreePath) => ipcRenderer.invoke("ci:list", worktreePath),
-  instructions: (worktreePath) => ipcRenderer.invoke("instructions:get", worktreePath),
-  tests: (worktreePath) => ipcRenderer.invoke("tests:get", worktreePath),
-  systemPrompt: (threadId) => ipcRenderer.invoke("ai:system-prompt", threadId),
-  defaultEditor: () => ipcRenderer.invoke("editor:get"),
-  setDefaultEditor: (id) => ipcRenderer.invoke("editor:set", id),
-  skills: () => ipcRenderer.invoke("skills:list"),
-  saveSkill: (id, content) => ipcRenderer.invoke("skills:save", id, content),
-  resetSkill: (id) => ipcRenderer.invoke("skills:reset", id),
-  findFiles: (worktreePath, paths) => ipcRenderer.invoke("files:find", worktreePath, paths),
-  fileContents: (file) => ipcRenderer.invoke("files:read", file),
-  revealFile: (file) => ipcRenderer.invoke("files:reveal", file),
-  editors: () => ipcRenderer.invoke("editors:list"),
-  openInEditor: (editor, file) => ipcRenderer.invoke("editors:open", editor, file),
-  listFiles: (worktreePath) => ipcRenderer.invoke("files:list", worktreePath),
-  saveFile: (file, text) => ipcRenderer.invoke("files:save", file, text),
-  onWorktreeChanged: (listener) => listen("worktree:changed", listener),
-  onOpenChat: (listener) => listen("chat:open", listener),
-  onChatReply: (listener) => listen("chat:reply", listener),
-
-  terminalOpen: (cwd) => ipcRenderer.invoke("terminal:open", cwd),
-  terminalInput: (cwd, data) => ipcRenderer.send("terminal:input", cwd, data),
-  terminalResize: (cwd, cols, rows) => ipcRenderer.send("terminal:resize", cwd, cols, rows),
-  terminalRun: (cwd, command) => ipcRenderer.invoke("terminal:run", cwd, command),
-  onTerminalData: (listener) => listen("terminal:data", listener),
-  onTerminalExit: (listener) => listen("terminal:exit", listener),
-
-  browserOpen: (owner) => ipcRenderer.invoke("browser:open", owner),
-  browserClose: (id) => ipcRenderer.send("browser:close", id),
-  browserBounds: (id, rect) => ipcRenderer.send("browser:bounds", id, rect),
-  browserState: (id) => ipcRenderer.invoke("browser:state", id),
-  browserNavigate: (id, url) => ipcRenderer.invoke("browser:navigate", id, url),
-  browserBack: (id) => ipcRenderer.send("browser:back", id),
-  browserForward: (id) => ipcRenderer.send("browser:forward", id),
-  browserReload: (id) => ipcRenderer.send("browser:reload", id),
-  onBrowserState: (listener) => listen("browser:state", listener),
-  onBrowserOpened: (listener) => listen("browser:opened", listener),
-  onShowPanel: (listener) => listen("panel:show", listener),
-  onOpenSettings: (listener) => listen("settings:open", listener),
-  onCommand: (listener) => listen("app:command", listener),
-  getTheme: () => ipcRenderer.invoke("theme:get"),
-  setTheme: (theme) => ipcRenderer.invoke("theme:set", theme),
-  getSearchEngine: () => ipcRenderer.invoke("search-engine:get"),
-  setSearchEngine: (engine) => ipcRenderer.invoke("search-engine:set", engine),
-  getWorktreesFolder: () => ipcRenderer.invoke("worktrees-folder:get"),
-  setWorktreesFolder: (path) => ipcRenderer.invoke("worktrees-folder:set", path),
+  invoke: (name, ...args) => ipcRenderer.invoke(name, ...args),
+  on: (name, listener) => {
+    const handler = (_event: IpcRendererEvent, ...args: unknown[]) => listener(...args);
+    ipcRenderer.on(name, handler);
+    return () => void ipcRenderer.removeListener(name, handler);
+  },
 };
-
-contextBridge.exposeInMainWorld("api", api);
+contextBridge.exposeInMainWorld("dispatch", bridge);

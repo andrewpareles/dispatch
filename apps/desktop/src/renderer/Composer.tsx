@@ -1,185 +1,69 @@
-import type { FileUIPart } from "ai";
-import clsx from "clsx";
-import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useOpenAttachment } from "./attachmentFiles";
-import { ErrorNote } from "./ErrorNote";
+import { ArrowUp, Square } from "lucide-react";
+import { useEffect, useState, type ReactElement } from "react";
+import { errorText } from "./api";
+import { ModelSelect } from "./ModelSelect";
+import { MEDIUM, TINY, useTheirs } from "./ui";
+import { useTypeInto } from "./useTypeInto";
 
 interface ComposerProps {
   placeholder: string;
-  /** Resolves when sent; rejects to keep the text (the caller shows the error). */
-  onSubmit(text: string): Promise<void>;
-  busy?: boolean;
-  canSubmit?: boolean;
-  initialText?: string;
-  /** Sends `initialText` as soon as the composer mounts. */
-  autoSubmit?: boolean;
-  /** Shows a stop button instead of the send button. */
-  onStop?: () => void;
-  /** Controls under the bar at the left, e.g. project and worktree pickers. */
-  children?: ReactNode;
-  /** Controls under the bar at the right, e.g. the model picker. */
-  trailing?: ReactNode;
-  /** Files going with the message, over its text; with one, the text can be empty. */
-  files?: FileUIPart[];
-  onRemoveFile?(file: FileUIPart): void;
-  /** Files are being dragged over the chat, to go here. */
-  dropping?: boolean;
-  /** Floats over the box, centered: a next step to suggest, such as the task's Create PR. */
-  suggestion?: ReactNode;
-  /** Why what was sent (or dropped in) didn't go: in the box, over what's typed, until something's typed. */
-  error?: string | null;
-  onClearError?(): void;
-  /** What's typed, when the caller keeps it (a new chat's page keeps it for each place), with what changes it; else the box keeps it, from `initialText`. */
-  text?: string;
-  onTextChange?(text: string): void;
+  onSend: (text: string) => Promise<void>;
+  onStop: (() => void) | null;
+  model: { value: string | null; pick: (model: string) => void } | null;
 }
 
-const noFiles: FileUIPart[] = [];
+/** The box to write to a chat; on another person's task, whose it is instead, since only they write to it. */
+export function Composer(props: ComposerProps): ReactElement {
+  const theirs = useTheirs();
+  return theirs ? <p className="composer theirs faint">{`${theirs}'s task`}</p> : <Box {...props} />;
+}
 
-export function Composer({
-  placeholder,
-  onSubmit,
-  busy = false,
-  canSubmit = true,
-  initialText = "",
-  autoSubmit = false,
-  onStop,
-  children,
-  trailing,
-  files = noFiles,
-  onRemoveFile,
-  dropping = false,
-  suggestion,
-  error = null,
-  onClearError,
-  text: kept,
-  onTextChange,
-}: ComposerProps) {
-  const [own, setOwn] = useState(initialText);
-  const text = kept ?? own;
-  const setText = onTextChange ?? setOwn;
-  const input = useRef<HTMLTextAreaElement>(null);
-  const ready = canSubmit && !busy && (text.trim().length > 0 || files.length > 0);
-
-  async function submit() {
-    if (!ready) return;
-    try {
-      await onSubmit(text.trim());
-      setText("");
-    } catch {
-      // keep the text so nothing is lost
-    }
-  }
-
-  // On mount only. The ref stops StrictMode's second effect run from sending it again.
-  const autoSubmitted = useRef(false);
+function Box({ placeholder, onSend, onStop, model }: ComposerProps): ReactElement {
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  // Typing anywhere comes to it; and it's ready to type in as soon as it's shown (a task opened, a tab picked, a new agent's).
+  const box = useTypeInto(null);
   useEffect(() => {
-    if (autoSubmit && !autoSubmitted.current) {
-      autoSubmitted.current = true;
-      void submit();
-    }
-  }, []);
-
+    box.current?.focus();
+  }, [box]);
+  const send = () => {
+    const typed = text.trim();
+    if (!typed) return;
+    setText("");
+    setError(null);
+    onSend(typed).catch((cause: unknown) => {
+      setError(errorText(cause));
+      setText(typed);
+    });
+  };
   return (
-    <form
-      className="composer"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
-      {suggestion && <div className="composer-suggestion">{suggestion}</div>}
-      {/* Clicking around the text still puts the cursor in it. */}
-      <div
-        className={clsx("composer-box", dropping && "dropping")}
-        onMouseDown={(e) => {
-          if (e.target !== e.currentTarget) return;
-          e.preventDefault();
-          input.current?.focus();
-        }}
-      >
-        {error && <ErrorNote className="composer-error">{error}</ErrorNote>}
-        {files.length > 0 && (
-          <div className="composer-files">
-            {files.map((file, i) => (
-              <FileChip key={i} file={file} onRemove={onRemoveFile && (() => onRemoveFile(file))} />
-            ))}
-          </div>
-        )}
+    <div className="composer">
+      {error && <p className="error">{error}</p>}
+      {/* A click on the box goes to its text, unless it's on one of its controls (the model's menu, which would close at once). */}
+      <div className="composer-box" onClick={(e) => !(e.target as Element).closest("select, button") && box.current?.focus()}>
         <textarea
-          ref={input}
+          ref={box}
           rows={1}
           value={text}
           placeholder={placeholder}
-          autoFocus
-          readOnly={busy}
-          onChange={(e) => {
-            setText(e.target.value);
-            if (error) onClearError?.();
-          }}
+          onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Escape" && onStop) {
-              e.preventDefault();
-              onStop();
-            } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void submit();
-            }
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            send();
           }}
         />
-        {/* While a reply's going, Stop; Send instead once something's typed where more can go meanwhile (a spec). */}
-        {onStop && !ready ? (
+        {model && <ModelSelect value={model.value} pick={model.pick} label="Model" />}
+        {onStop && !text.trim() ? (
           <button type="button" className="send" aria-label="Stop" onClick={onStop}>
-            <Square size={12} fill="currentColor" strokeWidth={0} />
+            <Square size={TINY} />
           </button>
         ) : (
-          <button type="submit" className="send" disabled={!ready} aria-label="Send">
-            {busy ? <LoaderCircle size={16} className="spin" /> : <CircleArrowUp size={22} strokeWidth={1.75} />}
+          <button type="button" className="send" aria-label="Send" disabled={!text.trim()} onClick={send}>
+            <ArrowUp size={MEDIUM} />
           </button>
         )}
       </div>
-      {(children || trailing) && (
-        <div className="composer-footer">
-          <div className="composer-options">{children}</div>
-          {trailing}
-        </div>
-      )}
-    </form>
-  );
-}
-
-/** A file sent with a message, by name (an image with a small preview over it); in the composer, with an × to take it off. */
-export function FileChip({ file, onRemove }: { file: FileUIPart; onRemove?(): void }) {
-  // Clicked, it opens in the Files tab beside the chat.
-  const open = useOpenAttachment();
-  const name = (
-    <>
-      <FileText size={14} />
-      <span className="file-chip-name">{file.filename ?? "File"}</span>
-    </>
-  );
-  const chip = (
-    <span className="file-chip">
-      {open ? (
-        <button type="button" className="file-chip-open" onClick={() => open(file)}>
-          {name}
-        </button>
-      ) : (
-        name
-      )}
-      {onRemove && (
-        <button type="button" className="file-chip-remove" aria-label="Remove" onClick={onRemove}>
-          <X size={12} />
-        </button>
-      )}
-    </span>
-  );
-  if (!file.mediaType.startsWith("image/")) return chip;
-  return (
-    <span className="file-attachment">
-      <img className="file-preview" src={file.url} alt="" draggable={false} onClick={open ? () => open(file) : undefined} />
-      {chip}
-    </span>
+    </div>
   );
 }

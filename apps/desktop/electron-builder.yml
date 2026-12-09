@@ -1,5 +1,5 @@
 # The Mac app, a .dmg for Apple silicon and one for Intel, in release/ (see scripts/dist.mjs, and .github/workflows/release.yml),
-# with a .zip of each and latest-mac.yml, which the app updates itself from (src/main/updates.ts).
+# with a .zip of each.
 appId: com.void.dispatch
 productName: Dispatch
 copyright: Copyright © 2026 Glass Devtools, Inc.
@@ -10,7 +10,8 @@ files:
   - dist/**/*
   - package.json
 asarUnpack:
-  - "**/node_modules/node-pty/**/*"
+  # The Claude Code the Agent SDK comes with (src/main/agents/claude.ts), which has to run from a file of its own.
+  - "**/node_modules/@anthropic-ai/claude-agent-sdk-*/**/*"
 # The copy-on-write tool new worktrees are made with (src/main/git.ts), outside the asar, where python3 can read it.
 extraResources:
   - from: ../../packages/cow-worktree/cow_worktree.py
@@ -32,11 +33,6 @@ mac:
         - arm64
         - x64
   artifactName: Dispatch-${arch}.${ext}
-# Where the app looks for updates: this repo's releases.
-publish:
-  provider: github
-  owner: andrewpareles
-  repo: dispatch
 # The installer's window, as big as its background: Finder (macOS 26 and up) shows its tab bar in it, and its path bar if that's
 # on, though it's told not to, so it's taller than electron-builder's, and the app and Applications, and the arrow between them
 # (build/background.svg), are higher, in the middle of what's left.

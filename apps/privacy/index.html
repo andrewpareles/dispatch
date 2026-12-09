@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dispatch privacy</title>
+    <meta name="description" content="What Dispatch keeps on its servers, and why." />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --text: #1a1a1a;
+        --muted: #5c5c5c;
+        --page: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #ececec;
+          --muted: #a3a3a3;
+          --page: #111111;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--text);
+        font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      main {
+        max-width: 40rem;
+        margin: 0 auto;
+        padding: 3rem 1rem 4rem;
+      }
+      h1 {
+        font-size: 2rem;
+        line-height: 1.2;
+        margin: 0 0 1.5rem;
+      }
+      h2 {
+        font-size: 1.1rem;
+        margin: 2rem 0 0.25rem;
+      }
+      p {
+        margin: 0 0 1rem;
+      }
+      a {
+        color: inherit;
+      }
+      .updated {
+        margin-top: 2.5rem;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Dispatch privacy</h1>
+      <p>Dispatch is a desktop app for working with AI coding agents. This page says what reaches our servers and why.</p>
+
+      <h2>Signing in</h2>
+      <p>
+        When you sign in with GitHub, Google or a code sent by email, we keep your email address and what GitHub or Google send about you: your
+        name, picture and account ID. We use them only to sign you in and to show your name to the people in your orgs.
+      </p>
+
+      <h2>Orgs</h2>
+      <p>
+        An org's work is kept on our servers so its members see the same thing: the org's name and members, its projects' names and git remote
+        addresses, its tasks, its chats and their messages, and its Markdown files. Code isn't uploaded; git handles that. Work in Personal stays on
+        your Mac.
+      </p>
+
+      <h2>AI agents</h2>
+      <p>The agents Dispatch runs on your Mac (Claude Code, Codex, Antigravity) use your own accounts with those providers, under their terms.</p>
+
+      <h2>Who keeps it</h2>
+      <p>Supabase runs our servers, in the United States. Resend sends the sign-in emails. We don't sell your data or use it for ads.</p>
+
+      <h2>Deleting</h2>
+      <p>
+        Leave an org to stop sharing with it. To delete your account and everything it shared, email
+        <a href="mailto:mathew@useglass.ai">mathew@useglass.ai</a>.
+      </p>
+
+      <p class="updated">Last updated December 8, 2026.</p>
+    </main>
+  </body>
+</html>

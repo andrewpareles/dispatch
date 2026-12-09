@@ -1,7 +1,8 @@
-// Runs the end-to-end tests against the built app, two at a time, and prints each one's result.
+// Runs the end-to-end tests against the built app, one at a time (two at once, with the cloud's tests launching two
+// apps each, keep the machine too busy for their timings), and prints each one's result.
 // Each drives the app hidden with --mock-ai, against scratch repos and data in
 // <tmp>/dispatch-e2e, where its log goes too. A fake gh comes first on PATH.
-// Usage: node e2e/run.js [test ...], e.g. node e2e/run.js tasks prs
+// Usage: node e2e/run.js [test ...], e.g. node e2e/run.js board
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -40,7 +41,7 @@ const queue = [...names];
 const worker = async () => {
   while (queue.length) await run(queue.shift());
 };
-Promise.all([worker(), worker()]).then(() => {
+worker().then(() => {
   console.log(failed ? `\n${failed} of ${names.length} failed` : `\nall ${names.length} passed`);
   process.exit(failed ? 1 : 0);
 });

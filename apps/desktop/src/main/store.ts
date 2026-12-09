@@ -1,225 +1,129 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { FileUIPart } from "ai";
-import { itemIds } from "../shared/spec";
-import type { Thread, WorktreesFolder } from "../shared/types";
+import { z } from "zod";
+import type { AppSettings } from "../shared/ipc";
+import type { Chat, Project, Settings, Task } from "../shared/model";
+import { AppSettingsSchema, ChatSchema, ProjectSchema, SettingsSchema, TaskSchema } from "./schemas";
 
-const defaultWorktreesFolder = () => path.join(homedir(), ".void", "worktrees");
-
-export interface StoredProject {
-  id: string;
-  name: string;
-  /** Its folder, a repository's own checkout; none for a project without one. */
-  path?: string;
-  /** Set while removed from the app. Its chats are kept, and come back if it's added again. */
-  removedAt?: number;
-}
-
-/** The order the sidebar's lists were dragged into, and which other agents' chats are tabs. */
-export interface Layout {
-  projects: string[];
-  /** Project id -> worktree paths. */
-  worktrees: Record<string, string[]>;
-  /** See `AppState.agentTabs`. */
-  agentTabs: Record<string, boolean>;
-  /** Worktrees archived out of the sidebar, by path; they're still on disk. */
-  archivedWorktrees: string[];
-  /** Branches tasks started: each one's worktree path -> its task's. */
-  branches: Record<string, string>;
-}
-
-/** An item of a chat's spec as an earlier version kept it: apart from the chat, which it joined once started. */
-interface EarlierItem {
-  id: string;
-  text: string;
-  files?: FileUIPart[];
-  createdAt: number;
-  started?: boolean;
-}
-
-/** A saved thread as this version knows it: an earlier version's spec items that hadn't started join the chat, numbered, in order. */
-function asKnown(thread: Thread | null): Thread | null {
-  const earlier = (thread as { spec?: EarlierItem[] } | null)?.spec;
-  if (!thread || !earlier) return thread;
-  delete (thread as { spec?: unknown }).spec;
-  let last = Math.max(0, ...itemIds(thread.messages));
-  for (const item of earlier) {
-    if (item.started) continue;
-    const text = `[${++last}]${item.text ? ` ${item.text}` : ""}`;
-    const files = item.files ?? [];
-    thread.messages.push({ id: item.id, role: "user", text, parts: files.length > 0 ? [...files, { type: "text", text }] : undefined, createdAt: item.createdAt });
-  }
-  return thread;
-}
-
-/** A thread as its file had it when it was last read or saved, with the file's size and time then. */
-interface Kept {
-  thread: Thread;
-  size: number;
-  mtimeMs: number;
-}
-
-/** Plain JSON on disk: `projects.json`, plus one file per thread in `threads/`. */
-export class Store {
-  /**
-   * Threads as last read or saved, by file name: a file is read again only once its size or time
-   * says it changed (so a change made outside the app is still read). Not to be changed in place,
-   * but by saving: `thread` reads a copy to change.
-   */
-  private kept = new Map<string, Kept>();
-  /** Each thread's version, a new one each time it's read anew or saved: what the window has needn't be sent again. */
-  private versions = new WeakMap<Thread, number>();
-  private version = 0;
-  /** Each thread file's writes, one after another, so what's kept is what's on disk. */
-  private writes = new Map<string, Promise<unknown>>();
-
-  constructor(readonly dir: string) {}
-
-  async projects(): Promise<StoredProject[]> {
-    return (await readJson<StoredProject[]>(this.file("projects.json"))) ?? [];
-  }
-
-  async saveProjects(projects: StoredProject[]): Promise<void> {
-    await writeJson(this.file("projects.json"), projects);
-  }
-
-  /** Every thread, as kept: not to be changed in place. */
-  async threads(): Promise<Thread[]> {
-    let names: string[];
-    try {
-      names = (await readdir(this.file("threads"))).filter((name) => name.endsWith(".json"));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      names = [];
-    }
-    const listed = new Set(names);
-    for (const name of this.kept.keys()) if (!listed.has(name)) this.kept.delete(name);
-    const threads = await Promise.all(
-      names.map((name) =>
-        this.read(name).catch((err) => {
-          console.error(`skipping unreadable thread ${name}:`, err);
-          return null;
-        }),
-      ),
-    );
-    return threads.filter((thread): thread is Thread => thread !== null);
-  }
-
-  /** A thread, a copy of its own to change and save. */
-  async thread(id: string): Promise<Thread | null> {
-    if (!/^[0-9a-f-]{36}$/.test(id)) return null;
-    const thread = await this.read(`${id}.json`);
-    return thread && structuredClone(thread);
-  }
-
-  /** The thread's version, as `threads` gave it. */
-  versionOf(thread: Thread): number {
-    return this.versions.get(thread) ?? 0;
-  }
-
-  /** Saves the thread, which is then kept as it is: not to be changed after. */
-  async saveThread(thread: Thread): Promise<void> {
-    const name = `${thread.id}.json`;
-    await this.writing(name, async () => {
-      const file = this.file("threads", name);
-      await writeJson(file, thread);
-      const { size, mtimeMs } = await stat(file);
-      this.kept.set(name, { thread, size, mtimeMs });
-      this.versions.set(thread, ++this.version);
-    });
-  }
-
-  async deleteThread(id: string): Promise<void> {
-    if (!/^[0-9a-f-]{36}$/.test(id)) return;
-    const name = `${id}.json`;
-    await this.writing(name, async () => {
-      await rm(this.file("threads", name), { force: true });
-      this.kept.delete(name);
-    });
-  }
-
-  /** The thread file as kept, unless it's changed since (or isn't kept yet): then as it's read now. */
-  private async read(name: string): Promise<Thread | null> {
-    const file = this.file("threads", name);
-    const info = await stat(file).catch((err: NodeJS.ErrnoException) => {
-      if (err.code === "ENOENT") return null;
-      throw err;
-    });
-    if (!info) {
-      this.kept.delete(name);
-      return null;
-    }
-    const kept = this.kept.get(name);
-    if (kept && kept.size === info.size && kept.mtimeMs === info.mtimeMs) return kept.thread;
-    const thread = asKnown(await readJson<Thread>(file));
-    if (thread) {
-      this.kept.set(name, { thread, size: info.size, mtimeMs: info.mtimeMs });
-      this.versions.set(thread, ++this.version);
-    }
-    return thread;
-  }
-
-  /** Runs `write` once the file's earlier writes are done. */
-  private writing(name: string, write: () => Promise<void>): Promise<void> {
-    const run = (this.writes.get(name) ?? Promise.resolve()).then(write, write);
-    const settled = run.catch(() => {});
-    this.writes.set(name, settled);
-    void settled.then(() => {
-      if (this.writes.get(name) === settled) this.writes.delete(name);
-    });
-    return run;
-  }
-
-  async layout(): Promise<Layout> {
-    const saved = await readJson<Partial<Layout>>(this.file("sidebar.json"));
-    // Only what's known, so anything older versions saved (like purple dots) is dropped.
-    return {
-      projects: saved?.projects ?? [],
-      worktrees: saved?.worktrees ?? {},
-      agentTabs: saved?.agentTabs ?? {},
-      archivedWorktrees: saved?.archivedWorktrees ?? [],
-      branches: saved?.branches ?? {},
-    };
-  }
-
-  async saveLayout(layout: Layout): Promise<void> {
-    await writeJson(this.file("sidebar.json"), layout);
-  }
-
-  /** Where new worktrees go: the folder chosen in Settings, else ~/.void/worktrees (in the home the app sees). */
-  async worktreesFolder(): Promise<WorktreesFolder> {
-    const saved = await readJson<{ path?: unknown }>(this.file("worktrees.json")).catch(() => null);
-    const chosen = typeof saved?.path === "string" && path.isAbsolute(saved.path) ? saved.path : null;
-    return { path: chosen ?? defaultWorktreesFolder(), custom: chosen !== null };
-  }
-
-  /** Keeps the folder chosen; null, or the default folder itself, goes back to the default. */
-  async saveWorktreesFolder(folder: string | null): Promise<WorktreesFolder> {
-    const custom = folder !== null && path.resolve(folder) !== defaultWorktreesFolder();
-    await writeJson(this.file("worktrees.json"), custom ? { path: folder } : {});
-    return this.worktreesFolder();
-  }
-
-  private file(...parts: string[]): string {
-    return path.join(this.dir, ...parts);
-  }
-}
-
-export async function readJson<T>(file: string): Promise<T | null> {
+/** A JSON file as `schema` has it; null if there's none. Rejects if it isn't as `schema` says. */
+export async function readJson<T>(file: string, schema: z.ZodType<T>): Promise<T | null> {
+  let text: string;
   try {
-    return JSON.parse(await readFile(file, "utf8")) as T;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw err;
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
   }
+  const parsed = schema.safeParse(JSON.parse(text));
+  if (!parsed.success) throw new Error(`${path.basename(file)} isn't as Dispatch keeps it: ${z.prettifyError(parsed.error)}`);
+  return parsed.data;
 }
 
-/** Write to a temp file and rename it into place, so a crash never leaves half a file. */
+/** Written whole or not at all: to a file beside it, then moved over it. */
 export async function writeJson(file: string, data: unknown): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(data, null, 2));
-  await rename(tmp, file);
+  const temp = `${file}.${randomUUID()}.tmp`;
+  await writeFile(temp, JSON.stringify(data, null, 2));
+  await rename(temp, file);
+}
+
+/** A JSON file, read once and kept here, written after each change, one change at a time. */
+export class JsonFile<T> {
+  private value: Promise<T> | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private readonly watchers = new Set<(value: T) => void>();
+
+  constructor(
+    private readonly file: string,
+    private readonly kept: { schema: z.ZodType<T>; empty(): T },
+  ) {}
+
+  get(): Promise<T> {
+    this.value ??= readJson(this.file, this.kept.schema).then((saved) => saved ?? this.kept.empty());
+    return this.value;
+  }
+
+  /** Runs `change` on the value as the last change left it, then writes it. */
+  update<R>(change: (value: T) => R): Promise<R> {
+    return this.queued(async () => {
+      const value = await this.get();
+      const result = change(value);
+      await writeJson(this.file, value);
+      this.told(value);
+      return result;
+    });
+  }
+
+  /** Puts `value` in place of what's there. */
+  set(value: T): Promise<void> {
+    return this.queued(async () => {
+      this.value = Promise.resolve(value);
+      await writeJson(this.file, value);
+      this.told(value);
+    });
+  }
+
+  /** Calls `changed` with the value as each write here leaves it, which it doesn't change; returns what stops it. */
+  watch(changed: (value: T) => void): () => void {
+    this.watchers.add(changed);
+    return () => this.watchers.delete(changed);
+  }
+
+  private told(value: T): void {
+    for (const changed of this.watchers) changed(value);
+  }
+
+  private queued<R>(work: () => Promise<R>): Promise<R> {
+    const next = this.queue.then(work);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+}
+
+export interface TasksFile {
+  tasks: Task[];
+  settings: Record<string, Settings>;
+}
+
+const TasksFileSchema: z.ZodType<TasksFile> = z.object({ tasks: z.array(TaskSchema), settings: z.record(z.string(), SettingsSchema) });
+
+/** Everything Dispatch keeps, as JSON files in its folder: projects, tasks and their settings, chats, the app's settings. */
+export class Store {
+  readonly projects: JsonFile<Project[]>;
+  readonly tasks: JsonFile<TasksFile>;
+  readonly app: JsonFile<AppSettings>;
+  private readonly chats = new Map<string, JsonFile<Chat | null>>();
+  private readonly chatWatchers = new Set<(id: string, chat: Chat | null) => void>();
+
+  constructor(readonly dir: string) {
+    this.projects = new JsonFile(path.join(dir, "projects.json"), { schema: z.array(ProjectSchema), empty: () => [] });
+    this.tasks = new JsonFile(path.join(dir, "tasks.json"), { schema: TasksFileSchema, empty: () => ({ tasks: [], settings: {} }) });
+    this.app = new JsonFile(path.join(dir, "app.json"), { schema: AppSettingsSchema, empty: () => ({ model: null, autoApprove: false, theme: "system", editor: null, account: null }) });
+  }
+
+  chat(id: string): JsonFile<Chat | null> {
+    const kept = this.chats.get(id);
+    if (kept) return kept;
+    const file = new JsonFile(path.join(this.dir, "chats", `${id}.json`), { schema: ChatSchema.nullable(), empty: () => null });
+    file.watch((chat) => this.toldOfChat(id, chat));
+    this.chats.set(id, file);
+    return file;
+  }
+
+  async deleteChat(id: string): Promise<void> {
+    this.chats.delete(id);
+    await rm(path.join(this.dir, "chats", `${id}.json`), { force: true });
+    this.toldOfChat(id, null);
+  }
+
+  /** Calls `changed` with each chat as a write leaves it, or null once it's deleted; returns what stops it. */
+  watchChats(changed: (id: string, chat: Chat | null) => void): () => void {
+    this.chatWatchers.add(changed);
+    return () => this.chatWatchers.delete(changed);
+  }
+
+  private toldOfChat(id: string, chat: Chat | null): void {
+    for (const changed of this.chatWatchers) changed(id, chat);
+  }
 }

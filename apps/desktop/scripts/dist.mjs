@@ -1,7 +1,7 @@
 // Packages the Mac app with electron-builder (see electron-builder.yml): signed with a Developer ID and notarized when CSC_LINK
 // has the certificate and APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID the notarization credentials, as in CI; else
-// signed ad hoc, with no hardened runtime (it's for notarizing, and ad hoc it'd keep node-pty from loading), which opens once macOS
-// is told it may (Privacy & Security, Open Anyway).
+// signed ad hoc, with no hardened runtime (it's for notarizing), which opens once macOS is told it may (Privacy & Security,
+// Open Anyway).
 import { execFileSync } from "node:child_process";
 
 // Unset, not empty: CI passes each secret it has, empty if none, and electron-builder takes an empty CSC_LINK for a file.
