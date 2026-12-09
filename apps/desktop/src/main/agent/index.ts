@@ -67,7 +67,8 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
     if (ctx.cwd !== null) lines.push("When you mention a file, give its path from the worktree in backticks, with :line for a line (e.g. `src/app.ts:42`): the app links it to the file.");
     if (ctx.branches) {
       lines.push(
-        "This chat is a task, and you lead it: hand its work to subagents rather than doing it yourself. Each part that can go on side by side (in a spec, each item that's a change of its own) gets a branch: start_branch starts one off this one (commit first) with an agent working there, which the user sees under this task in the sidebar. Start them together, then follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one. Do yourself only what's quick, or what they all need first.",
+        "This chat is a task, and you lead it: its work goes to subagents by default, not to you. Each part that can go on side by side (in a spec, each item that's a change of its own) gets a branch: start_branch starts one off this one (commit first) with an agent working there, which the user sees under this task in the sidebar. Start them together, then follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one. Do yourself only what's quick, or what they all need first.",
+        "When you tell the user of a subagent, link its chat as start_branch and list_branches give it, e.g. [Add the settings page](dispatch://chat/…): the app opens the chat when it's clicked.",
       );
     }
     if (ctx.spec) {
@@ -87,7 +88,9 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
         "- show_widget(3, html): a visual under item 3 (a diagram, a chart, a mockup) when a picture says it better than words; it waits on them as tell_user's notes do",
         "- list_items(states?): the items, with where each stands, as they see them",
         "You can use several of these at once, on one item or on several: each shows under its item, and what you put to them waits there until they answer.",
-        "Hand items to subagents where they can go on side by side (a branch each, in a task; else the agent tool), and work on the rest in order, unless they say otherwise. Mark each done the moment it's finished, not once you've done them all: one you handed off, once its subagent's done (and, a branch's, merged).",
+        ctx.branches
+          ? "By default, each item goes to a subagent (a branch of its own, as above), unless it's quick (a question you can answer, a small fix) or they say otherwise; items that make one change share one. Start those that can go on side by side together, and one that needs another's work once that's merged. Mark each done the moment it's finished, not once you've done them all: one you handed off, once its subagent's done and its branch merged."
+          : "Hand items to subagents where they can go on side by side (the agent tool), and work on the rest in order, unless they say otherwise. Mark each done the moment it's finished, not once you've done them all: one you handed off, once its subagent's done.",
         "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it (tell_user, ask_user_options, ask_user_text or show_widget): leave none in progress, or without a word from you.",
       );
     } else {
@@ -98,7 +101,9 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
       );
     }
     lines.push(
-      "Start subagents (the agent tool) for self-contained work: research across many files, a separate change, a review, a check. Start several at once, in the background where you can go on meanwhile, and keep your own turns for deciding, following them, and what's left.",
+      ctx.branches
+        ? "For what needs no branch (research across many files, a review, a check), start subagents with the agent tool: several at once, in the background where you can go on meanwhile; keep your own turns for deciding, following them, and what's left."
+        : "Start subagents (the agent tool) for self-contained work: research across many files, a separate change, a review, a check. Start several at once, in the background where you can go on meanwhile, and keep your own turns for deciding, following them, and what's left.",
       "For work with several steps, keep a checklist with todo_write.",
     );
   }

@@ -24,7 +24,7 @@ export function branchTools(ctx: ToolContext) {
   return {
     start_branch: tool({
       description:
-        "Start a branch for a part of this task that can go on beside the others: a worktree off this branch's last commit (commit first, so it has your work), with an agent of its own working there on `prompt`. The user sees it under this task in the sidebar and can talk to it there. When the branches are done, merge them into this branch.",
+        "Start a branch for a part of this task that can go on beside the others: a worktree off this branch's last commit (commit first, so it has your work), with an agent of its own working there on `prompt`. The user sees it under this task in the sidebar and can talk to it there. When the branches are done, merge them into this branch. Gives its chat's link: put it in what you tell the user of it, and it opens its chat.",
       inputSchema: z.object({
         title: z.string().describe('What it\'s for, in a few words, e.g. "Add the settings page": its tab\'s name, and its branch\'s'),
         prompt: z.string().describe("Everything its agent needs to do it; it can't see this chat"),
@@ -34,7 +34,7 @@ export function branchTools(ctx: ToolContext) {
 
     list_branches: tool({
       description:
-        "This task's branches: for each, whether its agent is working, waiting on the user, done, or failed (message it to try again); its last reply; the commits it has that this branch doesn't; and its uncommitted files.",
+        "This task's branches: for each, whether its agent is working, waiting on the user, done, or failed (message it to try again); its last reply; the commits it has that this branch doesn't; its uncommitted files; and its chat's link, for what you tell the user of it.",
       inputSchema: z.object({}),
       execute: async () => ({ branches: await branches.list() }),
     }),

@@ -198,7 +198,9 @@ A number after words (a tab's, a menu choice's tag): 18 tall, `--radius-full`, `
 
 Words in `--accent`, underlined in `--faint` 3px under them, the line in their color when pointed at: a reply's links,
 the files it names, a search's results. On a button, one that acts in place, without a button's box: the Welcome
-screen's Forgot password?, Sign up and Log in.
+screen's Forgot password?, Sign up and Log in. A chat a reply links (`.chat-link`: `[its title](dispatch://chat/<id>)`, as
+a task's agent links its subagents): the sidebar's icon for it (`Bot`, 12) 4 before its words; clicking opens the chat,
+as its row does.
 
 ### Menu — `.menu`
 

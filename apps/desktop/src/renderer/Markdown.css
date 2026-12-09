@@ -143,3 +143,15 @@
 .file-link:has(> code) {
   color: inherit;
 }
+
+/* A chat a reply links (Markdown's ChatLink), a link (.link): the sidebar's icon for it (Bot, 12) 4 before its words. */
+.chat-link {
+  display: inline;
+  font: inherit;
+  text-align: inherit;
+}
+
+.chat-link > svg {
+  margin-right: 4px;
+  vertical-align: -1px;
+}

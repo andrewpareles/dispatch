@@ -144,6 +144,11 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await showChat("Plan the work");
   let message = await ask(T, "/system");
   check(message.text.includes("This chat is a task, and you lead it") && message.text.includes("start_branch"), "a worktree's chat is a task: its agent leads it, told of start_branch", message.text.slice(-700));
+  check(
+    message.text.includes("its work goes to subagents by default") && message.text.includes("(dispatch://chat/…)"),
+    "its work goes to subagents by default, and it links them as start_branch and list_branches give them",
+    message.text.slice(-1400),
+  );
 
   // ---- start_branch: a worktree off the task's last commit, with a chat whose agent works there
   message = await ask(T, tool("start_branch", { title: "Add the page", prompt: "Write the page" }));
@@ -159,6 +164,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   check(layout().branches?.[BRANCH] === TASK, "the app remembers whose branch it is", layout().branches);
   const branchChat = savedThreads().find((t) => t.worktreePath === BRANCH);
   check(branchChat?.title === "Add the page" && branchChat?.messages[0]?.text === "[text 1] Write the page", "its chat is named after the title, and starts with the prompt", branchChat);
+  check(started?.link === `[Add the page](dispatch://chat/${branchChat?.id})`, "start_branch gives its chat's link, for what the agent tells the user of it", started);
   const B = { id: branchChat?.id };
   const answered = await until(() => {
     const reply = saved(B).messages[1];
@@ -255,10 +261,25 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
       listed[0].state === "done" &&
       listed[0].lastReply.includes("> Write the page") &&
       listed[0].commitsAhead === 0 &&
-      listed[0].uncommitted === 0,
-    "list_branches: the branch, done, with its last reply",
+      listed[0].uncommitted === 0 &&
+      listed[0].link === started?.link,
+    "list_branches: the branch, done, with its last reply and its chat's link",
     listed,
   );
+
+  // ---- a reply that links the branch's chat: a link with the sidebar's icon for it, which opens the chat
+  await ask(T, `It's in ${started?.link}, and [a page](https://example.com) isn't`);
+  const chatLink = page.locator(".messages:not([hidden]) .reply .chat-link").last();
+  const linked = await chatLink.evaluate((el) => ({ text: el.textContent, icon: el.querySelector("svg.lucide-bot") !== null, link: el.classList.contains("link"), web: el.closest(".reply").querySelector('a.link[href="https://example.com"]') !== null }));
+  await chatLink.click();
+  const opened = await until(async () => (await shownChat()) === "Add the page", 5000);
+  check(
+    linked.text === "Add the page" && linked.icon && linked.link && linked.web && opened === true,
+    "a reply's link to the branch's chat shows as a link, the Bot icon before its title (a web link beside it as ever); clicked, it opens that chat",
+    { linked, shown: await shownChat() },
+  );
+  await worktree("task").locator(".row-main").click();
+  await showChat("Plan the work");
 
   // ---- message_branch, then wait_for_branches until it's done; meanwhile, under the task's chat, its branch's agent running
   const asking = ask(T, `${tool("message_branch", { branch, message: "Also add a footer" })}\n${tool("wait_for_branches", { timeout_seconds: 60 })}`, 60000);

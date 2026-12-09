@@ -1,13 +1,16 @@
-import { Play } from "lucide-react";
+import { Bot, Play } from "lucide-react";
 import { createContext, isValidElement, memo, useContext, useMemo, type ReactElement, type ReactNode } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { linkedChat } from "../shared/chatLinks";
 import { api } from "./api";
 import { decoded, FileLink, parseFileRef, useFileLinks } from "./fileLinks";
 import { Tip } from "./Tip";
 import "./Markdown.css";
 
 const remarkPlugins = [remarkGfm];
+// Links to the app's own chats kept as they are (see chatLink), the rest as react-markdown keeps them.
+const urlTransform = (url: string) => (linkedChat(url) ? url : defaultUrlTransform(url));
 // The languages a command in the user's terminal is in: on Windows, it's PowerShell.
 const SHELLS = new Set(api.platform === "win32" ? ["powershell", "pwsh", "ps1", "ps", "console"] : ["bash", "sh", "shell", "zsh", "console"]);
 
@@ -53,6 +56,8 @@ const components: Components = {
     );
   },
   a({ children, href, node: _node, ...props }) {
+    const chat = href ? linkedChat(href) : null;
+    if (chat) return <ChatLink id={chat}>{children}</ChatLink>;
     const { links } = useContext(Reply);
     const ref = links && href ? parseFileRef(decoded(href)) : null;
     const file = ref && links?.found[ref.path];
@@ -75,7 +80,7 @@ const parsed = new Map<string, ReactElement>();
 function markdown(text: string): ReactElement {
   let element = parsed.get(text);
   if (element) parsed.delete(text);
-  else element = ReactMarkdown({ children: text, remarkPlugins, components }) as ReactElement;
+  else element = ReactMarkdown({ children: text, remarkPlugins, components, urlTransform }) as ReactElement;
   parsed.set(text, element);
   // A few long chats' worth.
   while (parsed.size > 4000) parsed.delete(parsed.keys().next().value!);
@@ -95,6 +100,18 @@ export const Markdown = memo(function Markdown({ text, onRun }: MarkdownProps) {
     </div>
   );
 });
+
+/** A chat a reply links (a task's subagent's, say), the sidebar's icon for it before its words: clicking it opens it, as its row would. */
+function ChatLink({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <Tip label="Open its chat">
+      <button type="button" className="chat-link link" onClick={() => window.dispatchEvent(new CustomEvent("dispatch:open-chat", { detail: id }))}>
+        <Bot size={12} />
+        {children}
+      </button>
+    </Tip>
+  );
+}
 
 /** The command in a one-line bash (or sh, zsh…) code block, if `children` is one. */
 function runnable(children: ReactNode): string | null {

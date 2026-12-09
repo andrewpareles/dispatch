@@ -1,5 +1,6 @@
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
+import { chatLink } from "../shared/chatLinks";
 import type { Thread } from "../shared/types";
 import { track } from "./analytics";
 import { createWorktree, listWorktrees } from "./git";
@@ -17,6 +18,8 @@ export interface BranchInfo {
   worktree: string;
   /** Its chat's name, which its tab shows. */
   chat: string;
+  /** Its chat as a link, for what the task's agent tells the user of it (see chatLink); null with no chat. */
+  link: string | null;
   /** working: its agent's replying (or about to); waiting: on the user; done: it's said its last; failed: its reply couldn't go on (no key, an error). */
   state: "working" | "waiting" | "done" | "failed";
   /** Its agent's last reply. */
@@ -29,7 +32,7 @@ export interface BranchInfo {
 
 /** What a task's agent can do with its branches: each a worktree off its own, with an agent working there. */
 export interface BranchAccess {
-  start(title: string, prompt: string): Promise<{ branch: string; worktree: string }>;
+  start(title: string, prompt: string): Promise<{ branch: string; worktree: string; link: string }>;
   list(): Promise<BranchInfo[]>;
   message(branch: string, text: string): Promise<void>;
 }
@@ -93,7 +96,7 @@ export function taskBranches({ store, repo, task, projectId, model, window, repl
       await store.saveThread(thread);
       track("branch_started");
       reply(thread.id);
-      return { branch: worktree.label, worktree: worktree.path };
+      return { branch: worktree.label, worktree: worktree.path, link: chatLink(thread.title, thread.id) };
     },
 
     async list() {
@@ -119,6 +122,7 @@ export function taskBranches({ store, repo, task, projectId, model, window, repl
             branch: w.label,
             worktree: w.path,
             chat: last?.title ?? "",
+            link: last ? chatLink(last.title, last.id) : null,
             state,
             lastReply: clip([...(last?.messages ?? [])].reverse().find((m) => m.role === "assistant")?.text ?? "", 4000),
             commitsAhead: Number(ahead.trim()) || 0,

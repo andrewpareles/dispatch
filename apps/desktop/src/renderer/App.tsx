@@ -837,6 +837,12 @@ export function App() {
 
   // A notification that a chat waits on the user was clicked: show that chat.
   useEffect(() => api.onOpenChat((threadId) => actions.openChat(threadId)), []);
+  // A chat a reply links was clicked (see Markdown's ChatLink): show that chat.
+  useEffect(() => {
+    const onChat = (event: Event) => actions.openChat((event as CustomEvent<string>).detail);
+    window.addEventListener("dispatch:open-chat", onChat);
+    return () => window.removeEventListener("dispatch:open-chat", onChat);
+  }, []);
 
   // A chat was saved with a message to reply to (a task's branch's first, or one the task sent it): its reply starts, as saved.
   useEffect(
