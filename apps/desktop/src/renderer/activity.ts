@@ -13,11 +13,11 @@ export function repliedUnseen(thread: Thread): boolean {
 /** A reply came they haven't seen, or they marked it unread. */
 export const isUnread = (thread: Thread): boolean => thread.unread === true || repliedUnseen(thread);
 
-/** Waiting on the user (a tool call asks them, or its reply said so) shows over in progress. The open chat is never unread: its replies are being seen. */
+/** Waiting on the user (a tool call asks them, or its reply said so) shows over in progress. The open chat's replies are being seen, so it's unread only if marked so: blue at once, not only once another chat's open. */
 export function chatActivity(thread: Thread, replying: ReadonlySet<string>, openId: string | null, requests: UserRequest[] = []): Activity | null {
   if (requests.some((r) => r.threadId === thread.id) || (!thread.archivedAt && awaiting(thread) !== null)) return "waiting";
   if (replying.has(thread.id)) return "replying";
-  return thread.id !== openId && isUnread(thread) ? "unread" : null;
+  return (thread.id === openId ? thread.unread === true : isUnread(thread)) ? "unread" : null;
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

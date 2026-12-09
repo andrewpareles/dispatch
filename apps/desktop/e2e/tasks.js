@@ -397,8 +397,8 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await page.locator(".side").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   check((await page.locator(".side").count()) === 0, "the last New tab's × closes the column");
 
-  // ---- Mark as unread, from a row's menu: once another chat's shown, the row's blue dot, until Mark as read or the chat's
-  // opened again; marked so while it's the chat shown, no dot then
+  // ---- Mark as unread, from a row's menu: the row's blue dot at once, though it's the chat shown, and still once another
+  // chat's shown, until Mark as read or the chat's opened again
   await worktree("task").locator(".row-main").click();
   await until(async () => (await shownChat()) === "Plan the work");
   const taskRow = worktree("task");
@@ -411,7 +411,8 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   const readMenu = await menuOf(taskRow);
   await page.getByRole("menuitem", { name: "Mark as unread" }).click();
   const markedUnread = await until(taskUnread, 5000);
-  const dotWhileShown = await dot();
+  const dotWhileShown = await until(async () => (await dot()) === 1, 5000);
+  await shot("unread-shown");
   await worktree("other").locator(".row-main").click();
   await until(async () => (await shownChat()) === "Other work");
   const dotAway = await until(async () => (await dot()) === 1, 5000);
@@ -424,8 +425,8 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await taskRow.locator(".row-main").click();
   const openedReads = await until(async () => !taskUnread() && (await dot()) === 0, 5000);
   check(
-    readMenu.includes("Mark as unread U") && markedUnread && dotWhileShown === 0 && dotAway && unreadMenu.includes("Mark as read U") && readAgain && openedReads,
-    "a row's menu: Mark as unread, its blue dot once it's not the chat shown; Mark as read, or opening it, takes it away",
+    readMenu.includes("Mark as unread U") && markedUnread && dotWhileShown && dotAway && unreadMenu.includes("Mark as read U") && readAgain && openedReads,
+    "a row's menu: Mark as unread, its blue dot at once, the chat shown or not; Mark as read, or opening it, takes it away",
     { readMenu, markedUnread, dotWhileShown, dotAway, unreadMenu, readAgain, openedReads },
   );
 
