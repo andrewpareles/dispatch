@@ -146,6 +146,33 @@ export function MenuOn({ entries, children }: { entries: () => MenuEntry[]; chil
   return cloneElement(children, { ref });
 }
 
+/**
+ * A menu opening from what it wraps (a row: clicking it), or from elsewhere through `open` (New project's, opened by
+ * double-clicking under the projects too); its entries as a ⋯ menu's.
+ */
+export function AnchoredMenu({ entries, open, onOpenChange, children }: { entries: MenuEntry[]; open: boolean; onOpenChange(open: boolean): void; children: ReactNode }) {
+  const menu = useEntries(entries, DropdownMenu);
+  return (
+    <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
+      <DropdownMenu.Trigger asChild>
+        <div>{children}</div>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          className="menu"
+          align="start"
+          sideOffset={4}
+          {...menu.bounds}
+          onKeyDown={menu.onKeyDown}
+          onCloseAutoFocus={menu.onCloseAutoFocus}
+        >
+          {menu.items}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 /** A row's ⋯ button: the same menu as right-clicking it. No tooltip: ⋯ says what it is. */
 export function MoreMenu({ entries, className = "row-button" }: { entries: MenuEntry[]; className?: string }) {
   const menu = useEntries(entries, DropdownMenu);

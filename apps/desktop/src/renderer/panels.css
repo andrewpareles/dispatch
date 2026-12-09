@@ -77,10 +77,14 @@
   padding-right: 6px;
 }
 
-/* A pixel up, as the column's tabs' words are. */
+/*
+ * A pixel up, as the column's tabs' words are; as wide as they are rounded up to a whole pixel, so what follows the tabs
+ * (Past chats, and its menu) is on whole pixels whatever they say.
+ */
 .main-tab > .label {
   position: relative;
   top: -1px;
+  width: calc-size(max-content, round(up, size, 1px));
 }
 
 /* After the chat's tabs (and its past chats), to the buttons at the right: it moves the window. */

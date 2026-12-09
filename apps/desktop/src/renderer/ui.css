@@ -315,6 +315,55 @@ textarea.input {
   margin-left: auto;
 }
 
+/* Back, at a bar's very left (a task opened from its project's Kanban), before its tabs or title. */
+.bar-back {
+  flex: none;
+}
+
+/* The eye, in the input box left of Send (32 tall), on Send's middle: shared with the org, or kept on this Mac. */
+.composer-eye {
+  flex: none;
+  margin-bottom: 2px;
+}
+
+/*
+ * A task on its project's Kanban, as its sidebar row looks: a list item, the crossed eye at its very left if it's kept on this
+ * Mac, its state in its icon's place, its title cut short before its details, and its details at its right: who made it, its
+ * review bots' badges, then its line counts or what its pull request needs next, as at the sidebar row's end (or Start).
+ */
+.task-row > .label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.task-row-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* At its very left, before its state: the crossed eye (14, --faint), or its space while another row has one. */
+.task-private,
+.task-private-slot {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  color: var(--faint);
+}
+
+/* Its words and badges a pixel up, on the title's; the line counts and the pull request's icon sit as at a sidebar row's end. */
+.task-row-end > :is(.task-creator, .bot-badges) {
+  position: relative;
+  top: -1px;
+}
+
 /* Tabs: words (and an icon) in --muted, --text when pointed at or shown; the shown one underlined 2px. In a bar they're
    its height; inside a pane, in a .tab-bar, 28 tall over its line. Each one the pointing hand, the bar behind them not. */
 .tab-bar {
@@ -397,7 +446,7 @@ textarea.input {
   color: var(--muted);
 }
 
-.list-item:hover {
+.list-item:hover:not(:disabled) {
   background: var(--hover);
 }
 
@@ -405,8 +454,8 @@ textarea.input {
   background: var(--selected);
 }
 
-/* What it is, then a detail of it, quieter. A pixel up, as words beside icons are. */
-.list-item > :is(.label, .list-detail) {
+/* What it is, then a detail of it, quieter; when, at its end. A pixel up, as words beside icons are. */
+.list-item > :is(.label, .list-detail, .list-time) {
   position: relative;
   top: -1px;
 }
@@ -419,6 +468,14 @@ textarea.input {
   font-size: var(--text-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.list-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--faint);
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 
 /* A project's caret: the chevron after its name, pointing right while it's closed and down while it's open. */
@@ -526,10 +583,11 @@ button.link {
   max-width: 320px;
 }
 
-/* Nothing in a list inside a page: the line alone, where the list would be. */
+/* Nothing in a list inside a page: the line alone, where the list would be; a whole line tall, so what's under it stays on whole pixels. */
 .empty {
   margin: 0;
   color: var(--muted);
+  line-height: var(--leading-md);
 }
 
 /* Something to know, where it happened: an error's in the danger color, Retry at its right. */
@@ -1097,10 +1155,87 @@ button.link {
   }
 }
 
+/*
+ * A page whose content's on its way (a new agent's, while its worktree's made): in its middle, a small spinner (14) in
+ * --faint, only once it's taken a moment (most are quicker), fading in: nothing to read, nothing to wait on.
+ */
+.page-loading {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  color: var(--faint);
+  animation: loading-in 0.3s ease-out 0.4s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .loading,
-  .loading-mark {
+  .loading-mark,
+  .page-loading {
     transition: none;
     animation: none;
   }
+}
+
+/* Review bots (docs/design.md, Bot badge, Color swatch). A bot's robot, in its color. */
+.bot-icon {
+  flex: none;
+}
+
+/* A task's bots' badges, after its pull request's number: each bot's robot and how its latest run went, 4 apart. */
+.bot-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--bubble);
+}
+
+.bot-badge-state {
+  color: var(--muted);
+}
+
+.bot-badge[data-status="passed"] .bot-badge-state,
+.run-passed,
+.list-item > .run-passed {
+  color: var(--added);
+}
+
+.bot-badge[data-status="failed"] .bot-badge-state,
+.run-failed,
+.list-item > .run-failed {
+  color: var(--removed);
+}
+
+/* A color to pick: a round swatch, 20 across, 8 apart; the one picked ringed in the text's color; another bot's, faded. */
+.bot-colors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bot-swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+}
+
+.bot-swatch.on {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--text);
+}
+
+.bot-swatch:disabled {
+  opacity: 0.25;
 }

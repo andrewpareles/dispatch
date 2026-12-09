@@ -51,6 +51,7 @@
     "posthog-node": "^6.8.2",
     "react-diff-view": "3.3.3",
     "react-dropzone": "20.1.4",
+    "react-icons": "^5.5.0",
     "react-lazy-with-preload": "2.2.1",
     "smol-toml": "^1.9.1",
     "tinyglobby": "^0.2.17",

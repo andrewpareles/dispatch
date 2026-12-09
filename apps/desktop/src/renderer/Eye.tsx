@@ -1,0 +1,36 @@
+import { Eye as Open, EyeOff } from "lucide-react";
+import type { Visibility } from "../shared/types";
+import { Tip } from "./Tip";
+
+/** Where the Kanban's input box keeps each project's last choice: new tasks start shared until one's made private. */
+const LAST = "task-visibility:";
+
+/** The eye a project's new tasks start with: its last, else shared. */
+export function lastVisibility(projectId: string): Visibility {
+  try {
+    return localStorage.getItem(LAST + projectId) === "private" ? "private" : "shared";
+  } catch {
+    return "shared";
+  }
+}
+
+export function rememberVisibility(projectId: string, visibility: Visibility): void {
+  try {
+    localStorage.setItem(LAST + projectId, visibility);
+  } catch {
+    // Not remembered, then: shared next time.
+  }
+}
+
+/** The eye (docs/design.md, Components), in the input box left of Send: shared with the org, or kept on this Mac. */
+export function EyeToggle({ visibility, onChange }: { visibility: Visibility; onChange(visibility: Visibility): void }) {
+  const shared = visibility === "shared";
+  const label = shared ? "Shared with your org" : "Only on this Mac";
+  return (
+    <Tip label={label}>
+      <button type="button" className="icon-button composer-eye" aria-label={label} aria-pressed={shared} onClick={() => onChange(shared ? "private" : "shared")}>
+        {shared ? <Open size={16} /> : <EyeOff size={16} />}
+      </button>
+    </Tip>
+  );
+}

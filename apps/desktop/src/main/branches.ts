@@ -10,6 +10,7 @@ import { pendingRequests } from "./requests";
 import type { Store } from "./store";
 import { clip } from "./tasks";
 import { exec } from "./children";
+import { origin } from "./origin";
 
 
 /** A task's branch, as the task's agent sees it. */
@@ -91,6 +92,7 @@ export function taskBranches({ store, repo, task, projectId, model, window, repl
         createdAt: now,
         updatedAt: now,
         model,
+        ...(await origin()),
         messages: [userMessage(prompt, [], now, [])],
       };
       await store.saveThread(thread);

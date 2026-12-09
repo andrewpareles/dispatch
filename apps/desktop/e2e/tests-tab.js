@@ -1,5 +1,6 @@
-// The Tests tab, driven through the mock model (--mock-ai) in the built app, hidden: over the chat,
-// its tabs side by side at the left: Chat (with an × that hides it) and Spec, the chat mode, then Tests, always there, each chat's own;
+// The Tests tab, driven through the mock model (--mock-ai) in the built app, hidden: over the chat, Back at the left, then
+// its tabs side by side: the chat's, Spec Manager, showing it as its mode has it (a conversation or a spec, the other a
+// right-click away), then Tests and +, always there, each chat's own;
 // on Tests, the chat's worktree's test suites, as its .void/tests.json caches them, a line each with
 // how it went (.void/test-state.json, which git leaves out, as it does tests.json), cleared at first;
 // with none cached, or none found, the tab empty (EmptyState): that, in its middle, with Refresh under it, which has the
@@ -7,9 +8,9 @@
 // test_suites recording them and test_status marking each passed, failed with what failed, or
 // cleared, and what each refuses; what the agent's told; a suite's files, once its line's clicked;
 // the input sending as it does in a chat, in spec mode too; nothing else of the agent's replies;
-// and before there's a chat, on the new chat's page, the tests of the worktree it's in as cached, or
-// of the folder a new worktree's made from, each cleared, as the new one has them (not their states), with Refresh
-// disabled there ("Start a chat to refresh").
+// and before there's a chat, on the new chat's page in a worktree, the tests of the worktree as cached, with Refresh
+// disabled there ("Start a chat to refresh"); a new worktree's page, the project's Kanban, has no tabs; and a task started
+// there has the tests of the folder its worktree's made from, each cleared (not their states).
 // Usage: node e2e/tests-tab.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -27,6 +28,7 @@ const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "demo-repo");
 const REPO = path.join(WORK, "demo");
+const ELSE = path.join(WORK, "demo-else");
 const HOME = path.join(WORK, "home");
 const OUT = path.join(TMP, "shots");
 
@@ -57,10 +59,11 @@ for (const [file, text] of [["README.md", "# Demo\n"], ["test/math.test.js", "//
   fs.mkdirSync(path.dirname(path.join(MAIN, file)), { recursive: true });
   fs.writeFileSync(path.join(MAIN, file), text);
 }
-for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"], ["worktree", "add", "-q", "-b", "work", REPO]]) execFileSync("git", args, { cwd: MAIN, env });
+for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"], ["worktree", "add", "-q", "-b", "work", REPO], ["worktree", "add", "-q", "-b", "else", ELSE]])
+  execFileSync("git", args, { cwd: MAIN, env });
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }]));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
-// Its chats show as conversations (Chat), not specs, until it picks Spec.
+// Its chats show as conversations (Chat), not specs, until it picks Spec Manager.
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ autoApprove: true, mode: "legacy" }));
 const CHAT = randomUUID();
 const at = Date.now() - 60_000;
@@ -68,11 +71,11 @@ fs.writeFileSync(
   path.join(DATA, "threads", `${CHAT}.json`),
   JSON.stringify({ id: CHAT, projectId: "p-demo", worktreePath: REPO, worktreeLabel: "work", title: "Tests", createdAt: at, updatedAt: at, readAt: at, messages: [] }),
 );
-// Another chat in the worktree, a row under it.
+// Another chat, a task of its own, in another worktree (one in this one would be its task's agent).
 const OTHER = randomUUID();
 fs.writeFileSync(
   path.join(DATA, "threads", `${OTHER}.json`),
-  JSON.stringify({ id: OTHER, projectId: "p-demo", worktreePath: REPO, worktreeLabel: "work", title: "Other", createdAt: at + 1, updatedAt: at + 1, readAt: at + 1, messages: [] }),
+  JSON.stringify({ id: OTHER, projectId: "p-demo", worktreePath: ELSE, worktreeLabel: "else", title: "Other", createdAt: at + 1, updatedAt: at + 1, readAt: at + 1, messages: [] }),
 );
 const saved = () => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${CHAT}.json`), "utf8"));
 const settingsFile = () => JSON.parse(fs.readFileSync(path.join(DATA, "chat-settings.json"), "utf8"));
@@ -110,7 +113,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
   };
   await page.waitForSelector(".sidebar");
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Tests")') }).click();
   await page.locator(".thread-composer textarea").waitFor();
 
   const replying = () => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), CHAT);
@@ -132,28 +135,41 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const suite = (name) => page.locator(".tests .test-suite", { has: page.locator(`.test-name:text-is("${name}")`) });
   const settle = (want) => until(async () => same(await shown(), want) && want, 5000);
 
-  // ---- over the chat, its tabs, side by side at its left, as far in as the column's are: Chat (with an × to hide it), Spec and Tests
+  // ---- over the chat, Back at its left, its arrow as far in as the column's tabs' words are; then its tabs, side by side:
+  // the chat's, Spec Manager (no ×), showing it as its mode has it (a conversation, here; a spec a right-click away), Tests and +
   const toggle = page.locator(".main-header .main-tab-list");
-  const tab = (name) => page.locator(".main-header .main-tab", { hasText: name });
+  /** A header tab by its name; Chat, the chat's showing it as a conversation. */
+  const tab = (name) => (name === "Chat" ? page.locator('.main-header .main-tab[data-view="chat"]') : page.locator(".main-header .main-tab", { hasText: name }));
   const header = () =>
     page.evaluate(() => {
       const tabs = [...document.querySelectorAll(".main-header .main-tab")];
       const left = (el) => el.getBoundingClientRect().left;
+      // Back, then the tabs and + (a new agent), in order.
+      const items = [...document.querySelectorAll(".main-header :is(.bar-back, .main-tab-item, .main-tab-add)")];
+      // Where there's no header (the Kanban) or no column, none.
+      const back = document.querySelector(".main-header .bar-back svg");
+      const side = document.querySelector(".side-tabs .side-tab .label");
       return {
-        tabs: tabs.map((t) => `${t.textContent}${t.dataset.state === "active" ? "*" : ""}`),
+        // Each by its name, the chat's with "(chat)" while it shows the chat as a conversation; the shown one starred.
+        tabs: tabs.map((t) => `${t.textContent}${t.dataset.view === "chat" ? " (chat)" : ""}${t.dataset.state === "active" ? "*" : ""}`),
         closes: document.querySelectorAll(".main-header .main-tabs button[aria-label^='Close']").length,
-        // Each starts where the one before it ends.
-        inRow: [...document.querySelectorAll(".main-header .main-tab-item")].every((el, i, all) => i === 0 || Math.abs(el.getBoundingClientRect().left - all[i - 1].getBoundingClientRect().right) < 0.5),
-        // Their words as far in from the chat's left as the column's first tab's are from its left.
-        inset: Math.round((left(tabs[0].querySelector(".label")) - left(document.querySelector(".main-pane"))) * 2) / 2,
-        sideInset: Math.round((left(document.querySelector(".side-tabs .side-tab .label")) - left(document.querySelector(".side-tabs"))) * 2) / 2,
-        firstAtLeft: document.querySelector(".main-header").firstElementChild?.classList.contains("main-tabs"),
+        // After Back, each starts where the one before it ends.
+        inRow: items.every((el, i) => i < 2 || Math.abs(left(el) - items[i - 1].getBoundingClientRect().right) < 0.5),
+        // Back's arrow as far in from the chat's left as the column's first tab's words are from its left.
+        inset: back && Math.round((left(back) - left(document.querySelector(".main-pane"))) * 2) / 2,
+        sideInset: side && Math.round((left(side) - left(document.querySelector(".side-tabs"))) * 2) / 2,
+        firstAtLeft: document.querySelector(".main-header")?.firstElementChild?.classList.contains("bar-back"),
       };
     });
+  // The column's tabs to measure against: it starts closed, so its button opens it (on a new tab), and closes it after.
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
+  await page.locator(".side-tabs .side-tab").first().waitFor();
   const atFirst = await header();
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
+  await page.locator(".side").waitFor({ state: "detached" });
   check(
-    same(atFirst.tabs, ["Chat*", "Spec", "Tests"]) && atFirst.closes === 1 && atFirst.inRow && atFirst.inset === atFirst.sideInset && atFirst.firstAtLeft,
-    "over the chat, its tabs, side by side at its header's left: Chat (shown, with an × to hide it), Spec and Tests, their words as far in as the column's tabs'",
+    same(atFirst.tabs, ["Spec Manager (chat)*", "Tests"]) && atFirst.closes === 0 && atFirst.inRow && atFirst.inset === atFirst.sideInset && atFirst.firstAtLeft,
+    "over the chat, Back at its header's left, its arrow as far in as the column's tabs' words; then its tabs side by side: Spec Manager (shown, the chat as a conversation, with no ×), Tests and +",
     atFirst,
   );
   await tab("Tests").click();
@@ -178,7 +194,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
       .catch(() => null),
   };
   check(
-    same(empty.header.tabs, ["Chat", "Spec", "Tests*"]) && settingsFile().mode === "legacy" && empty.placeholder === "Ask about the tests" && same(empty.button, { text: "Refresh", icon: true, button: true }) &&
+    same(empty.header.tabs, ["Spec Manager (chat)", "Tests*"]) && settingsFile().mode === "legacy" && empty.placeholder === "Ask about the tests" && same(empty.button, { text: "Refresh", icon: true, button: true }) &&
       empty.said === "Not scanned for tests yet" && same(empty.placed, { under: true, centered: true }),
     "Tests shows the worktree's tests; with none looked for yet, it's empty: Not scanned for tests yet, in its middle, and Refresh under it",
     { ...empty, settings: settingsFile() },
@@ -192,7 +208,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await until(() => saved().messages.at(-1)?.role === "assistant", 5000);
   const afterFind = { tabs: (await header()).tabs, shown: await page.locator(".messages:not([hidden]) .spec-item", { hasText: FIND }).count(), mode: saved().mode };
   check(
-    saved().messages[0]?.text === `[text 1] ${FIND}` && same(afterFind.tabs, ["Spec*", "Tests"]) && afterFind.shown === 1 && afterFind.mode === "spec",
+    saved().messages[0]?.text === `[text 1] ${FIND}` && same(afterFind.tabs, ["Spec Manager*", "Tests"]) && afterFind.shown === 1 && afterFind.mode === "spec",
     "Refresh sends the agent an item of the chat's spec, to find the tests and record them, and shows the spec (Chat goes, a right-click away), where it's seen going out",
     { sent: saved().messages.map((m) => m.text.slice(0, 50)), ...afterFind },
   );
@@ -347,32 +363,33 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await until(async () => !(await replying()), 20000);
   await until(() => saved().messages.at(-1)?.role === "assistant", 5000);
   const refreshed = { tabs: (await header()).tabs, sent: saved().messages.filter((m) => m.role === "user").at(-1)?.text };
-  check(same({ ...refreshed, sent: isFind(refreshed.sent) }, { tabs: ["Spec*", "Tests"], sent: true }), "Refresh asks the agent to find them again, and shows the spec", refreshed);
+  check(same({ ...refreshed, sent: isFind(refreshed.sent) }, { tabs: ["Spec Manager*", "Tests"], sent: true }), "Refresh asks the agent to find them again, and shows the spec", refreshed);
   await tab("Tests").click();
 
-  // ---- each chat has its own tab: another chat shows Chat; back on this one, Tests
+  // ---- each chat has its own tab: another chat shows its chat, a conversation; back on this one, Tests
   await page.locator('.tree .row[data-title="Other"] .row-main').click();
-  await page.locator(".main-header .main-tab", { hasText: "Chat" }).waitFor();
+  await tab("Chat").waitFor();
   const other = (await header()).tabs;
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
-  await until(async () => same((await header()).tabs, ["Spec", "Tests*"]), 3000);
-  check(same(other, ["Chat*", "Spec", "Tests"]) && same((await header()).tabs, ["Spec", "Tests*"]) && (await page.locator(".tests .test-suite").count()) === 3, "each chat keeps the tab it shows: another (a conversation) shows Chat, and this one still Tests", { other, back: (await header()).tabs });
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Tests")') }).click();
+  await until(async () => same((await header()).tabs, ["Spec Manager", "Tests*"]), 3000);
+  check(same(other, ["Spec Manager (chat)*", "Tests"]) && same((await header()).tabs, ["Spec Manager", "Tests*"]) && (await page.locator(".tests .test-suite").count()) === 3, "each chat keeps the tab it shows: another shows its chat, a conversation, and this one still Tests", { other, back: (await header()).tabs });
 
   // ---- in spec mode (this chat's, since Refresh), the input on Tests sends what's typed as it is, not as an item of the spec
-  await tab("Spec").click();
+  await tab("Spec Manager").click();
   await page.locator(".messages:not([hidden]) .spec").waitFor({ timeout: 3000 });
   const specTop = await page.locator(".messages:not([hidden]) :is(.system-prompt-card, .instructions)").count();
   check(specTop === 0, "a spec's System prompt line is only the worktree's AGENTS.md and CLAUDE.md, so with neither, none", specTop);
   // Each chat its own mode: this one's a spec now; another (which went by the app's) stays a conversation; back here, a spec still.
-  const active = () => page.locator(".main-header .main-tab[data-state=active]").innerText();
+  /** What the tab shown shows: "chat" (a conversation), "spec", or "tests". */
+  const active = () => page.locator(".main-header .main-tab[data-state=active]").getAttribute("data-view");
   await page.locator('.tree .row[data-title="Other"] .row-main').click();
-  await until(async () => (await active()) === "Chat", 3000);
+  await until(async () => (await active()) === "chat", 3000);
   const otherShows = await active();
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
-  await until(async () => (await active()) === "Spec", 3000);
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Tests")') }).click();
+  await until(async () => (await active()) === "spec", 3000);
   const savedModes = threads().map((t) => `${t.title}:${t.mode}`).sort();
   check(
-    otherShows === "Chat" && (await active()) === "Spec" && same(savedModes, ["Other:legacy", "Tests:spec"]),
+    otherShows === "chat" && (await active()) === "spec" && same(savedModes, ["Other:legacy", "Tests:spec"]),
     "each chat has its own mode: this one's a spec, another stays a conversation, each saved with its chat",
     { otherShows, back: await active(), savedModes },
   );
@@ -381,10 +398,10 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   const typed = saved().messages.filter((m) => m.role === "user").at(-1).text;
   await settle(["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]);
   check(/^\[text \d+\] \/tool test_status/.test(typed) && same(read(STATES).readme, { state: "passed" }), "in spec mode, Tests' input sends what's typed as a chat's message, numbered as every message is", typed.slice(0, 40));
-  // Shown as a conversation again, from Spec's right-click menu's View Chat; new chats still start as specs.
-  await tab("Spec").click();
-  await tab("Spec").click({ button: "right" });
-  await page.locator(".menu .menu-item", { hasText: "View Chat" }).click();
+  // Shown as a conversation again, from Spec Manager's right-click menu's Chat mode.
+  await tab("Spec Manager").click();
+  await tab("Spec Manager").click({ button: "right" });
+  await page.locator(".menu .menu-item", { hasText: "Chat mode" }).click();
   await until(() => saved().mode === "legacy", 3000);
   await tab("Tests").click();
 
@@ -448,9 +465,14 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await send(tools(suites(["strings", "Trimming", "test/strings.test.js"], ["math", "Adding", "test/math.test.js"], ["readme", "The readme", "README.md"])));
   await settle(all);
 
-  // ---- before there's a chat: the new chat's page (a spec's, now) has the tabs too, and Tests shows the worktree's tests as cached
+  // ---- before there's a chat: New chat opens the project's Kanban, with no tabs; the worktree's new chat page (picked in its
+  // box; a spec's, now) has them, and Tests shows the worktree's tests as cached
   await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
-  await page.waitForSelector(".new-chat");
+  await page.waitForSelector(".kanban .new-chat");
+  const kanbanTabs = (await header()).tabs;
+  await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+  await page.getByRole("option", { name: "work", exact: true }).click();
+  await page.waitForSelector(".new-chat:not(.docked)");
   const newChatTabs = (await header()).tabs;
   await page.fill(".new-chat textarea", "Kept while Tests shows");
   await tab("Tests").click();
@@ -467,12 +489,12 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await sleep(1000);
   const startedNone = threads().length === chatsBefore && (await page.locator(".new-chat").count()) === 1;
   await page.mouse.move(0, 0);
-  await tab("Spec").click();
+  await tab("Spec Manager").click();
   const kept = await page.locator(".new-chat textarea").inputValue().catch(() => null);
   check(
-    same(newChatTabs, ["Spec*", "Tests"]) && same(beforeChat, ["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]) && newChatRefresh === "Refresh" && kept === "Kept while Tests shows",
-    "the new chat's page has Spec and Tests; Tests shows the worktree's tests as its .void has them, with Refresh over them, and back on Spec, what was typed is still there",
-    { newChatTabs, beforeChat, newChatRefresh, kept },
+    same(kanbanTabs, []) && same(newChatTabs, ["Spec Manager*", "Tests"]) && same(beforeChat, ["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]) && newChatRefresh === "Refresh" && kept === "Kept while Tests shows",
+    "the Kanban has no tabs; a worktree's new chat page has Spec Manager and Tests; Tests shows the worktree's tests as its .void has them, with Refresh over them, and back on Spec Manager, what was typed is still there",
+    { kanbanTabs, newChatTabs, beforeChat, newChatRefresh, kept },
   );
   check(
     refreshOff?.aria === "true" && refreshOff.opacity === "0.4" && refreshTip === "Start a chat to refresh" && startedNone,
@@ -481,53 +503,38 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   );
   await page.fill(".new-chat textarea", "");
 
-  // ---- a new worktree's page: its folder's tests (none looked for there yet), and Refresh disabled there too
+  // ---- a new worktree's page, the project's Kanban: no tabs, so no Tests
   const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
-  const newWorktree = async () => {
-    await project.hover();
-    await project.getByRole("button", { name: "New worktree", exact: true }).click();
-    await page.waitForSelector(".new-chat");
-  };
-  await newWorktree();
-  await tab("Tests").click();
-  await find.waitFor({ timeout: 5000 }).catch(() => {});
-  const before = new Set(threads().map((t) => t.id));
-  const unscanned = await page.locator(".tests-view .empty-state p").innerText().catch(() => null);
-  const off = await find.getAttribute("aria-disabled").catch(() => null);
-  await find.click({ force: true });
-  await sleep(1000);
-  const startedNew = threads().some((t) => !before.has(t.id));
-  check(
-    unscanned === "Not scanned for tests yet" && off === "true" && !startedNew && (await page.locator(".new-chat").count()) === 1,
-    "on a new worktree's page with none looked for, Refresh is disabled too: clicked, no chat starts",
-    { unscanned, off, startedNew },
-  );
-  await tab("Spec").click();
+  await project.hover();
+  await project.locator(".row-main").click();
+  await page.waitForSelector(".kanban .new-chat");
+  const onKanban = { tabs: (await header()).tabs, tests: await page.locator(".tests-view").count() };
+  check(same(onKanban, { tabs: [], tests: 0 }), "a new worktree's page is the project's Kanban: no tabs, Tests' neither", onKanban);
 
-  // ---- with the folder's tests cached: a new worktree's page shows them, each cleared; the new worktree has them, not how they went
+  // ---- with the folder's tests cached: a task started on the Kanban has them in its new worktree, each cleared, not how they went
   fs.mkdirSync(path.join(MAIN, ".void"), { recursive: true });
   fs.writeFileSync(path.join(MAIN, ".void", ".gitignore"), ".gitignore\ntests.json\ntest-state.json\n");
   fs.writeFileSync(path.join(MAIN, ".void", "tests.json"), JSON.stringify({ unit: { description: "The units", files: ["README.md"] } }));
   fs.writeFileSync(path.join(MAIN, ".void", "test-state.json"), JSON.stringify({ unit: { state: "passed" } }));
-  await newWorktree();
+  const before2 = new Set(threads().map((t) => t.id));
+  await page.fill(".kanban .new-chat textarea", "A chat in a new worktree");
+  await page.press(".kanban .new-chat textarea", "Enter");
+  const made = await until(() => threads().find((t) => !before2.has(t.id) && t.worktreePath), 15000);
+  // Its chat, once it's made (its page shows at once, quiet until then).
+  await page.locator(".thread-composer textarea").waitFor({ timeout: 10000 });
   await tab("Tests").click();
   await settle(["unit (The units): -"]);
   const fresh = await shown();
-  await tab("Spec").click();
-  const before2 = new Set(threads().map((t) => t.id));
-  await page.fill(".new-chat textarea", "A chat in a new worktree");
-  await page.press(".new-chat textarea", "Enter");
-  const made = await until(() => threads().find((t) => !before2.has(t.id) && t.worktreePath), 15000);
   const has = (file) => !!made && fs.existsSync(path.join(made.worktreePath, ".void", file));
   check(
     same(fresh, ["unit (The units): -"]) && has("tests.json") && !has("test-state.json"),
-    "a new worktree's page shows its folder's tests, each cleared; the worktree made has which tests there are, and not how they went",
+    "a task started in a new worktree shows its folder's tests, each cleared: the worktree made has which tests there are, and not how they went",
     { fresh, tests: has("tests.json"), states: has("test-state.json"), worktree: made?.worktreePath },
   );
 
   // Back to the first chat.
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
-  await until(async () => same((await header()).tabs, ["Chat", "Spec", "Tests*"]), 3000);
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Tests")') }).click();
+  await until(async () => same((await header()).tabs, ["Spec Manager (chat)", "Tests*"]), 3000);
 
   // ---- nothing else of the agent's replies shows; Chat shows the chat as it went
   const viewText = await page.locator(".messages:not([hidden])").innerText();
@@ -535,8 +542,8 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await tab("Chat").click();
   await page.locator(".messages .message", { hasText: "/system" }).first().waitFor({ timeout: 5000 }).catch(() => {});
   check(
-    (await page.locator(".tests-view").count()) === 0 && (await page.locator(".messages .message").count()) > 0 && same((await header()).tabs, ["Chat*", "Spec", "Tests"]),
-    "Chat shows the chat as the conversation it is",
+    (await page.locator(".tests-view").count()) === 0 && (await page.locator(".messages .message").count()) > 0 && same((await header()).tabs, ["Spec Manager (chat)*", "Tests"]),
+    "its tab shows the chat as the conversation it is",
     await page.locator(".messages .message").count(),
   );
 

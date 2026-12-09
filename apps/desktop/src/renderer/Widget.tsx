@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { WIDGET_SCHEME } from "../shared/widget";
 import "./Widget.css";
 
@@ -18,6 +18,7 @@ const onTheme = (change: () => void) => {
  * and it reaches nothing else. A link clicked in it opens as one in the app does (beside the chat; ⌘-clicked, outside).
  */
 export function Widget({ html }: { html: string }) {
+  const remote = useContext(Remote);
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
   const theme = useSyncExternalStore(onTheme, () => dark.matches);
@@ -36,5 +37,12 @@ export function Widget({ html }: { html: string }) {
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+  if (remote) return null;
   return <iframe ref={frame} className="widget" title="Visual" sandbox="allow-scripts" src={src} style={{ height }} />;
 }
+
+/**
+ * Inside someone else's task (RemoteTask), what's shown came from them, not from an agent here: its visuals aren't drawn, as
+ * their scripts could open links in the app, or tell them who's looking.
+ */
+export const Remote = createContext(false);

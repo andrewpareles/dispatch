@@ -1,5 +1,5 @@
-// Settings as one page, in the built app, hidden, with a mock model (--mock-ai): every section one under the other with
-// nothing between, each its name in a divider over its rows; the one at the page's top chosen in its sidebar as it
+// Settings as one page, in the built app, hidden, with a mock model (--mock-ai): every section one under the other, 24
+// apart, each its name in a divider over its rows; the one at the page's top chosen in its sidebar as it
 // scrolls (and at its end, the last), and one chosen there (or shown, for a project's Settings…) scrolled to and kept
 // chosen, then shown again as Settings opens again. Skills'
 // read-only System prompt, the app's own part of each agent's. The lists of closed chats and archived worktrees naming
@@ -114,6 +114,9 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
       return {
         view: view.clientHeight,
         scrolled: view.scrollTop,
+        // How far down its top fade goes now (none at its top, 24 once scrolled 24), and where what's scrolled to stops.
+        fade: parseFloat(getComputedStyle(view).getPropertyValue("--fade-start")) || 0,
+        padding: parseFloat(getComputedStyle(view).scrollPaddingTop) || 0,
         end: view.scrollTop >= view.scrollHeight - view.clientHeight - 1,
         sections: [...view.querySelectorAll(".settings-section")].map((s) => ({
           id: s.dataset.section,
@@ -140,9 +143,12 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
     const s = sectionOf(got, id);
     return !!s && s.top >= 0 && s.top < got.view;
   };
+  // At the page's top, as far as it goes: just under its top fade (the page's scroll padding, 24 down), none of it faded; the
+  // first at the very top, with nothing over it, so no fade.
   const atTop = async (id, label) => until(async () => {
     const got = await layout();
-    return sectionOf(got, id)?.top === 0 && same(got.chosen, [label]) && got;
+    const s = sectionOf(got, id);
+    return !!s && s.top === (got.scrolled === 0 ? 0 : got.padding) && s.top >= got.fade && same(got.chosen, [label]) && got;
   }, 4000);
 
   // ---- a project's Settings… as Settings first opens: its section, scrolled to at once (the others above still loading),
@@ -162,15 +168,15 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   check(got.end && inView(got, "project:p-shop") && same(got.chosen, ["shop"]), "a project's Settings… opens at its section, the page as far down as it goes, chosen, as what's above it loads", got);
   got = await projectSettings("blog");
   const blog = sectionOf(got, "project:p-blog");
-  check(got.end && blog?.top > 0 && blog.top + blog.height === got.view && same(got.chosen, ["blog"]), "the last project's: scrolled to the page's end, chosen", got);
+  check(got.end && blog?.top > 0 && blog.top + blog.height + 32 === got.view && same(got.chosen, ["blog"]), "the last project's: scrolled to the page's end, 32 under it, chosen", got);
 
-  // ---- one page: every section, each its name in a divider over its rows, as tall as they are, the next right under it
+  // ---- one page: every section, each its name in a divider over its rows, as tall as they are, the next 24 under it
   await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
   await modal.waitFor();
   await page.locator(".page.settings .settings-nav-item", { hasText: /^Account$/ }).click();
   got = (await atTop("account", "Account")) || (await layout());
   check(
-    same(got.sections.map((s) => s.id), ["account", "providers", "configurations", "skills", "archived", "worktrees", "projects", "project:p-shop", "project:p-blog"]),
+    same(got.sections.map((s) => s.id), ["account", "share", "providers", "configurations", "skills", "archived", "worktrees", "projects", "project:p-shop", "project:p-blog"]),
     "every section, in the sidebar's order, the projects' last",
     got.sections.map((s) => s.id),
   );
@@ -185,8 +191,8 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
     got.sections.map(({ id, lead, lines }) => ({ id, lead, lines })),
   );
   check(
-    got.sections.every((s, i) => s.height === s.filled && (i === 0 || s.top === got.sections[i - 1].top + got.sections[i - 1].height)),
-    "each as tall as what's in it, the next right under it: no room under one with little in it, or between them",
+    got.sections.every((s, i) => s.height === s.filled && (i === 0 || s.top === got.sections[i - 1].top + got.sections[i - 1].height + 24)),
+    "each as tall as what's in it, the next 24 under it: no room under one with little in it, and the same between each",
     got.sections.map(({ id, top, height, filled }) => ({ id, top, height, filled })),
   );
   check(got.sections.every((s) => Math.abs(s.exact - Math.round(s.exact)) < 0.01), "each on a whole pixel", got.sections.map((s) => s.exact));
@@ -197,6 +203,16 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   await page.locator(".page.settings .settings-nav-item", { hasText: /^Configurations$/ }).click();
   got = await atTop("configurations", "Configurations");
   check(!!got, "choosing a section in the sidebar scrolls it to the page's top, and chooses it", got || (await layout()));
+  // The fade follows the scroll a frame later: once it has, all of it over the section's divider.
+  const faded = await until(async () => {
+    const now = await layout();
+    return now.fade === 24 && now;
+  }, 2000);
+  check(
+    !!faded && faded.padding === 24 && sectionOf(faded, "configurations").top === 24 && sectionOf(faded, "configurations").top >= faded.fade,
+    "scrolled to just under the page's top fade, its divider clear of it: 24 down, where the fade (24) ends",
+    faded && { padding: faded.padding, fade: faded.fade, top: sectionOf(faded, "configurations").top },
+  );
   await shot("configurations");
 
   // ---- scrolled by hand: the one across the line a divider's height down the page (SettingsModal's LINE) is chosen

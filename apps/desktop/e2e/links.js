@@ -150,7 +150,7 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
     await choose(label);
   };
 
-  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("feature")') }).locator(".row-main").first().click();
+  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("Where is the port")') }).locator(".row-main").first().click();
   await page.locator('.tree .row[data-title="Where is the port"] .row-main').click();
   const reply = page.locator(".reply:visible").last();
   await reply.waitFor();
@@ -173,12 +173,17 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   check((await tooltip(links.first())) === `Open ${FEATURE}/src/app.ts`, "hovering says what it opens", await tooltip(links.first()));
   await shot("links");
 
-  // ---- clicking one opens it in the Files tab beside the chat, at its line
+  // ---- clicking one opens it in the Files tab beside the chat, at its line: the column, closed till then, with just that tab
   const fileTabs = () => page.locator(".file-tab").evaluateAll((els) => els.map((el) => `${el.querySelector(".label").textContent}${el.classList.contains("selected") ? " *" : ""}`));
+  check((await page.locator(".side").count()) === 0, "the column beside the chat starts closed");
   await links.first().click();
   const target = page.locator(".code-editor .cm-marked-line");
   await target.waitFor({ timeout: 10000 });
-  check((await shownSideTab()) === "Files" && JSON.stringify(await fileTabs()) === '["app.ts *"]', "clicking opens the file in the Files tab beside the chat", { side: await sideTabs(), files: await fileTabs() });
+  check(
+    JSON.stringify(await sideTabs()) === '["Files"]' && (await shownSideTab()) === "Files" && JSON.stringify(await fileTabs()) === '["app.ts *"]',
+    "clicking opens the file in the Files tab beside the chat, the column's only tab",
+    { side: await sideTabs(), files: await fileTabs() },
+  );
   check((await page.locator(".file-tab.selected").getAttribute("title")) === "src/app.ts", "its tab named for it, with its path in the worktree");
   check(
     (await target.innerText()).includes("the line to find") && (await page.locator(".code-editor .cm-activeLineGutter").innerText()) === "250",
@@ -206,7 +211,7 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   await links.first().click();
   await until(async () => JSON.stringify(await fileTabs()) === '["app.ts *","README.md"]');
   await target.waitFor({ timeout: 5000 });
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "Files"]) && JSON.stringify(await fileTabs()) === '["app.ts *","README.md"]', "opening a file again uses its tab", { side: await sideTabs(), files: await fileTabs() });
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Files"]) && JSON.stringify(await fileTabs()) === '["app.ts *","README.md"]', "opening a file again uses its tab", { side: await sideTabs(), files: await fileTabs() });
   check(await until(inView, 3000), "and goes back to its line");
   await links.nth(3).click();
   await until(async () => (await fileTabs()).includes("logo.png *"));
@@ -313,11 +318,11 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
   // ---- + adds a new tab at the end
   await page.click('.side-tabs button[aria-label="New tab"]');
   await page.locator(".side-new").waitFor();
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "Files", "New tab"]) && (await shownSideTab()) === "New tab", "+ adds a new tab at the end", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Files", "New tab"]) && (await shownSideTab()) === "New tab", "+ adds a new tab at the end", await sideTabs());
   await shot("new-tab");
   await page.click('.side-new-option:has-text("CI")');
   await until(async () => (await shownSideTab()) === "CI");
-  check(JSON.stringify(await sideTabs()) === JSON.stringify(["New tab", "Files", "CI"]), "which becomes what's chosen where it is", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === JSON.stringify(["Files", "CI"]), "which becomes what's chosen where it is", await sideTabs());
 
   // ---- the agent is told to write files so
   await page.fill(".thread-composer textarea", "/system");

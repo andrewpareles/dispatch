@@ -83,7 +83,8 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
   page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
   page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
   await page.waitForSelector(".sidebar");
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
+  // The worktree's row, named for its chat.
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Revokes")') }).click();
   await page.locator(".spec").waitFor({ timeout: 10000 });
 
   const item = (n) => page.locator(".spec .spec-item", { has: page.locator(`.spec-id:text-is("${n}")`) });

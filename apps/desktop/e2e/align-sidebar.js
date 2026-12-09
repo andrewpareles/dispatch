@@ -1,9 +1,9 @@
 // Alignment to the pixel, in light and dark. In the sidebar's rows (projects, tasks, their branches and
 // agents, chats, at every depth) icons, dots, the replying spinner, carets and line counts sit on the
 // middle of their name's lowercase letters, nested rows' icons under their parents' names, and the
-// buttons at a row's end are one size, evenly spaced. The header's buttons, menus, tooltips, the new
-// chat page's suggestions, dialogs and Settings sit on whole pixels, their icons on their words'
-// lowercase letters too; renaming in place keeps the name where it was.
+// buttons at a row's end are one size, evenly spaced. The title bar, the header's buttons under it, menus,
+// tooltips, the new chat page's suggestions, dialogs and Settings sit on whole pixels, their icons on
+// their words' lowercase letters too; renaming in place keeps the name where it was.
 // Text's lowercase middle: its baseline (a marker on it) less half the font's x-height (canvas).
 // Usage: node e2e/align-sidebar.js
 const { _electron: electron } = require("playwright-core");
@@ -245,12 +245,14 @@ function sidebarRows() {
       // A chat's state in its icon's place: a dot, or the replying spinner (its slot's box, not the turning icon's).
       dot: icon?.matches(".row-dot") && icon.querySelector(".activity") ? { kind: icon.querySelector(".activity").className.replace("activity ", ""), box: box(icon.querySelector(".activity")) } : null,
       label: text(main?.querySelector(":scope > .label")),
-      caret: box(main?.querySelector(":scope > .caret")),
+      caret: box(row.querySelector(":scope > .row-caret > .caret")),
       // A spinner turns: its slot's box, not the turning icon's.
       activity: activity && { kind: activity.className.replace("activity ", ""), box: box(activity) },
       counts: counts && { box: box(counts), added: text(counts.querySelector(".added")), removed: text(counts.querySelector(".removed")) },
       action: action && { kind: action.dataset.kind, box: box(action), svg: box(action.querySelector("svg")) },
       buttons: [...row.querySelectorAll(":scope > .row-buttons > button")].map((b) => ({ label: b.getAttribute("aria-label"), box: box(b), svg: box(b.querySelector("svg")) })),
+      // Its buttons' gap, between one and the next.
+      gap: row.querySelector(":scope > .row-buttons") ? parseFloat(getComputedStyle(row.querySelector(":scope > .row-buttons")).columnGap) || 0 : null,
     };
   });
 }
@@ -269,6 +271,7 @@ function bars() {
       })),
     };
   return {
+    title: bar(document.querySelector(".page-title")),
     header: bar(document.querySelector(".main-header")),
     side: bar(document.querySelector(".side-tabs")),
   };
@@ -314,9 +317,13 @@ function dialogs() {
   const { box, text, iconOf } = window.__align;
   const alert = document.querySelector(".alert");
   const m = document.querySelector(".page.settings");
-  // The section scrolled to: the one at the top of the page of them.
+  // The section scrolled to: the one at the top of the page of them, just under its top fade (its scroll padding).
   const view = m?.querySelector(".settings-page");
-  const page = view && [...view.querySelectorAll(".settings-section")].find((s) => Math.abs(s.getBoundingClientRect().top - view.getBoundingClientRect().top) < 1);
+  const padding = view ? parseFloat(getComputedStyle(view).scrollPaddingTop) || 0 : 0;
+  const page = view && [...view.querySelectorAll(".settings-section")].find((s) => {
+    const top = s.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    return top > -1 && top < padding + 1;
+  });
   const folder = page?.querySelector(".project-folder-setting");
   const head = m?.querySelector(".connect-head");
   return {
@@ -426,14 +433,14 @@ function checkSidebar(theme, rows) {
     ]),
   );
   check(pixels.length === 0, at("the rows' icons, dots, carets and buttons are on whole pixels"), pixels);
-  // A row's end: its next step and its ⋯ the row buttons' size, as far apart as a project's buttons.
+  // A row's end: its next step and its ⋯ the row buttons' size, as far apart as two of a row's buttons, side by side.
   const sizes = rows.flatMap((r) => (r.action ? [`${named(r)} ${r.action.box.w}×${r.action.box.h}`] : [])).filter((s) => !s.endsWith(" 24×24"));
   check(sizes.length === 0, at("a row's next step is as big as its buttons (24px)"), sizes);
-  const feature = rows.find((r) => r.name === "feature");
-  const project = rows.find((r) => r.name === "demo");
+  // The feature worktree's row, named for its chat.
+  const feature = rows.find((r) => r.name === "Port from env");
   const centers = [feature.action.box.cx, feature.buttons[0].box.cx];
-  const projectGap = project.buttons[1].box.cx - project.buttons[0].box.cx;
-  check(centers[1] - centers[0] === projectGap, at("a task's next step and ⋯ are as far apart as a project's buttons"), { centers, projectGap });
+  const buttonsApart = feature.buttons[0].box.w + feature.gap;
+  check(centers[1] - centers[0] === buttonsApart, at("a task's next step and ⋯ are as far apart as two of a row's buttons, side by side"), { centers, buttonsApart });
   // Columns: a nested row's icon under its parent's name; names at a depth start together; New chat and Settings in line.
   const tree = rows.filter((r) => r.where === "tree");
   const depth = (d) => tree.filter((r) => r.depth === d && !r.heading);
@@ -446,8 +453,8 @@ function checkSidebar(theme, rows) {
   const columns = [
     ...[1, 2, 3].flatMap((d) => [lefts(depth(d), (r) => r.label?.left), lefts(depth(d), (r) => (r.icon ?? r.slot)?.x)]).filter((l) => l.length > 1).map((l) => `not one edge: ${l}`),
     ...offBy([
-      ["a branch's icon under its task's name", withIcon(2).icon.x, withIcon(1).label.left],
-      ["an agent's icon under its branch's name", withIcon(3).icon.x, withIcon(2).label.left],
+      ["an agent's icon under its task's name", withIcon(2).icon.x, withIcon(1).label.left],
+      ["another chat's icon, on an agent's branch, under the agent's name", withIcon(3).icon.x, withIcon(2).label.left],
       // A project's name over its tasks' icons; past its chats' state (at its very left, in their icons' column), over their names.
       ...tree
         .filter((r) => r.heading)
@@ -468,8 +475,11 @@ function checkSidebar(theme, rows) {
   check(columns.length === 0, at("nested rows' icons sit under their parents' names, and names and icons at a depth line up"), columns);
 }
 
-/** The chat's header, and the column's top row beside it: buttons of one size (but the +, as tall as the row) on whole pixels, as far from its top as from its border. */
-function checkBars(theme, { header, side }, open) {
+/**
+ * The chat's header, and the column's tab bar beside it: buttons of one size (but the +, as tall as the row) on whole pixels,
+ * as far from its top as from its border. Over them, the title bar: as tall, on whole pixels, the header right under it.
+ */
+function checkBars(theme, { title, header, side }, open) {
   const at = (what) => `${theme}: ${what}${open ? ", the column beside the chat open" : ""}`;
   const off = [];
   for (const bar of [header, side].filter(Boolean)) {
@@ -482,8 +492,16 @@ function checkBars(theme, { header, side }, open) {
       if (b.look ? b.look.w !== 18 || b.look.h !== 18 || b.box.h !== bottom - top : b.box.w !== 28 || b.box.h !== 28) off.push(`${b.label}: ${b.box.w}×${b.box.h}${b.look ? `, showing ${b.look.w}×${b.look.h}` : ""}`);
     }
   }
-  if (side) off.push(...offBy([["column's top row's height − header's", side.box.h, header.box.h, 0.01]]));
+  if (side) off.push(...offBy([["column's tab bar's height − header's", side.box.h, header.box.h, 0.01]]));
   check(off.length === 0, at("the header's buttons are one size, on whole pixels, in the middle of its height over its border"), off);
+  const over = title
+    ? [
+        ...offPixels([["title bar", title.box, "yh"]]),
+        ...offBy([["title bar's height − header's", title.box.h, header.box.h, 0.01], ["header's top − the title bar's bottom", header.box.y, title.box.b, 0.01]]),
+        ...(title.buttons.length ? [`title bar's buttons: ${title.buttons.map((b) => b.label)}`] : []),
+      ]
+    : ["no title bar"];
+  check(over.length === 0, at("over them, the title bar: as tall, on whole pixels, with nothing to click, the header right under it"), over);
 }
 
 /** A menu's entries: on whole pixels down, icons on their words' lowercase letters, keys and numbers on their baseline. */
@@ -577,7 +595,7 @@ function checkSettings(theme, page, s) {
   };
   const row = (title) => page.locator(`.tree .row[data-title="${title}"]`);
   const projectRow = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
-  const featureRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("feature")') });
+  const featureRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("Port from env")') });
   const show = async (t) => {
     await row(t.title).locator(".row-main").click();
     await page.locator(`.tree .row.selected[data-title="${t.title}"]`).waitFor();
@@ -634,7 +652,7 @@ function checkSettings(theme, page, s) {
     }
 
     // ---- tooltips: a row's button, a waiting dot's list, a toggle's keys
-    checkTips(theme, "a project's + button", await tip(projectRow.locator('.row-buttons button[aria-label^="New"]'), projectRow));
+    checkTips(theme, "a project's caret", await tip(projectRow.locator(".row-caret"), projectRow));
     checkTips(theme, "a waiting dot", await tip(row(T.loose.title).locator(".activity")));
     checkTips(theme, "the side panel toggle", await tip(page.locator('button[aria-label="Side panel"]')));
     await page.mouse.move(700, 600);
@@ -683,8 +701,12 @@ function checkSettings(theme, page, s) {
       await input.waitFor({ state: "detached" });
     }
 
-    // ---- the new chat page in the task: other agents' chats to go on with
+    // ---- the new chat page in the task (New chat opens the project's Kanban; the task's worktree, picked in its box): other
+    // agents' chats to go on with
     await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+    await page.locator(".kanban .new-chat").waitFor({ timeout: 5000 });
+    await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+    await page.getByRole("option", { name: "task", exact: true }).click();
     await page.locator(".new-chat-agent").first().waitFor({ timeout: 15000 });
     await sleep(200);
     checkNewChat(theme, await page.evaluate(newChat));

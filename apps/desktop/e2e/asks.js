@@ -95,7 +95,9 @@ const saved = (t) => JSON.parse(threadFile(t));
     }
     return got;
   };
-  const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${label}")`) });
+  // A worktree's group, by its row's name: its first chat's.
+  const NAMES = { feature: "Plan the API", other: "Other work" };
+  const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${NAMES[label]}")`) });
   // A worktree's row: an orange dot while a chat of it waits on the user; its tooltip says for what, a line per chat ("what · chat").
   const waitingIn = (label) => worktree(label).locator(".row-main").first().locator(".activity.waiting");
   const waitingText = async (label) => ((await waitingIn(label).count()) ? tooltip(waitingIn(label)) : null);
@@ -172,7 +174,7 @@ const saved = (t) => JSON.parse(threadFile(t));
   await waitingIn("feature").waitFor({ timeout: 5000 }).catch(() => {});
   check((await waitingIn("feature").getAttribute("aria-label").catch(() => null)) === "1 chat waiting for you", "the worktree's row has a dot: a chat of it waits on the user", await waitingIn("feature").count());
   check((await waitingIn("feature").evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(234, 122, 12)", "an orange one");
-  check((await worktree("feature").locator(".row-main").first().innerText()).trim() === "feature", "the row stays one line: no words for it under the name", await worktree("feature").locator(".row-main").first().innerText());
+  check((await worktree("feature").locator(".row-main").first().innerText()).trim() === "Plan the API", "the row stays one line: no words for it under the name", await worktree("feature").locator(".row-main").first().innerText());
   check((await waitingText("feature")) === "Answer questions · Plan the API", "its tooltip says for what, and which chat", await waitingText("feature"));
   await shot("light-questions");
 

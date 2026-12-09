@@ -1,4 +1,5 @@
 import type { FileUIPart, UIMessage, UIMessageChunk } from "ai";
+import type { TaskStatus } from "./kanban";
 
 export interface Worktree {
   path: string;
@@ -346,8 +347,104 @@ export interface Thread {
   model?: string;
   /** How it shows and works: a conversation (Chat) or a spec, its own; unset (from before chats had their own), the app's. */
   mode?: ChatMode;
+  /** Added to its project's Kanban with ⌘Enter, not started: no worktree and no reply yet, until it's started (Unassigned). */
+  unassigned?: true;
+  /** Shared with the org (the eye open) or kept on this Mac (crossed); unset, from before tasks could be shared: kept here. */
+  visibility?: Visibility;
+  /** Who made it, as its Kanban row names them: their Dispatch account, and the name shown for it. Never changes. */
+  creator?: { id: string; name: string };
+  /** The computer it's on: the app's install id there (`devices.install_id`). */
+  deviceId?: string;
+  /** The org it was first shared with, which it stays shared with (cloud.ts). */
+  orgId?: string;
   messages: Message[];
 }
+
+/** An org: everyone has their own, and an invite link from Settings joins someone else's. */
+export interface Org {
+  id: string;
+  name: string;
+  role: "owner" | "member";
+}
+
+/** Someone in an org, as Settings › Share with friends lists them. */
+export interface OrgMember {
+  userId: string;
+  name: string;
+  githubLogin: string | null;
+  role: "owner" | "member";
+}
+
+/** The account's orgs and the one picked: whose shared tasks the Kanban shows, and where tasks shared from now on go. */
+export interface CloudState {
+  /** Signed in to an account that can share (not the checks' stand-in), its orgs read. */
+  available: boolean;
+  me: { id: string; name: string } | null;
+  orgs: Org[];
+  currentOrg: string | null;
+}
+
+/** A task shared with the org picked by someone else (or by this account on another computer): only to read. */
+export interface RemoteTask {
+  id: string;
+  /** The project here with its repository, whose Kanban shows it; null with none. */
+  projectId: string | null;
+  repo: string;
+  title: string;
+  status: TaskStatus;
+  creatorName: string;
+  prNumber: number | null;
+  prUrl: string | null;
+  updatedAt: number;
+}
+
+/** A review bot's color: its robot's, its badges', and its comments' tag ("[red-bot]: …"), one bot to a color in a project. */
+export type BotColor = "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
+export const BOT_COLORS: BotColor[] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+
+/** A project's review bot (the org's, in the cloud): it reviews every pull request its members open in the project's repository. */
+export interface PrBot {
+  id: string;
+  name: string;
+  color: BotColor;
+  systemPrompt: string;
+  enabled: boolean;
+}
+
+/** One bot's review of one pull request's commit, as the runner (AWS) saved it. */
+export interface BotRun {
+  id: string;
+  botId: string;
+  prNumber: number;
+  prTitle: string | null;
+  headSha: string;
+  status: "queued" | "running" | "passed" | "failed" | "errored" | "skipped";
+  summary: string | null;
+  /** Its feedback, as it commented it on the pull request (a fail's). */
+  comment: string | null;
+  commentUrl: string | null;
+  error: string | null;
+  queuedAt: number;
+  finishedAt: number | null;
+}
+
+/** One of a shared task's chats, as the org's cloud has it now. */
+export interface RemoteChat {
+  id: string;
+  kind: "manager" | "agent";
+  ordinal: number;
+  title: string;
+  messages: Message[];
+}
+
+/** A task shared with the org, or kept on this Mac. */
+/** Where a task's new agent works: on a branch of its own, in a new worktree; or in the task's worktree, beside its chat. */
+/** How a new project's made: its folder and a private repository on the user's GitHub; or its folder only (local). */
+export type NewProjectKind = "github" | "local";
+
+export type AgentPlace = "worktree" | "here";
+
+export type Visibility = "shared" | "private";
 
 export interface AppState {
   /** In sidebar order, as are each project's worktrees. */
@@ -367,6 +464,10 @@ export interface AppState {
   subagents: Record<string, number>;
   /** Tool calls waiting for the user, oldest first. */
   requests: UserRequest[];
+  /** The account's orgs, and the one picked. */
+  cloud: CloudState;
+  /** Tasks shared with the org picked from elsewhere, to show (read only) on their projects' Kanbans. */
+  remoteTasks: RemoteTask[];
 }
 
 /**
@@ -420,6 +521,10 @@ export interface CreateThreadInput {
   files?: FileUIPart[];
   /** The message is the first item of a spec, which the agent then works on (spec mode). */
   spec?: boolean;
+  /** false: added to the Kanban's Unassigned, its worktree and first reply waiting until it's started (startThread). */
+  start?: boolean;
+  /** Shared with the org, or kept on this Mac: the eye by the input box, as it was when it was sent. */
+  visibility?: Visibility;
 }
 
 /**
@@ -521,7 +626,8 @@ export interface Api {
    * A new project, under the others: a folder of its name where new projects go, a git repository, and a private repository of
    * the name on the user's GitHub as its origin. `error`: made, but its first commit couldn't be pushed there.
    */
-  createProject(name: string, known?: KnownThreads): Promise<{ state: AppState; projectId: string; error?: string }>;
+  /** A new project, named: with a private repository on the user's GitHub, or local, with none. */
+  createProject(name: string, how: NewProjectKind, known?: KnownThreads): Promise<{ state: AppState; projectId: string; error?: string }>;
   renameProject(projectId: string, name: string, known?: KnownThreads): Promise<AppState>;
   /**
    * Sets the project's folder to the repository `path` is in, asking for a folder when there's
@@ -536,6 +642,40 @@ export interface Api {
   /** What deleting the worktree would delete, to ask about first. */
   worktreeDeletion(projectId: string, worktreePath: string): Promise<{ label: string; detail: string }>;
   createThread(input: CreateThreadInput, known?: KnownThreads): Promise<{ state: AppState; threadId: string }>;
+  /** Starts an Unassigned task: its worktree is made and its agent starts on its spec. */
+  startThread(threadId: string, known?: KnownThreads): Promise<AppState>;
+  /** Shares the task with the org, or keeps it on this Mac (the eye). */
+  setThreadVisibility(threadId: string, visibility: Visibility, known?: KnownThreads): Promise<AppState>;
+  /** A new agent for the task at `task` (its worktree): a branch of its own off the task's, with a chat to write to. */
+  /** A new agent for a task: on a branch of its own (a new worktree), or in the task's worktree (here). */
+  createAgent(projectId: string, task: string, where: AgentPlace, known?: KnownThreads): Promise<{ state: AppState; threadId: string }>;
+  /** Picks the org whose shared tasks show, and where tasks shared from now on go. */
+  switchOrg(orgId: string): Promise<void>;
+  /** The org's invite link (made if there's none): opening it joins the org. */
+  inviteLink(orgId: string): Promise<string>;
+  /** A new invite link for the org (its owner's): the old one stops working. */
+  resetInvite(orgId: string): Promise<string>;
+  orgMembers(orgId: string): Promise<OrgMember[]>;
+  /** Takes someone out of the org (its owner's). */
+  removeMember(orgId: string, userId: string): Promise<void>;
+  leaveOrg(orgId: string): Promise<void>;
+  renameOrg(orgId: string, name: string): Promise<void>;
+  /** A shared task's chats, with their messages as they are now. */
+  remoteTask(taskId: string): Promise<RemoteChat[]>;
+  /** Follows the shared task shown (null: none): its chats changing, onRemoteTaskChanged says so. */
+  watchRemoteTask(taskId: string | null): Promise<void>;
+  onRemoteTaskChanged(listener: (taskId: string) => void): () => void;
+  /** The project's review bots, the org picked's: none outside a GitHub repository, or signed out. */
+  bots(projectId: string): Promise<PrBot[]>;
+  /** Makes a bot for the project, or changes one (`id`): its id. */
+  saveBot(projectId: string, bot: Omit<PrBot, "id"> & { id?: string }): Promise<string>;
+  deleteBot(botId: string): Promise<void>;
+  /** A bot's runs, newest first. */
+  botRuns(botId: string): Promise<BotRun[]>;
+  /** The project's bots' runs, newest first: each task's badges, and its Review tabs. */
+  projectRuns(projectId: string): Promise<BotRun[]>;
+  /** A run started or ended (or a bot changed) in a project of the org picked. */
+  onBotsChanged(listener: () => void): () => void;
   /** With files (as data URLs), the text can be empty. */
   sendMessage(threadId: string, text: string, files?: FileUIPart[], known?: KnownThreads): Promise<AppState>;
   renameThread(threadId: string, title: string, known?: KnownThreads): Promise<AppState>;

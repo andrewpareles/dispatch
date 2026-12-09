@@ -32,9 +32,13 @@ your `node_modules`, `.env` and build caches, in a fraction of the time and disk
 ## What Dispatch keeps about its users
 
 Two places: usage data in PostHog (project 786865, US Cloud), and accounts in Supabase (the `dispatch` project, in the
-VoidScript organization). Nothing a person types, no file's name or contents, no path and no project, repository, branch
-or chat name goes to either. Model keys and MCP servers' settings stay on the computer, encrypted with Electron's
-`safeStorage`.
+VoidScript organization), with what people share with their org. Nothing a person types, no file's name or contents, no
+path and no project, repository, branch or chat name goes to either, but for a task they share with their org (its eye
+open, as new tasks start): its title, branch, pull request and chats go to Supabase, for their org to read (Sharing,
+below); its chats include what its agents did (tool calls, their output cut short), so they can quote code. A project's
+review bots send each pull request's diff to Claude on Amazon Bedrock, as void-dispatch, and keep what they said, which can
+quote it too, but not the diff (Review bots, below). Model keys and MCP servers' settings stay on the computer, encrypted
+with Electron's `safeStorage`.
 
 ### Usage data (PostHog)
 
@@ -107,8 +111,36 @@ read and change only their own rows, and only the columns the migration grants.
 | `app_version` | The app's version, as it last opened |
 | `first_seen`, `last_seen` | |
 
+### Sharing (Supabase)
+
+Everyone has an org of their own, made with their account; Settings › Share with friends gives its invite link
+(`https://void-dispatch.com/join/<token>`, the site's join page), which joins whoever opens it to that org. The sidebar's
+org switcher picks the org whose shared tasks the Kanban shows, and where tasks shared from then on go. The tables are
+made by [`supabase/migrations/20261209000000_orgs_tasks_bots.sql`](supabase/migrations/20261209000000_orgs_tasks_bots.sql);
+row level security lets an org's members read its rows, and only a task's creator change it:
+
+| Table | What |
+|---|---|
+| `orgs`, `org_members`, `org_invites` | Each org, its members (owner or member), and its invite link's token |
+| `projects` | A repository an org works on (`github.com/owner/name`), made as a task there is first shared or a review bot made |
+| `tasks`, `task_chats`, `messages` | A shared task (its title, state on the Kanban, branch, pull request, and the computer it's on), its Spec Manager and Agent chats, and their messages (tool output cut short, files left out), written as they change, a reply as it comes; crossing a task's eye takes them down |
+| `pr_bots`, `pr_bot_runs` | A project's review bots (name, color, system prompt, who last changed it), and each one's verdict on a pull request's commit (summary, comment, tokens used); not the diff, though a comment can quote it |
+
+The app keeps the org picked in `org.json` in its data folder (`apps/desktop/src/main/cloud.ts`).
+
+### Review bots (AWS)
+
+A project's review bots review the pull requests its org's members open there, as the void-dispatch GitHub App: GitHub's
+webhook reaches a Lambda function URL, which queues a run of each bot (SQS); a worker asks Claude on Amazon Bedrock with the
+bot's prompt and the pull request's diff, then sets the bot's check on the commit and, on a fail, comments (`[red-bot]: …`).
+Nothing but the run is kept. A pull request's author counts as a member only by the GitHub account linked to their Dispatch
+account (signed in to GitHub through Supabase Auth, never what the app says it is), and a bot runs only where its project's
+creator and its last editor can both read the repository on GitHub; each account has a daily limit of runs. The stack is
+[`apps/bots`](apps/bots) (CDK), in us-east-1; its README says how it's deployed and set up.
+
 The project's settings, in Supabase's dashboard: Authentication › URL Configuration has the site URL
-(`https://void-dispatch.com`) and the one redirect URL, `http://127.0.0.1:*/auth/callback`;
+(`https://void-dispatch.com`) and the redirect URLs, `http://127.0.0.1:*/auth/callback` and the join page,
+`https://void-dispatch.com/join/**`;
 Sign In / Providers › Google, the OAuth client "Dispatch (Supabase sign-in)" of the Google Cloud project "App - Dispatch"
 (useglass.ai), its redirect Supabase's `…/auth/v1/callback`; Emails › Templates, Confirm sign up and Reset password showing
 the code (`{{ .Token }}`); Emails › SMTP Settings, Resend's `smtp.resend.com`, sending from `auth@void-dispatch.com`

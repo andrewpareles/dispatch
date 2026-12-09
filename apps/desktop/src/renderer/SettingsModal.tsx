@@ -3,6 +3,7 @@ import { Dialog, VisuallyHidden } from "radix-ui";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { AppState } from "../shared/types";
 import { AccountSettings } from "./settings/AccountSettings";
+import { ShareSettings } from "./settings/ShareSettings";
 import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { BrowserSettings } from "./settings/BrowserSettings";
@@ -15,6 +16,7 @@ import { Tip, TipIf } from "./Tip";
 /** Settings' sections, in its sidebar's order. */
 const SECTIONS = [
   { id: "account", label: "Account" },
+  { id: "share", label: "Share with friends" },
   { id: "providers", label: "Providers" },
   { id: "configurations", label: "Configurations" },
   { id: "skills", label: "Skills" },
@@ -80,6 +82,7 @@ export function SettingsModal({
 
   const sections: Section[] = [
     { id: "account", label: "Account", content: <AccountSettings /> },
+    { id: "share", label: "Share with friends", content: <ShareSettings cloud={state.cloud} /> },
     { id: "providers", label: "Providers", content: <ProviderSettings onUnsavedChange={setUnsaved} /> },
     {
       id: "configurations",
@@ -228,19 +231,22 @@ function SettingsPage({
   const inView = useRef<SettingsSection | null>(null);
   // The one last scrolled to here, and how far down the page that left it: while it's still there, it stays chosen (the
   // last few can't reach the page's top, where the one in view would be another).
-  const scrolledTo = useRef<{ id: SettingsSection; top: number } | null>(null);
+  const scrolledTo = useRef<{ id: SettingsSection; top: number; at: number } | null>(null);
   // And it's kept there as the sections change height (those over it still loading, as a project's Settings… opens at its
   // own), until something's done in the page, where then nothing moves but what's done.
   const keeping = useRef(false);
   const sectionAt = (view: HTMLElement, id: SettingsSection) => view.querySelector<HTMLElement>(`[data-section="${CSS.escape(id)}"]`);
   const topOf = (view: HTMLElement, el: HTMLElement) => el.getBoundingClientRect().top - view.getBoundingClientRect().top;
+  // Its top just under the page's top fade, as far as the page goes: the page's scroll padding (styles.css), so none of it's
+  // faded.
   const scrollTo = (id: SettingsSection) => {
     const view = page.current;
     const target = view && sectionAt(view, id);
     if (!view || !target) return;
     inView.current = id;
-    view.scrollTop += topOf(view, target);
-    scrolledTo.current = { id, top: topOf(view, target) };
+    view.scrollTop += topOf(view, target) - (parseFloat(getComputedStyle(view).scrollPaddingTop) || 0);
+    // Where it is in the view, and down the page (which only changes as what's over it does).
+    scrolledTo.current = { id, top: topOf(view, target), at: topOf(view, target) + view.scrollTop };
     keeping.current = true;
   };
   useLayoutEffect(() => {
@@ -260,6 +266,12 @@ function SettingsPage({
     const view = page.current;
     if (!view) return;
     const pinned = scrolledTo.current && sectionAt(view, scrolledTo.current.id);
+    // Moved down the page with nothing done in it: what's over it grew as it loaded (and the browser, keeping its place,
+    // scrolled): put back, still chosen. The page scrolled any other way, the one in view's chosen, as below.
+    if (pinned && keeping.current && Math.abs(topOf(view, pinned) + view.scrollTop - scrolledTo.current!.at) >= 1) {
+      scrollTo(scrolledTo.current!.id);
+      return;
+    }
     if (pinned && Math.abs(topOf(view, pinned) - scrolledTo.current!.top) < 1) return;
     scrolledTo.current = null;
     const end = view.scrollTop >= view.scrollHeight - view.clientHeight - 1;
@@ -295,7 +307,14 @@ function SettingsPage({
       </nav>
       <div className="page-main">
         <div className="titlebar" />
-        <div className="settings-page" ref={page} onScroll={onScroll} onPointerDown={() => (keeping.current = false)} onKeyDown={() => (keeping.current = false)}>
+        <div
+          className="settings-page"
+          ref={page}
+          onScroll={onScroll}
+          onPointerDown={() => (keeping.current = false)}
+          onKeyDown={() => (keeping.current = false)}
+          onWheel={() => (keeping.current = false)}
+        >
           {sections.map((s) => (
             <section key={s.id} className="settings-section" data-section={s.id} data-state={s.id === shown ? "active" : "inactive"} aria-label={s.label}>
               <h2 className="divider">{s.label}</h2>

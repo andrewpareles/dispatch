@@ -189,9 +189,27 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   const row = (label) => page.locator(".row.depth-1 .row-main", { has: page.locator(`.label:text-is("${label}")`) });
 
   await sleep(800);
+  // The project's home, its Kanban: its tasks, and the input box to start another.
+  await shot("kanban");
+  // A new review bot's page, from the Kanban's Review Bots: its name, color and prompt as they're typed; then Back to the Kanban.
+  if (!ONLY.length || ONLY.includes("bot")) {
+    await page.click('.kanban .kanban-bots button[aria-label="New review bot"]');
+    await page.locator(".bot-page").waitFor();
+    await page.fill(".bot-page .bot-name", "Security");
+    await page.fill(".bot-page .bot-prompt", "Fail the pull request if it logs a secret, or sends one anywhere it shouldn't.");
+    await sleep(200);
+    await shot("bot");
+    await page.click(".bot-page .bar-back");
+    await page.locator(".kanban").waitFor();
+  }
+  // A worktree's new chat page: the worktree picked in the Kanban's box.
+  await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+  await page.getByRole("option", { name: "checkout-flow", exact: true }).click();
+  await page.locator(".new-chat:not(.docked)").waitFor();
+  await sleep(300);
   await shot("new-chat");
 
-  await row("checkout-flow").click();
+  await row("Add the checkout flow").click();
   await page.locator(".thread-composer textarea").waitFor();
   await send(CHAT, '/tool read_file {"path":"src/cart.ts"}\n/tool bash {"command":"git status --short"}');
   await send(CHAT, "Add a checkout page that shows the cart's total, and a receipt after paying.");
@@ -232,7 +250,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("side-ci");
   await page.click('.panel-toggles button[aria-label="Side panel"]');
 
-  await row("fix-totals").click();
+  await row("Fix totals").click();
   await page.locator(".thread-composer textarea").waitFor();
   await send(SPEC, "Totals should round to cents, half up.");
   await send(SPEC, '/tool ask_user_options {"question":"Which rounding?","options":["Half up","Banker\'s"]}');
@@ -241,9 +259,9 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await page.getByRole("tab", { name: "Tests" }).click();
   await page.locator(".tests-view .tests-refresh").waitFor();
   await shot("tests-empty");
-  await page.getByRole("tab", { name: "Spec" }).click();
+  await page.getByRole("tab", { name: "Spec Manager" }).click();
 
-  await page.locator(".row.depth-1", { has: page.locator('.label:text-is("checkout-flow")') }).click({ button: "right" });
+  await page.locator(".row.depth-1", { has: page.locator('.label:text-is("Add the checkout flow")') }).click({ button: "right" });
   await page.getByRole("menu").waitFor();
   await shot("menu");
   await page.getByRole("menuitem", { name: "Delete…" }).click();
@@ -270,7 +288,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("plugins-key");
   await page.locator(".alert").getByRole("button", { name: "Cancel" }).click();
   await page.evaluate(() => window.api.setAutoApprove(false));
-  await row("checkout-flow").click();
+  await row("Add the checkout flow").click();
   await page.locator(".thread-composer textarea").waitFor();
   await page.fill(".thread-composer textarea", '/tool mcp__notes__delete_note {"id":2}');
   await page.press(".thread-composer textarea", "Enter");

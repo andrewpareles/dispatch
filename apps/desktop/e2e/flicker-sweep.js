@@ -2,7 +2,7 @@
 // the page is recorded, and anything between the state before and the state after fails. A row dropped
 // in the sidebar goes straight to its place; a renamed row never shows its old name again; a new
 // project's name stays until its row takes its place; a closed chat's row goes with its menu; a chat
-// sent from the new chat page shows with its reply started, straight from the page, nothing between; a
+// sent from the new chat page shows its page at once, then the chat, its reply started, nothing between; a
 // reply streaming in keeps the chat at its bottom in every frame; an answered question goes straight to
 // its line; the changes and a file open colored, the files' tree drawn, from their first frame, each tab
 // straight from the one before; a file opened replaces the last one at once.
@@ -187,8 +187,9 @@ const RECORDER = `(() => {
     // While dragged, then dropped: two states, the second in the new order.
     check(seen.length === 2 && JSON.stringify(labels(seen[1])) === JSON.stringify(expected), `${what}: dropped straight into its place`, { expected, seen });
   };
-  await drop("a task dropped down", row("feature"), row("third"));
-  await drop("a task dropped up", row("fourth"), row("other"));
+  // A task's row is named for its chat (feature's, other's); with none yet, for its branch.
+  await drop("a task dropped down", row("Plan the API"), row("third"));
+  await drop("a task dropped up", row("fourth"), row("Other work"));
   await drop("a project dropped down", row("alpha"), row("beta"));
   await drop("a project dropped up", row("beta"), row("demo"));
 
@@ -213,10 +214,14 @@ const RECORDER = `(() => {
     await more("demo");
     await menuItem("Rename").click();
   }, "demo2");
-  await renamed("a task's branch renamed", "other", async () => {
-    await more("other");
+  await renamed("a task renamed: its chat, as its row's named", "Other work", async () => {
+    await more("Other work");
     await menuItem("Rename").click();
-  }, "other two", "other-two");
+  }, "Other things");
+  await renamed("a task's branch renamed, with no chat there", "third", async () => {
+    await more("third");
+    await menuItem("Rename").click();
+  }, "third two", "third-two");
   await renamed("a chat renamed", "Fix the tests", async () => {
     await chatRow("Fix the tests").click({ button: "right" });
     await menuItem("Rename").click();
@@ -225,6 +230,7 @@ const RECORDER = `(() => {
   // ---- a new project: its name stays until its row takes its place
   await more("New chat");
   await menuItem("New project").click();
+  await menuItem("Local").click();
   await typing();
   await page.keyboard.type("fresh");
   {
@@ -277,6 +283,8 @@ const RECORDER = `(() => {
         const spinner = document.querySelector(".thread .reply-pending");
         return {
           page: !!document.querySelector(".new-chat"),
+          // Its page, at once, quiet until the chat's made.
+          pending: !!document.querySelector(".page-pending"),
           thread: !!thread,
           stop: !!document.querySelector('.thread-composer button[aria-label="Stop"]'),
           // Its middle: it turns, so its box's edges move.
@@ -289,12 +297,15 @@ const RECORDER = `(() => {
     );
     const shown = values(log).filter((v) => v.thread);
     const spinners = [...new Set(shown.map((v) => v.spinner).filter((y) => y !== null))];
-    // The page, then the chat: never neither (nothing drawn between them), both, or the page again.
-    const at = values(log).findIndex((v) => v.thread);
+    // The page, then the chat's (at once, quiet until it's made), then the chat: one at a time, never none (nothing drawn
+    // between them), and never one again.
+    const one = (v) => [v.page, v.pending, v.thread].filter(Boolean).length === 1;
+    const which = values(log).map((v) => (v.page ? "page" : v.pending ? "pending" : "chat"));
+    const order = which.filter((w, i) => w !== which[i - 1]).join(" ");
     check(
-      at > 0 && values(log).every((v, i) => (i < at ? v.page && !v.thread : v.thread && !v.page)),
-      "a chat sent from the new chat page shows straight from the page, nothing between",
-      values(log).map((v) => ({ page: v.page, thread: v.thread })),
+      values(log).every(one) && ["page pending chat", "page chat"].includes(order),
+      "a chat sent from the new chat page shows its page at once, then the chat, nothing between",
+      values(log).map((v) => ({ page: v.page, pending: v.pending, thread: v.thread })),
     );
     check(shown.length > 0 && shown[0].stop && shown[0].spinner !== null, "a chat sent from the new chat page shows with its reply started", shown.slice(0, 3));
     check(spinners.length === 1 && shown.some((v) => v.text), "its spinner stays put until the reply's text takes its place", values(log));
@@ -341,8 +352,9 @@ const RECORDER = `(() => {
   }
   await replied();
 
-  // ---- the column beside the chat: the changes colored, the files' tree drawn, files opened, from their first frame
-  if ((await page.locator(".side").count()) === 0) await page.click('.panel-toggles button[aria-label="Side panel"]');
+  // ---- the column beside the chat: the changes colored, the files' tree drawn, files opened, from their first frame. It starts
+  // closed: its button opens it, on a new tab.
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
   const sideView = () => {
     const code = [...document.querySelectorAll(".changes .diff-code")].find((c) => c.textContent.includes("export"));
     return {

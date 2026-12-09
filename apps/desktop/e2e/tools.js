@@ -100,12 +100,16 @@ const server = http.createServer((req, res) => {
   };
   let { app, page } = await launch();
   /** Shows the "work" worktree's chats. */
-  const openWork = () => page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
-  // A new chat there, beside the earlier one.
+  /** Shows the "work" worktree's chats: its row, named for its first. */
+  const openWork = () => page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Earlier work on the login page")') }).click();
+  // A new chat there, beside the earlier one: New chat opens the project's Kanban, whose Worktree picker puts it in work.
   await openWork();
   await page.locator('.tree .row[data-title^="Earlier work"]').waitFor();
   await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
-  await page.waitForSelector(".new-chat");
+  await page.waitForSelector(".kanban .new-chat");
+  await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+  await page.getByRole("option", { name: "work", exact: true }).click();
+  await page.waitForSelector(".new-chat:not(.docked)");
   let threadId = null;
 
   /** Sends `text` in the open composer and waits for the whole reply to be saved and shown. */
@@ -171,7 +175,7 @@ const server = http.createServer((req, res) => {
 
   // ---- approvals
   // What it changes counts in the sidebar at once, not at the next look (every 5 s).
-  const workCounts = () => page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("work")') }).locator(".line-counts").textContent().catch(() => null);
+  const workCounts = () => page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("Earlier work on the login page")') }).locator(".line-counts").textContent().catch(() => null);
   const countsBefore = await workCounts();
   let countLag = null;
   let asked;
@@ -298,8 +302,8 @@ const server = http.createServer((req, res) => {
   check((await replyText(reply)).includes("Test page"), "browser_navigate opens the page", await replyText(reply));
   await until(async () => (await page.inputValue(".browser-address")) === `${site}/`, "the address bar");
   check(true, "the address bar follows it");
-  await until(async () => JSON.stringify(await sideTabs()) === '["New tab","Terminal","Test page"]', "the page's tab");
-  check(JSON.stringify(await sideTabs()) === '["New tab","Terminal","Test page"]' && (await shownSide()) === "Test page", "its tab is named for the page and in front, after the others", await sideTabs());
+  await until(async () => JSON.stringify(await sideTabs()) === '["Terminal","Test page"]', "the page's tab");
+  check(JSON.stringify(await sideTabs()) === '["Terminal","Test page"]' && (await shownSide()) === "Test page", "its tab is named for the page and in front, after the others", await sideTabs());
   ({ reply } = await ask(tool("browser_snapshot", {})));
   let snap = await replyText(reply);
   check(snap.includes("Hello agent") && snap.includes('[e1] textbox "Your name"') && snap.includes('[e2] button "Greet"') && snap.includes("[e3] link"), "browser_snapshot reads the page and numbers its controls", snap);
@@ -316,14 +320,14 @@ const server = http.createServer((req, res) => {
   check((await reply.locator(".tool-call-image").count()) === 1, "and shows it in the chat");
   ({ reply } = await ask(tool("browser_click", { ref: "e3" })));
   check((await replyText(reply)).includes("Second"), "clicking a link navigates inside the tab", await replyText(reply));
-  await until(async () => JSON.stringify(await sideTabs()) === '["New tab","Terminal","Second"]', "the tab's new name");
-  check(JSON.stringify(await sideTabs()) === '["New tab","Terminal","Second"]', "and the tab takes the new page's name", await sideTabs());
+  await until(async () => JSON.stringify(await sideTabs()) === '["Terminal","Second"]', "the tab's new name");
+  check(JSON.stringify(await sideTabs()) === '["Terminal","Second"]', "and the tab takes the new page's name", await sideTabs());
 
   // A second page, in a tab of its own; tools can name the tab they work on.
   ({ saved, reply } = await ask(tool("browser_open", { url: `${site}/` })));
   const second = saved.parts.find((p) => p.type === "tool-browser_open")?.output;
-  await until(async () => (await sideTabs()).length === 4, "another tab");
-  check(JSON.stringify(await sideTabs()) === '["New tab","Terminal","Second","Test page"]' && (await shownSide()) === "Test page", "browser_open opens another page in a new tab, in front", await sideTabs());
+  await until(async () => (await sideTabs()).length === 3, "another tab");
+  check(JSON.stringify(await sideTabs()) === '["Terminal","Second","Test page"]' && (await shownSide()) === "Test page", "browser_open opens another page in a new tab, in front", await sideTabs());
   check((await reply.locator(".tool-call-title").first().textContent()) === `Opened ${new URL(site).host} in a new tab`, "the call says so, with the page's site", await reply.locator(".tool-call-title").first().textContent());
   ({ saved } = await ask(tool("browser_tabs", {})));
   const listed = saved.parts.find((p) => p.type === "tool-browser_tabs")?.output?.tabs ?? [];
@@ -357,11 +361,11 @@ const server = http.createServer((req, res) => {
   await page.click('.side-tabs button[aria-label="New tab"]');
   await page.click('.side-new-option:has-text("Terminal")');
   await terminalTab.waitFor();
-  check(JSON.stringify(await sideTabs()) === '["New tab","Second","Test page","Terminal"]' && (await shownSide()) === "Terminal", "+ then Terminal opens it again, at the end", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === '["Second","Test page","Terminal"]' && (await shownSide()) === "Terminal", "+ then Terminal opens it again, at the end", await sideTabs());
   await page.locator(".side-tabs .side-tab", { hasText: "Second" }).locator(".side-tab-main").click();
   await closeTab("Second");
-  await until(async () => JSON.stringify(await sideTabs()) === '["New tab","Test page","Terminal"]', "the tab to go");
-  check(JSON.stringify(await sideTabs()) === '["New tab","Test page","Terminal"]' && (await shownSide()) === "Test page", "a browser tab's × closes it; the next one shows", await sideTabs());
+  await until(async () => JSON.stringify(await sideTabs()) === '["Test page","Terminal"]', "the tab to go");
+  check(JSON.stringify(await sideTabs()) === '["Test page","Terminal"]' && (await shownSide()) === "Test page", "a browser tab's × closes it; the next one shows", await sideTabs());
   const pages = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getURL().startsWith("http://127.0.0.1")).length);
   check((await until(async () => (await pages()) === 1, "its page to close")) && (await terminalTab.count()) === 1, "and its page closes with it, the terminal's tab staying");
   await page.click('.panel-toggles button[aria-label="Side panel"]');
@@ -369,7 +373,7 @@ const server = http.createServer((req, res) => {
   check((await page.locator(".pane").count()) === 0, "the side panel button hides the column, the terminal's tab with it: the chat has the whole width");
   await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor();
-  check(JSON.stringify(await sideTabs()) === '["New tab","Test page","Terminal"]', "and shows it again, with its tabs as they were", await sideTabs());
+  check(JSON.stringify(await sideTabs()) === '["Test page","Terminal"]', "and shows it again, with its tabs as they were", await sideTabs());
   await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor({ state: "detached" });
 
@@ -400,7 +404,7 @@ const server = http.createServer((req, res) => {
   check(openedByJ && (await columnGone()), "⌘J does too, from inside the terminal as well");
   await shortcut("B", "meta", "alt");
   const sideByKey = await page.locator(".side").waitFor({ timeout: 5000 }).then(() => true, () => false);
-  check(sideByKey && JSON.stringify(await sideTabs()) === '["New tab","Test page","Terminal"]', "⌥⌘B shows the side panel", await sideTabs());
+  check(sideByKey && JSON.stringify(await sideTabs()) === '["Test page","Terminal"]', "⌥⌘B shows the side panel", await sideTabs());
   await page.locator(".side-tabs .side-tab", { hasText: "Test page" }).locator(".side-tab-main").click();
   await page.locator(".browser-address").focus();
   await shortcut("\\", "meta");
@@ -411,8 +415,8 @@ const server = http.createServer((req, res) => {
   // ⌘W: the tab in front where the user last was, beside the chat or the chat's own.
   await page.click('.side-tabs button[aria-label="New tab"]');
   await page.click('.side-new-option:has-text("Browser")');
-  await until(async () => JSON.stringify(await sideTabs()) === '["New tab","Terminal","Browser"]', "a new browser tab");
-  check(JSON.stringify(await sideTabs()) === '["New tab","Terminal","Browser"]' && (await shownSide()) === "Browser", "+ then Browser opens an empty browser tab, at the end", await sideTabs());
+  await until(async () => JSON.stringify(await sideTabs()) === '["Terminal","Browser"]', "a new browser tab");
+  check(JSON.stringify(await sideTabs()) === '["Terminal","Browser"]' && (await shownSide()) === "Browser", "+ then Browser opens an empty browser tab, at the end", await sideTabs());
   await page.fill(".browser-address", `${site}/second`);
   await page.press(".browser-address", "Enter");
   await until(async () => (await shownSide()) === "Second", "the page's name");

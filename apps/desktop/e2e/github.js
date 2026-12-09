@@ -1,8 +1,8 @@
 // GitHub: the app is the page to sign in on until there's an account, signing in through the GitHub CLI (a code to enter
 // on GitHub's page, copied and the page opened, then approved there; Cancel stops it), git then signing in with it too; and a
-// new project made as a private repository on it, in a folder of its name where new projects go (Settings › New projects: the
-// default, or one chosen), its first commit pushed, a spinner after its name meanwhile. A folder there already, or GitHub
-// refusing, says so, and leaves nothing made. Replies come from the mock model (--mock-ai); a stand-in GitHub CLI, first on
+// new project made as a private repository on it (New project's Create GitHub repo), in a folder of its name where new
+// projects go (Settings › New projects: the default, or one chosen), its first commit pushed, its row and page there at once
+// meanwhile, with no spinner. A folder there already, or GitHub refusing, says so, and leaves nothing made. Replies come from the mock model (--mock-ai); a stand-in GitHub CLI, first on
 // PATH, plays GitHub, with a bare repository for each one made.
 // Settings › New projects disconnects GitHub (the CLI signed out), and signing in again reconnects it.
 // Usage: node e2e/github.js [shots-prefix]
@@ -226,13 +226,26 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
     await row.hover();
     await row.locator('button[aria-label="More"]').click();
     await page.getByRole("menuitem", { name: /New project/ }).click();
+    await page.getByRole("menuitem", { name: "Create GitHub repo" }).click();
     await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
     await page.keyboard.type(name);
     await page.keyboard.press("Enter");
   };
   await newProject("Hello World");
-  const busy = await page.locator(".tree .row-edit .row-busy").waitFor({ timeout: 3000 }).then(() => true, () => false);
+  // There at once, while it's made: its row, as a project's, with no spinner, and its page, named for it.
+  const atOnce = await page
+    .waitForFunction(
+      (name) =>
+        [...document.querySelectorAll(".tree .row .label.heading")].some((l) => l.textContent === name) &&
+        document.querySelectorAll(".tree .row-busy, .tree .row-input").length === 0 &&
+        document.querySelector(".page-pending .bar-title, .kanban .bar-title")?.textContent === `Project ${name}`,
+      "Hello World",
+      { timeout: 1000 },
+    )
+    .then(() => true, () => false);
   await heading("Hello World").waitFor({ timeout: 15000 });
+  // Then it's made: its Kanban shows.
+  await page.waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project Hello World", null, { timeout: 15000 });
   const folder = path.join(CHOSEN, "Hello-World");
   const made = {
     saved: projects().find((p) => p.name === "Hello World")?.path,
@@ -244,7 +257,7 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
     asked: calls().find((c) => c.startsWith("repo create")),
     picker: await page.locator('.new-chat button[aria-label="Project"]').textContent(),
   };
-  check(busy, "while it's made, a spinner after its name");
+  check(atOnce, "made, it's there at once: its row, as a project's, with no spinner, and its page, named for it");
   check(
     made.saved === folder && made.readme === "# Hello World\n" && made.log === "Initial commit" && made.branch === "main" && made.picker.includes("Hello World"),
     "New project: a folder of its name (as a repository's: Hello-World) in the folder chosen, a git repository on main with its README committed, and the new-chat page on it",

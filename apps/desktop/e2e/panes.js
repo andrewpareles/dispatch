@@ -1,4 +1,5 @@
-// The panes: the terminal under the chat, across its width; beside it, a column of tabs (the changes, browser tabs), which the side panel button shows and hides.
+// The panes: beside the chat (a task's, started from its project's Kanban, which has none), a column of tabs (the terminal, the
+// changes, browser tabs), closed with no tabs to start, which the side panel button shows and hides; over both, the title bar.
 // Usage: node e2e/panes.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -71,6 +72,7 @@ const server = http.createServer((req, res) => {
         shown: document.querySelector(".side-tabs .side-tab.selected .label")?.textContent ?? null,
         chat: box(document.querySelector(".main-pane")),
         conversation: box(document.querySelector(".conversation")),
+        title: box(document.querySelector(".page-title")),
         header: box(document.querySelector(".main-header")),
         split: box(document.querySelector(".main-split")),
       };
@@ -149,10 +151,28 @@ const server = http.createServer((req, res) => {
     return layout();
   };
 
-  // ---- the column beside the chat is open from the start, the whole height, on a new tab
-  let l = await settle(["side"]);
+  // ---- the project's Kanban, shown first, has no column; a task started there has one beside its chat, closed with no tabs to
+  // start; its button opens it, the whole height under the title bar, on a new tab
+  await page.locator(".kanban").waitFor();
+  check((await page.locator("[data-pane], .panel-toggles").count()) === 0, "the project's Kanban, shown first, has no column beside it, nor its button");
+  await page.fill(".kanban .composer textarea", "Tidy the README");
+  await page.press(".kanban .composer textarea", "Enter");
+  // Its chat, once it's made (its page shows at once, quiet until then).
+  await page.locator(".thread-composer textarea").waitFor({ timeout: 15000 });
+  let l = await settle([]);
+  check(
+    !l.panes.side && l.tabs.length === 0 && same(await pressed(), { "Side panel": "false" }) && near(l.chat.right, l.split.right),
+    "the task's column starts closed, with no tabs: the chat has the whole width",
+    { l, pressed: await pressed() },
+  );
+  await toggle("Side panel");
+  l = await settle(["side"]);
   const column = l.panes.side;
-  check(column && column.y === 0 && near(column.bottom, l.split.bottom) && near(column.right, l.split.right) && near(l.chat.right, column.x), "the column beside the chat is open from the start, the whole height", column);
+  check(
+    column && near(column.y, l.split.y) && near(column.y, l.title.bottom) && near(column.bottom, l.split.bottom) && near(column.right, l.split.right) && near(l.chat.right, column.x),
+    "its button opens it, the whole height under the title bar",
+    { column, title: l.title, split: l.split },
+  );
   check(same(l.tabs, ["New tab"]) && l.shown === "New tab", "on a new tab", l);
 
   // ---- the terminal is one of its tabs; under the chat there's nothing
@@ -169,15 +189,26 @@ const server = http.createServer((req, res) => {
   await page.click('.side-new-option:has-text("Browser")');
   l = await settleTabs(["Terminal", "Browser"]);
   check(same(l.tabs, ["Terminal", "Browser"]) && l.shown === "Browser", "+ then Browser opens a browser tab, at the end, in front", l);
-  check(near(l.panes.side.x, column.x) && near(l.panes.side.w, column.w) && l.panes.side.y === 0, "in the same column: nothing splits it", { before: column, after: l.panes.side });
+  check(near(l.panes.side.x, column.x) && near(l.panes.side.w, column.w) && near(l.panes.side.y, column.y), "in the same column: nothing splits it", { before: column, after: l.panes.side });
   const bars = await page.evaluate(() => ({
     headerRight: Math.round(document.querySelector(".main-header").getBoundingClientRect().right),
+    headerTop: document.querySelector(".main-header").getBoundingClientRect().top,
     headerBottom: document.querySelector(".main-header").getBoundingClientRect().bottom,
+    barTop: document.querySelector(".side-tabs").getBoundingClientRect().top,
     barBottom: document.querySelector(".side-tabs").getBoundingClientRect().bottom,
+    title: (() => {
+      const r = document.querySelector(".page-title").getBoundingClientRect();
+      return { left: Math.round(r.left), right: Math.round(r.right), bottom: r.bottom, text: document.querySelector(".page-title").textContent, buttons: document.querySelectorAll(".page-title button").length };
+    })(),
     drag: getComputedStyle(document.querySelector(".side-tabs")).webkitAppRegion,
     noDrag: [".side-tab-list", '.side-tabs > [aria-label="New tab"]', ".panel-toggles"].map((s) => getComputedStyle(document.querySelector(s)).webkitAppRegion),
   }));
-  check(near(bars.headerRight, l.chat.right) && bars.headerBottom === bars.barBottom, "the chat's tabs are only over the chat, level with the column's", bars);
+  check(near(bars.headerRight, l.chat.right) && bars.headerTop === bars.barTop && bars.headerBottom === bars.barBottom, "the chat's tabs are only over the chat, level with the column's", bars);
+  check(
+    near(bars.title.left, l.chat.x) && near(bars.title.right, l.split.right) && bars.title.bottom <= bars.headerTop && bars.title.text === "Tidy the README" && bars.title.buttons === 0,
+    "over both, the title bar: the task's title alone, across the chat and the column",
+    bars.title,
+  );
   check(bars.drag === "drag" && bars.noDrag.every((r) => r === "no-drag"), "the column's header moves the window, as the chat's does, but for its tabs and buttons", bars);
   // + after the column's tabs: a tab's ×'s icon and gray when hovered, in a box as tall as the row and wider than the header's other buttons.
   const looks = async (selector) => {
@@ -305,9 +336,13 @@ const server = http.createServer((req, res) => {
   l = await settle([]);
   check(!l.panes.side && near(l.chat.right, l.split.right) && near(l.conversation.bottom, l.split.bottom), "the side panel button hides the column; the chat has the whole area", l.chat);
   check(await until(pageHidden), "and the page with it");
-  check((await page.evaluate(() => localStorage.getItem("side-panel-open"))) === "false", "that it's hidden is remembered for next time");
+  check((await page.evaluate(() => localStorage.getItem("side-panel-open"))) === null, "that it's hidden isn't kept for next time: the column is the task's, while the app's open");
   const hiddenBox = await togglesBox();
-  check(same(shownBox, hiddenBox) && hiddenBox.y + hiddenBox.h <= 36, "the header's button stays put in the top right corner, the column shown or not", { shownBox, hiddenBox });
+  check(
+    same(shownBox, hiddenBox) && hiddenBox.y >= l.title.bottom && hiddenBox.y + hiddenBox.h <= l.header.bottom,
+    "the header's button stays put at the right of the bar under the title bar, the column shown or not",
+    { shownBox, hiddenBox, title: l.title, header: l.header },
+  );
   await toggle("Side panel");
   l = await settle(["side"]);
   check(same(l.tabs, ["Panes", "Changes"]) && l.shown === "Panes", "pressed again, the column comes back with its tabs as they were", l);

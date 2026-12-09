@@ -109,7 +109,7 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   /** Sends `text` from the project's New worktree page. */
   const startChat = async (text) => {
     await project.hover();
-    await project.getByRole("button", { name: "New worktree", exact: true }).click();
+    await project.locator(".row-main").click();
     await page.waitForFunction(() => document.querySelector(".new-chat"));
     await page.fill(".composer textarea", text);
     await page.press(".composer textarea", "Enter");
@@ -165,7 +165,7 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   check(fs.existsSync(path.join(secondAt, "deps", "lib.js")), "with the ignored files too");
   check(worktrees().includes(firstAt) && threads().find((t) => t.id === first?.id)?.worktreePath === firstAt, "the one made before stays where it is", worktrees());
   const rows = await page.locator(".tree .row.depth-1 .label").allTextContents();
-  check([first?.worktreeLabel, second?.worktreeLabel].every((l) => rows.includes(l)), "both are in the sidebar", rows);
+  check([first?.title, second?.title].every((t) => rows.includes(t)), "both are in the sidebar, each named for its chat", rows);
 
   // ---- Reset: the default folder again
   await openSettings();
@@ -186,18 +186,23 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   await reset.waitFor({ timeout: 5000 });
   await closeSettings();
   fs.rmSync(GONE, { recursive: true, force: true });
+  const logged = logs.length;
   await startChat("fourth chat");
-  const gone = await page.locator(".new-chat .error").textContent({ timeout: 10000 }).catch(() => null);
+  // Its page shows at once; then it's back where it was started, saying why.
+  const said = page.getByRole("alertdialog");
+  const gone = await said.locator(".alert-description").textContent({ timeout: 10000 }).catch(() => null);
   check(gone === `${GONE} isn’t there any more.`, "a new chat when the folder chosen is gone says so", gone);
-  check(!fs.existsSync(GONE) && !threads().some((t) => t.title === "fourth chat"), "and makes neither the folder nor the chat");
-  // What was typed stays, on its own line under the error, as wide as the box: not squeezed in beside it, out of sight.
-  const left = await page.evaluate(() => {
-    const typed = document.querySelector(".new-chat .composer textarea").getBoundingClientRect();
-    const error = document.querySelector(".new-chat .composer-error").getBoundingClientRect();
-    return { value: document.querySelector(".new-chat .composer textarea").value, width: Math.round(typed.width), under: typed.top >= error.bottom };
-  });
-  check(left.value === "fourth chat" && left.width > 300 && left.under, "what was typed is still there, under the error, across the box", left);
   await shot("gone");
+  if (gone !== null) await said.getByRole("button").first().click();
+  check(!fs.existsSync(GONE) && !threads().some((t) => t.title === "fourth chat"), "and makes neither the folder nor the chat");
+  // What was typed is still there, back in the box it was sent from, across it.
+  const left = await page.evaluate(() => {
+    const box = document.querySelector(".new-chat .composer textarea");
+    return box && { value: box.value, width: Math.round(box.getBoundingClientRect().width) };
+  });
+  check(left?.value === "fourth chat" && left.width > 300, "what was typed is still there, back in its box, across it", left);
+  // What it said is in the console too, as what goes wrong is: that, and nothing else.
+  logs.splice(logged, logs.length - logged, ...logs.slice(logged).filter((l) => !l.includes(`${GONE} isn’t there any more.`)));
 
   check(logs.length === 0, "no errors or warnings in the console", logs);
   await app.close();

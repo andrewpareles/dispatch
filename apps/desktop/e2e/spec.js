@@ -1,5 +1,5 @@
 // Spec mode, driven through the mock model (--mock-ai) in the built app, hidden: the header's
-// Legacy/Spec switch; the chat as the spec, each message "[text n] …" an item (or more about item n),
+// mode tab, Chat or Spec Manager, switched from its right-click menu; the chat as the spec, each message "[text n] …" an item (or more about item n),
 // and "[revoke n]" and "[done n]" what's done with one; each item's state read from the chat (the
 // agent's item_status, the user's actions), shown as done or revoked, as an orange dot while
 // something waits on the user about it (done or not), and else in the works while a reply's going and
@@ -34,6 +34,9 @@ const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "demo-repo");
 const REPO = path.join(WORK, "demo");
+// Two more chats' worktrees, a task each (in this one, they'd be its agents).
+const EARLIER_TREE = path.join(WORK, "demo-earlier");
+const RESUMED_TREE = path.join(WORK, "demo-resumed");
 const OUT = path.join(TMP, "shots");
 
 let failures = 0;
@@ -60,10 +63,11 @@ for (const dir of [path.join(MAIN, "src"), path.join(DATA, "threads"), BIN, OUT]
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 fs.writeFileSync(path.join(MAIN, "README.md"), "# Demo\n");
-for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"], ["worktree", "add", "-q", "-b", "work", REPO]]) execFileSync("git", args, { cwd: MAIN, env });
+for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "init"], ["worktree", "add", "-q", "-b", "work", REPO], ["worktree", "add", "-q", "-b", "earlier", EARLIER_TREE], ["worktree", "add", "-q", "-b", "resumed", RESUMED_TREE]])
+  execFileSync("git", args, { cwd: MAIN, env });
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }]));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
-// Its chats show as conversations (Chat) until it picks Spec.
+// Its chats show as conversations (Chat) until it picks Spec Manager.
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ autoApprove: true, mode: "legacy" }));
 const CHAT = randomUUID();
 const at = Date.now() - 60_000;
@@ -84,7 +88,7 @@ fs.writeFileSync(
   path.join(DATA, "threads", `${EARLIER}.json`),
   JSON.stringify({
     // A spec, its own mode (as each chat has).
-    id: EARLIER, projectId: "p-demo", worktreePath: REPO, worktreeLabel: "work", title: "Paused before", mode: "spec", createdAt: at - 60_000, updatedAt: at - 60_000, readAt: at,
+    id: EARLIER, projectId: "p-demo", worktreePath: EARLIER_TREE, worktreeLabel: "earlier", title: "Paused before", mode: "spec", createdAt: at - 60_000, updatedAt: at - 60_000, readAt: at,
     messages: [
       { id: randomUUID(), role: "user", text: "Paused before", createdAt: at - 60_000, specItem: startedItem },
       // Its agent waits on the user, about it (with no number to say so).
@@ -104,7 +108,7 @@ const RESUMED = randomUUID();
 fs.writeFileSync(
   path.join(DATA, "threads", `${RESUMED}.json`),
   JSON.stringify({
-    id: RESUMED, projectId: "p-demo", worktreePath: REPO, worktreeLabel: "work", title: "Gone on with", mode: "spec", createdAt: at - 40_000, updatedAt: at - 40_000, readAt: at,
+    id: RESUMED, projectId: "p-demo", worktreePath: RESUMED_TREE, worktreeLabel: "resumed", title: "Gone on with", mode: "spec", createdAt: at - 40_000, updatedAt: at - 40_000, readAt: at,
     messages: [
       { id: randomUUID(), role: "user", text: "Gone on with", createdAt: at - 40_000 },
       { id: randomUUID(), role: "assistant", text: "Nothing to do yet.", parts: [{ type: "text", text: "Nothing to do yet.", state: "done" }], createdAt: at - 39_000 },
@@ -173,28 +177,46 @@ const status = (id, state) => ["item_status", { id, status: state }];
 
   // The worktree's row stands for its first chat; the others are rows under it.
   const chatRow = (title) => page.locator(`.tree .row[data-title="${title}"]`);
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Plan the app")') }).click();
   await chatRow("Plan the app").locator(".row-main").click();
   await page.locator(".messages .message", { hasText: "Plan the app" }).waitFor();
 
-  // ---- the chat's header's tabs, side by side at its left: Chat and Spec (the chat mode), then Tests; Chat at first
+  // ---- the chat's header, at its left: Back, then its tabs side by side, its mode's (Chat, or Spec Manager) and Tests, then +
+  // (a new agent); Chat at first
   const toggle = page.locator(".main-header .main-tab-list");
   const onItem = () => toggle.locator('.main-tab[data-state="active"]').innerText();
+  // What it shows: its conversation (chat) or its spec; its name is Spec Manager either way.
+  const onView = () => toggle.locator('.main-tab[data-state="active"]').getAttribute("data-view");
+  /** Switches the chat's mode, "Chat" or "Spec": its tab's right-click menu. */
+  const switchTo = async (mode) => {
+    await toggle.locator(".main-tab").first().click({ button: "right" });
+    await page.locator(".menu .menu-item", { hasText: `${mode} mode` }).click();
+    await page.locator(".menu").waitFor({ state: "detached" });
+  };
   const placed = await page.evaluate(() => {
     const header = document.querySelector(".main-header").getBoundingClientRect();
     const tabs = [...document.querySelectorAll(".main-header .main-tab")].map((t) => ({ text: t.textContent, ...t.getBoundingClientRect().toJSON() }));
-    const items = [...document.querySelectorAll(".main-header .main-tab-item")].map((el) => el.getBoundingClientRect());
-    return { tabs: tabs.map((t) => t.text), allLeft: tabs[2].right < header.left + header.width / 2, inRow: items.every((r, i) => i === 0 || Math.abs(r.left - items[i - 1].right) < 0.5) };
+    const items = [...document.querySelectorAll(".main-header :is(.bar-back, .main-tab-item, .main-tab-add)")].map((el) => ({
+      what: el.matches(".bar-back") ? "Back" : el.matches(".main-tab-add") ? "+" : el.textContent,
+      ...el.getBoundingClientRect().toJSON(),
+    }));
+    return {
+      tabs: tabs.map((t) => t.text),
+      order: items.map((r) => r.what),
+      allLeft: tabs.at(-1).right < header.left + header.width / 2,
+      // After Back, each against the one before it.
+      inRow: items.every((r, i) => i < 2 || Math.abs(r.left - items[i - 1].right) < 0.5),
+    };
   });
   check(
-    (await onItem()) === "Chat" && same(placed.tabs, ["Chat", "Spec", "Tests"]) && placed.allLeft && placed.inRow,
-    "the chat's header has Chat, Spec and Tests tabs side by side at its left, on Chat",
+    (await onItem()) === "Spec Manager" && (await onView()) === "chat" && same(placed.order, ["Back", "Spec Manager", "Tests", "+"]) && placed.allLeft && placed.inRow,
+    "the chat's header has Back, then its mode's tab, Chat, Tests and + side by side at its left, on Chat",
     { on: await onItem(), placed },
   );
-  await toggle.getByText("Spec", { exact: true }).click();
+  await switchTo("Spec");
   await until(() => settingsFile().mode === "spec", 3000);
-  await until(async () => (await onItem()) === "Spec", 3000);
-  check((await onItem()) === "Spec" && settingsFile().mode === "spec", "Spec switches it, and is remembered", { on: await onItem(), settings: settingsFile() });
+  await until(async () => (await onItem()) === "Spec Manager", 3000);
+  check((await onItem()) === "Spec Manager" && settingsFile().mode === "spec", "Spec mode, from its tab's right-click menu, switches it, its tab Spec Manager, and is remembered", { on: await onItem(), settings: settingsFile() });
   await page.locator(".spec").waitFor({ timeout: 5000 }).catch(() => {});
   const asSpec = { placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"), conversation: await page.locator(".messages:not([hidden]) :is(.message, .reply)").count() };
   check(asSpec.placeholder === "Add to the spec" && asSpec.conversation === 0, "the chat shows as a spec over the bar, not as a conversation", asSpec);
@@ -320,13 +342,15 @@ const status = (id, state) => ["item_status", { id, status: state }];
       "Mark as done sends [done 3], and no reply starts: the item's done, a check, and what it told them is no longer under it but in its followups",
       marked,
     );
-    // By its buttons, as on every item: Mark as not done, once it's done, opens it again for the agent (a reply starts); Mark
-    // as done closes it, open as it was
+    // By its buttons: done, it has no Mark as not done; a reply opens it again for the agent (a reply starts), and Mark as
+    // done, back, closes it, open as it was
     await item(3).locator(".spec-line").hover();
     const doneButtons = await item(3).locator(".spec-buttons button").evaluateAll((els) => els.map((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").classList[1]}`));
-    await item(3).locator(".spec-buttons").getByRole("button", { name: "Mark as not done" }).click();
-    await until(() => userTexts().at(-1) === "[undone 3]", 5000);
-    const startedForUndone = await until(replying, 3000);
+    await item(3).locator(".spec-buttons").getByRole("button", { name: "Reply" }).click();
+    await item(3).locator(".spec-reply-input").fill("And a receipt");
+    await item(3).locator(".spec-reply-input").press("Enter");
+    await until(() => userTexts().at(-1) === "[text 3] And a receipt", 5000);
+    const startedForReply = await until(replying, 3000);
     await until(async () => !(await replying()), 15000);
     const reopened = await stateOf(3);
     await item(3).locator(".spec-text").click();
@@ -336,9 +360,9 @@ const status = (id, state) => ["item_status", { id, status: state }];
     await until(async () => (await stateOf(3)) === "done", 5000);
     const closedOnDone = await until(async () => (await item(3).locator(".spec-text").getAttribute("aria-expanded")) === "false", 2000);
     check(
-      same(doneButtons, ["Mark as not done lucide-undo-2", "Revoke lucide-trash", "Reply lucide-pencil"]) && startedForUndone && reopened === "queued" && openBefore === "true" && closedOnDone === true && userTexts().at(-1) === "[done 3]",
-      "a done item's buttons: Mark as not done sends [undone 3], open again for the agent (a reply starts); Mark as done closes it, open as it was",
-      { doneButtons, startedForUndone, reopened, openBefore, closedOnDone, last: userTexts().at(-1) },
+      same(doneButtons, ["Revoke lucide-trash", "Reply lucide-pencil"]) && startedForReply && reopened === "queued" && openBefore === "true" && closedOnDone === true && userTexts().at(-1) === "[done 3]",
+      "a done item's buttons: Revoke and Reply, no Mark as not done; a reply opens it again for the agent (a reply starts), and Mark as done closes it, open as it was",
+      { doneButtons, startedForReply, reopened, openBefore, closedOnDone, last: userTexts().at(-1) },
     );
     await page.mouse.move(0, 0);
     // Its followups closed with it, all the way, before what follows looks at them.
@@ -370,8 +394,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
       !closedAtFirst.open && closedAtFirst.height === 0 && closedAtFirst.inert && opened.open && !opened.inert && opened.height > 0 && opened.height === opened.content &&
         opening.some((f) => f.h > 0 && f.h < opened.height) && opening.at(-1).ws === "pre-wrap" && up && (await item(3).locator(".spec-followups-head").count()) === 0 &&
         !(await followups.innerText()).includes("Followups") &&
-        same(past, ["lucide-info Seen between steps"]),
-      "its followups show while it's open, with all its words: closed at first, they take no room; opened from its arrow at its right (which turns up), they grow to their height, animated, with no line or name of their own, and show what the agent told them, by its ⓘ though it's marked done",
+        same(past, ["lucide-info Seen between steps", "lucide-corner-down-right And a receipt"]),
+      "its followups show while it's open, with all its words: closed at first, they take no room; opened from its arrow at its right (which turns up), they grow to their height, animated, with no line or name of their own, and show what the agent told them, by its ⓘ though it's marked done, then what they said back",
       { closedAtFirst, opening: opening.map((f) => f.h), opened, up, past },
     );
     // Closed: they shrink back to nothing, animated, its words wrapped until they have, then one line again.
@@ -470,7 +494,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
 
   // ---- its Reply button: a bar under the item, focused; what's typed there goes as [text 1] …, more about it, which opens it again
   await item(1).locator(".spec-line").hover();
-  // Its buttons, as they show: done, Reply and Revoke, as every item has whatever its state.
+  // Its buttons, as they show on a done one: Revoke and Reply (Mark as done only until it's done).
   const entries = await item(1).locator(".spec-buttons button").evaluateAll((els) => els.map((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").classList[1]}`));
   await item(1).getByRole("button", { name: "Reply" }).hover();
   const replyTip = await page.locator(".tooltip").innerText({ timeout: 3000 }).catch(() => null);
@@ -493,8 +517,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => (await bar.count()) === 0, 3000);
   const afterAdd = { state: await stateOf(1), closed: (await bar.count()) === 0, words: await item(1).locator(".spec-text").textContent() };
   check(
-    same(entries, ["Mark as not done lucide-undo-2", "Revoke lucide-trash", "Reply lucide-pencil"]) && replyTip === "Reply" && focused && placeholder === "Reply" && userTexts().at(-1) === added && afterAdd.closed && !afterAdd.words.includes("dark mode"),
-    "a done item's buttons, Mark as not done, Revoke and Reply (its tooltip), as every item's: Reply opens a bar under it, focused; Enter sends [text 1] …, the bar closes, and the item's words stay its own",
+    same(entries, ["Revoke lucide-trash", "Reply lucide-pencil"]) && replyTip === "Reply" && focused && placeholder === "Reply" && userTexts().at(-1) === added && afterAdd.closed && !afterAdd.words.includes("dark mode"),
+    "a done item's buttons, Revoke and Reply (its tooltip), no Mark as not done: Reply opens a bar under it, focused; Enter sends [text 1] …, the bar closes, and the item's words stay its own",
     { entries, replyTip, focused, placeholder, sent: userTexts().at(-1), afterAdd },
   );
   check(afterAdd.state === "queued", "more about a done item: back in line", afterAdd.state);
@@ -724,8 +748,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
   check(same(unmarked(listed[1]), asListed.filter((i) => i.state === "done")), "with states, only the items in them", listed[1]);
 
   // ---- with the browser beside the chat (a view of its own, over the page): an item's last button's tooltip shows inside the
-  // chat's pane, not under the page
-  await page.click('.side-tabs button[aria-label="New tab"]');
+  // chat's pane, not under the page. The column, closed till then, opens on a new tab.
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.click('.side-new-option:has-text("Browser")');
   await page.locator(".browser-address").waitFor({ timeout: 5000 });
   await item(1).locator(".spec-line").hover();
@@ -926,7 +950,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   }
 
   // ---- Legacy again: the same chat, as the conversation it is
-  await toggle.getByText("Chat", { exact: true }).click();
+  await switchTo("Chat");
   await page.locator(".messages:not([hidden]) .message").first().waitFor();
   const conversation = await page.locator(".messages:not([hidden])").innerText();
   check(
@@ -939,14 +963,14 @@ const status = (id, state) => ["item_status", { id, status: state }];
   // so back in Legacy they're answered too, rather than waiting still
   await add(tool("ask_user_options", { questions: [{ question: "Which theme?", header: "Theme", options: [{ label: "Dark" }, { label: "Light" }] }] }));
   await page.locator(".messages:not([hidden]) .questions").waitFor({ timeout: 15000 });
-  await toggle.getByText("Spec", { exact: true }).click();
+  await switchTo("Spec");
   const card = page.locator(".spec-view > .tool-call .questions");
   await card.waitFor({ timeout: 5000 });
   check((await page.locator(".spec-view .questions").count()) === 1 && (await page.locator(".spec-item .questions").count()) === 0, "in Spec, they show once, as their own card under the items, not under an item");
   await card.locator(".question-option", { hasText: "Dark" }).click();
   await card.locator('button:has-text("Submit")').click();
   await until(async () => !(await replying()), 15000);
-  await toggle.getByText("Chat", { exact: true }).click();
+  await switchTo("Chat");
   await page.locator(".messages:not([hidden]) .message").first().waitFor();
   await sleep(300);
   const theme = saved().messages.flatMap((m) => m.parts ?? []).find((p) => p.type === "tool-ask_user_options" && p.input?.questions?.[0]?.question === "Which theme?");
@@ -957,10 +981,10 @@ const status = (id, state) => ["item_status", { id, status: state }];
     legacyAsk,
   );
 
-  // ---- a new chat in spec mode starts as a spec, numbered from 1
-  await toggle.getByText("Spec", { exact: true }).click();
+  // ---- a new chat in spec mode (a task, from the project's Kanban, which New chat opens) starts as a spec, numbered from 1
+  await switchTo("Spec");
   await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
-  await page.waitForSelector(".new-chat");
+  await page.waitForSelector(".kanban .new-chat");
   await page.fill(".new-chat textarea", tools(status(1, "in_progress"), status(1, "done")));
   await page.press(".new-chat textarea", "Enter");
   const threads = () => fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));

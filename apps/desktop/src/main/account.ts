@@ -5,7 +5,6 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { createClient, type SupabaseClient, type SupportedStorage } from "@supabase/supabase-js";
 import { installId, onPrivacyChange, privacyMode } from "./analytics";
-import { gh, gitHubAccount } from "./github";
 import { fakeEncryptor, safeStorageEncryptor, type Encryptor } from "./secrets";
 import { readJson, writeJson } from "./store";
 
@@ -32,10 +31,8 @@ export interface Account {
   email: string | null;
 }
 
-/** What the profile keeps that the app writes (the rest is the database's). */
+/** What the profile keeps that the app writes (the rest is the database's: its GitHub account is only ever a verified one). */
 interface ProfileChange {
-  github_login?: string | null;
-  github_id?: number | null;
   analytics_enabled?: boolean;
 }
 
@@ -59,7 +56,11 @@ interface Backend {
   exchange(code: string): Promise<void>;
   signOut(): Promise<void>;
   saveProfile(change: ProfileChange): Promise<void>;
+  /** The GitHub account the person signed in to GitHub as, through their account (its linked identity), copied to their profile. */
+  linkGitHub(): Promise<void>;
   deviceSeen(): Promise<void>;
+  /** Supabase itself, signed in as the account, for what's shared with its orgs (cloud.ts); the stand-in has none. */
+  client(): SupabaseClient | null;
 }
 
 /** Supabase's errors, as the app says them. */
@@ -156,9 +157,13 @@ function supabase(dir: string, encryptor: Encryptor): Backend {
       const u = await user();
       if (u) ok(await client.from("profiles").update(change).eq("id", u.id));
     },
+    async linkGitHub() {
+      if (await user()) ok(await client.rpc("link_github"));
+    },
     async deviceSeen() {
       if (await user()) ok(await client.rpc("device_seen", device()));
     },
+    client: () => client,
   };
 }
 
@@ -226,23 +231,33 @@ function standIn(dir: string, setUpBefore: boolean): Backend {
     exchange: async () => {},
     signOut: () => change((fake) => void (fake.user = null)),
     saveProfile: (profile) => change((fake) => void (fake.profile = { ...fake.profile, ...profile })),
+    linkGitHub: async () => {},
     deviceSeen: () =>
       change((fake) => {
         const seen = device();
         fake.devices = [...fake.devices.filter((d) => d.install !== seen.install), seen];
       }),
+    client: () => null,
   };
 }
 
 let backend: Backend;
 /** Google's sign-in going: what ends it, as cancelled. */
 let googleWaiting: { cancel(): void } | null = null;
-/** The GitHub account last saved to the profile, so it's saved only once it changes. */
-let savedGitHub: string | null | undefined;
 
 /** The account signed in, if any. Offline, the one kept from last time. */
 export async function currentAccount(): Promise<Account | null> {
   return backend.current().catch(() => null);
+}
+
+/** Supabase, signed in as the account (null for the checks' stand-in): what's shared with its orgs goes through it. */
+export const cloudClient = (): SupabaseClient | null => backend.client();
+
+const accountListeners = new Set<() => void>();
+/** Called once an account's signed in, or out: the orgs and what's shared with them follow it. */
+export function onAccountChange(listener: () => void): () => void {
+  accountListeners.add(listener);
+  return () => accountListeners.delete(listener);
 }
 
 /**
@@ -252,21 +267,20 @@ export async function currentAccount(): Promise<Account | null> {
 async function signedIn(): Promise<void> {
   const account = await currentAccount();
   if (!account) return;
-  savedGitHub = undefined;
+  for (const listener of accountListeners) listener();
   void Promise.all([backend.deviceSeen(), backend.saveProfile({ analytics_enabled: !privacyMode() }), syncGitHub()]).catch((err) =>
     console.error("couldn't update the account:", err instanceof Error ? err.message : err),
   );
 }
 
-/** The GitHub account the app's signed in to, kept on the profile (getting started's step 2): its login and its numeric ID. */
+/**
+ * The GitHub account the person signed in to GitHub as, through their account (its linked GitHub identity), copied to their
+ * profile, where review bots find whose pull requests are whose. Not the app's own GitHub sign-in (getting started's step 2):
+ * nothing vouches for that to anyone else, so a profile saying it could say anyone's.
+ */
 export async function syncGitHub(): Promise<void> {
   if (!(await currentAccount())) return;
-  const github = await gitHubAccount();
-  const login = github.signedIn ? github.login : null;
-  if (login === savedGitHub) return;
-  const id = login ? Number((await gh(["api", "user", "--jq", ".id"]).catch(() => "")).trim()) || null : null;
-  await backend.saveProfile({ github_login: login, github_id: id });
-  savedGitHub = login;
+  await backend.linkGitHub();
 }
 
 export const account = {
@@ -341,6 +355,7 @@ export const account = {
   },
   async signOut(): Promise<void> {
     await backend.signOut();
+    for (const listener of accountListeners) listener();
   },
 };
 

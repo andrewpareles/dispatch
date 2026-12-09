@@ -130,8 +130,9 @@ fs.writeFileSync(
   const projectRow = page.locator(".tree .row", { has: page.locator(`.label.heading:text-is("${PROJECT}")`) });
   const projectLabel = await line(projectRow.locator(".label"));
   check(projectLabel.oneLine && projectLabel.cut && projectLabel.ellipsis, "a long project name is one line in the sidebar, cut with an ellipsis", projectLabel);
-  const branchLabel = await line(page.locator(".row.depth-1 .label", { hasText: BRANCH.slice(0, 20) }));
-  check(branchLabel.oneLine && branchLabel.cut && branchLabel.ellipsis, "so is a long branch name", branchLabel);
+  // A task's row is named for its chat.
+  const taskLabel = await line(page.locator(".row.depth-1 .label", { hasText: TITLE.slice(0, 20) }));
+  check(taskLabel.oneLine && taskLabel.cut && taskLabel.ellipsis, "so is a long task name, its chat's", taskLabel);
 
   // In no project, with no Chats row for it, New chat is what's selected.
   await page.click('.composer button[aria-label="Project"]');
@@ -145,13 +146,18 @@ fs.writeFileSync(
   await until(async () => JSON.stringify(await selectedRows()) === '["New chat"]');
   check(JSON.stringify(await selectedRows()) === '["New chat"]', "a new chat in no project, with no Chats row, selects New chat", await selectedRows());
 
-  // A worktree's first chat: its row; a new chat there keeps it.
-  await page.locator(".row.depth-1 .row-main", { hasText: BRANCH.slice(0, 20) }).click();
+  // A worktree's first chat: its row; New chat from there, the project's Kanban: the project's; a new chat in the worktree
+  // (picked in the Kanban's box) keeps the worktree's.
+  await page.locator(".row.depth-1 .row-main", { hasText: TITLE.slice(0, 20) }).click();
   await page.locator(`.tree .row.selected[data-title^="${TITLE.slice(0, 20)}"]`).waitFor();
-  check(JSON.stringify(await selectedRows()) === JSON.stringify([BRANCH]), "a worktree's first chat selects the worktree's row", await selectedRows());
+  check(JSON.stringify(await selectedRows()) === JSON.stringify([TITLE]), "a worktree's first chat selects the worktree's row", await selectedRows());
   await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
-  await page.locator(".new-chat").waitFor();
-  check(JSON.stringify(await selectedRows()) === JSON.stringify([BRANCH]), "and a new chat in that worktree keeps it selected", await selectedRows());
+  await page.locator(".kanban").waitFor();
+  check(JSON.stringify(await selectedRows()) === JSON.stringify([PROJECT]), "New chat from there, the project's Kanban, selects the project", await selectedRows());
+  await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+  await page.getByRole("option", { name: BRANCH, exact: true }).click();
+  await page.locator(".new-chat:not(.docked)").waitFor();
+  check(JSON.stringify(await selectedRows()) === JSON.stringify([TITLE]), "and a new chat in that worktree keeps it selected", await selectedRows());
 
   // ---- the worktree's orange dot: its tooltip's lines stay one line each
   const waiting = page.locator(".row.depth-1 .row-main .activity.waiting").first();
@@ -163,7 +169,7 @@ fs.writeFileSync(
   await page.mouse.move(700, 700);
 
   // ---- a row's right-click menu: one line per entry
-  await page.locator(".row.depth-1 .row-main", { hasText: BRANCH.slice(0, 20) }).click({ button: "right" });
+  await page.locator(".row.depth-1 .row-main", { hasText: TITLE.slice(0, 20) }).click({ button: "right" });
   await page.locator(".menu .menu-item").first().waitFor();
   const entries = await page.locator(".menu .menu-item").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
   const entryLabel = await line(page.locator(".menu .menu-item .label").first());

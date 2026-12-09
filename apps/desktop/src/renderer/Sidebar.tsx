@@ -18,19 +18,21 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Blocks, Bot, Download, GitBranch, LoaderCircle, MessageSquare, Plus, Settings, SquarePen } from "lucide-react";
+import { Blocks, Bot, Check, ChevronsUpDown, Download, FolderPlus, LoaderCircle, Settings, SquarePen, Users } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AppState, Project, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
+import type { AppState, CloudState, NewProjectKind, Project, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
+import { usePopupBounds } from "./popups";
 import { chatActivity, isUnread, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
 import { api } from "./api";
 import { placeTabs, type Tab } from "./ChatTabs";
-import { useOpenIn } from "./fileMenu";
 import { ActivityDot, LineCounts } from "./Indicators";
 import { PrActionIcon } from "./prAction";
 import { NameInput } from "./NameInput";
 import { useAppUpdate, useProjectStatus } from "./queries";
-import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
+import { AnchoredMenu, MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import type { Target } from "./target";
+import { copyWorktreeName, useWorktreeMenu } from "./taskMenu";
 import { Tip } from "./Tip";
 import { Caret } from "./ui/Caret";
 
@@ -60,10 +62,18 @@ export interface SidebarActions {
   deleteWorktree(projectId: string, worktreePath: string): void;
   reorder(kind: SortableKind, parent: string | null, ids: string[]): void;
   openSettings(): void;
+  /** Picks the org whose shared tasks show, and where tasks shared from now on go. */
+  switchOrg(orgId: string): void;
+  /** Settings, on Share with friends. */
+  openShare(): void;
   /** The Plugins page, in the main area. */
   openPlugins(): void;
-  /** A project with this name and no folder, with its settings open to add one; resolves once it's there. */
-  createProject(name: string): Promise<void>;
+  /** A new project, named: its row and its Kanban there at once, quiet while its folder (and GitHub repository) is made. */
+  createProject(name: string, how: NewProjectKind): void;
+  /** A project of a folder there is (a repository's, or a plain folder), picked in the system's folder picker. */
+  addExistingProject(): void;
+  /** A project still being made: its Kanban, quiet until it's there. */
+  openPendingProject(key: string): void;
   openProjectSettings(projectId: string): void;
   renameProject(projectId: string, name: string): void;
   /** Renames the worktree's branch; resolves once it's renamed, or once it's said why it can't be. */
@@ -93,6 +103,10 @@ interface SidebarProps {
   newChatShown: boolean;
   /** The Plugins page is what's shown. */
   pluginsShown: boolean;
+  /** Projects being made, named: a row each under the others, as a project's (no spinner), until each is there. */
+  pending: { key: string; name: string }[];
+  /** The one of them whose page is shown. */
+  pendingShown: string | null;
   actions: SidebarActions;
 }
 
@@ -105,9 +119,6 @@ interface Tree {
   setRenaming(key: string | null): void;
 }
 const TreeContext = createContext<Tree>(null!);
-
-/** A task's menu entry for having its agent merge its branches into it. */
-const MERGE = "Merge branches";
 
 // Sortable ids are unique across all lists: kind, parent and the item's own id.
 const sortId = (kind: SortableKind, parent: string | null, id: string) => `${kind}\n${parent ?? ""}\n${id}`;
@@ -139,12 +150,12 @@ const sameList: CollisionDetection = (args) => {
   return underPointer.length > 0 ? underPointer : closestCenter(scoped);
 };
 
-export const Sidebar = memo(function Sidebar({ state, currentProject, current, openThreadId, shownKey, newChatShown, pluginsShown, actions }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ state, currentProject, current, openThreadId, shownKey, newChatShown, pluginsShown, pending, pendingShown, actions }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  /** A new project's name is being typed, where it will show: under the projects. */
-  const [naming, setNaming] = useState(false);
-  // A new project being made (its folder, and its repository on GitHub, which can take a few seconds), its name given.
-  const [making, setMaking] = useState(false);
+  /** A new project's name is being typed, where it will show (under the projects), and how it'll be made. */
+  const [naming, setNaming] = useState<NewProjectKind | null>(null);
+  /** New project's menu is open: from its row, New chat's ⋯, right-clicking under the projects, or double-clicking there. */
+  const [newOpen, setNewOpen] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
 
   // Expand the project whose chats are shown.
@@ -170,7 +181,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
 
   const tree = useMemo(() => ({ actions, toggle, renaming, setRenaming }), [actions, toggle, renaming]);
   const replying = useMemo(() => new Set(state.replying), [state.replying]);
-  // Chats in no project: a place of their own, under the projects.
+  // Chats in no project: a place of their own, No Project, under the projects.
   const loose = useMemo(() => state.threads.filter((t) => t.projectId === null), [state.threads]);
   const looseWaiting = useMemo(() => waitingIn(loose, state.requests), [loose, state.requests]);
   const looseChats = useMemo(() => placeTabs(state.threads, [], { projectId: null, worktreePath: null }, shownKey).tabs, [state.threads, shownKey]);
@@ -202,17 +213,24 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
     actions.reorder(from.kind, from.parent, ids);
   };
 
-  const newMenu: MenuEntry[] = [{ label: "New project", key: "n", run: () => setNaming(true) }];
+  // New project: how it's made, then (for one made here) its name, typed under the projects.
+  const newProject: MenuEntry[] = [
+    { label: "Create GitHub repo", key: "g", run: () => setNaming("github") },
+    { label: "Existing repo", key: "e", run: actions.addExistingProject },
+    { label: "Local", key: "l", run: () => setNaming("local") },
+  ];
+  const newMenu: MenuEntry[] = [{ label: "New project", submenu: newProject }];
 
   return (
     <TreeContext.Provider value={tree}>
       <nav className="sidebar">
         <div className="titlebar" />
         <div className="sidebar-top">
+          <OrgSwitcher cloud={state.cloud} onSwitch={actions.switchOrg} onShare={actions.openShare} />
           <Row
             icon={<SquarePen size={14} />}
             label="New chat"
-            // Only when where it goes has no row: its worktree's, its project's, or Chats.
+            // Only when where it goes has no row: its worktree's, its project's, or No Project's.
             selected={newChatShown && (current ? current.projectId === null && loose.length === 0 : currentProject === null)}
             onClick={actions.openNewChat}
             // A new project, from its ⋯ (or right-clicking it).
@@ -229,7 +247,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
               // Double-clicking the space under everything does what New project does.
               onDoubleClick={(e) => {
                 const last = e.currentTarget.lastElementChild;
-                if (e.target === e.currentTarget && (!last || e.clientY > last.getBoundingClientRect().bottom)) setNaming(true);
+                if (e.target === e.currentTarget && (!last || e.clientY > last.getBoundingClientRect().bottom)) setNewOpen(true);
               }}
             >
               <SortableContext items={projectIds} strategy={verticalListSortingStrategy}>
@@ -250,6 +268,12 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                   />
                 ))}
               </SortableContext>
+              {/* Projects being made: each a row, as a project's, at once (its page quiet until it's there), no spinner. */}
+              {pending.map((p) => (
+                <div key={p.key} className="group">
+                  <Row heading label={p.name} selected={pendingShown === p.key} onClick={() => actions.openPendingProject(p.key)} />
+                </div>
+              ))}
               {naming && (
                 <div className="group">
                   <Row
@@ -258,15 +282,11 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                     rename={{
                       value: "",
                       placeholder: "Project name",
-                      busy: making,
-                      // Its name stays, a spinner after it, until the project's row takes its place.
+                      // Named, it's there at once: its row in this one's place, and its page.
                       onDone: (name) => {
-                        if (!name) return setNaming(false);
-                        setMaking(true);
-                        void actions.createProject(name).finally(() => {
-                          setNaming(false);
-                          setMaking(false);
-                        });
+                        const how = naming;
+                        setNaming(null);
+                        if (name) actions.createProject(name, how);
                       },
                     }}
                   />
@@ -276,7 +296,7 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
                 <div className="group">
                   <Row
                     heading
-                    label="Chats"
+                    label="No Project"
                     selected={current !== null && current.projectId === null && !looseChats.some((t) => t.key === shownKey)}
                     onClick={() => (looseWaiting[0] ? actions.openChat(looseWaiting[0].threadId) : actions.openPlace(null, null))}
                   />
@@ -286,6 +306,12 @@ export const Sidebar = memo(function Sidebar({ state, currentProject, current, o
             </div>
           </RightClickMenu>
         </DndContext>
+        {/* A new project, named in a row under the others, as New chat's ⋯ makes one; over Settings. */}
+        <div className="sidebar-new-project">
+          <AnchoredMenu entries={newProject} open={newOpen} onOpenChange={setNewOpen}>
+            <Row icon={<FolderPlus size={14} />} label="New project" />
+          </AnchoredMenu>
+        </div>
         <div className="sidebar-bottom">
           <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} />
           <UpdateButton />
@@ -315,6 +341,8 @@ function useSortableItem(kind: SortableKind, parent: string | null, id: string) 
     style: { transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition },
     dragging: sortable.isDragging,
     dragProps: { ...sortable.attributes, ...sortable.listeners },
+    /** Its drag's listeners alone: the rest of a row, past its main part, drags it too, without being a second thing to tab to. */
+    dragListeners: sortable.listeners,
   };
 }
 
@@ -351,11 +379,8 @@ const ProjectGroup = memo(function ProjectGroup({
   const shownHere = group.current !== null && group.current.worktreePath === null && !folderlessChats.some((t) => t.key === group.shownKey);
   // Without a folder, the project is one place: clicking it shows its chats.
   const place = !project.path;
-  // A repository's chats each get a worktree; a plain folder's work in it, as chats without a folder are just chats.
-  const newChat = project.path && project.git ? "New worktree" : "New chat";
-  // Everything that can be done to it, from right-clicking it or its ⋯.
+  // Everything that can be done to it, from right-clicking it or its ⋯ (clicked, it opens its Kanban).
   const menu: MenuEntry[] = [
-    { label: newChat, key: "n", run: () => actions.newChatIn(project.id) },
     { label: "Rename", key: "r", run: () => setRenaming(`project:${project.id}`) },
     { label: "Settings…", key: "s", run: () => actions.openProjectSettings(project.id) },
     "separator",
@@ -367,10 +392,13 @@ const ProjectGroup = memo(function ProjectGroup({
       <Row
         heading
         expanded={place ? undefined : !collapsed}
+        onToggle={() => toggle(project.id)}
         selected={(place && shownHere) || newWorktree}
         label={project.name}
         dragProps={sortable.dragProps}
-        onClick={() => (!place ? toggle(project.id) : folderlessWaiting[0] ? actions.openChat(folderlessWaiting[0].threadId) : actions.openPlace(project.id, null))}
+        dragRest={sortable.dragListeners}
+        // Clicked, its Kanban; its caret shows or hides its tasks.
+        onClick={() => actions.newChatIn(project.id)}
         // Closed, its chats' state, at its very left: waiting on the user, a reply in progress, or unread. Open, their rows
         // show theirs; and one with no folder, which doesn't close, always shows its chats.
         icon={!place && collapsed && activity && <span className="row-dot">{<Activity of={activity} waiting={waiting} />}</span>}
@@ -386,14 +414,7 @@ const ProjectGroup = memo(function ProjectGroup({
               }
             : undefined
         }
-        buttons={
-          <>
-            <MoreMenu entries={menu} />
-            <RowButton label={newChat} onClick={() => actions.newChatIn(project.id)}>
-              <Plus size={14} />
-            </RowButton>
-          </>
-        }
+        buttons={<MoreMenu entries={menu} />}
       />
       {place && <ChatRows tabs={folderlessChats} depth={1} projectId={project.id} shownKey={group.shownKey} replying={group.replying} requests={group.requests} />}
       {!place && !collapsed && folderless.length > 0 && (
@@ -438,9 +459,10 @@ const ProjectGroup = memo(function ProjectGroup({
 type ChatsProps = Omit<GroupProps, "current">;
 
 /**
- * A task (a worktree), its row standing for its first chat, the one the user talks to; under it,
- * its other chats, then the branches it started, which move with it, each with its chats: the
- * agents working there. Chats are rows, not tabs; other agents' are in a place's history instead.
+ * A task (a worktree), its row standing for its first chat, the one the user talks to; under it, its agents, oldest first,
+ * a row each: those working in its worktree (its other chats), and those on branches of their own, which move with it (the
+ * branch's row is its agent's chat; any other chat there under it). Chats are rows, not tabs; other agents' are in a place's
+ * history instead.
  */
 const WorktreeRow = memo(function WorktreeRow({
   project,
@@ -455,6 +477,15 @@ const WorktreeRow = memo(function WorktreeRow({
   const tabs = chatsIn(worktree.path);
   const root = tabs[0] ?? null;
   const others = tabs.filter((t) => t !== root);
+  const madeAt = (tab: Tab | undefined) => (tab && "createdAt" in tab.thread ? tab.thread.createdAt : 0);
+  // Its agents, oldest first: those in its worktree, and those on branches of their own (any other chat there after it).
+  const agents = [
+    ...others.map((tab) => ({ at: madeAt(tab), tab, branch: null, more: [] as Tab[] })),
+    ...branches.map((branch) => {
+      const there = chatsIn(branch.path);
+      return { at: madeAt(there[0]), tab: there[0] ?? null, branch, more: there.slice(1) };
+    }),
+  ].sort((a, b) => a.at - b.at);
   return (
     <div ref={sortable.ref} style={sortable.style} className={clsx("group", sortable.dragging && "dragging")}>
       <PlaceRow
@@ -464,30 +495,30 @@ const WorktreeRow = memo(function WorktreeRow({
         status={statuses?.[worktree.path]}
         // Its branches with work it hasn't taken in yet.
         unmerged={branches.filter((w) => statuses?.[w.path]?.merge === "unmerged").length}
-        // Unless one of its other chats' rows is: what's shown is that chat.
+        // Unless one of its agents' rows is: what's shown is that agent's chat.
         selected={worktree.path === shown && !others.some((t) => t.key === chats.shownKey)}
         dragProps={sortable.dragProps}
         {...chats}
       />
-      <ChatRows tabs={others} depth={2} projectId={project.id} shownKey={chats.shownKey} replying={chats.replying} requests={chats.requests} />
-      {branches.map((branch) => {
-        const agents = chatsIn(branch.path);
-        return (
+      {agents.map(({ tab, branch, more }) =>
+        branch ? (
           <Fragment key={branch.path}>
             <PlaceRow
               branch
               project={project}
               worktree={branch}
-              root={null}
+              root={tab}
               status={statuses?.[branch.path]}
               unmerged={0}
-              selected={branch.path === shown && !agents.some((t) => t.key === chats.shownKey)}
+              selected={branch.path === shown && !more.some((t) => t.key === chats.shownKey)}
               {...chats}
             />
-            <ChatRows tabs={agents} depth={3} agents projectId={project.id} shownKey={chats.shownKey} replying={chats.replying} requests={chats.requests} />
+            <ChatRows tabs={more} depth={3} agents projectId={project.id} shownKey={chats.shownKey} replying={chats.replying} requests={chats.requests} />
           </Fragment>
-        );
-      })}
+        ) : (
+          tab && <ChatRows key={tab.key} tabs={[tab]} depth={2} agents projectId={project.id} shownKey={chats.shownKey} replying={chats.replying} requests={chats.requests} />
+        ),
+      )}
     </div>
   );
 });
@@ -509,70 +540,45 @@ interface PlaceRowProps extends ChatsProps {
 /** A worktree's row, a line: its icon, its name and its chats' state, its pull requests, its line counts and what's next. */
 function PlaceRow({ project, worktree, branch, root, status, unmerged, selected, dragProps, threads, openThreadId, replying, requests }: PlaceRowProps) {
   const { actions, renaming, setRenaming } = useContext(TreeContext);
-  const openIn = useOpenIn();
-  const merge = () => actions.mergeBranches(project.id, worktree.path);
   // A detached HEAD has no branch to rename, and the repository's own checkout keeps its.
   const renamable = !!worktree.branch && !worktree.isMain;
   const chats = useMemo(() => threads.filter((t) => t.projectId === project.id && t.worktreePath === worktree.path), [threads, project.id, worktree.path]);
-  // Its chats read, all of them; or, none unread, its newest marked unread.
-  const shown = chats.filter((t) => !t.archivedAt);
-  const unread = shown.filter(isUnread);
-  const newest = shown.reduce<Thread | undefined>((last, t) => (!last || t.updatedAt > last.updatedAt ? t : last), undefined);
-  const reading: MenuEntry[] =
-    unread.length > 0
-      ? [{ label: "Mark as read", key: "u", run: () => unread.forEach((t) => actions.markRead(t.id)) }]
-      : newest
-        ? [{ label: "Mark as unread", key: "u", run: () => actions.markUnread(newest.id) }]
-        : [];
-  // Putting it away, if it's Dispatch's own (another app's is that app's to put away), then for good (not the repository's own
-  // checkout: that's the project's folder).
-  const away: MenuEntry[] = [
-    ...(worktree.own ? [{ label: "Archive", key: "a", run: () => actions.archiveWorktree(project.id, worktree.path) }] : []),
-    ...(worktree.isMain ? [] : [{ label: "Delete…", key: "d", run: () => actions.deleteWorktree(project.id, worktree.path), danger: true }]),
-  ];
-  const menu: MenuEntry[] = [
-    ...(unmerged > 0 ? [{ label: MERGE, key: "m", run: merge }] : []),
-    // Its folder, in an editor or the system's app for it.
-    openIn(worktree.path),
-    "separator",
-    ...(renamable ? [{ label: "Rename", key: "r", run: () => setRenaming(`worktree:${worktree.path}`) }] : []),
-    ...reading,
-    ...((renamable || reading.length > 0) && away.length > 0 ? ["separator" as const] : []),
-    ...away,
-  ];
+  // It shows its chat's name, which Rename changes; with no chat of the app's there yet, its branch's.
+  const renameKey = root?.kind === "chat" ? `chat:${root.thread.id}` : renamable ? `worktree:${worktree.path}` : null;
+  const menu = useWorktreeMenu({ projectId: project.id, worktree, chats, unmerged, actions, onRename: renameKey ? () => setRenaming(renameKey) : undefined });
   const activity = useMemo(() => rollUp(chats.filter((t) => !t.archivedAt), replying, openThreadId, requests), [chats, replying, openThreadId, requests]);
   const waiting = useMemo(() => waitingIn(chats, requests), [chats, requests]);
 
   return (
     <Row
       depth={branch ? 2 : 1}
-      // Its chats' state, in its icon's place: waiting on the user, a reply in progress, or unread. Else what it is: a task
-      // is the chat the user talks to; a branch, one it started.
+      // Its chats' state, in its icon's place: waiting on the user, a reply in progress, or unread. Else an agent's robot; a
+      // task's, nothing, its place kept, so the names line up.
       icon={
         activity ? (
           <span className="row-dot">
             <Activity of={activity} waiting={waiting} />
           </span>
         ) : branch ? (
-          <GitBranch size={14} />
+          <Bot size={14} />
         ) : (
-          <MessageSquare size={14} />
+          <span className="row-dot" />
         )
       }
-      label={worktree.label}
+      label={root?.thread.title ?? worktree.label}
       selected={selected}
-      onDoubleClick={renamable ? () => setRenaming(`worktree:${worktree.path}`) : undefined}
+      onDoubleClick={renameKey ? () => setRenaming(renameKey) : undefined}
       dragProps={dragProps}
       chat={root}
-      // A task's row is its chat of the app's, always: that one, or with none yet, a new one there. A branch's goes
-      // straight to a chat that waits on the user, if one does, else to the one shown there last.
+      // Its row is its chat, of the app's: that one; with none yet, a task's a new one there, an agent's branch the one
+      // waiting on the user, else the one shown there last.
       onClick={() =>
-        branch
-          ? waiting[0]
-            ? actions.openChat(waiting[0].threadId)
-            : actions.openPlace(project.id, worktree.path)
-          : root
-            ? actions.openChat(root.thread.id)
+        root
+          ? actions.openChat(root.thread.id)
+          : branch
+            ? waiting[0]
+              ? actions.openChat(waiting[0].threadId)
+              : actions.openPlace(project.id, worktree.path)
             : actions.openNewChatAt(project.id, worktree.path)
       }
       // One or the other: uncommitted lines, else what its pull request needs next (a branch's work goes into its task's
@@ -585,13 +591,21 @@ function PlaceRow({ project, worktree, branch, root, status, unmerged, selected,
       }
       menu={menu}
       rename={
-        renaming === `worktree:${worktree.path}`
-          ? {
-              value: worktree.label,
-              // Its new name stays typed until the branch has it: the row never shows the old one again.
-              onDone: (name) => (name ? void actions.renameWorktree(project.id, worktree.path, name).finally(() => setRenaming(null)) : setRenaming(null)),
-            }
-          : undefined
+        renaming === null || renaming !== renameKey
+          ? undefined
+          : root?.kind === "chat"
+            ? {
+                value: root.thread.title,
+                onDone: (title) => {
+                  setRenaming(null);
+                  actions.finishRename(root.thread.id, title);
+                },
+              }
+            : {
+                value: worktree.label,
+                // Its new name stays typed until the branch has it: the row never shows the old one again.
+                onDone: (name) => (name ? void actions.renameWorktree(project.id, worktree.path, name).finally(() => setRenaming(null)) : setRenaming(null)),
+              }
       }
       buttons={<MoreMenu entries={menu} />}
     />
@@ -619,6 +633,7 @@ function ChatRows({ tabs, depth, agents, projectId, shownKey, replying, requests
     const activity = chat && chatActivity(chat, replying, open ? chat.id : null, requests);
     const menu: MenuEntry[] = [
       ...(chat ? [{ label: "Rename", key: "r", run: () => setRenaming(`chat:${chat.id}`) }] : []),
+      ...(chat?.worktreePath ? [copyWorktreeName(chat.worktreeLabel || chat.worktreePath.split("/").at(-1) || chat.worktreePath)] : []),
       ...(chat
         ? [isUnread(chat) ? { label: "Mark as read", key: "u", run: () => actions.markRead(chat.id) } : { label: "Mark as unread", key: "u", run: () => actions.markUnread(chat.id) }]
         : []),
@@ -630,7 +645,8 @@ function ChatRows({ tabs, depth, agents, projectId, shownKey, replying, requests
         key={tab.key}
         depth={depth}
         chat={tab}
-        // Its state, in its icon's place: waiting on the user, a reply in progress, or unread.
+        // Its state, in its icon's place: waiting on the user, a reply in progress, or unread. Else an agent's robot; a chat's,
+        // nothing, its place kept, so the names line up.
         icon={
           activity ? (
             <span className="row-dot">
@@ -639,7 +655,7 @@ function ChatRows({ tabs, depth, agents, projectId, shownKey, replying, requests
           ) : agents ? (
             <Bot size={14} />
           ) : (
-            <MessageSquare size={14} />
+            <span className="row-dot" />
           )
         }
         label={tab.thread.title}
@@ -691,16 +707,19 @@ interface RowProps {
   chat?: Tab | null;
   icon?: ReactNode;
   label: string;
-  /** A section heading (projects, and chats in none): small, muted, with its expand caret after the name if it has one. */
+  /** A section heading (projects, and chats in none): small, muted, with its caret after the name if it has one. */
   heading?: boolean;
-  /** A heading's: whether what's under it shows. */
+  /** A heading's: whether what's under it shows; its caret, a button after its name, shows or hides it (`onToggle`). */
   expanded?: boolean;
+  onToggle?(): void;
   selected?: boolean;
   onClick?(): void;
   /** Double-clicked: its name typed in place (a chat's, a worktree's branch's), as its menu's Rename does. */
   onDoubleClick?(): void;
   /** Drag listeners and attributes from dnd-kit. */
   dragProps?: object;
+  /** A row whose main part ends at its name (a project's, its caret after it): the rest of it, dragged, drags it too. */
+  dragRest?: object;
   /** Always shown at the right end, just left of the hover buttons. */
   end?: ReactNode;
   /** Shown on hover, in a box at the right edge that keeps its space while hidden, so nothing moves. */
@@ -716,7 +735,7 @@ function Row({ menu, ...props }: RowProps) {
   return menu ? <RightClickMenu entries={menu}>{rowContent(props)}</RightClickMenu> : rowContent(props);
 }
 
-function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected, onClick, onDoubleClick, dragProps, end, buttons, rename }: RowProps) {
+function rowContent({ depth = 0, chat, icon, label, heading, expanded, onToggle, selected, onClick, onDoubleClick, dragProps, dragRest, end, buttons, rename }: RowProps) {
   if (rename) {
     return (
       <div className={clsx("row", `depth-${depth}`)}>
@@ -745,11 +764,18 @@ function rowContent({ depth = 0, chat, icon, label, heading, expanded, selected,
         if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button")) onClick?.();
       }}
     >
-      <button type="button" className="row-main" aria-expanded={expanded} aria-current={selected || undefined} {...dragProps} onClick={onClick} onDoubleClick={onDoubleClick}>
+      <button type="button" className="row-main" aria-current={selected || undefined} {...dragProps} onClick={onClick} onDoubleClick={onDoubleClick}>
         {icon}
         <span className={clsx("label", heading && "heading")}>{label}</span>
-        {expanded !== undefined && <Caret open={expanded} />}
       </button>
+      {expanded !== undefined && (
+        <Tip label={expanded ? "Collapse" : "Expand"}>
+          <button type="button" className="row-caret" aria-label={expanded ? "Collapse" : "Expand"} aria-expanded={expanded} onClick={onToggle}>
+            <Caret open={expanded} />
+          </button>
+        </Tip>
+      )}
+      {dragRest && <span className="row-fill" {...dragRest} />}
       {end}
       {buttons && <span className="row-buttons">{buttons}</span>}
     </div>
@@ -783,12 +809,36 @@ function UpdateButton() {
   );
 }
 
-function RowButton({ label, onClick, children }: { label: string; onClick(): void; children: ReactNode }) {
+/**
+ * The org picked (docs/design.md, The org switcher): a row with its name over New chat, which opens a menu of the account's
+ * orgs (the one picked checked) and Share with friends…. Only once there's an account with orgs.
+ */
+function OrgSwitcher({ cloud, onSwitch, onShare }: { cloud: CloudState; onSwitch(orgId: string): void; onShare(): void }) {
+  const bounds = usePopupBounds();
+  const org = cloud.orgs.find((o) => o.id === cloud.currentOrg);
+  if (!cloud.available || !org) return null;
   return (
-    <Tip label={label}>
-      <button type="button" className="row-button" aria-label={label} onClick={onClick}>
-        {children}
-      </button>
-    </Tip>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <div className="org-switcher">
+          <Row icon={<Users size={14} />} label={org.name} end={<ChevronsUpDown size={12} className="org-switcher-chevron" />} />
+        </div>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="menu" align="start" sideOffset={4} {...bounds}>
+          {cloud.orgs.map((o) => (
+            <DropdownMenu.Item key={o.id} className="menu-item" onSelect={() => onSwitch(o.id)}>
+              <span className="label">{o.name}</span>
+              {o.id === cloud.currentOrg && <Check size={14} className="menu-check" />}
+            </DropdownMenu.Item>
+          ))}
+          <DropdownMenu.Separator className="menu-separator" />
+          <DropdownMenu.Item className="menu-item" onSelect={onShare}>
+            <span className="label">Share with friends…</span>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
+

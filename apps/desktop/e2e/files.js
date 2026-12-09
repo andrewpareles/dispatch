@@ -1,4 +1,4 @@
-// The column beside the chat: a new tab to start with (+ adding more at the end), the terminal as a
+// The column beside the chat: closed to start, opened on a new tab (+ adding more at the end), the terminal as a
 // tab, and the Files tab: the worktree's files (not ignored ones), each opened as a tab over an editor
 // with syntax colors, edited and saved with ⌘S (the sidebar's line counts following at once); a file's
 // menu in the tree and on its tab (Open in an editor); and Changes: each file's row (icon, name,
@@ -104,12 +104,18 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   const fileTabs = () => page.locator(".file-tab").evaluateAll((els) => els.map((el) => `${el.querySelector(".label").textContent}${el.querySelector(".file-tab-unsaved") ? " •" : ""}${el.classList.contains("selected") ? " *" : ""}`));
   const editorText = () => page.locator(".code-editor .cm-content").innerText();
 
-  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("feature")') }).locator(".row-main").first().click();
+  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("Work on it")') }).locator(".row-main").first().click();
   await page.locator('.tree .row[data-title="Work on it"] .row-main').click();
-  await page.locator(".side").waitFor();
+  await page.locator('.tree .row.selected[data-title="Work on it"]').waitFor();
+  await page.locator(".thread-composer textarea").waitFor();
 
-  // ---- a chat's column starts on a new tab; + adds another, at the end
-  check(same(await sideTabs(), ["New tab"]) && (await shownSideTab()) === "New tab", "the column beside a chat starts on a new tab", await sideTabs());
+  // ---- a chat's column starts closed, with no tabs; its button opens it on a new tab; + adds another, at the end
+  const sideButton = page.locator('.panel-toggles button[aria-label="Side panel"]');
+  const closed = { side: await page.locator(".side, .side-tab").count(), pressed: await sideButton.getAttribute("aria-pressed") };
+  check(same(closed, { side: 0, pressed: "false" }), "the column beside a chat starts closed, with no tabs", closed);
+  await sideButton.click();
+  await page.locator(".side").waitFor();
+  check(same(await sideTabs(), ["New tab"]) && (await shownSideTab()) === "New tab", "its button opens it on a new tab", await sideTabs());
   const options = await page.locator(".side-new-option").allInnerTexts();
   check(same(options, ["Changes", "Files", "Terminal", "Browser", "PR", "CI"]), "offering changes, files, the terminal, the browser, a PR review and CI Overview", options);
   await choose("Changes");
@@ -202,7 +208,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   check(!onDisk("src/app.ts").includes("Edited"), "not saved yet");
   await shot("unsaved");
   // Saved, the worktree's line counts in the sidebar follow at once, not at their next look (every 5 s).
-  const counts = () => page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("feature")') }).locator(".line-counts").textContent().catch(() => null);
+  const counts = () => page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("Work on it")') }).locator(".line-counts").textContent().catch(() => null);
   await until(async () => (await counts()) === "+1−0", 8000);
   const countsBefore = await counts();
   await press("S", "meta");
@@ -427,12 +433,20 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await until(async () => same(await listed(), [".gitkeep", "app.ts"]), 5000);
   check(same(await listed(), [".gitkeep", "app.ts"]), "a commit: only its own changes", await listed());
 
-  // ---- New chat in the sidebar starts a new chat in the worktree shown, whose row is then the selected one
+  // ---- New chat in the sidebar opens the project's Kanban, the project's row the selected one; a new chat in the worktree
+  // shown is its box's Worktree picker away, its row then the selected one
   const sidebarNewChat = page.locator(".sidebar-top .row-main", { has: page.locator('.label:text-is("New chat")') });
   await sidebarNewChat.click();
-  await page.locator(".new-chat").waitFor({ timeout: 5000 });
-  const newIn = await page.evaluate(() => ({ worktree: document.querySelector('button[aria-label="Worktree"]')?.textContent?.trim(), selected: document.querySelector(".tree .row.selected .label")?.textContent }));
-  check(same(newIn, { worktree: "feature", selected: "feature" }), "New chat in the sidebar starts a new chat in the worktree shown", newIn);
+  await page.locator(".kanban").waitFor({ timeout: 5000 });
+  const newAt = () =>
+    page.evaluate(() => ({ worktree: document.querySelector('button[aria-label="Worktree"]')?.textContent?.trim(), selected: document.querySelector(".tree .row.selected .label")?.textContent }));
+  const kanban = { title: await page.locator(".kanban .bar-title").textContent(), ...(await newAt()) };
+  check(same(kanban, { title: "Project demo", worktree: "New worktree", selected: "demo" }), "New chat in the sidebar opens the project's Kanban, to start a task in a new worktree", kanban);
+  await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+  await page.getByRole("option", { name: "feature", exact: true }).click();
+  await page.locator(".new-chat:not(.docked)").waitFor({ timeout: 5000 });
+  const newIn = await newAt();
+  check(same(newIn, { worktree: "feature", selected: "Work on it" }), "picked in its box, the worktree shown: a new chat there, its row (named for its chat) selected", newIn);
 
   check(logs.length === 0, "no errors or warnings in the page", logs);
   await app.close();

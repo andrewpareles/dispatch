@@ -51,13 +51,15 @@ interface ThreadViewProps {
   onOpenSettings(): void;
   /** Floats over the input box: the task's next step. */
   suggestion?: ReactNode;
+  /** In the input box, left of Send: the task's eye. */
+  beside?: ReactNode;
   /** A task's chat: how many of its branches' agents are working, in the background, shown under the chat or its spec. */
   agentsRunning?: number;
   /** When the chat's reply going began (ms since the epoch): under its spec, how long it's been going. */
   since?: number;
 }
 
-export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning = 0, since }: ThreadViewProps) {
+export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, beside, agentsRunning = 0, since }: ThreadViewProps) {
   // Rather than the conversation: on the Tests tab, the worktree's test suites, with how each went when the agent last ran
   // them; in spec mode, what the user asked for, with how far the agent's got with each.
   const tests = tab === "tests";
@@ -244,6 +246,7 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
               suggestion
             )
           }
+          beside={beside}
           error={error}
           onClearError={() => setError(null)}
           onSubmit={async (text) => {

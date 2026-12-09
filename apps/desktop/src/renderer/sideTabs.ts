@@ -24,8 +24,8 @@ export interface Panes {
 
 const NEW: SideTab = { kind: "new", key: "new" };
 
-/** A chat's, to start with: a new tab beside it, to choose what to show. */
-export const noPanes: Panes = { side: [NEW], shown: NEW.key };
+/** A task's, to start with: no tabs, its column closed; opened so, a new tab's there to choose what to show (withFirstTab). */
+export const noPanes: Panes = { side: [], shown: null };
 
 let opened = 0;
 /** Pull requests' and new tabs can repeat, so theirs are numbered; a browser tab's is its page's id. A kind that opens once is its own key. */

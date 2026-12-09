@@ -77,17 +77,16 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1200, 800));
   await page.waitForSelector(".sidebar .row");
-  // The column beside the chat starts open; these checks are about the chat at full width.
-  await page.click('.panel-toggles button[aria-label="Side panel"]');
-  await page.locator(".side").waitFor({ state: "detached" });
   const shot = async (name) => {
     if (!PREFIX) return;
     const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
   };
-  await page.locator(".tree .row", { hasText: "storefront" }).click();
-  // Its row is its first chat's; its others are rows under it (Claude Code's isn't a row).
+  await page.locator('.tree .row.depth-1[data-title="Plan the store"]').click();
+  // Its row is its first chat's, named for it; its others are rows under it (Claude Code's isn't a row).
   await page.locator(".tree .row[data-chat]").nth(2).waitFor({ timeout: 15000 });
+  // The column beside the chat starts closed, as each task's does: these checks are about the chat at full width.
+  check((await page.locator(".side").count()) === 0, "the chat's column starts closed");
   await sleep(1500);
 
   // Each frame, what's shown, kept when it changes.

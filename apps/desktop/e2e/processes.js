@@ -75,7 +75,8 @@ const launch = async () => {
   });
   const page = await app.firstWindow();
   await page.waitForSelector(".sidebar .row");
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("work")') }).click();
+  // The worktree's row, named for its chat.
+  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Work")') }).click();
   await page.locator(".thread-composer textarea").waitFor();
   const replying = () => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), CHAT);
   /** Sends `text` and waits for its reply. */

@@ -1,5 +1,5 @@
-// Projects as named groups with a folder or none: New project named in place, made with a folder of
-// its own (a git repository; its GitHub repository, as github.js checks), its settings (name, folder),
+// Projects as named groups with a folder or none: New project (Local) named in place, made with a folder of
+// its own (a git repository; Create GitHub repo's on GitHub too, as github.js checks), its settings (name, folder),
 // the gear and ⋯ on its row, and chats with no folder, in a project without one (from before new
 // projects had folders) or in no project. Replies come from the mock model (--mock-ai).
 // Usage: node e2e/projects.js [shots-prefix]
@@ -126,7 +126,7 @@ const threads = () =>
     await page.waitForSelector('.composer button[aria-label="Send"]', { timeout: 15000 });
   };
 
-  // ---- New project, in New chat's ⋯
+  // ---- New project, in New chat's ⋯: how it's made (Create GitHub repo, Existing repo, Local), then, made here, its name
   /** New chat's ⋯, opened: its entries. */
   const newChatMenu = async () => {
     const row = page.locator(".sidebar-top .row", { hasText: "New chat" });
@@ -134,10 +134,19 @@ const threads = () =>
     await row.locator('button[aria-label="More"]').click();
     return page.locator(".menu .menu-item .label").allInnerTexts();
   };
+  /** Its New project, then how: its submenu's entries, as they are before one's chosen. */
+  const newProject = async (how) => {
+    await page.getByRole("menuitem", { name: /New project/ }).click();
+    await page.getByRole("menuitem", { name: how }).waitFor();
+    const ways = await page.locator(".menu").last().locator(".menu-item .label").allInnerTexts();
+    await page.getByRole("menuitem", { name: how }).click();
+    return ways;
+  };
   const top = await page.locator(".sidebar-top .row .label").allInnerTexts();
   const entries = await newChatMenu();
-  check(same(top, ["New chat", "Plugins"]) && same(entries, ["New project"]), "New project is in New chat's ⋯, not a row of its own", { top, entries });
-  await page.getByRole("menuitem", { name: /New project/ }).click();
+  check(same(top, ["New chat", "Plugins"]) && same(entries, ["New project"]), "New project is in New chat's ⋯ (and a row at the sidebar's bottom), not at its top", { top, entries });
+  const ways = await newProject("Local");
+  check(same(ways, ["Create GitHub repo", "Existing repo", "Local"]), "it's made by creating a GitHub repo, from an existing one, or locally", ways);
   const nameInput = page.locator(".tree .row-input");
   await nameInput.waitFor();
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
@@ -150,12 +159,14 @@ const threads = () =>
   await nameInput.waitFor({ state: "detached" });
   check(same(await headings(), ["demo", "Research"]) && readJson("projects.json").length === 2, "Escape: no project");
   await newChatMenu();
-  await page.getByRole("menuitem", { name: /New project/ }).click();
+  await newProject("Local");
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
   await page.keyboard.type("My Notes");
   await shot("naming");
   await page.keyboard.press("Enter");
   await heading("My Notes").waitFor({ timeout: 15000 });
+  // Its row and page are there at once; then it's made, its Kanban shown.
+  await page.waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project My Notes", null, { timeout: 15000 });
   check(same(await headings(), ["demo", "Research", "My Notes"]), "Enter: the project, under the others", await headings());
   const made = readJson("projects.json").find((p) => p.name === "My Notes");
   const madeLog = made?.path ? execFileSync("git", ["log", "--format=%s"], { cwd: made.path, env }).toString().trim() : null;
@@ -167,7 +178,7 @@ const threads = () =>
   check((await settings.count()) === 0 && ((await projectPicker.textContent()) ?? "").includes("My Notes"), "nothing else opens: the new-chat page is on it");
   const saved = readJson("projects.json").find((p) => p.name === "Research");
 
-  // ---- double-clicking the space under the projects does what New project does
+  // ---- double-clicking the space under the projects does what New project does: how it's made, then its name
   const spot = (where) =>
     page.locator(".tree").evaluate((tree, where) => {
       const box = tree.getBoundingClientRect();
@@ -182,6 +193,7 @@ const threads = () =>
   check((await nameInput.count()) === 0, "double-clicking a project, or the space between two, starts nothing");
   const under = await spot("under");
   await page.mouse.dblclick(under.x, under.y);
+  await page.getByRole("menuitem", { name: "Local" }).click({ timeout: 5000 });
   await nameInput.waitFor({ timeout: 5000 });
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
   check(
@@ -206,8 +218,12 @@ const threads = () =>
   );
   await closeSettings();
   await heading("Research").hover();
-  const buttons = await heading("Research").locator(".row-buttons button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-  check(same(buttons, ["More", "New chat"]), "its buttons: ⋯ (its settings in it), then +", buttons);
+  const buttons = await heading("Research").evaluate((row) => ({
+    labels: [...row.querySelectorAll(".row-buttons button")].map((e) => e.getAttribute("aria-label")),
+    // From ⋯'s right to the row's.
+    atRight: Math.round(row.getBoundingClientRect().right - row.querySelector('.row-buttons button[aria-label="More"]').getBoundingClientRect().right),
+  }));
+  check(same(buttons.labels, ["More"]) && buttons.atRight <= 4, "its buttons: just ⋯ (its settings in it), at its right (the row, clicked, opens its Kanban)", buttons);
   await projectSettings("Research");
   await settings.waitFor();
   check((await activeSection()) === "Research", "Settings… opens the project's settings", await activeSection());
@@ -264,13 +280,13 @@ const threads = () =>
   check(((await projectPicker.textContent()) ?? "").includes("Don’t work in a project"), "New chat starts another chat in no project");
   await send("hello plain");
   check((await page.locator(".messages .run-button").count()) === 0, "a command in its reply gets no ▶: no terminal to run it in");
-  check(same(await headings(), ["demo", "Research", "My Notes", "Chats"]), "chats in no project are under Chats, below the projects", await headings());
+  check(same(await headings(), ["demo", "Research", "My Notes", "No Project"]), "chats in no project are under No Project, below the projects", await headings());
   check(same(await tabs(), [toolMessage.slice(0, 80), "hello plain *"]), "each a row under it, the one shown selected", await tabs());
 
   // ---- a chat in a project with no folder
   await heading("Research").locator(".row-main").click();
   await page.waitForFunction(() => document.querySelector(".new-chat"));
-  check(((await projectPicker.textContent()) ?? "").includes("Research") && (await heading("Research").evaluate((el) => el.classList.contains("selected"))), "clicking a project with no folder opens its chats (a new one, with none yet)");
+  check(((await projectPicker.textContent()) ?? "").includes("Research") && (await heading("Research").evaluate((el) => el.classList.contains("selected"))), "clicking a project with no folder opens its Kanban, its box to start a chat there");
   check((await heading("Research").locator(".caret").count()) === 0, "it has nothing to expand");
   await send("plan the launch");
   const planned = threads().find((t) => t.title === "plan the launch");
@@ -280,8 +296,14 @@ const threads = () =>
   await page.waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "work");
   check(same(await toggles(), ["Side panel"]), "a worktree has the side panel's (its terminal being a tab in it)", await toggles());
   await heading("Research").locator(".row-main").click();
+  await page.waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project Research");
+  check(
+    (await heading("Research").evaluate((el) => el.classList.contains("selected"))) && (await page.locator('.tree .row[data-title="plan the launch"]').count()) === 1,
+    "back on the project: its Kanban, its chat a row under it",
+  );
+  await page.locator('.tree .row[data-title="plan the launch"] .row-main').click();
   await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "plan the launch");
-  check(same(await tabs(), ["plan the launch *"]), "back on the project: its chat", await tabs());
+  check(same(await tabs(), ["plan the launch *"]), "its chat's row opens it", await tabs());
 
   // ---- giving it a folder later: its chats from before stay, under No folder
   await projectSettings("Research");
@@ -293,7 +315,7 @@ const threads = () =>
   await name.fill("Launch");
   await name.press("Enter");
   await page.waitForFunction(() => [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === "Launch"));
-  check(same(await headings(), ["demo", "Launch", "My Notes", "Chats"]), "renaming it in its settings renames it in the sidebar", await headings());
+  check(same(await headings(), ["demo", "Launch", "My Notes", "No Project"]), "renaming it in its settings renames it in the sidebar", await headings());
   check(readJson("projects.json").find((p) => p.id === saved.id)?.path === OTHER, "and its folder is saved");
   await closeSettings();
   await page.locator(".row.depth-1", { has: page.locator('.label:text-is("No folder")') }).waitFor();
@@ -333,7 +355,7 @@ const threads = () =>
   );
   await alert.getByRole("button", { name: "Remove" }).click();
   await heading("Launch").waitFor({ state: "detached", timeout: 5000 });
-  check(same(await headings(), ["demo", "My Notes", "Chats"]) && fs.existsSync(path.join(DATA, "threads", `${planned.id}.json`)), "Remove takes it out of the app; its chat is still on disk", await headings());
+  check(same(await headings(), ["demo", "My Notes", "No Project"]) && fs.existsSync(path.join(DATA, "threads", `${planned.id}.json`)), "Remove takes it out of the app; its chat is still on disk", await headings());
 
   // ---- a folder with no commits yet (a project from its folder, chosen in New chat's project list): nothing to branch a
   // worktree from, so its chats work in the folder itself
@@ -347,7 +369,7 @@ const threads = () =>
   await heading("sketches").waitFor({ timeout: 5000 });
   const newWorktree = async () => {
     await heading("sketches").hover();
-    await heading("sketches").getByRole("button", { name: "New worktree" }).click();
+    await heading("sketches").locator(".row-main").click();
     await page.waitForFunction(() => document.querySelector(".new-chat"));
   };
   await newWorktree();
@@ -361,18 +383,18 @@ const threads = () =>
   );
   const readReply = await page.locator(".messages-inner > .reply").last().textContent();
   check(readReply.includes("a cat, in pencil"), "and its agent reads the folder's files", readReply);
-  const folderRow = page.locator(".row.depth-1", { has: page.locator('.label:text-is("main")') });
+  const folderRow = page.locator(".row.depth-1", { has: page.locator(".label", { hasText: view }) });
   check(
     (await folderRow.count()) === 1 && (await folderRow.evaluate((el, title) => el.classList.contains("selected") && el.dataset.title === title, view)),
-    "its row is the folder's, named for its branch, and shows the chat",
+    "its row is the folder's, named for its chat, and shows the chat",
     await tabs(),
   );
   await folderRow.click({ button: "right" });
   const folderMenu = await page.getByRole("menuitem").allInnerTexts();
   await page.keyboard.press("Escape");
   check(
-    !folderMenu.some((t) => /^(Archive|Rename|Delete)/.test(t)),
-    "its menu can't archive the folder (it isn't Dispatch's own), rename its branch or delete it",
+    !folderMenu.some((t) => /^(Archive|Delete)/.test(t)) && folderMenu.some((t) => /^Rename/.test(t)),
+    "its menu can't archive the folder (it isn't Dispatch's own) or delete it; its Rename is its chat's, as its row's named",
     folderMenu,
   );
   const sidePanel = page.locator('.panel-toggles button[aria-label="Side panel"]');
@@ -399,13 +421,19 @@ const threads = () =>
   );
   check(mainErrors.length === erred, "and nothing failed in the app", mainErrors.slice(erred));
 
-  // ---- its folder gone: New chat says so
+  // ---- its folder gone: New chat says so (its page shows at once; then it's back where it was started, saying why)
   fs.rmSync(EMPTY, { recursive: true, force: true });
   await newWorktree();
   await page.fill(".composer textarea", "still there?");
+  const logged = logs.length;
   await page.press(".composer textarea", "Enter");
-  const gone = await page.locator(".new-chat .error").textContent({ timeout: 10000 }).catch(() => null);
-  check(gone === `${EMPTY} isn’t there any more.`, "New chat in a project whose folder is gone says so", gone);
+  const said = page.getByRole("alertdialog");
+  const gone = await said.locator(".alert-description").textContent({ timeout: 10000 }).catch(() => null);
+  const back = { page: await page.locator(".new-chat").count(), typed: await page.locator(".new-chat .composer textarea").inputValue().catch(() => null) };
+  check(gone === `${EMPTY} isn’t there any more.` && back.page === 1, "New chat in a project whose folder is gone says so, back on the new chat page", { gone, back });
+  if (gone !== null) await said.getByRole("button").first().click();
+  // What it said is in the console too, as what goes wrong is: that, and nothing else.
+  logs.splice(logged, logs.length - logged, ...logs.slice(logged).filter((l) => !l.includes(`${EMPTY} isn’t there any more.`)));
 
   check(logs.length === 0, "no errors or warnings in the console", logs);
   await app.close();

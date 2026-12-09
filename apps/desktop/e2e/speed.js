@@ -8,8 +8,8 @@
 // feeling instant); a chat of 500 messages, or the 6000-line diff, drawn again (or laid out again,
 // the side panel shown or hidden beside the chat) at 250ms and 500ms (the chat lays out 9000
 // elements), and the chat the first time, its text parsed, at 350ms and 600ms; making something at
-// 150ms and 400ms; and what waits on git (a new worktree) has its click answered within a switch's
-// limits, then its chat within 3s and 8s. And resizing, the window or a panel's edge dragged a step a
+// 150ms and 400ms; and what waits on git (a new worktree, a new project) has its click answered (its page
+// there at once) within a switch's limits, then what's made within 3s and 8s. And resizing, the window or a panel's edge dragged a step a
 // frame beside a chat of 500 messages and the 6000-line file or the changes' diffs: each frame at
 // 34ms and 200ms.
 // Usage: node e2e/speed.js
@@ -161,12 +161,15 @@ fs.writeFileSync(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: [],
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy", autoApprove: true }));
 
-// proj0's task0: two long chats, two short ones, a closed one; its branch, one; task1: a long one, with the big diff; proj1, a long
-// one; every worktree, 3 chats of 30 exchanges or more. A project without a folder, and a chat in no project.
+// proj0's task0: two long chats, two short ones, a closed one; its branch, one; task1: a long one, with the big diff; task5: a
+// short one, its first; proj1, a long one; every worktree, 3 chats of 30 exchanges or more. A project without a folder, and a
+// chat in no project.
 const heavyA = chat("Heavy A", "p0", P0.tasks[0], 250, 2);
 const heavyB = chat("Heavy B", "p0", P0.tasks[0], 250, 2);
 const lightA = chat("Light A", "p0", P0.tasks[0], 3);
 const lightB = chat("Light B", "p0", P0.tasks[0], 3);
+// A short chat that's a task's own (task5's first), for its mode: an agent's (task0's other chats) is its task's.
+const lightC = chat("Light C", "p0", P0.tasks[5], 3);
 const closed = chat("Closed one", "p0", P0.tasks[0], 30, 1, { archivedAt: now - 1000 });
 const fixAgent = chat("Fix agent", "p0", FIX, 30);
 const heavyC = chat("Heavy C", "p0", P0.tasks[1], 250, 2);
@@ -365,6 +368,15 @@ function installTimer() {
     return time;
   };
   const newChatShown = () => !!document.querySelector(".new-chat .composer textarea");
+  /** The project's Kanban, its new chat page (New chat's, ⌘N's), its input box at its bottom. */
+  const kanbanShown = () => !!document.querySelector(".kanban .new-chat .composer textarea");
+  /** A worktree's new chat page, from the Kanban: picked in its box's Worktree picker. */
+  const pickWorktree = async (label) => {
+    await click(page.locator('.kanban .new-chat button[aria-label="Worktree"]'));
+    await click(page.locator(".select-menu [role=option]", { hasText: new RegExp(`^${label}$`) }));
+    await page.waitForFunction((label) => document.querySelector('.new-chat:not(.docked) button[aria-label="Worktree"]')?.textContent === label && !document.querySelector(".select-menu"), label);
+    await idle();
+  };
   const quiet = () => page.waitForFunction(() => !document.querySelector('.composer button[aria-label="Stop"]'), null, { timeout: 30000 });
 
   await show(lightA);
@@ -382,30 +394,35 @@ function installTimer() {
     within("another worktree's row, its chat of 60 messages", [...e, ...f], SWITCH);
     const [g, h] = await rounds(4, [opening(named("proj3 t0 c0")), opening(named("proj5 t1 c0"))]);
     within("another project's worktree's row", [...g, ...h], SWITCH);
-    const [i] = await rounds(4, [opening(fixAgent, place("task0-fix")), opening(lightA)]);
-    within("a branch's row", i, SWITCH);
-    const [j] = await rounds(4, [opening(notes, place("notes")), opening(lightA)]);
-    within("a project's row, without a folder", j, SWITCH);
-    const [k] = await rounds(4, [opening(loose, place("Chats")), opening(lightA)]);
+    // An agent's row, on its branch: named for its chat.
+    const [i] = await rounds(4, [opening(fixAgent, place("Fix agent")), opening(lightA)]);
+    within("an agent's row, on a branch", i, SWITCH);
+    // A project's row opens its Kanban; its chats, with no folder, are rows under it.
+    const [j] = await rounds(4, [opening(notes), opening(lightA)]);
+    within("a chat's row, in a project without a folder", j, SWITCH);
+    const [k] = await rounds(4, [opening(loose, place("No Project")), opening(lightA)]);
     within("Chats, in no project", k, SWITCH);
-    const heading = page.locator(".tree .row.depth-0 .row-main", { has: page.locator('.label:text-is("proj2")') });
+    const caret = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("proj2")') }).locator(".row-caret");
     const [l, m] = await rounds(4, [
-      [() => clickOn(heading), () => document.querySelector('.tree .row.depth-0 .row-main[aria-expanded="false"]') !== null],
-      [() => clickOn(heading), () => document.querySelector('.tree .row.depth-0 .row-main[aria-expanded="false"]') === null],
+      [() => clickOn(caret), () => document.querySelector('.tree .row.depth-0 .row-caret[aria-expanded="false"]') !== null],
+      [() => clickOn(caret), () => document.querySelector('.tree .row.depth-0 .row-caret[aria-expanded="false"]') === null],
     ]);
     within("a project's chats, hidden", l, SWITCH);
     within("a project's chats, shown again", m, SWITCH);
   }
 
-  // ---- New chat and back, ⌘N, ⌃Tab through a worktree's tabs
+  // ---- New chat (the project's Kanban) and back, ⌘N, ⌃Tab through a worktree's tabs
   {
-    const [a, b] = await rounds(4, [[() => clickOn(page.locator(".sidebar-top .row-main", { hasText: "New chat" })), newChatShown], opening(lightA)]);
-    within("New chat", a, SWITCH);
-    within("a chat's row, from the new chat page", b, SWITCH);
-    const [c] = await rounds(4, [[() => shortcut("N", "meta"), newChatShown], opening(lightA)]);
+    const [a, b] = await rounds(4, [[() => clickOn(page.locator(".sidebar-top .row-main", { hasText: "New chat" })), kanbanShown], opening(lightA)]);
+    within("New chat, its project's Kanban", a, SWITCH);
+    within("a chat's row, from the Kanban", b, SWITCH);
+    const [c] = await rounds(4, [[() => shortcut("N", "meta"), kanbanShown], opening(lightA)]);
     within("⌘N", c, SWITCH);
-    // task0's tabs, in order: Heavy A, Heavy B, Light A, Light B, then its new chat's.
+    // task0's tabs, in order: Heavy A, Heavy B, Light A, Light B, then its new chat's (task0 picked on the Kanban).
     const tab = (thread) => [() => shortcut("Tab", "control"), chatShown, [thread.title, lastSaid(thread)]];
+    await click(page.locator(".sidebar-top .row-main", { hasText: "New chat" }));
+    await page.waitForFunction(kanbanShown);
+    await pickWorktree("task0");
     await show(lightB);
     const times = await rounds(3, [[() => shortcut("Tab", "control"), newChatShown], tab(heavyA), tab(heavyB), tab(lightA), tab(lightB)]);
     within("⌃Tab, to the new chat page", times[0], SWITCH);
@@ -494,8 +511,10 @@ function installTimer() {
     await show(lightA);
     const back = [];
     for (let i = 0; i < 3; i++) {
-      await timed(shortcut("N", "meta"), newChatShown);
+      // ⌘N, the Kanban; Light A's worktree picked there, its new chat page.
+      await timed(shortcut("N", "meta"), kanbanShown);
       await idle();
+      await pickWorktree("task0");
       back.push(await timed(shortcut("W", "meta"), chatShown, [lightA.title, lastSaid(lightA)]));
       await idle();
     }
@@ -504,14 +523,19 @@ function installTimer() {
 
   // ---- in a chat: Spec and Legacy (the chat drawn whole again, at its bottom), a group of tool calls
   {
-    // The chat mode, as the header's tabs have it: Chat (Legacy), or Spec.
-    const mode = (name) => () => clickOn(page.locator(".main-header .main-tab", { hasText: name === "Legacy" ? "Chat" : name }));
+    // The chat mode, from its tab's right-click menu (Spec Manager's, showing it as a spec or a conversation): Chat mode
+    // (Legacy), or Spec mode, timed from its click.
+    const mode = (name) => async () => {
+      await page.locator(".main-header .main-tab").first().click({ button: "right" });
+      return clickOn(page.locator(".menu .menu-item", { hasText: name === "Legacy" ? "Chat mode" : "Spec mode" }));
+    };
     const spec = () => !!document.querySelector(".messages:not([hidden]) .spec-view .spec-item");
-    let [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), chatWhole, whole(lightA)]]);
+    await show(lightC);
+    let [a, b] = await rounds(3, [[mode("Spec"), spec], [mode("Legacy"), chatWhole, whole(lightC)]]);
     within("Spec, in a short chat", a, SWITCH);
     within("Legacy, in a short chat", b, SWITCH);
     // The first switch gives the other chats the app's mode, a while for this many: Legacy, picked meanwhile, isn't saved over.
-    const modes = () => ({ chat: JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${lightA.id}.json`), "utf8")).mode, app: JSON.parse(fs.readFileSync(path.join(DATA, "chat-settings.json"), "utf8")).mode });
+    const modes = () => ({ chat: JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${lightC.id}.json`), "utf8")).mode, app: JSON.parse(fs.readFileSync(path.join(DATA, "chat-settings.json"), "utf8")).mode });
     await until(() => same(modes(), { chat: "legacy", app: "spec" }), 10000);
     check(same(modes(), { chat: "legacy", app: "spec" }), "Spec, then Legacy at once: the chat's saved as Legacy; new chats start as specs, as Spec made them", modes());
     await show(heavyA);
@@ -525,26 +549,33 @@ function installTimer() {
     within("a group of tool calls, closed", d, SWITCH);
   }
 
-  // ---- the Chat and Tests tabs: in a chat of 500 messages (back on Chat, the chat whole at its bottom); and on the new chat page, Spec and Tests
+  // ---- the Chat and Tests tabs: in a chat of 500 messages (back on Chat, the chat whole at its bottom); and on the new chat page (its
+  // worktree picked on the Kanban), Spec Manager and Tests
   {
-    const tab = (name) => () => clickOn(page.locator(".main-header .main-tab", { hasText: name }));
+    // A header tab by its name; Chat, the chat's tab (Spec Manager) showing it as a conversation.
+    const tab = (name) => () => clickOn(name === "Chat" ? page.locator('.main-header .main-tab[data-view="chat"]') : page.locator(".main-header .main-tab", { hasText: name }));
     // The chat's kept under its tests, hidden.
     const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 4 && !!document.querySelector(".tests-view .tests-refresh") && !document.querySelector(".messages:not([hidden]) .messages-inner .message");
     // Heavy A, shown still.
     const [a, b] = await rounds(4, [[tab("Tests"), tests], [tab("Chat"), chatWhole, whole(heavyA)]]);
     within("the Tests tab, in a chat of 500 messages", a, SWITCH);
     within("the Chat tab, from the Tests tab, its 500 messages whole at its bottom", b, SWITCH);
-    await timed(shortcut("N", "meta"), newChatShown);
+    await timed(shortcut("N", "meta"), kanbanShown);
     await idle();
+    await pickWorktree("task0");
     const newTests = () => document.querySelectorAll(".tests-view .test-suite").length === 4 && !!document.querySelector(".new-chat-kept[hidden]");
     const newChat = () => !document.querySelector(".tests-view") && !!document.querySelector(".new-chat-kept:not([hidden]) .new-chat .composer textarea");
-    const [c, d] = await rounds(4, [[tab("Tests"), newTests], [tab("Spec"), newChat]]);
+    const [c, d] = await rounds(4, [[tab("Tests"), newTests], [tab("Spec Manager"), newChat]]);
     within("the new chat page's Tests tab", c, SWITCH);
-    within("the new chat page's Spec tab, from its Tests tab", d, SWITCH);
+    within("the new chat page's Spec Manager tab, from its Tests tab", d, SWITCH);
   }
 
-  // ---- the column beside the chat: a new tab, each kind of tab, switching between them
+  // ---- the column beside the chat: a new tab, each kind of tab, switching between them. The task's column starts closed: its
+  // button opens it, on a new tab.
   await show(heavyC);
+  await click(page.locator('.panel-toggles button[aria-label="Side panel"]'));
+  await page.waitForFunction(() => !!document.querySelector(".side-body .side-new"));
+  await idle();
   const sideTab = (kind) => page.locator(`.side-tab[data-side-tab="${kind}"] .side-tab-main`);
   /** The tab of `kind` is in front, its view there (the changes' as soon as it is: its diff may wait on git). */
   const sideShown = (kind) => {
@@ -736,11 +767,11 @@ function installTimer() {
     await page.waitForFunction(closedNow);
   }
 
-  // ---- the new chat page's worktree picker
+  // ---- the new chat page's worktree picker (the Kanban's, at first)
   {
     await show(lightA);
     await click(page.locator(".sidebar-top .row-main", { hasText: "New chat" }));
-    await page.waitForFunction(newChatShown);
+    await page.waitForFunction(kanbanShown);
     const pill = page.locator('.new-chat button[aria-label="Worktree"]');
     const listed = () => !!document.querySelector(".select-menu [role=option]");
     const picked = (label) => document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent === label && !document.querySelector(".select-menu");
@@ -778,8 +809,10 @@ function installTimer() {
 
     const created = [];
     for (let i = 0; i < 4; i++) {
+      // New chat, the Kanban; the worktree shown picked there.
       await click(page.locator(".sidebar-top .row-main", { hasText: "New chat" }));
-      await page.waitForFunction(newChatShown);
+      await page.waitForFunction(kanbanShown);
+      await pickWorktree("task0");
       const text = `/tool bash {"command":"echo new ${i}"}`;
       await page.fill(".new-chat .composer textarea", text);
       await sleep(100);
@@ -796,36 +829,50 @@ function installTimer() {
     const madeIn = [];
     for (let i = 0; i < 3; i++) {
       await heading.hover();
-      pages.push(await timed(await clickOn(heading.locator('button[aria-label="New worktree"]')), () => !!document.querySelector(".new-chat .composer textarea") && document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent === "New worktree"));
+      pages.push(await timed(await clickOn(heading.locator(".row-main")), () => !!document.querySelector(".new-chat .composer textarea") && document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent === "New worktree"));
       await idle();
       const text = `Speed worktree ${i}`;
       await page.fill(".new-chat .composer textarea", text);
       await sleep(100);
-      const [spun, shown] = await timed(key("Enter"), [() => !!document.querySelector(".new-chat .composer .send .spin"), (title) => document.querySelector(".tree .row.selected")?.dataset.title === title], text);
-      answered.push(spun);
+      // Answered by its page, at once (quiet until the chat's made), named for it.
+      const [pending, shown] = await timed(key("Enter"), [(title) => document.querySelector(".page-pending .bar-title")?.textContent === title, (title) => document.querySelector(".tree .row.selected")?.dataset.title === title], text);
+      answered.push(pending);
       madeIn.push(shown);
       await quiet();
       await idle();
     }
-    within("a project's + (New worktree)", pages, SWITCH);
-    within("a new worktree's chat, sent: answered", answered, SWITCH);
+    within("a project's Kanban, from its row", pages, SWITCH);
+    within("a new worktree's chat, sent: answered, its page there at once", answered, SWITCH);
     within("a new worktree's chat, made (it waits on git)", madeIn, GIT);
 
     const menus = [];
+    const projectsAnswered = [];
     const projectsMade = [];
     for (let i = 0; i < 3; i++) {
       const top = page.locator(".sidebar-top .row", { has: page.locator('.label:text-is("New chat")') });
       await top.hover();
       menus.push(await timed(await clickOn(top.locator('button[aria-label="More"]')), () => !!document.querySelector(".menu .menu-item")));
       await click(page.getByRole("menuitem", { name: /New project/ }));
+      await click(page.getByRole("menuitem", { name: "Create GitHub repo" }));
       await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
       await page.keyboard.type(`Speed project ${i}`);
-      projectsMade.push(await timed(key("Enter"), (name) => [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === name), `Speed project ${i}`));
+      // Answered at once: its row, and its page (quiet until it's made); made, its Kanban.
+      const [answer, made] = await timed(
+        key("Enter"),
+        [
+          (name) => [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === name) && document.querySelector(".page-pending .bar-title")?.textContent === `Project ${name}`,
+          (name) => document.querySelector(".kanban .bar-title")?.textContent === `Project ${name}`,
+        ],
+        `Speed project ${i}`,
+      );
+      projectsAnswered.push(answer);
+      projectsMade.push(made);
       await idle();
     }
     within("New chat's ⋯ menu", menus, SWITCH);
+    within("a new project, named: answered, its row and page there at once", projectsAnswered, SWITCH);
     // Made with a folder, a git repository and its GitHub one (a stand-in here), it waits on git.
-    within("a new project, named (it waits on git)", projectsMade, GIT);
+    within("a new project, named: made (it waits on git)", projectsMade, GIT);
 
     // A project from a folder: the new chat page's project picker, Choose folder…, the folder picked (the dialog stands in).
     const added = [];

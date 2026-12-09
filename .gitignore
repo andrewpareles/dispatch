@@ -17,3 +17,11 @@ next-env.d.ts
 .vercel/
 # What next dev writes for coding agents, each run
 apps/site/AGENTS.md
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Screenshots of the app, taken to look it over
+preview/

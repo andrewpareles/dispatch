@@ -14,6 +14,12 @@ the components in `apps/desktop/src/renderer/ui.css` (and, where they share mark
   letters, and everything sits on whole pixels.
 - **Few words.** No labels that repeat what's visible, no descriptions nobody needs. Tooltips name icon buttons.
 - **No focus rings.**
+- **Nothing under a fade.** A scrolling area fades out at an edge with more past it (over its first 24 scrolled); what's
+  scrolled to (a section chosen, a row reached by the keyboard) stops clear of it, 24 from the edge (its
+  `scroll-padding-block`), never under it. Checks measure it.
+- **Nothing waits to show.** What's made (a chat, a task, an agent, a project) shows at once, as it will be: its row, its
+  tab, its page with its title, which is quiet (`.page-loading`) until it's there; a task started moves on the Kanban at
+  once. Never a spinner in the sidebar, a busy input box, or a screen that waits.
 
 ## Tokens
 
@@ -44,7 +50,9 @@ new, and GitHub's for pull requests.
 | `--busy`, `--unread` | Waiting on the user, or a reply going; something new |
 
 Pull requests (`--pr-*`, `--banner-*`), files' icons (`--seti-*`) and code (`--tok-*`) keep their own colors: GitHub's,
-VS Code's and GitHub's.
+VS Code's and GitHub's. Review bots (`--bot-red`, `--bot-orange`, `--bot-yellow`, `--bot-green`, `--bot-teal`, `--bot-blue`,
+`--bot-purple`, `--bot-pink`) have the color their makers pick, one bot to a color in a project: on their robot, their
+badges and the tag their comments start with.
 
 ### Type
 
@@ -153,28 +161,71 @@ icon and words in `--muted`; `--hover` when pointed at or open.
 
 ### Bar — `.bar`
 
-Across the top of the chat and each pane: 32 tall over its 1px `--border`. Its tabs, or its title (`.bar-title`, 500)
-and a detail (`.bar-detail`, `--muted`), at the left; its actions (`.bar-actions`: icon buttons and ghost buttons, 4
-apart) at the right. Where nothing's in it, it moves the window.
+32 tall over its 1px `--border`. A page's top bar is its title bar, and only that: its title (`.bar-title`, 500) and a
+detail (`.bar-detail`, `--muted`) at the left, nothing to click, and it moves the window. What's clicked goes in a bar
+under it, the same: Back and the page's tabs at the left, its actions (`.bar-actions`: icon buttons and ghost buttons, 4
+apart) at the right; over a chat, the column beside it has its tabs in that row too, under the title bar, which spans
+both. A page with nothing to click has its title bar alone (the Kanban, Plugins). Where nothing's in a bar, it moves the
+window.
+
+### Back — `.bar-back`
+
+A page opened from another in the main area (a task from its project's Kanban) has Back at the very left of the bar
+under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"). The bar's
+tabs come after it.
+
+### Eye — `.composer-eye`
+
+Whether a task is shared with the org: an icon button in the input box, left of Send, `Eye` while it's shared and `EyeOff`
+while it stays on this Mac, its tooltip saying which. Clicking it switches. Only a task's creator has it.
 
 ### Tabs — `.tab`, `.tab-bar`
 
 Words (and an icon) in `--muted`, `--text` when pointed at or shown; the one shown underlined 2px. A bar's tabs are its
 height; a pane's own, in a `.tab-bar`, are 28 over its line. Each tab (and its ×) shows the pointing hand; the bar behind
 them, the arrow. A tab that closes has its × (18 square) at its right, 6 past its words, always; its gray shows when it's
-pointed at itself. A count after a tab's words is a `.count`.
+pointed at itself. A count after a tab's words is a `.count`. A header tab's words are as wide as they are rounded up to a
+whole pixel, so whatever follows the tabs (Past chats, its menu) sits on whole pixels, whatever the tabs say.
 
 ### List item — `.list-item`
 
 Every list's rows are these, as the sidebar's (`.row`) and a menu's are: 28 tall (`.compact` 24, `.large` 32),
 `--radius-sm`, its words 8 in, an icon (14, `--muted`) 8 before them, a detail after them (`.list-detail`, `--text-sm`
-in `--muted`), buttons at its right (`.icon-button.small`). `--hover` when pointed at; `--selected` when it's the one
-shown. Rows in a list are 2 apart.
+in `--muted`), when at its right end (`.list-time`, `--text-sm` in `--faint`), buttons at its right (`.icon-button.small`). `--hover` when pointed at, unless it's disabled (it has
+nothing to open); `--selected` when it's the one shown. Rows in a list are 2 apart.
+
+### Task row — `.task-row`
+
+A task on its project's Kanban, as its row in the sidebar looks: a list item (28 tall); at its very left, `EyeOff` (14,
+`--faint`) when it stays on this Mac (while one does, every row leaves its space, so their titles line up, as Past chats
+leaves a logo's); its state where its icon was (the sidebar's dot; else nothing, its place kept), its title; then at its
+right, as details: who made it, its review bots' badges, then what the sidebar's row has at its end: its uncommitted line
+counts, else what its pull request needs next (`PrActionIcon`). An unassigned one has Start (`CircleArrowUp`, a small icon
+button) in their place. Clicking it opens the task; right-clicking it, or its ⋯ (shown on hover, at its very right, as a
+sidebar row's), gives its sidebar row's menu, Rename typing its name in place.
+
+### Page loading — `.page-loading`
+
+A page whose content is on its way, quietly: in its middle, `LoaderCircle` (14, spinning) in `--faint`, shown only once it's
+taken 0.4s (most don't), fading in over 0.3s; no words, and nothing else on the page or its tab says it's loading.
+
+### Bot badge — `.bot-badge`
+
+A review bot's verdict on a task's pull request, after its number on the task's row: its robot (react-icons' Tabler robot,
+12, in its `--bot-*` color) and how its latest run went (10): a check in `--added`, an × in `--removed`, `LoaderCircle`
+spinning while it runs, else in `--muted`; on `--bubble`, `--radius-full`, 18 tall, 4 apart; its tooltip the bot's
+name and what it found in a line.
+
+### Color swatch — `.bot-swatch`
+
+A color to pick (a review bot's): round, 20 across, 8 apart; the one picked ringed (2 of the page's color, then 2 of
+`--text`); one another bot has, faded to 25% and disabled, its tooltip saying whose.
 
 ### Caret — `Caret`
 
 A project in the sidebar has a caret right after its name (`ui/Caret.tsx`): a chevron 12 wide in `--faint`, pointing right
-while it's collapsed and down while it's open. In a chat, what opens (a run of tool calls, the system prompt) has the
+while it's collapsed and down while it's open. It's a button (24 square, `--selected` when pointed at, its tooltip
+Collapse or Expand): it shows or hides the project's tasks, as the row itself, clicked, opens the project's Kanban. In a chat, what opens (a run of tool calls, the system prompt) has the
 same chevron before its words, turning down as it opens. A spec's item has its chevron at its very right, pointing
 down, turning up as it opens; opening shows all its words and its followups (no line of their own), its height growing to
 theirs in 0.15s, and closing shrinks it back the same way.
@@ -249,7 +300,7 @@ it, that line alone, by the cube.
 
 Nothing to show in a pane: `<EmptyState>` (`ui/EmptyState.tsx`): one line in `--muted` in the pane's middle, and under
 it, 12 down, the one button that would fill it, if there is one. Nothing in a list inside a page (Settings' closed chats):
-`.empty`, the line alone where the list would be.
+`.empty`, the line alone where the list would be, `--leading-md` tall, so what's under it stays on whole pixels.
 
 ### Note — `.note`, `.error-note`
 
@@ -265,8 +316,47 @@ tall with its icon (14) and words in `--muted`.
 
 - **The window**: the sidebar at the left; the chat, with its bar; the panes beside and under it, each with its bar. The
   bars line up across the window.
+- **The sidebar's projects**: a project's row, clicked, opens its Kanban; its caret, a button, shows or hides its tasks.
+  Its menu, right-clicked or from its ⋯: Rename; Settings…; Remove….
+  Chats in no project are under No Project, a heading under the projects.
+- **The sidebar's tasks**: a task's row names it as its chat's name (its Spec Manager's), not its branch's; under it, a row
+  per agent, oldest first, its robot (`Bot`, 14) in its icon's place, whether it works in the task's worktree or on a
+  branch of its own (no row for its worktree). No row has a chat's icon: a chat's state, its dot, shows in the place an
+  icon would take, kept empty otherwise, so the names line up. A task's (or an agent's) menu, right-clicked or from its ⋯:
+  Merge branches (while its agents' branches have work it hasn't), Open in, Copy worktree name, then Rename (its chat's
+  name), Mark as read or unread, then Archive, Delete…; a chat's in no folder: Rename, Mark as read or unread, Delete….
 - **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
 - **Nothing in a pane**: `EmptyState`, in its middle.
+- **The Kanban**: a project's home in the main area, which New chat and a project's row, clicked, open: its bar, "Project"
+  and the project's name its title, and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
+  middle, narrower than the chat's, its rows as the sidebar's: its tasks in groups, each its name in a divider with its
+  count: Needs you, Working, Ready, In PR, Unassigned, Done (folded at first, a caret after its name), in the middle of
+  the space over Review Bots while they're few (more scroll from the top). Under the column,
+  kept at the bottom, the input box as on a new chat, as wide as the column, its pickers under it: Enter starts a task,
+  ⌘Enter adds it to Unassigned.
+- **Review Bots**: at the bottom of the Kanban's column, apart from its tasks (32 under them at least), "Review Bots" in
+  a divider with + (a small icon button, "New review bot") at its right; then a list item per bot, its robot (14, its
+  color) and its name, which opens its page.
+- **A review bot**: its page, in the Kanban's place, as the Plugins page is laid out: its title bar (its robot, its name),
+  and under it a bar with Back (and Delete…, a ghost button, at the right); then settings' rows: Name (a field), Color (the swatches), System prompt (a
+  field in `--font-mono` `--text-sm`, 160 tall at least, its name on its first line); Save (primary) at the right, 12
+  down. Then Runs, a divider, and a list item per run, newest first: how it went (as a badge's state, 14), its pull
+  request's number and title, what it found in a line (`.list-detail`), and when (`--faint`); clicked, it opens under
+  its line to what it said (Markdown) and On GitHub, a link. None yet: a line, `.empty`.
+- **A task**: what a task's row opens, in the Kanban's place, the sidebar as it was. Its title bar: its title (its Spec
+  Manager's). Under it, its tab bar: Back, then its tabs: its chat's, one, Spec Manager whichever its mode, its spec or
+  its conversation (right-clicked: Chat mode, or Spec mode, which switches it, its name the same), then Agent 1, Agent 2… (its agents, oldest
+  first, in its worktree or on branches of their own, each with its ×, which deletes it, its branch too, after asking),
+  then Review Bots (once its project has review bots), then Tests, then + at the very right (a menu: New worktree, an agent on a
+  branch of its own, its tab there at once, as any tab, its page quiet (`.page-loading`) until its worktree's made; or
+  Work here, an agent in the task's worktree). The column
+  beside it as a chat's, but the task's own, its agents' tabs sharing it: closed, with no tabs, until it's opened (its
+  toggle, or a file, link or command shown in it), then as it was left there, whatever other tasks do. Review Bots: a
+  list item per bot, its latest run on the task's pull request: its robot (14, its color), its name, how it went (as a
+  badge's state, 14), what it found in a line (`.list-detail`) and when (`--faint`); clicked, it opens under its line to
+  what it said, as a bot's run does; one yet to run says so, disabled. Before there's a pull request, a line in its
+  middle. A bot failed the pull request's latest commit: Review bots' feedback floats over the input box (in
+  `--banner-review`), sending the Spec Manager what each failing bot said.
 - **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
   chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
@@ -286,12 +376,27 @@ tall with its icon (14) and words in `--muted`.
   (checked), the apps it's in and its command or address as its detail; and Popular, the registry's first six, as the
   Plugins page lists them; Continue (primary, large) last, 32 down, at the left.
 - **Settings**: a page; its sections down its column as list items, Account first, New projects last over each project's own. Beside
-  them, every section, one under the other with nothing between, in a column at most 640 wide in the middle, each as
+  them, every section, one under the other, 24 apart (32 under the last), in a column at most 640 wide in the middle, each as
   tall as what's in it: its name in a divider, then its rows, undivided; each setting a row 36 tall: its name (104 wide;
-  150 where the names are longer, as in Providers and New projects), then its control. Its sections' list follows the
-  page: the one across the line a divider's height down (so one scrolled to is) is chosen, or at the page's end, the
-  last. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to its words and
+  150 where the names are longer, as in Providers and New projects), then its control. A section chosen is scrolled to
+  24 down, just under the page's top fade. Its sections' list follows the page: the one across the line a divider's
+  height down (so one scrolled to is) is chosen, or at the page's end, the last. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to its words and
   its box; no lines between skills.
+- **The org switcher**: once there's an account, at the sidebar's top over New chat, a row with the org picked's name
+  (`Users` its icon) and `ChevronsUpDown` (12, `--faint`) at its right; it opens a menu of the account's orgs (the one
+  picked checked, at the item's right) and, after a separator, Share with friends…, which opens Settings there. The org
+  picked is whose shared tasks the Kanban shows, and where tasks shared from then on go.
+- **Settings › Share with friends**: its rows as every setting's: Org (its name; Leave, for an org not the account's
+  own), Invite link (the link, Copy, and for its owner New link, which asks first), then a row per member (Owner or
+  Member, their name and GitHub login; Remove, for the owner, which asks first). Dispatch's servers out of reach (no
+  orgs read): a line, `.empty`, Sharing isn’t available right now.
+- **Someone else's task**: what its row on the Kanban opens, only to read: its title bar (its title, and who made it as
+  its detail), then a bar with Back, Spec Manager and its agents' tabs (no ×,
+  no +, no Tests), its spec's items without their buttons, or an agent's chat; no input box and no column beside it.
+- **The sidebar's bottom**: New project (`FolderPlus`), a row over Settings', which opens a menu (as New chat's ⋯ does,
+  and right-clicking or double-clicking under the projects): Create GitHub repo, Existing repo (the system's folder
+  picker), Local (no repository on GitHub). The first and last then name it, in a row under the projects; named, its row
+  is there at once, as a project's, and its Kanban, quiet until it's made.
 - **An update, ready**: a small round button beside the sidebar's Settings row, not in it, in `--text` with the page's
   color for its icon, named by its tooltip.
 - **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window as the app will be,
@@ -333,5 +438,5 @@ their white background for legibility. Navigation is text, and article listings 
 
 ## Checking a change
 
-Its sizes, corners and type are tokens; it uses the components above; its words sit on whole pixels; it looks right light
-and dark. After a build, `node apps/desktop/scripts/tour.js <folder>` captures every screen, light and dark, to look over.
+Its sizes, corners and type are tokens; it uses the components above; its words sit on whole pixels; what's scrolled to
+is clear of its area's fades; it looks right light and dark. After a build, `node apps/desktop/scripts/tour.js <folder>` captures every screen, light and dark, to look over.

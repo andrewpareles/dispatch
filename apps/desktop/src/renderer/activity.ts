@@ -1,3 +1,4 @@
+import { awaiting } from "../shared/kanban";
 import type { Thread, UserRequest } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
 
@@ -46,18 +47,8 @@ export function rollUp(
   return { activity: waiting ? "waiting" : busy ? "replying" : "unread", label: parts.join(", ") };
 }
 
-/** What the chat's last reply said it waits on the user for, until they reply (the agent's ask_user_text tool, as an earlier version named it too). */
-export function awaiting(thread: Thread): string | null {
-  const last = thread.messages.at(-1);
-  if (last?.role !== "assistant") return null;
-  for (const part of [...(last.parts ?? [])].reverse()) {
-    if ((part.type === "tool-ask_user_text" || part.type === "tool-wait_for_user") && "state" in part && part.state === "output-available") {
-      const what = (part.input as { awaiting?: unknown } | undefined)?.awaiting;
-      return typeof what === "string" && what.trim() ? what.trim() : null;
-    }
-  }
-  return null;
-}
+// What a chat's last reply said it waits on the user for: shared with the main process, which tells the org a task's status.
+export { awaiting };
 
 /** Something a chat waits on the user for, in a few words. */
 export interface Waiting {

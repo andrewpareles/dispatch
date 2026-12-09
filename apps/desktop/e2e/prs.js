@@ -263,12 +263,14 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   const shownSideTab = () => page.locator(".side-tabs .side-tab.selected .label").innerText();
 
   // ---- a branch's pull requests: in the side panel's Changes tab, under Past PRs; not in the sidebar
-  const feature = worktreeRow("feature");
+  // Each worktree's row is named for its chat; one with none yet, for its branch.
+  const feature = worktreeRow("Port from env");
   const fresh = worktreeRow("fresh");
   await until(async () => (await feature.locator(".row").count()) === 1 && (await fresh.locator(".row").count()) === 1);
   check((await page.locator('.tree .row-extra, .tree button[aria-label="Pull requests"]').count()) === 0, "the sidebar's rows have no pull requests button: a branch's are in its Changes tab");
-  /** The side panel's first new tab, chosen as Changes, on its Past PRs tab. */
+  /** The side panel, closed as each task's starts, opened on a new tab, chosen as Changes, on its Past PRs tab. */
   const pastPrs = async () => {
+    await page.click('.panel-toggles button[aria-label="Side panel"]');
     await page.locator(".side-tabs .side-tab", { hasText: "New tab" }).first().locator(".side-tab-main").click();
     await page.click('.side-new-option:has-text("Changes")');
     await page.locator(".review-history-tab", { hasText: "Past PRs" }).click();
@@ -345,7 +347,7 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check((await suggestion.innerText()) === "Merge PR #7", "over the input box, a suggestion offers to merge the pull request", await suggestion.innerText());
   check((await bg(suggestion)) === "rgb(130, 80, 223)", "on purple", await bg(suggestion));
   const rowAction = () =>
-    worktreeRow("feature")
+    worktreeRow("Port from env")
       .locator(".pr-action")
       .evaluate((el) => ({ kind: el.dataset.kind, icon: el.querySelector("svg").getAttribute("class"), color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, label: el.getAttribute("aria-label") }));
   let next = await rowAction();
@@ -529,16 +531,19 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   const headerButtons = await page.locator(".panel-toggles button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
   check(JSON.stringify(headerButtons) === '["Side panel"]', "the header has the side panel's button only: no Terminal, Changes or Browser", headerButtons);
   const togglesBox = () => page.locator(".panel-toggles").evaluate((el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; });
+  // The bar under the title bar: from the title bar's bottom to the chat's header's.
+  const bar = await page.evaluate(() => ({ top: Math.round(document.querySelector(".page-title").getBoundingClientRect().bottom), bottom: Math.round(document.querySelector(".main-header").getBoundingClientRect().bottom) }));
+  const inBar = (box) => box.y >= bar.top && box.y + box.h <= bar.bottom;
   const withColumn = await togglesBox();
-  check((await page.locator(".side-tabs .panel-toggles").count()) === 1 && withColumn.y + withColumn.h <= 36, "the header's buttons stay at the right of the column's tabs, in the top row", withColumn);
+  check((await page.locator(".side-tabs .panel-toggles").count()) === 1 && inBar(withColumn), "the header's buttons stay at the right of the column's tabs, in the bar under the title bar", { withColumn, bar });
   await page.click('.panel-toggles button[aria-label="Side panel"]');
   await until(async () => (await page.locator(".side").count()) === 0);
   check((await page.locator(".side").count()) === 0, "the side panel button hides the column");
   const withoutColumn = await togglesBox();
   check(
-    (await page.locator(".main-header .panel-toggles").count()) === 1 && withoutColumn.y + withoutColumn.h <= 36,
-    "with the column hidden, the button's in the chat's header, in the top row too",
-    { withColumn, withoutColumn },
+    (await page.locator(".main-header .panel-toggles").count()) === 1 && inBar(withoutColumn),
+    "with the column hidden, the button's in the chat's header, in that bar too",
+    { withColumn, withoutColumn, bar },
   );
   await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor();

@@ -98,7 +98,7 @@ async function settled(page) {
   await page.waitForSelector(".page.settings .connect-list");
   const tabs = await page.locator(".settings-nav-item").allTextContents();
   check(
-    JSON.stringify(tabs) === JSON.stringify(["Account", "Providers", "Configurations", "Skills", "Closed chats", "Archived worktrees", "New projects", "dispatch"]),
+    JSON.stringify(tabs) === JSON.stringify(["Account", "Share with friends", "Providers", "Configurations", "Skills", "Closed chats", "Archived worktrees", "New projects", "dispatch"]),
     "settings: a sidebar of sections, then each project's",
     tabs,
   );
@@ -381,7 +381,8 @@ async function settled(page) {
   await page.locator(".tests-view").waitFor();
   // The chat's kept under its tests, hidden.
   check((await page.locator(".messages:not([hidden]) .error, .messages:not([hidden]) .reply-failed").count()) === 0, "failed request: not on the Tests tab");
-  await page.locator(".main-header .main-tab", { hasText: "Chat" }).click();
+  // Back to the chat: its tab, showing it as the conversation it is.
+  await page.locator('.main-header .main-tab[data-view="chat"]').click();
   await page.locator(".messages .reply-failed").waitFor();
   // Retry asks again: the first try's connection dropped, the second goes.
   const savedOnce = async (holds) => {
@@ -515,7 +516,8 @@ async function settled(page) {
   // unseen, both rolled up into the worktree and the project; opening the chat clears it.
   // A chat's row: the worktree's own for its first chat (Hello there), one under it for the other.
   const chatRow = (title) => page.locator(`.tree .row[data-title^="${title}"]`);
-  const worktreeRow = page.locator(".row.depth-1", { has: page.locator(".label", { hasText: BRANCH }) });
+  // The worktree's row is named for its first chat.
+  const worktreeRow = page.locator(".row.depth-1", { has: page.locator(".label", { hasText: /^Hello there/ }) });
   const projectRow = page.locator(".row.depth-0", { has: page.locator(".label", { hasText: "dispatch" }) });
   const busyChat = chatRow("First message of a new chat");
   await send(page, "Status check ".repeat(40));
@@ -533,9 +535,9 @@ async function settled(page) {
     const name = row.querySelector(".label").getBoundingClientRect();
     return !row.querySelector(".row-main > svg") && row.querySelector(".row-main > .row-dot > .activity").getBoundingClientRect().right <= name.left;
   });
-  check(inIconsPlace, "status: the worktree's spinner is before its name, in its chat icon's place");
-  // Closed, the project has it.
-  await projectRow.locator(".row-main").click();
+  check(inIconsPlace, "status: the worktree's spinner is before its name, in its icon's place");
+  // Closed (its caret), the project has it.
+  await projectRow.locator(".row-caret").click();
   await projectRow.locator(".activity.replying").waitFor({ timeout: 5000 }).catch(() => {});
   check((await projectRow.locator(".activity.replying").getAttribute("aria-label").catch(() => null)) === "1 chat in progress", "status: closed, the project has it");
   const projectLeft = await projectRow.evaluate((row) => row.querySelector(".row-main > .row-dot > .activity").getBoundingClientRect().right <= row.querySelector(".label").getBoundingClientRect().left);
@@ -543,8 +545,8 @@ async function settled(page) {
   await projectRow.locator(".activity.unread").waitFor({ timeout: 20000 });
   await shot(app, "8-unread.png");
   check((await projectRow.locator(".activity.unread").getAttribute("aria-label")) === "1 unread chat", "status: then blue (unread), rolled up the same way");
-  // Open again: the chat's and the worktree's, not the project's.
-  await projectRow.locator(".row-main").click();
+  // Open again (its caret): the chat's and the worktree's, not the project's.
+  await projectRow.locator(".row-caret").click();
   await busyChat.locator(".activity.unread").waitFor({ timeout: 5000 });
   check((await worktreeRow.locator(".activity.unread").count()) === 1 && (await projectRow.locator(".activity").count()) === 0, "status: open again, the chat and its worktree have it, the project not");
   await page.click('.tree .row[data-title^="First message of a new chat"] .row-main');
@@ -558,7 +560,7 @@ async function settled(page) {
   // 7. After a restart, the saved replies render as Markdown.
   ({ app, page } = await launch());
   // It opens on the project's main worktree: the chats are another one's.
-  await page.locator(".row.depth-1 .row-main", { has: page.locator(".label", { hasText: BRANCH }) }).click();
+  await page.locator(".row.depth-1 .row-main", { has: page.locator(".label", { hasText: /^Hello there/ }) }).click();
   await page.click('.tree .row[data-title^="Hello there"] .row-main');
   await page.waitForSelector(".markdown table");
   // Its three, the two that told what effort they were asked for, the two retried, and the one that took in a message as it

@@ -2,6 +2,7 @@ import type { FileUIPart } from "ai";
 import clsx from "clsx";
 import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api } from "./api";
 import { useOpenAttachment } from "./attachmentFiles";
 import { ErrorNote } from "./ErrorNote";
 
@@ -33,6 +34,10 @@ interface ComposerProps {
   /** What's typed, when the caller keeps it (a new chat's page keeps it for each place), with what changes it; else the box keeps it, from `initialText`. */
   text?: string;
   onTextChange?(text: string): void;
+  /** ⌘Enter (Ctrl+Enter off a Mac), where it sends another way: the Kanban's adds the task to Unassigned. */
+  onSubmitAlt?(text: string): Promise<void>;
+  /** In the box, left of Send: the eye. */
+  beside?: ReactNode;
 }
 
 const noFiles: FileUIPart[] = [];
@@ -55,6 +60,8 @@ export function Composer({
   onClearError,
   text: kept,
   onTextChange,
+  onSubmitAlt,
+  beside,
 }: ComposerProps) {
   const [own, setOwn] = useState(initialText);
   const text = kept ?? own;
@@ -62,10 +69,10 @@ export function Composer({
   const input = useRef<HTMLTextAreaElement>(null);
   const ready = canSubmit && !busy && (text.trim().length > 0 || files.length > 0);
 
-  async function submit() {
+  async function submit(send = onSubmit) {
     if (!ready) return;
     try {
-      await onSubmit(text.trim());
+      await send(text.trim());
       setText("");
     } catch {
       // keep the text so nothing is lost
@@ -124,10 +131,12 @@ export function Composer({
               onStop();
             } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              void submit();
+              const alt = onSubmitAlt && (api.platform === "darwin" ? e.metaKey : e.ctrlKey);
+              void submit(alt ? onSubmitAlt : onSubmit);
             }
           }}
         />
+        {beside}
         {/* While a reply's going, Stop; Send instead once something's typed where more can go meanwhile (a spec), and as it
             goes: neither the click that sent it nor a double-click's second stops the reply. */}
         {onStop && !ready && !busy ? (

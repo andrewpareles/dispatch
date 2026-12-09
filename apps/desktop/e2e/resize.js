@@ -134,9 +134,11 @@ const fits = (m) => Math.abs(m.has - m.wants) <= 1 && (m.capped || m.hidden <= 1
   const sizes = await through("the chat's input box, the window made narrower and wider", box, windows);
   const [narrow, wide] = [sizes.find((m) => m.label === "900 wide"), sizes.find((m) => m.label === "1700 wide")];
   check(narrow.width < wide.width && narrow.has > wide.has, "narrower, it's taller; wider, shorter", { narrow, wide });
-  await through("the chat's input box, the side panel hidden and shown, its edge and the sidebar's dragged", box, [
-    ["side panel hidden", () => page.click('.panel-toggles button[aria-label="Side panel"]').then(() => sleep(250))],
+  // The side panel starts closed: shown, hidden, and shown again, its edge to drag.
+  await through("the chat's input box, the side panel shown and hidden, its edge and the sidebar's dragged", box, [
     ["side panel shown", () => page.click('.panel-toggles button[aria-label="Side panel"]').then(() => sleep(250))],
+    ["side panel hidden", () => page.click('.panel-toggles button[aria-label="Side panel"]').then(() => sleep(250))],
+    ["side panel shown again", () => page.click('.panel-toggles button[aria-label="Side panel"]').then(() => sleep(250))],
     ["the chat's edge dragged left", () => drag(".main-split > .split-handle", -250)],
     ["the chat's edge dragged right", () => drag(".main-split > .split-handle", 300)],
     ["the sidebar's edge dragged right", () => drag(".split-handle >> nth=0", 120)],

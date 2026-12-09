@@ -50,6 +50,8 @@ const starting = new Set<string>();
 const steerings = new Map<string, Steering>();
 /** Each reply going as far as it's got, as the windows have it, by thread ID: what it's done to its spec's items, which it can list. */
 const live = new Map<string, { message: UIMessage | null }>();
+/** A chat's reply going, as far as it's got: what a shared task's teammates see of it as it's written (cloud.ts). */
+export const liveReply = (threadId: string): UIMessage | null => live.get(threadId)?.message ?? null;
 /** Chats whose reply the user stopped: what's left waits for them to say more, rather than getting a reply of its own. */
 const halted = new Set<string>();
 /** Models whose provider refused the images in a request, by ID, for as long as the app runs: sent a line in each one's place. */

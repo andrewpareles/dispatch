@@ -43,6 +43,15 @@
   --banner-review: #9a6700;
   --banner-merge: #8250df;
   --on-banner: #ffffff;
+  /* Review bots' own colors, as their makers pick them: a bot's robot, its badges, its comments' tag ("[red-bot]: …"). */
+  --bot-red: #d1242f;
+  --bot-orange: #c4570d;
+  --bot-yellow: #9a6700;
+  --bot-green: #1a7f37;
+  --bot-teal: #0e7c78;
+  --bot-blue: #2f6fed;
+  --bot-purple: #8250df;
+  --bot-pink: #bf3989;
   /* Files' icons (FileIcon), in VS Code's colors for its Seti icons. */
   --seti-blue: #498ba7;
   --seti-grey: #455155;
@@ -140,6 +149,14 @@
     --pr-merged: #a371f7;
     --pr-closed: #f85149;
     --pr-review: #d29922;
+    --bot-red: #f85149;
+    --bot-orange: #f0883e;
+    --bot-yellow: #d29922;
+    --bot-green: #3fb950;
+    --bot-teal: #39c5bb;
+    --bot-blue: #5b93ff;
+    --bot-purple: #a371f7;
+    --bot-pink: #f778ba;
     --banner-create: #238636;
     --banner-review: #9e6a03;
     --banner-merge: #8957e5;

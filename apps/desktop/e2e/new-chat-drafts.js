@@ -1,6 +1,7 @@
 // What's typed on a new chat's page stays, for each worktree: another worktree's page has what's typed there, and coming
 // back has it again (after a chat was shown, and after a reload, as after a restart); the page's own Worktree picker takes
-// it along, not leaving it where it was; sending it clears it. Replies come from the mock model (--mock-ai).
+// it along, not leaving it where it was (to the project's Kanban, for a new worktree); sending it clears it. Replies come
+// from the mock model (--mock-ai).
 // Usage: node e2e/new-chat-drafts.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -67,10 +68,10 @@ fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo
     await page.locator(".tree .row.depth-1 .row-main", { has: page.locator(`.label:text-is("${label}")`) }).click();
     await showing(label);
   };
-  /** The project's new chat page for a new worktree, from its row's New worktree. */
+  /** The project's new chat page for a new worktree, its Kanban, from its row's New worktree. */
   const openNewWorktree = async () => {
     await project.hover();
-    await project.getByRole("button", { name: "New worktree", exact: true }).click();
+    await project.locator(".row-main").click();
     await showing("New worktree");
   };
   /** Sends what's typed; once its chat shows, in the sidebar, with its reply in. */
@@ -104,9 +105,14 @@ fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo
   await send("beta's task");
   await openWorktree("alpha");
   check((await typed()) === "alpha's task", "with a chat shown in between, it's still there", await typed());
-  await page.locator(".tree .row.depth-1 .row-main", { has: page.locator('.label:text-is("beta")') }).click();
+  // Its row, named for its chat now.
+  await page.locator(".tree .row.depth-1 .row-main", { has: page.locator(`.label:text-is("beta's task")`) }).click();
   await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "beta's task");
+  // New chat opens the project's Kanban; the worktree's new chat is its Worktree picker away.
   await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  await page.locator(".kanban").waitFor({ timeout: 5000 });
+  await page.click('.new-chat button[aria-label="Worktree"]');
+  await page.getByRole("option", { name: "beta", exact: true }).click();
   await showing("beta");
   check((await typed()) === "", "sent, it's gone from its worktree's new chat", await typed());
 

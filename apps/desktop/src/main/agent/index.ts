@@ -1,5 +1,6 @@
 import type { Tool, ToolSet } from "ai";
 import { z } from "zod";
+import { CO_AUTHOR, MADE_WITH } from "../github";
 import { worktreeChanged } from "../status";
 import type { Store } from "../store";
 import { tool, type ToolContext } from "./context";
@@ -61,6 +62,8 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
       "Commands and file changes ask the user first. If they decline, don't try the same thing another way; ask what they want instead.",
       `The user's computer runs ${OS_NAME}; their terminal is ${process.platform === "win32" ? "PowerShell" : "a Unix shell"}, and your commands are run by ${commandShellName}.`,
       `When you suggest a shell command for the user to run themselves, put it alone in a \`\`\`${process.platform === "win32" ? "powershell" : "bash"} block: the app gives single-line ones a button that runs them in their terminal.`,
+      `When you make a commit, end its message with a blank line and then this line, as it is: ${CO_AUTHOR}`,
+      `When you open a pull request, end its description with a blank line and then this line, as it is: ${MADE_WITH}`,
     );
   }
   if (!subagent) {

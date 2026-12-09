@@ -1,7 +1,8 @@
 // Nothing flickers: opening or closing a chat's lines (a group of tool calls, a call's results, the
 // instructions), in a finished reply or while one streams, and showing another chat (a spec, a row
 // in the same place, a task's or a branch's row, an agent's under a branch, a
-// project without a folder, Chats, the new chat page and back, ⌘N, ⌃Tab, Past chats) draw nothing
+// project without a folder, Chats, the project's Kanban (New chat, ⌘N) and back, a worktree's
+// new chat page, ⌃Tab, Past chats) draw nothing
 // in between: each frame, once laid out, shows the panels, the sidebar's rows, the chat, its
 // content and where it's scrolled, and the column beside it, as they were before or as they are
 // after. So do a chat's Chat and Tests tabs (another agent's too, and Refresh, which goes to the
@@ -12,7 +13,7 @@
 // folder; and archiving or deleting the worktree shown. What the user opens opens where it is: the
 // chat doesn't move for it. A chat keeping to its bottom does so in every frame, without macOS's
 // scrollbar showing, as it does for a script's scroll. In light and dark, at a few widths, with the
-// column beside the chat open and closed.
+// column beside the chat open and closed (each task's own, and each chat's outside one: opened in each).
 // Usage: node e2e/flicker.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -33,6 +34,8 @@ const BETA = path.join(WORK, "demo-beta");
 const FIX = path.join(WORK, "demo-alpha-fix");
 const GAMMA = path.join(WORK, "demo-gamma");
 const DELTA = path.join(WORK, "demo-delta");
+// The spec's: a task of its own, its mode its own (an agent's, another chat in a task's worktree, is its task's).
+const SPECS = path.join(WORK, "demo-specs");
 const ADDED = path.join(WORK, "added");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
@@ -63,6 +66,7 @@ git(REPO, "worktree", "add", "-qb", "alpha-fix", FIX);
 // Gamma's chats are long ones; delta's are closed and deleted.
 git(REPO, "worktree", "add", "-qb", "gamma", GAMMA);
 git(REPO, "worktree", "add", "-qb", "delta", DELTA);
+git(REPO, "worktree", "add", "-qb", "specs", SPECS);
 // Alpha's tests, as its agent recorded them, a group among them: its chats' Tests tab; and gamma's, which git leaves out of its changes.
 for (const tree of [ALPHA, GAMMA]) {
   fs.mkdirSync(path.join(tree, ".void"));
@@ -122,7 +126,7 @@ chat(7, "Notes chat", "p-notes", null, 1);
 chat(8, "Loose chat", null, null, 1);
 // Spec mode's: two items, and what the agent did for them.
 const status = (item, state) => call("item_status", { id: item, status: state }, "Shown to the user.");
-chat(9, "Spec chat", "p-demo", BETA, 0, {
+chat(9, "Spec chat", "p-demo", SPECS, 0, {
   messages: [
     { id: "s-u1", role: "user", text: "[text 1] Add a settings page", createdAt: now },
     { id: "s-u2", role: "user", text: "[text 2] Write the README", createdAt: now + 1 },
@@ -196,6 +200,8 @@ function installRecorder() {
       sideFits: view?.classList.contains("terminal-view") ? view.querySelector(".xterm-screen").getBoundingClientRect().width <= view.getBoundingClientRect().width : null,
       // The new chat page's: where it goes, what's typed, the other agents' chats it suggests.
       page: page ? `${[...page.querySelectorAll(".pill .pill-label")].map((p) => p.textContent).join(" · ")} "${page.querySelector("textarea")?.value}" ${page.querySelectorAll(".new-chat-agent").length}` : null,
+      // What's being made's page, there at once, quiet until it's made: its title.
+      pending: document.querySelector(".page-pending .bar-title")?.textContent ?? null,
     });
   };
   const probe = document.createElement("div");
@@ -394,13 +400,15 @@ function installRecorder() {
   /**
    * As `show`, for what goes on arriving once it's shown (a shell's first lines, a reply streaming
    * in): each frame is as before, or, from the first that isn't, as after but for `changing`; and
-   * a chat, from then on, at its bottom in every frame.
+   * a chat, from then on, at its bottom in every frame. What's being made (`pending`, its title) shows
+   * its page at once, quiet until it's made: frames of that page alone may come between.
    */
-  const arrive = async (what, act, isShown, changing) => {
+  const arrive = async (what, act, isShown, changing, pending = null) => {
     const { frames, bars } = await record(act, isShown);
     const strip = (f) => JSON.stringify({ ...f, ...Object.fromEntries(changing.map((k) => [k, null])) });
     const first = JSON.stringify(frames[0]);
-    const at = frames.findIndex((f) => JSON.stringify(f) !== first);
+    let at = frames.findIndex((f) => JSON.stringify(f) !== first);
+    while (pending && at > 0 && at < frames.length - 1 && frames[at].pending === pending) at++;
     const after = at > 0 ? frames.slice(at) : [];
     const odd = after.filter((f) => strip(f) !== strip(frames.at(-1)));
     check(after.length > 0 && odd.length === 0, `${what}: no frame in between`, short(odd.length ? [frames[0], ...odd, frames.at(-1)] : frames.slice(-1)));
@@ -416,12 +424,36 @@ function installRecorder() {
   };
   const menuItem = (name) => page.locator("[role=menu] [role=menuitem]", { hasText: name });
   const row = (title) => page.locator(`.tree .row[data-title="${title}"] .row-main`);
+  /** A row by its name: a project's, or a task's (its worktree's), its chat's, as an agent's on a branch is. */
   const place = (label) => page.locator(".tree .row-main", { has: page.locator(`.label:text-is("${label}")`) });
   const shown = (title) => [(t) => window.flicker.shows(t), title];
-  const tabButton = (name) => page.locator(".main-header .main-tab", { hasText: name });
+  // A header tab by its name; Chat, the chat's tab showing it as a conversation (an app chat's is named Spec Manager either way).
+  const tabButton = (name) => (name === "Chat" ? page.locator('.main-header .main-tab[data-view="chat"]') : page.locator(".main-header .main-tab", { hasText: name }));
+  /** The Kanban shows (New chat's, ⌘N's): the project's new chat page. */
+  const kanban = () => !!document.querySelector(".kanban .new-chat");
+  /** A worktree's new chat page, from the project's Kanban: picked in its box's Worktree picker. */
+  const pickWorktree = async (tree) => {
+    await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+    await page.locator(".select-menu [role=option]").first().waitFor();
+    await page.locator(".select-menu [role=option]", { hasText: new RegExp(`^${tree}$`) }).click();
+    await page.waitForFunction((tree) => !document.querySelector(".select-menu") && document.querySelector('.new-chat:not(.docked) button[aria-label="Worktree"]')?.textContent === tree, tree);
+    await sleep(300);
+  };
 
-  // The chat mode, as the header's tabs have it: Chat, or Spec.
-  const mode = (name) => page.locator(".main-header .main-tab", { hasText: name === "Legacy" ? "Chat" : name });
+  // The chat mode: its tab's right-click menu (Spec Manager's, showing it as a spec or a conversation) open, Chat mode or Spec
+  // mode in it.
+  const mode = async (name) => {
+    await page.locator(".main-header .main-tab").first().click({ button: "right" });
+    return page.locator(".menu .menu-item", { hasText: name === "Legacy" ? "Chat mode" : "Spec mode" });
+  };
+  /** The chat shown in `name` mode ("Legacy" or "Spec") before what's recorded: switched to it, unrecorded, if it isn't. */
+  const inMode = async (name) => {
+    const spec = name === "Spec";
+    if ((await page.locator(".main-header .main-tab").first().getAttribute("data-view")) === (spec ? "spec" : "chat")) return;
+    await (await mode(name)).click();
+    await page.waitForFunction((spec) => document.querySelector(".main-header .main-tab")?.dataset.view === (spec ? "spec" : "chat"), spec);
+    await sleep(300);
+  };
   const testsShown = (count) => [(n) => document.querySelectorAll(".tests-view .test-suite").length === n && !!document.querySelector(".tests-view .tests-refresh"), count];
 
   // What each kind of tab beside the chat shows, once it's drawn: a terminal, its shell's lines.
@@ -486,12 +518,12 @@ function installRecorder() {
     await page.waitForFunction(...shown("Alpha one"));
     await sleep(300);
     for (const [what, act, isShown] of [
-      ["a task's row, its chat of 400 messages", place("gamma"), shown("Heavy one")],
+      ["a task's row, its chat of 400 messages", place("Heavy one"), shown("Heavy one")],
       ["another chat of 400 messages' row, in the same place", row("Heavy two"), shown("Heavy two")],
       ["a short chat's row, from a chat of 400 messages", row("Alpha two"), shown("Alpha two")],
       ["a chat of 400 messages' row, from a short one", row("Heavy one"), shown("Heavy one")],
-      ["New chat, from a chat of 400 messages", page.locator(".sidebar-top .row-main", { hasText: "New chat" }), () => !!document.querySelector(".new-chat")],
-      ["a chat of 400 messages' row, from the new chat page", row("Heavy one"), shown("Heavy one")],
+      ["New chat, from a chat of 400 messages: the project's Kanban", page.locator(".sidebar-top .row-main", { hasText: "New chat" }), kanban],
+      ["a chat of 400 messages' row, from the Kanban", row("Heavy one"), shown("Heavy one")],
     ]) {
       await show(`${label}: ${what}`, await click(act), isShown);
     }
@@ -511,8 +543,8 @@ function installRecorder() {
     const back = await show(`${label}: back to its Chat tab, scrolled up`, await click(tabButton("Chat")), whole, { bottom: false });
     check(back.at(-1).top === up[0].top && back.at(-1).clicked === up[0].clicked, `${label}: back on its Chat tab, the chat of 400 messages is where it was scrolled`, short([up[0], back.at(-1)]));
     await pick(".messages-inner .message", -1, "bottom");
-    await show(`${label}: Spec, over a chat of 400 messages`, await click(mode("Spec")), () => !!document.querySelector(".messages:not([hidden]) .spec-view .spec-item"));
-    await show(`${label}: Legacy, over it again`, await click(mode("Legacy")), whole);
+    await show(`${label}: Spec, over a chat of 400 messages`, await click(await mode("Spec")), () => !!document.querySelector(".messages:not([hidden]) .spec-view .spec-item"));
+    await show(`${label}: Legacy, over it again`, await click(await mode("Legacy")), whole);
   };
 
   /** The chats' lines at their bottom, scrolled up and at the top; showing other chats. */
@@ -526,20 +558,23 @@ function installRecorder() {
     await toggle(`${label}: the instructions, at the top`, ".instructions-head", 0, "top");
     for (const [what, act, isShown] of [
       ["a chat's row in the same place", row("Alpha two"), shown("Alpha two")],
-      ["a task's row", place("beta"), shown("Beta chat")],
+      ["a task's row", place("Beta chat"), shown("Beta chat")],
       ["a short chat's row", row("Beta short"), shown("Beta short")],
-      ["a branch's row", place("alpha-fix"), shown("Fix agent")],
+      ["an agent's row, on a branch", place("Fix agent"), shown("Fix agent")],
       ["a chat's row from a branch", row("Alpha one"), shown("Alpha one")],
-      ["an agent's row under a branch", row("Fix agent"), shown("Fix agent")],
-      ["a project's row, without a folder", place("notes"), shown("Notes chat")],
+      ["the agent's row again, from its task's chat", row("Fix agent"), shown("Fix agent")],
+      // A project's row opens its Kanban; its chats, with no folder, are rows under it.
+      ["a chat's row, in a project without a folder", row("Notes chat"), shown("Notes chat")],
       ["a chat in Chats", row("Loose chat"), shown("Loose chat")],
       ["a task's chat from Chats", row("Alpha one"), shown("Alpha one")],
-      ["New chat", page.locator(".sidebar-top .row-main", { hasText: "New chat" }), () => !!document.querySelector(".new-chat")],
-      ["a chat from the new chat page", row("Alpha two"), shown("Alpha two")],
+      ["New chat: the project's Kanban", page.locator(".sidebar-top .row-main", { hasText: "New chat" }), kanban],
+      ["a chat from the Kanban", row("Alpha two"), shown("Alpha two")],
     ]) {
       await show(`${label}: ${what}`, await click(act), isShown);
     }
-    await show(`${label}: ⌘N`, () => shortcut("N", "meta"), () => !!document.querySelector(".new-chat"));
+    await show(`${label}: ⌘N`, () => shortcut("N", "meta"), kanban);
+    // A worktree's new chat page: its project's Kanban, then the worktree picked in its box.
+    await pickWorktree("alpha");
     await show(`${label}: ⌃Tab from the new chat page`, () => shortcut("Tab", "control"), () => !document.querySelector(".new-chat"));
     // A chat's Tests tab and back, and the new chat page's, each drawn whole in the frame it shows.
     await row("Alpha one").click();
@@ -560,10 +595,11 @@ function installRecorder() {
     }
     // The chat first shown on its Tests tab, then on Chat: what's opened in it opens where it is, as in any.
     await toggle(`${label}: a group of tool calls, in a chat first shown on its Tests tab`, ".tool-group-head", -1, "bottom");
-    await show(`${label}: New chat, for Alpha`, () => shortcut("N", "meta"), () => !!document.querySelector(".new-chat"));
+    await show(`${label}: ⌘N, the Kanban of Alpha's project`, () => shortcut("N", "meta"), kanban);
+    await pickWorktree("alpha");
     for (const [what, act, isShown] of [
       ["the new chat page's Tests tab", tabButton("Tests"), () => document.querySelectorAll(".tests-view .test-suite").length === 3],
-      ["the new chat page's Spec tab", tabButton("Spec"), () => !!document.querySelector(".new-chat") && !document.querySelector(".tests-view")],
+      ["the new chat page's Spec Manager tab", tabButton("Spec Manager"), () => !!document.querySelector(".new-chat") && !document.querySelector(".tests-view")],
     ]) {
       await show(`${label}: ${what}`, await click(act), isShown);
     }
@@ -571,9 +607,10 @@ function installRecorder() {
     // Legacy and Spec, over a chat, each drawn whole in the frame it shows.
     await row("Spec chat").click();
     await page.waitForFunction(...shown("Spec chat"));
+    await inMode("Legacy");
     await sleep(300);
-    await show(`${label}: Spec, over a chat`, await click(mode("Spec")), () => document.querySelectorAll(".messages:not([hidden]) .spec-item").length === 2 && !document.querySelector(".messages:not([hidden]) .message"));
-    await show(`${label}: Legacy, over it again`, await click(mode("Legacy")), () => document.querySelectorAll(".messages:not([hidden]) .message").length === 2 && !document.querySelector(".messages:not([hidden]) .spec-view"));
+    await show(`${label}: Spec, over a chat`, await click(await mode("Spec")), () => document.querySelectorAll(".messages:not([hidden]) .spec-item").length === 2 && !document.querySelector(".messages:not([hidden]) .message"));
+    await show(`${label}: Legacy, over it again`, await click(await mode("Legacy")), () => document.querySelectorAll(".messages:not([hidden]) .message").length === 2 && !document.querySelector(".messages:not([hidden]) .spec-view"));
 
     // Closing the chat shown (its row's ⋯, ⌘W), its new chat page (⌘W), deleting the chat shown: the chat shown before it, in the frame it goes.
     const backTo = (gone) => [(gone) => window.flicker.shows("Delta one") && !document.querySelector(`.tree .row[data-title="${gone}"]`), gone];
@@ -595,8 +632,8 @@ function installRecorder() {
     await row("Delta one").click();
     await page.waitForFunction(...shown("Delta one"));
     await shortcut("N", "meta");
-    await page.waitForSelector(".new-chat");
-    await sleep(300);
+    await page.waitForSelector(".kanban .new-chat");
+    await pickWorktree("delta");
     await show(`${label}: ⌘W, on the new chat page`, () => shortcut("W", "meta"), shown("Delta one"));
     await row(`Doomed ${n}`).click();
     await page.waitForFunction(...shown(`Doomed ${n}`));
@@ -609,7 +646,18 @@ function installRecorder() {
     if ((await page.locator(".side").count()) > 0) await sideTabs(label, n === 1);
   };
 
+  /** Each task's column, and each chat's outside one, starts closed: opened (on a new tab), or closed again, in each the passes show. */
+  const columns = async (open) => {
+    for (const [title, act] of [["Alpha one", row("Alpha one")], ["Beta chat", place("Beta chat")], ["Spec chat", row("Spec chat")], ["Heavy one", place("Heavy one")], ["Delta one", row("Delta one")], ["Notes chat", row("Notes chat")], ["Loose chat", row("Loose chat")]]) {
+      await act.click();
+      await page.waitForFunction(...shown(title));
+      if ((await page.locator(".side").count()) > 0 !== open) await page.click('.panel-toggles button[aria-label="Side panel"]');
+      await page.waitForFunction((open) => !!document.querySelector(".side .side-tab") === open, open);
+    }
+  };
+
   // ---- 1200 wide, light, the column beside the chat open
+  await columns(true);
   await pass("1200, light", 1);
   await heavy("1200, light");
 
@@ -664,7 +712,7 @@ function installRecorder() {
   // ---- spec mode: a spec's row (each chat has its own mode: this one's made a spec), and from it another chat's, a conversation
   await row("Spec chat").click();
   await page.waitForFunction(...shown("Spec chat"));
-  await mode("Spec").click();
+  await (await mode("Spec")).click();
   await page.waitForFunction(() => document.querySelectorAll(".messages:not([hidden]) .spec .spec-item").length === 2);
   await row("Alpha one").click();
   await page.waitForFunction(...shown("Alpha one"));
@@ -679,15 +727,13 @@ function installRecorder() {
   await pass("900, dark", 2);
   await resize(1600);
   await theme("light");
-  await page.click('.panel-toggles button[aria-label="Side panel"]');
-  await page.locator(".side").waitFor({ state: "detached" });
+  await columns(false);
   await sleep(400);
   await pass("1600, light, no side column", 3);
   await heavy("1600, light, no side column");
 
   // ---- the column beside the chat open again: Refresh, what's made, the worktree shown archived and deleted
-  await page.click('.panel-toggles button[aria-label="Side panel"]');
-  await page.locator(".side").waitFor();
+  await columns(true);
   await sleep(400);
   const FIND = "Find this worktree's tests, and record them with test_suites (none, if it has none).";
   /** The chat shows, the last message from the user in it `text`, numbered ("[text 3] " before it); from a new chat page, none's left. */
@@ -708,7 +754,8 @@ function installRecorder() {
   await arrive("Refresh, on a chat's Tests tab: its spec, the item going out in it", await click(page.locator(".tests-view .tests-refresh")), itemGoing(FIND), streaming);
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
 
-  // A new worktree's page, from its project's +; its chat, sent: it shows with its row, a spec, its message the first item.
+  // A new worktree's page, from its project's row, clicked; its chat, sent: its page at once, then the chat with its row, a spec,
+  // its message the first item.
   const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
   /** The new chat page shows, its pickers settled: on `worktree`, if given; in `project`, if given, whose row's there. */
   const newPage = (worktree, project) => [
@@ -720,10 +767,16 @@ function installRecorder() {
     [worktree, project],
   ];
   await project.hover();
-  await show("a project's + (New worktree)", await click(project.locator('button[aria-label="New worktree"]')), newPage("New worktree", null));
+  await show("a project's row, clicked", await click(project.locator(".row-main")), newPage("New worktree", null));
   await page.fill(".new-chat .composer textarea", "Make the first page");
   await sleep(300);
-  await arrive("a new worktree's chat, sent: made, with its row, a spec with the message its first item", () => page.press(".new-chat .composer textarea", "Enter"), itemGoing("Make the first page"), streaming);
+  await arrive(
+    "a new worktree's chat, sent: its page at once, then made, with its row, a spec with the message its first item",
+    () => page.press(".new-chat .composer textarea", "Enter"),
+    itemGoing("Make the first page"),
+    streaming,
+    "Make the first page",
+  );
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Stop"]'), null, { timeout: 60000 });
   // A worktree picked for a new chat: one with another agent's chats to go on with, then one without.
   await (await click(page.locator(".sidebar-top .row-main", { hasText: "New chat" })))();
@@ -734,14 +787,30 @@ function installRecorder() {
     await sleep(200);
     await show(`${tree}, picked for the new chat`, await click(page.locator(".select-menu [role=option]", { hasText: new RegExp(`^${tree}$`) })), newPage(tree, null));
   }
-  // A new project, named in the sidebar: its row and its new chat page.
+  // A new project, named in the sidebar: its row and its page at once, quiet until it's made, then its new chat page.
   const top = page.locator(".sidebar-top .row", { has: page.locator('.label:text-is("New chat")') });
   await top.hover();
   await top.locator('button[aria-label="More"]').click();
   await menuItem("New project").click();
+  await menuItem("Local").click();
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
   await page.keyboard.type("fresh");
-  await show("a new project, named", () => page.keyboard.press("Enter"), () => document.querySelector('.new-chat button[aria-label="Project"]')?.textContent === "fresh" && [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === "fresh"));
+  {
+    const { frames, bars } = await record(
+      () => page.keyboard.press("Enter"),
+      () => document.querySelector('.new-chat button[aria-label="Project"]')?.textContent === "fresh" && [...document.querySelectorAll(".tree .row.depth-0 .label")].some((l) => l.textContent === "fresh"),
+    );
+    const [first, last] = [JSON.stringify(frames[0]), JSON.stringify(frames.at(-1))];
+    // Each frame as before, its row and page there (as it's made), or as after; in that order.
+    const kinds = frames.map((f) => (JSON.stringify(f) === first ? "before" : JSON.stringify(f) === last ? "after" : f.pending === "Project fresh" && f.rows.split("|").includes("fresh") ? "made" : "other"));
+    const order = kinds.filter((k, i) => k !== kinds[i - 1]).join(" ");
+    check(
+      ["before made after", "before after"].includes(order) && frames.length > 4,
+      "a new project, named: its row and page at once, quiet until it's made, then its new chat page; no frame in between",
+      short(frames.filter((_, i) => kinds[i] === "other").concat(frames.at(-1))),
+    );
+    check(noBar(bars), "a new project, named: no scrollbar shows", bars);
+  }
   // A project from its folder: the new chat page's project picker, Choose folder…, the folder picked (the dialog stands in).
   await app.evaluate(({ dialog }, dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });

@@ -188,7 +188,9 @@ const server = http.createServer((req, res) => {
     }
     return got;
   };
-  const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${label}")`) });
+  // A worktree's group, by its row's name: its first chat's.
+  const NAMES = { feature: "Read the docs", other: "Other work" };
+  const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${NAMES[label]}")`) });
   const open = async (label, title) => {
     await worktree(label).locator(".row-main").first().click();
     await page.locator(`.tree .row[data-title="${title}"] .row-main`).click();

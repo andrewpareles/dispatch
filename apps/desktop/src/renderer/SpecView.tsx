@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
 import clsx from "clsx";
-import { ArchiveRestore, Check, ChevronDown, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Pencil, Shapes, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, Check, ChevronDown, CirclePause, CircleStop, CornerDownRight, Hourglass, Info, KeyRound, LoaderCircle, MessageCircleQuestion, Pencil, Shapes, Trash2, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { callText } from "../shared/spec";
 import { isTool, logOf, shownState, specOf, type Followup, type Item } from "../shared/specState";
@@ -29,6 +29,8 @@ interface SpecViewProps {
   onAnswer(id: string, answer: RequestAnswer): void;
   /** Sends a message of the spec: an action on an item, or a reply to one. */
   onSend(text: string): Promise<void>;
+  /** Someone else's task, shared with the org: its items shown, nothing to mark, revoke or reply to. */
+  readOnly?: boolean;
 }
 
 /**
@@ -38,7 +40,7 @@ interface SpecViewProps {
  * its reply waits for), and a bar to reply on. Then what waits on them that's about no item (a command
  * to allow, say).
  */
-export function SpecView({ thread, messages, replying, requests, onAnswer, onSend }: SpecViewProps) {
+export function SpecView({ thread, messages, replying, requests, onAnswer, onSend, readOnly = false }: SpecViewProps) {
   // The reply going, or one that's just ended until the chat as saved has it: else what it did would drop out of the items for a moment.
   const last = messages.at(-1);
   const live = last?.role === "assistant" ? last : null;
@@ -68,7 +70,8 @@ export function SpecView({ thread, messages, replying, requests, onAnswer, onSen
             item={item}
             replying={replying}
             asks={(item.id !== null && asks.get(item.id)) || none}
-            repliable={item.id !== null || item.key === unnumbered}
+            repliable={!readOnly && (item.id !== null || item.key === unnumbered)}
+            readOnly={readOnly}
             onAnswer={onAnswer}
             onSend={onSend}
           />
@@ -100,6 +103,8 @@ interface SpecRowProps {
   asks: UserRequest[];
   /** Whether it can be replied to: by its number; one with none, if it's the newest. */
   repliable: boolean;
+  /** Someone else's: nothing to mark or revoke. */
+  readOnly: boolean;
   onAnswer(id: string, answer: RequestAnswer): void;
   onSend(text: string): Promise<void>;
 }
@@ -125,7 +130,7 @@ function oneBreak(text: string): ReactNode {
 /** How far a press on an item's line moves, in pixels, before it's a drag (selecting some of its words) rather than a click. */
 const DRAG = 4;
 
-function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowProps) {
+function SpecRow({ item, replying, asks, repliable, readOnly, onAnswer, onSend }: SpecRowProps) {
   // All of its words, rather than a line, and its followups under them.
   const [open, setOpen] = useState(false);
   // The bar to reply on, once its Reply button opens it.
@@ -136,9 +141,8 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
   // revoked one's: it takes no replies, until it's taken back.
   const revoked = item.state === "revoked";
   const send = !repliable || revoked ? undefined : (text: string) => onSend(callText(id !== null ? { name: "text", id, text } : { name: "reply", text }));
-  // Marked done (what the agent told them seen), from its buttons or from under what it told them; or, done, not done after all.
-  const done = id === null ? undefined : () => void onSend(callText({ name: "done", id })).catch(() => {});
-  const undone = id === null ? undefined : () => void onSend(callText({ name: "undone", id })).catch(() => {});
+  // Marked done (what the agent told them seen), from its buttons or from under what it told them. Done, a reply opens it again.
+  const done = id === null || readOnly ? undefined : () => void onSend(callText({ name: "done", id })).catch(() => {});
   // Done (they marked it so, or the agent did), it closes: its words to a line, its followups and its bar to reply on gone.
   const finished = item.state === "done";
   useEffect(() => {
@@ -191,14 +195,14 @@ function SpecRow({ item, replying, asks, repliable, onAnswer, onSend }: SpecRowP
         >
           {oneBreak(item.text)}
         </div>
-        {/* Whatever its state: Mark as done (Mark as not done, once it is), Revoke, then Reply; revoked, Unrevoke alone. */}
+        {/* Mark as done (until it is), Revoke, then Reply; revoked, Unrevoke alone. */}
         <span className="spec-buttons">
-          {done && undone && !revoked && (
-            <ItemButton label={finished ? "Mark as not done" : "Mark as done"} onClick={finished ? undone : done}>
-              {finished ? <Undo2 size={14} /> : <Check size={14} />}
+          {done && !finished && !revoked && (
+            <ItemButton label="Mark as done" onClick={done}>
+              <Check size={14} />
             </ItemButton>
           )}
-          {id !== null && (
+          {id !== null && !readOnly && (
             <ItemButton label={revoked ? "Unrevoke" : "Revoke"} onClick={() => void onSend(callText({ name: revoked ? "unrevoke" : "revoke", id })).catch(() => {})}>
               {revoked ? <ArchiveRestore size={14} /> : <Trash2 size={14} />}
             </ItemButton>

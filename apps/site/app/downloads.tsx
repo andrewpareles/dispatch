@@ -66,17 +66,23 @@ export function downloadFor(userAgent: string, hinted: "arm64" | "x64" | null, t
 /** Tells PostHog (instrumentation-client.ts) of a click on a link that's leaving the page, sent as it goes. */
 const clicked = (event: string, properties?: Record<string, string>) => posthog.capture(event, properties, { transport: "sendBeacon", send_instantly: true });
 
-/** Download, for the visitor's platform and chip once they're known; and the code on GitHub (its circled mark). Icons first. */
-export default function Downloads() {
+/** The download for the visitor's platform and chip, once they're known (the latest release's page till then), and its click for PostHog. */
+export function useDownload(): { href: string; onClick: () => void } {
   const [href, setHref] = useState(LATEST);
   useEffect(() => {
     void hintedChip().then((hinted) => setHref(downloadFor(navigator.userAgent, hinted, navigator.maxTouchPoints > 1)), () => {});
   }, []);
   // The app's file it downloads (Dispatch-arm64.dmg, say); none for the latest release's page.
   const file = href.split("/download/")[1];
+  return { href, onClick: () => clicked("download_clicked", file ? { file } : undefined) };
+}
+
+/** Download, for the visitor's platform and chip once they're known; and the code on GitHub (its circled mark). Icons first. */
+export default function Downloads() {
+  const download = useDownload();
   return (
     <div className="downloads">
-      <a className="button primary" href={href} onClick={() => clicked("download_clicked", file ? { file } : undefined)}>
+      <a className="button primary" href={download.href} onClick={download.onClick}>
         <FiDownload aria-hidden="true" />
         Download
       </a>

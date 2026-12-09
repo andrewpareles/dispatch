@@ -72,16 +72,19 @@
 
 /*
  * Every section, one under the other, scrolled, in a column at most 640 wide in the middle of what's beside the sections'
- * list: faded at its foot only, as a section scrolled to starts at its top.
+ * list: faded at its edges as every scrolling area is (styles.css), a section scrolled to just under the top's fade.
  */
 .settings-page {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 0 max(32px, calc((100% - 640px) / 2));
-  animation: fade-end linear both;
-  animation-timeline: scroll(self);
-  animation-range: calc(100% - 24px) 100%;
+  /* 32 under its last section, so it doesn't end at the window's edge. */
+  padding: 0 max(32px, calc((100% - 640px) / 2)) 32px;
+}
+
+/* Its sections, one under the other, 24 apart: each its divider, then its rows. */
+.settings-section + .settings-section {
+  margin-top: 24px;
 }
 
 .setting {
@@ -390,4 +393,15 @@
   resize: vertical;
   cursor: auto;
   user-select: text;
+}
+
+/* Share with friends: the invite link, selectable to copy by hand too; a member's GitHub login after their name. */
+.share-link {
+  user-select: text;
+}
+
+.share-detail {
+  margin-left: 8px;
+  color: var(--faint);
+  font-size: var(--text-sm);
 }

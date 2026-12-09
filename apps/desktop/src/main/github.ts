@@ -99,7 +99,12 @@ export function repoName(name: string): string {
  * a private repository of that name on the user's GitHub as its origin. If that can't be made, the folder goes again. Then it's
  * pushed to: if that fails, what pushing said (the rest stays made, to push from later), else null.
  */
-export async function createProjectRepo(name: string, folder: string): Promise<{ pushError: string | null }> {
+/** What's made with Dispatch says so: its GitHub App's bot co-authors its commits (shown with the app's avatar on GitHub)... */
+export const CO_AUTHOR = "Co-authored-by: void-dispatch[bot] <366858241+void-dispatch[bot]@users.noreply.github.com>";
+/** ...and its pull requests' descriptions end with this line. */
+export const MADE_WITH = "Made with [Dispatch](https://void-dispatch.com)";
+
+export async function createProjectRepo(name: string, folder: string, github = true): Promise<{ pushError: string | null }> {
   if (existsSync(folder)) throw new Error(`There’s already a folder at ${folder}.`);
   const git = (...args: string[]) => exec("git", args, { cwd: folder }).catch((err: Error & { stderr?: string }) => Promise.reject(new Error(err.stderr?.trim() || err.message)));
   await mkdir(folder, { recursive: true });
@@ -107,12 +112,14 @@ export async function createProjectRepo(name: string, folder: string): Promise<{
     await git("init", "--initial-branch", "main");
     await writeFile(path.join(folder, "README.md"), `# ${name}\n`);
     await git("add", "README.md");
-    await git(...(await identity(folder)), "commit", "--message", "Initial commit");
-    await gh(["repo", "create", path.basename(folder), "--private", "--source", ".", "--remote", "origin"], { cwd: folder, timeout: 120_000 });
+    await git(...(await identity(folder)), "commit", "--message", `Initial commit\n\n${CO_AUTHOR}`);
+    if (github) await gh(["repo", "create", path.basename(folder), "--private", "--source", ".", "--remote", "origin"], { cwd: folder, timeout: 120_000 });
   } catch (err) {
     await rm(folder, { recursive: true, force: true });
     throw err;
   }
+  // A local one has nowhere to push.
+  if (!github) return { pushError: null };
   return git("push", "--set-upstream", "origin", "main").then(
     () => ({ pushError: null }),
     (err: Error) => ({ pushError: err.message }),

@@ -16,8 +16,9 @@ import type { FileUIPart } from "ai";
 import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { exec, startReaper, stopChildren } from "./children";
-import { defaultChatMode, interrupt, isModel, registerAiIpc, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
-import { registerAccount, syncGitHub } from "./account";
+import { defaultChatMode, interrupt, isModel, liveReply, registerAiIpc, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
+import { cloudState, registerCloud, remoteTasks } from "./cloud";
+import { registerAccount } from "./account";
 import { flushAnalytics, messageKind, newInstall, registerAnalytics, track } from "./analytics";
 import { registerAppearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
@@ -29,6 +30,8 @@ import { createProjectRepo, forgetPullRequests, gitHubAccount, pullRequest, repo
 import { fileContents, findFiles, listFiles, saveFile } from "./files";
 import { instructionsIn } from "./instructions";
 import { branchName, userMessage } from "./messages";
+import { isTaskBranch } from "./branches";
+import { origin } from "./origin";
 import { itemIds } from "../shared/spec";
 import { arrange, sameList, serialized } from "./layout";
 import { pendingRequests } from "./requests";
@@ -203,6 +206,8 @@ function loadState(): Promise<AppState> {
       replyingSince: replyStarts(),
       subagents: runningSubagents(),
       requests: pendingRequests(),
+      cloud: cloudState(),
+      remoteTasks: remoteTasks(),
     };
   });
 }
@@ -242,6 +247,18 @@ function updateProject(id: unknown, change: (project: StoredProject) => void): P
     change(project);
     await store.saveProjects(projects);
   });
+}
+
+/**
+ * A new worktree for a chat in the repository at `repo`, its branch named after `name`; with no commit to branch from (a
+ * plain folder has none), the folder itself.
+ */
+async function newWorktree(repo: string, name: string): Promise<Worktree> {
+  const worktree = (await hasCommit(repo))
+    ? await createWorktree(repo, branchName(name), await store.worktreesFolder())
+    : ((await worktreesOf(repo)).worktrees.find((w) => w.isMain) ?? null);
+  if (!worktree) throw new Error("Worktree not found.");
+  return worktree;
 }
 
 async function requireThread(id: unknown): Promise<Thread> {
@@ -303,6 +320,24 @@ async function registerIpc(): Promise<void> {
   registerTerminalIpc();
   await registerBrowserIpc(store.dir);
   registerEditorIpc();
+  // What's shared with the account's orgs: its shared tasks sent as they change, others' followed (cloud.ts).
+  registerCloud({
+    store,
+    dir: store.dir,
+    changed: () => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send("state:changed");
+    },
+    windows: () => BrowserWindow.getAllWindows(),
+    replying: replyingThreads,
+    requests: pendingRequests,
+    subagents: runningSubagents,
+    status: async (projectId) => {
+      const project = (await store.projects()).find((p) => p.id === projectId && !p.removedAt);
+      return project?.path ? projectStatus(project.path, await shownWorktrees(project)) : {};
+    },
+    liveReply,
+    updateThread,
+  });
 
   handleState("state:get", 0, () => loadState());
 
@@ -339,12 +374,12 @@ async function registerIpc(): Promise<void> {
     return { state: await loadState(), projectId: project.id };
   });
 
-  // A new project: a folder of its name where new projects go (Settings), with a first commit, and a private repository of that
-  // name on the user's GitHub as its origin.
-  handleState("project:create", 1, async (_event, value: unknown) => {
+  // A new project: a folder of its name where new projects go (Settings), with a first commit; and, unless it's local, a
+  // private repository of that name on the user's GitHub as its origin.
+  handleState("project:create", 2, async (_event, value: unknown, how: unknown) => {
     const name = projectName(value);
     const folder = path.join((await store.projectsFolder()).path, repoName(name));
-    const { pushError } = await createProjectRepo(name, folder);
+    const { pushError } = await createProjectRepo(name, folder, how !== "local");
     const project: StoredProject = { id: randomUUID(), name, path: folder };
     await serialized(async () => store.saveProjects([...(await store.projects()), project]));
     track("project_added", { how: "new_project" });
@@ -409,14 +444,11 @@ async function registerIpc(): Promise<void> {
     } finally {
       if (signingIn === controller) signingIn = null;
     }
-    // Kept on the Dispatch account (getting started's step 2).
-    void syncGitHub().catch(() => {});
     return gitHubAccount();
   });
   ipcMain.handle("github:cancel-sign-in", () => signingIn?.abort());
   ipcMain.handle("github:sign-out", async () => {
     await signOutOfGitHub();
-    void syncGitHub().catch(() => {});
     return gitHubAccount();
   });
 
@@ -493,14 +525,12 @@ async function registerIpc(): Promise<void> {
     if (project === undefined) throw new Error("Project not found.");
     if (project?.path && !existsSync(project.path)) throw new Error(`${project.path} isn’t there any more.`);
 
+    // Added to the Kanban's Unassigned: its worktree is made, and its agent starts, when it's started (thread:start).
+    const unassigned = input.start === false && input.worktreePath === null;
     let worktree: Worktree | null = null;
-    if (project?.path && input.worktreePath === null) {
+    if (project?.path && input.worktreePath === null && !unassigned) {
       const branch = typeof input.worktreeName === "string" && input.worktreeName.trim() ? input.worktreeName : name;
-      // With no commit to branch from (a plain folder has none), the chat works in the folder itself.
-      worktree = (await hasCommit(project.path))
-        ? await createWorktree(project.path, branchName(branch), await store.worktreesFolder())
-        : ((await worktreesOf(project.path)).worktrees.find((w) => w.isMain) ?? null);
-      if (!worktree) throw new Error("Worktree not found.");
+      worktree = await newWorktree(project.path, branch);
     } else if (input.worktreePath !== null) {
       worktree = (project?.path ? (await worktreesOf(project.path)).worktrees : []).find((w) => w.path === input.worktreePath) ?? null;
       if (!worktree) throw new Error("Worktree not found.");
@@ -517,13 +547,86 @@ async function registerIpc(): Promise<void> {
       updatedAt: now,
       model: isModel(input.model) ? input.model : undefined,
       mode: input.spec ? "spec" : "legacy",
+      ...(unassigned ? { unassigned: true as const } : {}),
+      ...(input.visibility === "shared" || input.visibility === "private" ? { visibility: input.visibility } : {}),
+      ...(await origin()),
       // Its first message: item 1.
       messages: [userMessage(text, files, now, [])],
     };
     await store.saveThread(thread);
     track("chat_created", { mode: input.spec ? "spec" : "chat", new_worktree: input.worktreePath === null && !!worktree && !worktree.isMain, with_files: files.length > 0 });
-    // A spec's first reply is asked for here; a chat's, by the window that made it.
-    if (input.spec) replyTo(thread.id);
+    // A spec's first reply is asked for here; a chat's, by the window that made it. An unassigned one waits to be started.
+    if (input.spec && !unassigned) replyTo(thread.id);
+    return { state: await loadState(), threadId: thread.id };
+  });
+
+  // An Unassigned task, started (its row's Start, or a message sent to it): its worktree's made, named after it, and a spec's
+  // agent starts on it; a chat's first reply, the window that started it asks for.
+  handleState("thread:start", 1, async (_event, threadId: string) => {
+    const thread = await requireThread(threadId);
+    if (!thread.unassigned) return loadState();
+    const project = thread.projectId === null ? null : (await store.projects()).find((p) => p.id === thread.projectId && !p.removedAt);
+    if (project === undefined) throw new Error("Project not found.");
+    if (project?.path && !existsSync(project.path)) throw new Error(`${project.path} isn’t there any more.`);
+    const worktree = project?.path ? await newWorktree(project.path, thread.title) : null;
+    await updateThread(threadId, (t) => {
+      t.worktreePath = worktree?.path ?? null;
+      t.worktreeLabel = worktree?.label ?? "";
+      t.updatedAt = Date.now();
+      delete t.unassigned;
+    });
+    if (thread.mode === "spec") replyTo(threadId);
+    return loadState();
+  });
+
+  // The eye: the task shared with the org, or kept on this Mac.
+  handleState("thread:visibility", 2, async (_event, threadId: string, visibility: unknown) => {
+    if (visibility !== "shared" && visibility !== "private") throw new Error("Shared or private?");
+    await updateThread(threadId, (thread) => {
+      thread.visibility = visibility;
+    });
+    return loadState();
+  });
+
+  // A task's + (a new Agent tab): a branch of its own off the task's worktree, as its agent's start_branch makes, with a chat
+  // to write to first.
+  handleState("agent:create", 3, async (_event, projectId: unknown, task: unknown, where: unknown) => {
+    const project = (await store.projects()).find((p) => p.id === projectId && !p.removedAt);
+    if (!project?.path || typeof task !== "string") throw new Error("Project not found.");
+    if (await isTaskBranch(store, task)) throw new Error("An agent’s branch can’t have agents of its own.");
+    const of = (await worktreesOf(project.path)).worktrees.find((w) => w.path === task);
+    if (!of) throw new Error("Worktree not found.");
+    // Its number among the task's agents: those on branches of their own, and those in its worktree (its other chats).
+    const inTask = (await store.threads()).filter((t) => t.worktreePath === task && !t.archivedAt).sort((a, b) => a.createdAt - b.createdAt);
+    const count = Object.values((await store.layout()).branches).filter((t) => t === task).length + Math.max(0, inTask.length - 1);
+    // Here, in the task's worktree, at once; else in a new worktree, on a branch of its own off the task's.
+    const worktree =
+      where === "here" ? of : await createWorktree(project.path, branchName(`${of.label} agent ${count + 1}`), await store.worktreesFolder(), task);
+    if (where !== "here") {
+      await serialized(async () => {
+        const layout = await store.layout();
+        layout.branches[worktree.path] = task;
+        await store.saveLayout(layout);
+      });
+    }
+    // Its model and mode as the task's chat's.
+    const root = inTask[0];
+    const now = Date.now();
+    const thread: Thread = {
+      id: randomUUID(),
+      projectId: project.id,
+      worktreePath: worktree.path,
+      worktreeLabel: worktree.label,
+      title: `Agent ${count + 1}`,
+      createdAt: now,
+      updatedAt: now,
+      model: root?.model,
+      mode: root?.mode ?? (await defaultChatMode()),
+      ...(await origin()),
+      messages: [],
+    };
+    await store.saveThread(thread);
+    if (where !== "here") track("branch_started");
     return { state: await loadState(), threadId: thread.id };
   });
 

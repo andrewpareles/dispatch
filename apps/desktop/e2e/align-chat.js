@@ -312,6 +312,8 @@ const HELPERS = () => {
 
   // ---- the column beside the chat: its tabs; Files' tree and open files; Changes' list and each file's row
   await open("Conversation");
+  // It starts closed: its button opens it, on a new tab.
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor();
   const choose = async (kind) => {
     if ((await page.locator(".side-new-option").count()) === 0) await page.click('.side-tabs button[aria-label="New tab"]');

@@ -1,12 +1,14 @@
 import type { FileUIPart } from "ai";
+import clsx from "clsx";
 import { CornerDownRight, Folder, FolderPlus, GitBranch, Package, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { AgentThread, AppState, Suggestion } from "../shared/types";
+import type { AgentThread, AppState, Suggestion, Visibility } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
 import { errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
 import { agentKey } from "./ChatTabs";
 import { Composer } from "./Composer";
+import { EyeToggle, lastVisibility, rememberVisibility } from "./Eye";
 import { ModelPicker } from "./ModelPicker";
 import { draftKey, draftOf, moveDraft, setDraft } from "./newChatDrafts";
 import { PermissionPicker } from "./PermissionPicker";
@@ -36,10 +38,15 @@ interface NewChatProps {
   onTargetChange(target: Target): void;
   /** Makes a project of the repo at `path`, or of a folder it asks for, and shows its new chat: its ID, or null for none made. */
   onAddProject(path?: string): Promise<string | null>;
-  onSubmit(target: Target, text: string): Promise<void>;
+  /** Sends it, shared or kept on this Mac as the eye says (in a project). */
+  onSubmit(target: Target, text: string, visibility?: Visibility): Promise<void>;
+  /** ⌘Enter, on the Kanban: the task goes to Unassigned instead of starting. */
+  onSubmitAlt?(target: Target, text: string, visibility?: Visibility): Promise<void>;
   onOpenSettings(): void;
   /** Floats over the input box: the task's next step, in a task. */
   suggestion?: ReactNode;
+  /** Kept at the bottom of the Kanban, rather than in the middle of a page of its own. */
+  docked?: boolean;
 }
 
 export function NewChat({
@@ -55,14 +62,27 @@ export function NewChat({
   onTargetChange,
   onAddProject,
   onSubmit,
+  onSubmitAlt,
   onOpenSettings,
   suggestion,
+  docked,
 }: NewChatProps) {
   const setDefaultModel = useSetDefaultModel();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { dropProps, dragging } = useFileDrop(onAddFiles, setError);
   const project = state.projects.find((p) => p.id === target?.projectId);
+  // The eye, in a project: as its last task was, at first shared; picked again, remembered for the next.
+  const [visibility, setVisibility] = useState<Visibility>(() => (project ? lastVisibility(project.id) : "shared"));
+  const [eyeFor, setEyeFor] = useState(project?.id);
+  if (project?.id !== eyeFor) {
+    setEyeFor(project?.id);
+    setVisibility(project ? lastVisibility(project.id) : "shared");
+  }
+  const pickVisibility = (picked: Visibility) => {
+    setVisibility(picked);
+    if (project) rememberVisibility(project.id, picked);
+  };
 
   // What's typed, for the place the page is for: kept for it until it's sent (newChatDrafts.ts), so it's there again when
   // the page shows for it, after a restart too. Not a message the page sends as it opens: that one wasn't typed.
@@ -115,8 +135,21 @@ export function NewChat({
     { label: "Suggested", options: suggestions.map((s) => ({ value: SUGGESTED + s.path, label: s.label, icon: <Folder size={14} /> })) },
   ];
 
+  // A new task (in a project, on its Kanban) has the eye; a chat in a task's worktree goes as its task does.
+  const newTask = !!project && target?.worktreePath === null;
+  /** Sends what's typed one way or the other, the box waiting while it goes. */
+  const send = (how: NonNullable<NewChatProps["onSubmitAlt"]>) => async (text: string) => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      await attempt(() => how(target, text, newTask ? visibility : undefined));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="new-chat" {...dropProps}>
+    <div className={clsx("new-chat", docked && "docked")} {...dropProps}>
       <div className="new-chat-box">
         <Composer
           placeholder="Describe a task"
@@ -131,6 +164,7 @@ export function NewChat({
           onRemoveFile={onRemoveFile}
           dropping={dragging}
           suggestion={suggestion}
+          beside={newTask && <EyeToggle visibility={visibility} onChange={pickVisibility} />}
           // Picking one here makes it the default, as in Settings.
           trailing={
             <>
@@ -138,15 +172,9 @@ export function NewChat({
               <PermissionPicker />
             </>
           }
-          onSubmit={async (text) => {
-            if (!target) return;
-            setBusy(true);
-            try {
-              await attempt(() => onSubmit(target, text));
-            } finally {
-              setBusy(false);
-            }
-          }}
+          onSubmit={send(onSubmit)}
+          // A new task, on the Kanban: ⌘Enter adds it to Unassigned.
+          onSubmitAlt={onSubmitAlt && newTask ? send(onSubmitAlt) : undefined}
         >
           <Picker
             label="Project"

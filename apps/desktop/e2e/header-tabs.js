@@ -1,9 +1,9 @@
-// The chat's header's tabs and the column's: a chat's a spec to begin with, its header Spec and Tests, side by side at the
-// left; the Spec tab's right-click menu's View Chat (and nowhere else's) shows its Chat tab (the chat's mode), which has an
-// × that hides it again;
-// tabs are dragged into another order, in the header (kept after a reload) and in the column, without picking a mode; the
-// column's + is as tall as its row, all of it hovered and clicked, its gray as small as before. Replies come from the mock
-// model (--mock-ai).
+// The chat's header's tabs and the column's: a project's new chat's page is its Kanban, with no tabs; the task it starts is a
+// spec to begin with, its header Back, then Spec Manager, Tests and +, side by side at the left; the chat's one tab, Spec
+// Manager (none with an ×), shows it as its mode has it, a spec or the conversation, and its right-click menu (and nowhere
+// else's) switches it to the other: the chat's mode, or on a new chat's page, new chats'; tabs are dragged into another order (kept after a
+// reload) without picking one, Tests staying last over a task, and the column's tabs too; the column's + is as tall as its
+// row, all of it hovered and clicked, its gray as small as before. Replies come from the mock model (--mock-ai).
 // Usage: node e2e/header-tabs.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -85,6 +85,8 @@ const appMode = () => readJson("chat-settings.json")?.mode;
       ),
     );
   const headerIs = (tabs) => until(async () => same(await header(), tabs));
+  /** What the chat's one tab shows, as its mode has it: "spec", or "chat" (the conversation). */
+  const view = () => page.locator(".main-header .main-tab").first().getAttribute("data-view");
   const space = page.locator(".main-header .main-header-space");
   const menuItems = () => page.locator(".menu .menu-item").allTextContents();
   /** Drags `from` to where `to` is, a few pixels past its middle, as a hand would. */
@@ -100,24 +102,42 @@ const appMode = () => readJson("chat-settings.json")?.mode;
     await page.waitForTimeout(300);
   };
 
-  // ---- a new chat's page, then the chat: a spec, its header Spec and Tests, side by side at the left
-  check(same(await header(), ["Spec*", "Tests"]), "a new chat's page: Spec and Tests, not Chat", await header());
+  // ---- the project's new chat's page, its Kanban: no tabs; then the task it starts: a spec, its header Back, then Spec
+  // Manager, Tests and +, side by side at the left
+  check(
+    same(await header(), []) && (await page.locator(".kanban .bar-title").textContent()) === "Project demo",
+    "a project's new chat's page is its Kanban: its name, no tabs",
+    await header(),
+  );
   await page.locator(".new-chat textarea").fill("make a video");
   await page.locator(".new-chat textarea").press("Enter");
   await page.waitForSelector(".messages:not([hidden]) .spec-item", { timeout: 20000 });
-  check(same(await header(), ["Spec*", "Tests"]) && chatMode() === "spec" && appMode() === undefined, "the chat's a spec, with Spec and Tests", {
+  check(same(await header(), ["Spec Manager*", "Tests"]) && chatMode() === "spec" && appMode() === undefined, "the chat's a spec, with Spec Manager and Tests", {
     header: await header(),
     chat: chatMode(),
     app: appMode(),
   });
   const placed = await page.evaluate(() => {
-    const [spec, tests] = [...document.querySelectorAll(".main-header .main-tab-item")].map((t) => t.getBoundingClientRect());
-    const header = document.querySelector(".main-header").getBoundingClientRect();
-    return { gap: Math.round(tests.left - spec.right), fromLeft: Math.round(spec.left - header.left), spaceAfter: Math.round(header.right - tests.right) };
+    const box = (el) => el.getBoundingClientRect();
+    const header = box(document.querySelector(".main-header"));
+    const back = box(document.querySelector(".main-header .bar-back"));
+    const [spec, tests] = [...document.querySelectorAll(".main-header .main-tab-item")].map(box);
+    const add = box(document.querySelector('.main-header button[aria-label="New agent"]'));
+    return {
+      backFromLeft: Math.round(back.left - header.left),
+      specAfterBack: Math.round(spec.left - back.right),
+      testsAfterSpec: Math.round(tests.left - spec.right),
+      addAfterTests: Math.round(add.left - tests.right),
+      spaceAfter: Math.round(header.right - add.right),
+    };
   });
-  check(placed.gap === 0 && placed.fromLeft < 20 && placed.spaceAfter > 300, "Tests is beside Spec, at the header's left", placed);
+  check(
+    placed.backFromLeft < 20 && placed.specAfterBack < 8 && placed.testsAfterSpec === 0 && placed.addAfterTests === 0 && placed.spaceAfter > 200,
+    "Back at the header's left, then Spec Manager, Tests and + beside it, + the very last",
+    placed,
+  );
 
-  // ---- View Chat, from the Spec tab's right-click menu only: Chat shows, with an ×, picked (the chat's mode); not the app's
+  // ---- the chat's one tab, its mode's, right-clicked (and nothing else in the header): the other mode; no tab has an ×
   await space.click({ button: "right" });
   await page.waitForTimeout(200);
   const elsewhere = await page.locator(".menu .menu-item").count();
@@ -127,80 +147,72 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   const onTests = await page.locator(".menu .menu-item").count();
   await page.keyboard.press("Escape");
   check(elsewhere === 0 && onTests === 0, "right-clicking the header's space, or Tests: no menu", { elsewhere, onTests });
-  await page.locator(".main-tab", { hasText: "Spec" }).click({ button: "right" });
-  check(same(await menuItems(), ["View Chat"]), "right-clicking Spec: View Chat", await menuItems());
-  await page.locator(".menu .menu-item", { hasText: "View Chat" }).click();
-  await headerIs(["Chat*×", "Spec", "Tests"]);
-  await until(() => chatMode() === "legacy");
-  check(
-    same(await header(), ["Chat*×", "Spec", "Tests"]) && chatMode() === "legacy" && appMode() === undefined && (await page.locator(".messages:not([hidden]) .message").count()) > 0,
-    "View Chat shows the Chat tab, with an ×, as the chat (its mode), not new chats'",
-    { header: await header(), chat: chatMode(), app: appMode() },
-  );
-  await page.locator(".main-tab", { hasText: "Spec" }).click({ button: "right" });
+  await page.locator(".main-tab", { hasText: "Spec Manager" }).click({ button: "right" });
   await page.waitForTimeout(200);
-  check((await page.locator(".menu .menu-item").count()) === 0, "with Chat shown, Spec has no menu", await menuItems());
-  await page.keyboard.press("Escape");
-
-  // ---- Spec picked: Chat stays, till its × closes it
-  await page.locator(".main-tab", { hasText: "Spec" }).click();
-  await headerIs(["Chat×", "Spec*", "Tests"]);
-  await until(() => chatMode() === "spec");
-  check(same(await header(), ["Chat×", "Spec*", "Tests"]) && chatMode() === "spec", "Spec, picked, keeps the Chat tab", { header: await header(), chat: chatMode() });
-  const close = page.locator('.main-tab-close[aria-label="Close Chat"]');
-  const xGray = () => close.evaluate((el) => getComputedStyle(el).backgroundColor);
-  await page.mouse.move(5, 790);
-  const idle = { shown: await close.isVisible(), gray: await xGray() };
-  await page.locator(".main-tab", { hasText: "Chat" }).hover();
-  const onTab = { shown: await close.isVisible(), gray: await xGray() };
-  await close.hover();
-  const onX = await xGray();
+  check(same(await menuItems(), ["Chat mode"]), "right-clicking Spec Manager: Chat mode", await menuItems());
+  await page.locator(".menu .menu-item", { hasText: "Chat mode" }).click();
+  await until(async () => (await view()) === "chat" && chatMode() === "legacy");
   check(
-    idle.shown && onTab.shown && idle.gray === "rgba(0, 0, 0, 0)" && onTab.gray === idle.gray && onX !== idle.gray,
-    "its × is always there, the tab pointed at or not; its gray shows only when it's pointed at itself",
-    { idle, onTab, onX },
+    same(await header(), ["Spec Manager*", "Tests"]) && (await view()) === "chat" && chatMode() === "legacy" && appMode() === undefined && (await page.locator(".messages:not([hidden]) .message").count()) > 0,
+    "Chat mode makes the chat a conversation, its one tab still Spec Manager, showing it so, with no ×; not new chats'",
+    { header: await header(), view: await view(), chat: chatMode(), app: appMode() },
   );
-  await close.click();
-  await headerIs(["Spec*", "Tests"]);
-  check(same(await header(), ["Spec*", "Tests"]) && chatMode() === "spec", "its × closes it", { header: await header(), chat: chatMode() });
-
-  // ---- closed while it's what's shown: Spec shows, and is the chat's mode
-  await page.locator(".main-tab", { hasText: "Spec" }).click({ button: "right" });
-  await page.locator(".menu .menu-item", { hasText: "View Chat" }).click();
-  await until(() => chatMode() === "legacy");
-  await page.locator(".main-tab-item", { hasText: "Chat" }).hover();
-  await close.click();
-  await headerIs(["Spec*", "Tests"]);
-  await until(() => chatMode() === "spec");
+  await page.locator('.main-tab[data-view="chat"]').click({ button: "right" });
+  await page.waitForTimeout(200);
+  check(same(await menuItems(), ["Spec mode"]), "right-clicking it then: Spec mode", await menuItems());
+  await page.locator(".menu .menu-item", { hasText: "Spec mode" }).click();
+  await until(async () => (await view()) === "spec" && chatMode() === "spec");
   check(
-    same(await header(), ["Spec*", "Tests"]) && chatMode() === "spec" && (await page.locator(".messages:not([hidden]) .spec-item").count()) === 1,
-    "View Chat from Spec again; Chat closed while shown, the spec shows",
-    { header: await header(), chat: chatMode() },
+    same(await header(), ["Spec Manager*", "Tests"]) && (await view()) === "spec" && chatMode() === "spec" && (await page.locator(".messages:not([hidden]) .spec-item").count()) === 1 && (await page.locator(".main-tab-close").count()) === 0,
+    "Spec mode makes it a spec again, shown so, with no ×",
+    { header: await header(), view: await view(), chat: chatMode() },
   );
 
-  // ---- dragged into another order, without picking one; kept after a reload
-  await drag(page.locator(".main-tab-item", { hasText: "Tests" }), page.locator(".main-tab-item", { hasText: "Spec" }));
-  check(same(await header(), ["Tests", "Spec*"]) && chatMode() === "spec", "Tests, dragged before Spec, goes there, and isn't picked", { header: await header(), chat: chatMode() });
-  await page.locator(".main-tab", { hasText: "Spec" }).click({ button: "right" });
-  await page.locator(".menu .menu-item", { hasText: "View Chat" }).click();
-  await headerIs(["Chat*×", "Tests", "Spec"]);
-  await drag(page.locator(".main-tab-item", { hasText: "Spec" }), page.locator(".main-tab-item", { hasText: "Chat" }));
-  await until(() => chatMode() === "legacy");
-  check(same(await header(), ["Spec", "Chat*×", "Tests"]) && chatMode() === "legacy", "Spec, dragged before Chat, isn't picked (the chat stays a chat)", {
+  // ---- a worktree's new chat page (its project's Kanban, the worktree picked in its box): the same menu switches the mode
+  // new chats start in
+  /** The task's worktree's new chat page, from its project's Kanban (Back). */
+  const newChatPage = async () => {
+    if ((await page.locator(".kanban").count()) === 0) await page.locator(".bar-back").click();
+    await page.locator(".kanban .new-chat").waitFor();
+    await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+    const trees = (await page.getByRole("option").allInnerTexts()).map((t) => t.trim()).filter((t) => t !== "New worktree");
+    await page.getByRole("option", { name: trees[0], exact: true }).click();
+    await page.locator(".new-chat:not(.docked)").waitFor();
+  };
+  await newChatPage();
+  await headerIs(["Spec Manager*", "Tests"]);
+  await page.locator(".main-tab", { hasText: "Spec Manager" }).click({ button: "right" });
+  await page.locator(".menu .menu-item", { hasText: "Chat mode" }).click();
+  await until(async () => (await view()) === "chat" && appMode() === "legacy");
+  check(same(await header(), ["Spec Manager*", "Tests"]) && (await view()) === "chat" && appMode() === "legacy" && chatMode() === "spec", "on a worktree's new chat page, Chat mode: new chats start as conversations, the task's chat still a spec", {
     header: await header(),
+    view: await view(),
+    app: appMode(),
     chat: chatMode(),
   });
+  await page.locator('.main-tab[data-view="chat"]').click({ button: "right" });
+  await page.locator(".menu .menu-item", { hasText: "Spec mode" }).click();
+  await until(async () => (await view()) === "spec" && appMode() === "spec");
+  check(same(await header(), ["Spec Manager*", "Tests"]) && (await view()) === "spec" && appMode() === "spec", "and Spec mode, as specs again", { header: await header(), view: await view(), app: appMode() });
+
+  // ---- dragged into another order, without picking one; kept after a reload. Over a task, Tests stays last.
+  await drag(page.locator(".main-tab-item", { hasText: "Tests" }), page.locator(".main-tab-item", { hasText: "Spec Manager" }));
+  check(same(await header(), ["Tests", "Spec Manager*"]), "on a new chat's page, Tests, dragged before Spec Manager, goes first, and isn't picked", await header());
   await page.reload();
   await page.waitForSelector(".sidebar .row");
+  await newChatPage();
+  await headerIs(["Tests", "Spec Manager*"]);
+  check(same(await header(), ["Tests", "Spec Manager*"]), "after a reload, the tabs are in the order they were dragged into", await header());
   await page.locator(".tree .row.depth-1 .row-main").first().click();
-  await headerIs(["Spec", "Chat*×", "Tests"]);
-  check(same(await header(), ["Spec", "Chat*×", "Tests"]), "after a reload, the tabs are in the order they were dragged into", await header());
-  await page.locator(".main-tab-item", { hasText: "Chat" }).hover();
-  await close.click();
-  await headerIs(["Spec*", "Tests"]);
+  await headerIs(["Spec Manager*", "Tests"]);
+  await drag(page.locator(".main-tab-item", { hasText: "Tests" }), page.locator(".main-tab-item", { hasText: "Spec Manager" }));
+  check(same(await header(), ["Spec Manager*", "Tests"]) && chatMode() === "spec", "over a task, Tests stays last, dragged before Spec Manager or not, and isn't picked", { header: await header(), chat: chatMode() });
 
   // ---- the column's +: as tall as its row, wider than the header's buttons; its gray only as big as before, hovered anywhere on it
+  // The task's column starts closed: its button opens it, on a new tab.
+  await page.click('.panel-toggles button[aria-label="Side panel"]');
   const plus = page.locator(".side-tabs .tab-add");
+  await plus.waitFor();
   const sizes = await page.evaluate(() => {
     const box = (el) => el.getBoundingClientRect();
     const add = box(document.querySelector(".side-tabs .tab-add"));
