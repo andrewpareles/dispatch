@@ -86,7 +86,7 @@ export function mountMonolith(canvas, { topAt } = {}) {
 
   const sky = fullscreen(gl, `#version 300 es
     precision highp float;
-    uniform vec2 uRes; uniform float uDpr, uT, uLife, uBright, uWH, uWE; uniform vec2 uHead, uEnd; uniform vec2 uGlow;
+    uniform vec2 uRes; uniform float uT, uLife, uBright, uWH, uWE; uniform vec2 uHead, uEnd; uniform vec2 uGlow;
     uniform sampler2D uLayer; uniform int uOff; // the cube's layer, and how far up in it this pixel is (it's raised)
     out vec4 o;
     uint pcg(uint v){ uint s=v*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
@@ -99,7 +99,10 @@ export function mountMonolith(canvas, { topAt } = {}) {
       vec4 cube = texelFetch(uLayer, ivec2(gl_FragCoord.xy) + ivec2(0, uOff), 0);
       if (cube.a > 0.999) { o = vec4(cube.rgb, 1.0); return; }
       vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); // top-left origin, device px
-      vec2 q = p / uRes.y; // height units
+      // the sky's unit: the hero's height, or its width over 2.4 on a screen wider than that, as the still covers the hero
+      // (scripts/render-sky.mjs): all of it in the unit, from the top left, so the still lies on it at any size
+      float unit = max(uRes.y, uRes.x / 2.4);
+      vec2 q = p / unit; // sky units
       // night, warming toward the horizon under the hero
       vec3 c = mix(vec3(13.0,12.0,11.0), vec3(30.0,27.0,24.0), smoothstep(0.25, 1.15, q.y)) / 255.0;
       float g = length((p - uGlow) / vec2(uRes.y * 0.9, uRes.y * 0.45));
@@ -110,8 +113,8 @@ export function mountMonolith(canvas, { topAt } = {}) {
       float band = exp(-across * across / 0.016) * (0.55 + 0.9 * fbm(q * 3.0 + 1.7));
       float dust = smoothstep(0.42, 0.78, fbm(q * 5.5 + 9.1));
       c += vec3(0.05, 0.047, 0.044) * band * (1.0 - 0.6 * dust);
-      // stars, denser in the band
-      float cell = 9.0 * uDpr;
+      // stars, denser in the band, as many to the sky at any size: 9px apart on a 900px hero
+      float cell = unit / 100.0;
       vec2 gc = p / cell; ivec2 c0 = ivec2(floor(gc));
       float st = 0.0;
       for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++){
@@ -121,7 +124,7 @@ export function mountMonolith(canvas, { topAt } = {}) {
         vec2 sp = vec2(cc - 4096) + vec2(h(cc,4u), h(cc,5u));
         float b = pow(h(cc,6u), 7.0);
         float tw = 0.8 + 0.2 * sin(6.2831853 * uT / ${T.toFixed(1)} * floor(2.0 + 7.0*h(cc,7u)) + 6.283*h(cc,8u)); // whole cycles per loop
-        float r = (0.5 + 1.1*b) * uDpr;
+        float r = (0.5 + 1.1*b) * unit / 900.0;
         float d = length((gc - sp) * cell);
         st += (0.12 + 1.1*b) * tw * exp(-d*d/(2.0*r*r));
       }
@@ -323,7 +326,6 @@ export function mountMonolith(canvas, { topAt } = {}) {
     const end = at(zEnd);
     gl.useProgram(sky.prog);
     gl.uniform2f(sky.u('uRes'), W, H);
-    gl.uniform1f(sky.u('uDpr'), dpr);
     gl.uniform1f(sky.u('uT'), tt);
     gl.uniform1f(sky.u('uLife'), ct > 0 ? smooth(0, 1, ct) * smooth(T, T - 1.5, tt) : 0); // by then a far, faint dot
     gl.uniform1f(sky.u('uBright'), 1 / z);

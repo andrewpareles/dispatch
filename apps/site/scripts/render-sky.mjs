@@ -55,7 +55,6 @@ try {
       // its first frame's (t 0, the asteroid not yet out, a page's density), the cube's layer empty (a new texture's
       // all zeros)
       gl.uniform2f(u('uRes'), W, H);
-      gl.uniform1f(u('uDpr'), 1);
       gl.uniform1f(u('uT'), 0);
       gl.uniform1f(u('uLife'), 0);
       gl.uniform1f(u('uBright'), 1);
