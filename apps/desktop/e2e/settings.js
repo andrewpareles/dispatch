@@ -82,10 +82,11 @@ const spec = (id) => [
   { id: `${id}-2`, role: "assistant", text: "", parts: [{ type: "tool-item_status", toolCallId: `${id}-t`, state: "output-available", input: { id: 1, status: "done" }, output: "Shown to the user." }], createdAt: at + 1, finished: true },
 ];
 thread("aaaaaaaa-0000-4000-8000-000000000001", "Plan", "p-shop", SHOP, "main", "spec", spec("s"));
+// Plan's task's agent, after it: a tab over its chat, with no row of its own.
 thread("aaaaaaaa-0000-4000-8000-000000000002", "Talk", "p-shop", SHOP, "main", "legacy", [
   { id: "c-1", role: "user", text: "Hi", createdAt: at },
   { id: "c-2", role: "assistant", text: "Hello.", parts: [{ type: "text", text: "Hello." }], createdAt: at + 1, finished: true },
-]);
+], { createdAt: at + 1 });
 thread("aaaaaaaa-0000-4000-8000-000000000003", "Posts", "p-blog", BLOG, "main", "spec", spec("b"));
 thread("aaaaaaaa-0000-4000-8000-000000000004", "Old idea", "p-shop", SHOP_WT[0], "storefront", "spec", [], { archivedAt: at + 10 });
 thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "main", "spec", [], { archivedAt: at + 5 });
@@ -204,6 +205,12 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   await gitHubRow.getByRole("button", { name: "Connect" }).click();
   await gitHubRow.locator(".setting-value", { hasText: "@dispatch-tester" }).waitFor({ timeout: 5000 });
   check((await gitHubRow.getByRole("button", { name: "Connect" }).count()) === 0, "Connect links it: its login, and no Connect", await gitHubRow.innerText());
+  const reposRow = page.locator('.page.settings [data-section="account"] .setting', { has: page.locator('.setting-label:text-is("Repos")') });
+  check(
+    (await reposRow.locator(".setting-value").innerText()) === "void-dispatch’s access" && (await reposRow.getByRole("button", { name: "Configure" }).count()) === 1,
+    "then Repos: void-dispatch’s access, with Configure (GitHub's page for it)",
+    await reposRow.innerText(),
+  );
   await shot("providers");
 
   // ---- chosen in the sidebar: scrolled to its top, and chosen
@@ -336,8 +343,9 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   await sleep(500);
   check((await page.locator(".messages:not([hidden]) :is(.instructions, .system-prompt-card)").count()) === 0, "a worktree with neither: no System prompt atop its spec");
 
-  // ---- a chat still has the whole of it, exactly as the model gets it, and the files apart
-  await page.locator('.tree .row[data-title="Talk"] .row-main').click();
+  // ---- a chat still has the whole of it, exactly as the model gets it, and the files apart: Talk, Plan's task's agent, on its tab
+  await page.locator('.tree .row[data-title="Plan"] .row-main').click();
+  await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
   await page.locator(".messages:not([hidden]) .system-prompt-card").waitFor({ timeout: 8000 });
   check((await page.locator(".messages:not([hidden]) .instructions .instructions-label").innerText()) === "Instructions", "a chat: its whole system prompt, and the instruction files apart");
   const TALK = "aaaaaaaa-0000-4000-8000-000000000002";

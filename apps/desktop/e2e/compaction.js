@@ -76,11 +76,12 @@ const chat = (title, exchanges, extra = {}) => {
   fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify({ id, projectId: "p-demo", worktreePath: REPO, worktreeLabel: "work", title, createdAt: at, updatedAt: at, readAt: at, messages, ...extra }));
   return id;
 };
-// About 30 times 5k characters: some 37k tokens, past Opus's 24k. And some 19k, under it, until a file's read.
+// About 30 times 5k characters: some 37k tokens, past Opus's 24k. And some 19k, under it, until a file's read. One task's
+// chats: Long its own, Mid and Unknown its agents, after it.
 const LONG = chat("Long", 30, { model: "claude-opus-5-5" });
-const MID = chat("Mid", 15, { model: "claude-opus-5-5", updatedAt: at - 2 });
+const MID = chat("Mid", 15, { model: "claude-opus-5-5", createdAt: at + 1, updatedAt: at - 2 });
 fs.writeFileSync(path.join(REPO, "big.txt"), `${Array.from({ length: 400 }, (_, i) => `line ${i}: ${words(18)}`).join("\n")}\n`);
-const UNKNOWN = chat("Unknown", 4, { model: "claude-sonnet-5-5", updatedAt: at - 1 });
+const UNKNOWN = chat("Unknown", 4, { model: "claude-sonnet-5-5", createdAt: at + 2, updatedAt: at - 1 });
 const saved = (id) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${id}.json`), "utf8"));
 const compactions = (id) => saved(id).messages.flatMap((m) => (m.parts ?? []).filter((p) => p.type === "data-compaction").map((p) => ({ message: m.id, ...p.data })));
 
@@ -96,9 +97,13 @@ const compactions = (id) => saved(id).messages.flatMap((m) => (m.parts ?? []).fi
   page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
   page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
   await page.waitForSelector(".sidebar .row");
+  /** Opens a chat: Long by its task's row, its own; an agent (Mid, Unknown) by that row, then its tab over the chat. */
   const open = async (title) => {
-    await page.locator(`.tree .row[data-title="${title}"] .row-main`).click();
-    await page.locator(`.tree .row.selected[data-title="${title}"]`).waitFor();
+    const tab = { Long: "Spec Manager", Mid: "Agent 1", Unknown: "Agent 2" }[title];
+    await page.locator('.tree .row[data-title="Long"] .row-main').click();
+    await page.locator('.tree .row.selected[data-title="Long"]').waitFor();
+    if (tab !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
+    await page.locator(".main-header .main-tab-item.selected", { hasText: tab }).waitFor();
     await page.locator(".thread-composer textarea").waitFor();
   };
   const replying = (id) => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), id);

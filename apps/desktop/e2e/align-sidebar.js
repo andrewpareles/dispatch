@@ -1,5 +1,5 @@
-// Alignment to the pixel, in light and dark. In the sidebar's rows (projects, tasks, their branches and
-// agents, chats, at every depth) icons, dots, the replying spinner, carets and line counts sit on the
+// Alignment to the pixel, in light and dark. In the sidebar's rows (projects, tasks, chats, at every depth: a
+// task's agents have none, being its tabs) icons, dots, the replying spinner, carets and line counts sit on the
 // middle of their name's lowercase letters, nested rows' icons under their parents' names, and the
 // buttons at a row's end are one size, evenly spaced. The title bar, the header's buttons under it, menus,
 // tooltips, the new chat page's suggestions, dialogs and Settings sit on whole pixels, their icons on
@@ -393,7 +393,7 @@ function checkSidebar(theme, rows) {
   const at = (what) => `${theme}: ${what}`;
   const named = (r) => `"${r.name}"`;
   const kinds = new Set(rows.flatMap((r) => [r.activity?.kind, r.dot?.kind, r.caret && "caret", r.counts && "counts", r.action && "action", r.dot && "dot in slot", `depth ${r.depth}`]));
-  const want = ["waiting", "replying", "unread", "caret", "counts", "action", "dot in slot", "depth 0", "depth 1", "depth 2", "depth 3"];
+  const want = ["waiting", "replying", "unread", "caret", "counts", "action", "dot in slot", "depth 0", "depth 1", "depth 2"];
   check(want.every((k) => kinds.has(k)), at("the sidebar has every kind of row and indicator"), [...kinds]);
   const centered = offCenter(
     rows.flatMap((r) => [
@@ -451,10 +451,9 @@ function checkSidebar(theme, rows) {
   };
   const lefts = (list, pick) => [...new Set(list.map(pick).filter((v) => v !== undefined).map(r2))];
   const columns = [
-    ...[1, 2, 3].flatMap((d) => [lefts(depth(d), (r) => r.label?.left), lefts(depth(d), (r) => (r.icon ?? r.slot)?.x)]).filter((l) => l.length > 1).map((l) => `not one edge: ${l}`),
+    ...[1, 2].flatMap((d) => [lefts(depth(d), (r) => r.label?.left), lefts(depth(d), (r) => (r.icon ?? r.slot)?.x)]).filter((l) => l.length > 1).map((l) => `not one edge: ${l}`),
     ...offBy([
-      ["an agent's icon under its task's name", withIcon(2).icon.x, withIcon(1).label.left],
-      ["another chat's icon, on an agent's branch, under the agent's name", withIcon(3).icon.x, withIcon(2).label.left],
+      ["a chat's icon, under its project's No folder, under No folder's name", withIcon(2).icon.x, withIcon(1).label.left],
       // A project's name over its tasks' icons; past its chats' state (at its very left, in their icons' column), over their names.
       ...tree
         .filter((r) => r.heading)
@@ -596,9 +595,15 @@ function checkSettings(theme, page, s) {
   const row = (title) => page.locator(`.tree .row[data-title="${title}"]`);
   const projectRow = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
   const featureRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("Port from env")') });
+  // The task's agents (its other chat, its branches' first chats), oldest first, have no rows: each is a tab over its chat.
+  const AGENT_TABS = { [T.tests.title]: "Agent 1", [T.api.title]: "Agent 2" };
   const show = async (t) => {
-    await row(t.title).locator(".row-main").click();
-    await page.locator(`.tree .row.selected[data-title="${t.title}"]`).waitFor();
+    const tab = AGENT_TABS[t.title];
+    const title = tab ? T.plan.title : t.title;
+    await row(title).locator(".row-main").click();
+    await page.locator(`.tree .row.selected[data-title="${title}"]`).waitFor();
+    if (tab) await page.locator(".main-header .main-tab", { hasText: tab }).click();
+    await page.locator(".main-header .main-tab-item.selected", { hasText: tab ?? "Spec Manager" }).waitFor();
   };
   /** The tooltips shown on hovering it: away and back again, a few times, as one doesn't always open at once. */
   /** `locator`'s tooltip, hovered; `within`, hovered first, for a button that shows only while its row is. */
@@ -623,8 +628,9 @@ function checkSettings(theme, page, s) {
     return got;
   };
   await until(async () => (await page.locator(".tree .pr-action").count()) >= 1 && (await page.locator(".line-counts").count()) >= 2, 20000);
-  // Two replies in progress, long enough to last the checks: a task's other chat's and a branch's agent's.
-  for (const t of [T.tests, T.schema]) {
+  // Two replies in progress, long enough to last the checks: a task's other chat's and a branch's agent's (whose wait it ends),
+  // both its agents, so both on its row: its spinner.
+  for (const t of [T.tests, T.api]) {
     await show(t);
     await page.fill(".thread-composer textarea", "lorem ".repeat(6000));
     await page.press(".thread-composer textarea", "Enter");
@@ -632,7 +638,7 @@ function checkSettings(theme, page, s) {
   }
   // The task's own chat is shown: its Past chats are in the header.
   await show(T.plan);
-  await until(async () => (await page.locator(".tree .activity.replying").count()) >= 2);
+  await until(async () => (await row(T.plan.title).locator(".activity.replying").count()) === 1);
   await page.locator('.main-header button[aria-label="Past chats"]').waitFor();
 
   for (const theme of ["light", "dark"]) {

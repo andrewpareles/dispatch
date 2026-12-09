@@ -319,10 +319,10 @@ tall with its icon (14) and words in `--muted`.
 - **The sidebar's projects**: a project's row, clicked, opens its Kanban; its caret, a button, shows or hides its tasks.
   Its menu, right-clicked or from its ⋯: Rename; Settings…; Remove….
   Chats in no project are under No Project, a heading under the projects.
-- **The sidebar's tasks**: a task's row names it as its chat's name (its Spec Manager's), not its branch's; under it, a row
-  per agent, oldest first, its robot (`Bot`, 14) in its icon's place, whether it works in the task's worktree or on a
-  branch of its own (no row for its worktree). No row has a chat's icon: a chat's state, its dot, shows in the place an
-  icon would take, kept empty otherwise, so the names line up. A task's (or an agent's) menu, right-clicked or from its ⋯:
+- **The sidebar's tasks**: a task's row names it as its chat's name (its Spec Manager's), not its branch's. Its agents have
+  no rows (they're its page's tabs): their state is its row's, which is chosen while any of them shows. No row has a
+  chat's icon: a chat's state, its dot, shows in the place an icon would take, kept empty otherwise, so the names line
+  up. A task's menu, right-clicked or from its ⋯:
   Merge branches (while its agents' branches have work it hasn't), Open in, Copy worktree name, then Rename (its chat's
   name), Mark as read or unread, then Archive, Delete…; a chat's in no folder: Rename, Mark as read or unread, Delete….
 - **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
@@ -385,7 +385,8 @@ tall with its icon (14) and words in `--muted`.
   height down (so one scrolled to is) is chosen, or at the page's end, the last. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to its words and
   its box; no lines between skills. Account: Email (Sign out at its right), then GitHub: the GitHub account linked to the
   Dispatch account (`@login`), which review bots go by, or Connect (GitHub's sign-in in the browser; while it waits,
-  Waiting for GitHub… and Cancel).
+  Waiting for GitHub… and Cancel); then Repos, void-dispatch's access, with Configure, GitHub's page for the repositories
+  it can review, in the browser.
 - **The org switcher**: once there's an account, at the sidebar's top over New chat, a row with the org picked's name
   (`Users` its icon) and `ChevronsUpDown` (12, `--faint`) at its right; it opens a menu of the account's orgs (the one
   picked checked, at the item's right) and, after a separator, Share with friends…, which opens Settings there. The org

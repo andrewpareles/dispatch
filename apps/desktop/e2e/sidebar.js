@@ -93,6 +93,7 @@ fs.writeFileSync(
   JSON.stringify([
     { id: "p-shop", name: "shop", path: shop }, // added first, so first in the sidebar: new projects go under
     { id: "p-blog", name: "blog", path: blog },
+    { id: "p-notes", name: "notes" }, // from before projects had folders: none, so its chats are rows of their own under it
   ]),
 );
 // A key for the mock model (--mock-ai stores keys unencrypted), so chats get replies.
@@ -114,6 +115,9 @@ thread(front, "storefront", "Pick a theme", 910);
 thread(front, "storefront", "Set up payments", 920);
 thread(docs, DOCS, DOCS_TASK, 800);
 thread(blogPosts, "posts", "Blog chat", 950, { projectId: "p-blog" });
+thread(null, "", "Jot down ideas", 960, { projectId: "p-notes" });
+thread(null, "", "Outline a talk", 970, { projectId: "p-notes" });
+thread(null, "", "Draft a post", 980, { projectId: "p-notes" });
 const threadFile = (title) => path.join(DATA, "threads", `${ids[title]}.json`);
 const savedThreads = () =>
   fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
@@ -153,7 +157,7 @@ const savedThreads = () =>
   const projectRow = (name) => page.locator(".row.depth-0", { has: page.locator(".label", { hasText: exact(name) }) });
   /** A task's row (its worktree's), by its name: its chat's, or with none yet, its branch's. */
   const worktreeRow = (label) => page.locator(".row.depth-1", { has: page.locator(".label", { hasText: label }) });
-  /** The row that opens the chat titled `title`: a worktree's own row for its first chat, else one under it. */
+  /** The row that opens the chat titled `title`: a task's, for its first chat, or a chat's of its own (one with no folder). */
   const tab = (title) => page.locator(`.tree .row[data-title="${title}"]`);
   /** Waits up to 3s for something the main process saves. */
   const savedSoon = async (test) => {
@@ -244,20 +248,20 @@ const savedThreads = () =>
     agents: [...document.querySelectorAll(".tree .row.depth-2 .row-main")].map((m) => m.firstElementChild?.getAttribute("class")),
   }));
   check(
-    icons.chats === 0 && icons.tasks.length === 6 && icons.tasks.every((c) => c === "row-dot") && icons.agents.length === 3 && icons.agents.every((c) => c.includes("lucide-bot")),
-    "no row has a chat's icon: a task's keeps its place, for its state's dot; its agents', a robot each",
+    icons.chats === 0 && icons.tasks.length === 9 && icons.tasks.every((c) => c === "row-dot") && icons.agents.length === 0,
+    "no row has a chat's icon: a task's (or a chat's with no folder) keeps its place, for its state's dot; its agents have no rows",
     icons,
   );
   check(
     JSON.stringify(await page.locator(".tree .row.depth-1 .label").allTextContents()) ===
-      JSON.stringify(["Refactor the DB", DOCS_TASK, "Add login", "Plan the shop", "done-work", "Blog chat"]),
-    "a row per task, named for its chat (one with none yet, for its branch), not each repository's own checkout (main)",
+      JSON.stringify(["Refactor the DB", DOCS_TASK, "Add login", "Plan the shop", "done-work", "Blog chat", "Jot down ideas", "Outline a talk", "Draft a post"]),
+    "a row per task, named for its chat (one with none yet, for its branch), not each repository's own checkout (main); in a project with no folder, a row per chat",
     await page.locator(".tree .row.depth-1 .label").allTextContents(),
   );
   const underWorktrees = await page.locator(".tree .row.depth-2[data-chat]").evaluateAll((els) => els.map((el) => el.dataset.title));
   check(
-    JSON.stringify(underWorktrees) === JSON.stringify(["Fix login bug", "Pick a theme", "Set up payments"]),
-    "a task's row stands for its first chat; its agents (its other open chats, here) are rows under it",
+    JSON.stringify(underWorktrees) === JSON.stringify([]),
+    "a task's row stands for its first chat; its agents (its other open chats, here) have no rows of their own",
     underWorktrees,
   );
   const heading = await shopRow.locator(".label").evaluate((el) => ({
@@ -364,15 +368,15 @@ const savedThreads = () =>
   await page.locator(".side").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   check((await page.locator(".side").count()) === 0, "which, clicked, closes it");
 
-  // ---- a task's row is its first chat; its agents (its other chats) are rows under it, in the order they started
+  // ---- a task's row is its first chat; its agents (its other chats) have no rows: they're its page's tabs
   await worktreeRow(/^Plan the shop$/).locator(".row-main").click();
   await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "Plan the shop");
-  check(JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop *", "Pick a theme", "Set up payments"]), "a task's row opens its first chat; its agents are rows under it, oldest first", await tabs());
+  check(JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop *"]), "a task's row opens its first chat, its row alone: no agents' rows under it", await tabs());
   check((await page.locator(".main-header .chat-tab").count()) === 0, "no tabs over the chat");
   await shot("rows.png", { x: 0, y: 0, width: 1200, height: 420 });
 
-  // ---- Claude's shortcuts for chats: ⇧⌘] / ⇧⌘[ and ⌃Tab go through the worktree's chats; ⌘N opens the project's Kanban, where
-  // the box's Worktree picker starts one in the worktree
+  // ---- Claude's shortcuts for chats: ⇧⌘] / ⇧⌘[ and ⌃Tab go through the worktree's chats, its task's tabs; ⌘N opens the
+  // project's Kanban, where the box's Worktree picker starts one in the worktree
   // Real key presses reach the app's shortcuts (before-input-event); Playwright's don't, so press
   // them the way Electron does.
   const shortcut = (keyCode, ...modifiers) =>
@@ -384,7 +388,8 @@ const savedThreads = () =>
       },
       [keyCode, modifiers],
     );
-  const chatOrder = ["Plan the shop", "Pick a theme", "Set up payments"];
+  // Plan the shop's chats, as its tabs: its own (Spec Manager), then its agents', oldest first (Pick a theme, Set up payments).
+  const chatOrder = ["Spec Manager", "Agent 1", "Agent 2"];
   /** The project's Kanban (New chat's, ⌘N's) shows the worktree's new chat, picked in its box's Worktree picker. */
   const pickWorktree = async (label) => {
     await page.locator(".kanban .new-chat").waitFor({ timeout: 5000 });
@@ -399,30 +404,67 @@ const savedThreads = () =>
     await shortcut("W", "meta");
     await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
   };
-  /** The chat shown is `title`: its row is the selected one. */
+  /** The chat shown is `title`, a chat with a row of its own (a task's first, or one with no folder): its row is the selected one. */
   const titleIs = (title) =>
     page
       .waitForFunction((t) => document.querySelector(".tree .row.selected")?.dataset.title === t, title, { timeout: 5000 })
       .then(() => true, () => false);
+  /**
+   * The chat shown is the task's on its tab `label` (its own chat's, Spec Manager; an agent's, Agent 1…), not a new chat: the
+   * page is the task's, and that tab is the one selected over its chat. Its row is the selected one whichever it is.
+   */
+  const shows = (task, label = "Spec Manager") =>
+    page
+      .waitForFunction(
+        ([task, label]) =>
+          document.querySelector(".page-title .bar-title")?.textContent === task &&
+          document.querySelector(".main-header .main-tab-item.selected .label")?.textContent === label &&
+          !document.querySelector(".new-chat"),
+        [task, label],
+        { timeout: 5000 },
+      )
+      .then(() => true, () => false);
+  /** The shown task's chats' tabs over its chat, in order, the shown one starred: its own chat's (Spec Manager), then its agents'. */
+  const chatTabs = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".main-header .main-tab-item")]
+        .filter((el) => el.querySelector(".main-tab")?.dataset.view !== "tests")
+        .map((el) => `${el.querySelector(".label").textContent}${el.classList.contains("selected") ? " *" : ""}`),
+    );
+  /** Waits up to 5s for the shown task's chats' tabs to be `want`; whether they were. */
+  const tabsAre = async (want) => {
+    for (const end = Date.now() + 5000; Date.now() < end; await page.waitForTimeout(100)) if (JSON.stringify(await chatTabs()) === JSON.stringify(want)) return true;
+    return false;
+  };
+  /** Picks the shown task's tab `label`, over its chat. */
+  const pickTab = (label) => page.locator(".main-header .main-tab", { hasText: exact(label) }).click();
+  /** Shows the task's tab `label`: its row clicked (its own chat, Spec Manager), then, for an agent's, that tab picked. */
+  const showTab = async (task, label = "Spec Manager") => {
+    await worktreeRow(exact(task)).locator(".row-main").click();
+    await shows(task);
+    if (label !== "Spec Manager") await pickTab(label);
+    await shows(task, label);
+  };
   /** A new chat is shown, in the place whose row is selected. */
   const newChatShown = () =>
     page
       .waitForFunction(() => !!document.querySelector(".new-chat"), null, { timeout: 5000 })
       .then(() => true, () => false);
-  await tab(chatOrder[0]).locator(".row-main").click();
-  await titleIs(chatOrder[0]);
+  await showTab("Plan the shop");
   await shortcut("]", "meta", "shift");
-  const second = await titleIs(chatOrder[1]);
+  const second = await shows("Plan the shop", chatOrder[1]);
   await shortcut("Tab", "control");
-  const third = await titleIs(chatOrder[2]);
+  const third = await shows("Plan the shop", chatOrder[2]);
   await shortcut("[", "meta", "shift");
-  const backOne = await titleIs(chatOrder[1]);
+  const backOne = await shows("Plan the shop", chatOrder[1]);
   await shortcut("Tab", "control", "shift");
-  const backTwo = await titleIs(chatOrder[0]);
+  const backTwo = await shows("Plan the shop", chatOrder[0]);
   await shortcut("[", "meta", "shift");
-  const wrapped = await titleIs(chatOrder.at(-1));
-  check(second && third && backOne && backTwo, "⇧⌘] / ⇧⌘[ and ⌃Tab / ⌃⇧Tab go through the worktree's chats in order", chatOrder);
+  const wrapped = await shows("Plan the shop", chatOrder.at(-1));
+  check(second && third && backOne && backTwo, "⇧⌘] / ⇧⌘[ and ⌃Tab / ⌃⇧Tab go through the worktree's chats in order, its task's tabs", chatOrder);
   check(wrapped, "and wrap around at the ends");
+  const selectedRows = await page.locator(".tree .row.selected .label").allTextContents();
+  check(JSON.stringify(selectedRows) === JSON.stringify(["Plan the shop"]), "its task's row stays the selected one, whichever of its chats shows", selectedRows);
   await shortcut("N", "meta");
   const kanban = await page
     .locator(".kanban")
@@ -446,7 +488,7 @@ const savedThreads = () =>
   check(sendIcon.send?.includes("lucide-circle-arrow-up") && sendIcon.enter === 0, "Send is a circled up arrow, with no enter icons anywhere", sendIcon);
   await shot("preview-new-chat-header.png", { x: 0, y: 0, width: 1200, height: 160 });
   await shortcut("Tab", "control");
-  check(await titleIs(chatOrder[0]), "and ⌃Tab goes from it to the first chat");
+  check(await shows("Plan the shop", chatOrder[0]), "and ⌃Tab goes from it to the first chat");
   await closeNewTabs();
 
   // ---- each task has its own column beside its chats, closed with no tabs to start: its chats share it; another task's, and
@@ -459,10 +501,6 @@ const savedThreads = () =>
         .sort(),
     );
   const sideOf = async () => ({ panes: await openPanes(), pressed: await page.locator('.panel-toggles button[aria-label="Side panel"]').getAttribute("aria-pressed") });
-  const showTab = async (title) => {
-    await tab(title).locator(".row-main").click();
-    await titleIs(title);
-  };
   const atStart = await sideOf();
   // ⌘J: the terminal's tab, beside this chat.
   await shortcut("J", "meta");
@@ -473,7 +511,8 @@ const savedThreads = () =>
     "a task's column starts closed, with no tabs; ⌘J opens it with just the terminal's",
     { atStart, withTerminal },
   );
-  await showTab("Pick a theme");
+  // Its agent's chat (Pick a theme), on its tab.
+  await showTab("Plan the shop", "Agent 1");
   await page.waitForTimeout(200);
   const otherChat = await openPanes();
   await page.click('.side-tabs button[aria-label="New tab"]');
@@ -482,11 +521,10 @@ const savedThreads = () =>
   await showTab("Plan the shop");
   await page.waitForTimeout(200);
   const backToFirst = await openPanes();
-  await worktreeRow(/^Refactor the DB$/).locator(".row-main").click();
-  await titleIs("Refactor the DB");
+  await showTab("Refactor the DB");
   await page.waitForTimeout(200);
   const otherTask = await sideOf();
-  await showTab("Pick a theme");
+  await showTab("Plan the shop", "Agent 1");
   await page.locator('.side [data-side-tab="ci"]').waitFor({ timeout: 5000 });
   const backToSecond = await sideOf();
   check(
@@ -500,11 +538,12 @@ const savedThreads = () =>
   await newChatShown();
   await page.waitForTimeout(200);
   check(JSON.stringify(await sideOf()) === '{"panes":[],"pressed":"false"}', "and a new chat's page has its own, closed with no tabs to start", await sideOf());
-  // Another task's chat, not its first: its agent's terminal opens in that task's column, not yet opened.
+  // Another task's chat, not its first (Add login's agent's, Fix login bug): its terminal opens in that task's column, not yet
+  // opened.
   await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.getAllWindows()[0].webContents.send("panel:show", "terminal", id), ids["Fix login bug"]);
   await page.waitForTimeout(300);
   const whileElsewhere = await openPanes();
-  await showTab("Fix login bug");
+  await showTab("Add login", "Agent 1");
   await page.locator('.side [data-side-tab="terminal"]').waitFor({ timeout: 5000 }).catch(() => {});
   check(
     JSON.stringify(whileElsewhere) === "[]" && JSON.stringify(await openPanes()) === '["terminal"]',
@@ -513,80 +552,84 @@ const savedThreads = () =>
   );
   // Closed again, for what follows: the new chat, and the columns opened here (⌥⌘B).
   await closeNewTabs();
-  for (const title of ["Fix login bug", "Plan the shop"]) {
-    await showTab(title);
+  for (const [task, label] of [["Add login", "Agent 1"], ["Plan the shop"]]) {
+    await showTab(task, label);
     if ((await page.locator("[data-pane]").count()) > 0) await shortcut("B", "meta", "alt");
     await page.waitForFunction(() => document.querySelectorAll("[data-pane]").length === 0, null, { timeout: 5000 });
   }
 
-  // ---- renaming a chat: Rename in its row's menu, the name typed in place
+  // ---- renaming a chat: Rename in its row's menu, the name typed in place. A chat with a row of its own: one with no folder,
+  // in a project without one (a task's agents have no rows)
   const renameInput = page.locator(".tree .row-input");
-  await tab("Pick a theme").click({ button: "right" });
+  await tab("Outline a talk").click({ button: "right" });
   await page.getByRole("menu").waitFor();
   check(
-    JSON.stringify(await menuEntries()) === JSON.stringify(["Rename R", "Copy worktree name W", "Mark as unread U", "Close C", "Delete… D"]),
-    "a chat's row's menu: Rename, Copy worktree name, Mark as unread, Close, Delete…, each with its key",
+    JSON.stringify(await menuEntries()) === JSON.stringify(["Rename R", "Mark as unread U", "Close C", "Delete… D"]),
+    "a chat's row's menu: Rename, Mark as unread, Close, Delete…, each with its key (no Copy worktree name: it has no worktree)",
     await menuEntries(),
   );
   await page.mouse.move(700, 600);
-  const rowLook = await tab("Pick a theme").evaluate((el) => getComputedStyle(el).backgroundColor);
+  const rowLook = await tab("Outline a talk").evaluate((el) => getComputedStyle(el).backgroundColor);
   check(rowLook !== "rgba(0, 0, 0, 0)", "the row keeps its hover look while its menu is open", rowLook);
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await renameInput.waitFor();
   await page.waitForTimeout(100);
-  check(await renameInput.evaluate((el) => el === document.activeElement && el.value === "Pick a theme"), "Rename puts its name in place of the row's, with the focus");
+  check(await renameInput.evaluate((el) => el === document.activeElement && el.value === "Outline a talk"), "Rename puts its name in place of the row's, with the focus");
   await renameInput.fill("Something else");
   await renameInput.press("Escape");
-  await tab("Pick a theme").waitFor();
-  check(JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).title === "Pick a theme", "Escape leaves the name as it was");
-  await tab("Pick a theme").click({ button: "right" });
+  await tab("Outline a talk").waitFor();
+  check(JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).title === "Outline a talk", "Escape leaves the name as it was");
+  await tab("Outline a talk").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rename" }).click();
-  await renameInput.fill("Pick the theme");
+  await renameInput.fill("Outline the talk");
   await renameInput.press("Enter");
-  await tab("Pick the theme").waitFor();
-  check(JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).title === "Pick the theme", "Enter saves the new name");
+  await tab("Outline the talk").waitFor();
+  check(JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).title === "Outline the talk", "Enter saves the new name");
   // A double-click on its row renames it too.
-  await tab("Pick the theme").locator(".row-main").dblclick();
+  await tab("Outline the talk").locator(".row-main").dblclick();
   await renameInput.waitFor({ timeout: 3000 });
-  check(await renameInput.evaluate((el) => el === document.activeElement && el.value === "Pick the theme"), "a double-click on a chat's row puts its name in place of the row's, with the focus");
-  await renameInput.fill("Pick a theme");
+  check(await renameInput.evaluate((el) => el === document.activeElement && el.value === "Outline the talk"), "a double-click on a chat's row puts its name in place of the row's, with the focus");
+  await renameInput.fill("Outline a talk");
   await renameInput.press("Enter");
-  await tab("Pick a theme").waitFor();
+  await tab("Outline a talk").waitFor();
 
-  // ---- closing a chat puts it in the worktree's history; choosing it there brings it back
-  await tab("Set up payments").locator(".row-main").click();
-  await titleIs("Set up payments");
-  await tab("Pick a theme").locator(".row-main").click();
-  await titleIs("Pick a theme");
-  await tab("Pick a theme").hover();
-  await tab("Pick a theme").getByRole("button", { name: "More" }).click();
+  // ---- closing a chat puts it in its place's history (its project's, here, with no folder); choosing it there brings it back
+  await tab("Draft a post").locator(".row-main").click();
+  await titleIs("Draft a post");
+  await tab("Outline a talk").locator(".row-main").click();
+  await titleIs("Outline a talk");
+  await tab("Outline a talk").hover();
+  await tab("Outline a talk").getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Close" }).click();
-  const back = await titleIs("Set up payments");
-  check(back && JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop", "Set up payments *"]), "Close in its ⋯ closes it, going back to the one shown before it", await tabs());
-  check(typeof JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === "number", "the chat is kept, closed");
+  const back = await titleIs("Draft a post");
+  check(back && JSON.stringify(await tabs()) === JSON.stringify(["Jot down ideas", "Draft a post *"]), "Close in its ⋯ closes it, going back to the one shown before it", await tabs());
+  check(typeof JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).archivedAt === "number", "the chat is kept, closed");
   await page.click('button[aria-label="Past chats"]');
   await page.locator(".chat-history").waitFor();
-  check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Pick a theme"]), "the worktree's history lists it", await page.locator(".chat-history .menu-item").allTextContents());
+  check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Outline a talk"]), "its place's history lists it", await page.locator(".chat-history .menu-item").allTextContents());
   await shot("history.png", { x: 0, y: 0, width: 1200, height: 160 });
-  await page.locator(".chat-history .menu-item", { hasText: "Pick a theme" }).click();
+  await page.locator(".chat-history .menu-item", { hasText: "Outline a talk" }).click();
   check(
-    (await titleIs("Pick a theme")) && JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop", "Pick a theme *", "Set up payments"]),
+    (await titleIs("Outline a talk")) && JSON.stringify(await tabs()) === JSON.stringify(["Jot down ideas", "Outline a talk *", "Draft a post"]),
     "choosing it there gives it its row again, in its place, and shows it",
     await tabs(),
   );
-  check(JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === undefined, "and it's no longer closed");
+  check(JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).archivedAt === undefined, "and it's no longer closed");
   check((await page.locator('button[aria-label="Past chats"]').count()) === 0, "with none left, the Past chats button goes");
 
-  // ---- ⌘W closes the shown chat, not the window
+  // ---- ⌘W closes the shown chat, not the window: here, a task's agent's (Pick a theme, Agent 1), into its worktree's history
+  await showTab("Plan the shop", "Agent 2");
+  await pickTab("Agent 1");
+  await shows("Plan the shop", "Agent 1");
   await shortcut("W", "meta");
-  const closedByKey = await titleIs("Set up payments");
+  // Set up payments, its other agent, shown before it: its first agent now.
+  const closedByKey = await tabsAre(["Spec Manager", "Agent 1 *"]);
   check(
     closedByKey &&
-      JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop", "Set up payments *"]) &&
       (await savedSoon(() => typeof JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === "number")) &&
       (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1,
     "⌘W closes the shown chat, going back to the one before; the window stays",
-    await tabs(),
+    await chatTabs(),
   );
 
   // ---- a new chat: ⌘W goes back to another of the worktree's chats; with none, the new chat
@@ -595,26 +638,27 @@ const savedThreads = () =>
     page
       .waitForFunction(() => document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent.includes("New worktree"), null, { timeout: 5000 })
       .then(() => true, () => false);
-  const backToChats = JSON.stringify(["Plan the shop", "Set up payments *"]);
+  const backToChats = JSON.stringify(["Spec Manager", "Agent 1 *"]);
   await shortcut("N", "meta");
   await pickWorktree("storefront");
   await newChatShown();
   await shortcut("W", "meta");
-  check((await titleIs("Set up payments")) && JSON.stringify(await tabs()) === backToChats, "⌘W on a new chat goes back to the chat shown before", await tabs());
+  check((await shows("Plan the shop", "Agent 1")) && JSON.stringify(await chatTabs()) === backToChats, "⌘W on a new chat goes back to the chat shown before", await chatTabs());
   await worktreeRow(/^done-work$/).locator(".row-main").click();
   await newChatShown();
   await shortcut("W", "meta");
   check((await newWorktreeMode()) && (await page.locator(".kanban").count()) === 1, "in a worktree with no chats, it makes the new chat one for a new worktree: the project's Kanban");
-  await worktreeRow(/^Plan the shop$/).locator(".row-main").click();
-  await titleIs("Plan the shop");
+  await showTab("Plan the shop");
   const closeWindow = await app.evaluate(({ Menu }) => {
     const items = Menu.getApplicationMenu().items.flatMap((menu) => menu.submenu?.items ?? []);
     return items.find((item) => item.role === "close")?.accelerator;
   });
   check(closeWindow === "CmdOrCtrl+Shift+W", "the window closes with ⇧⌘W instead", closeWindow);
+  // The agent's chat closed by ⌘W, chosen in its worktree's history: its tab again, in its place (the older, Agent 1), shown.
   await page.click('button[aria-label="Past chats"]');
+  check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Pick a theme"]), "the agent's chat ⌘W closed is in its worktree's history", await page.locator(".chat-history .menu-item").allTextContents());
   await page.locator(".chat-history .menu-item", { hasText: "Pick a theme" }).click();
-  await titleIs("Pick a theme");
+  check(await tabsAre(["Spec Manager", "Agent 1 *", "Agent 2"]), "choosing it there gives it its tab again, in its place, and shows it", await chatTabs());
   await page.hover('.panel-toggles button[aria-label="Side panel"]');
   const keysTip = page.getByRole("tooltip").filter({ hasText: "Side panel" });
   await keysTip.waitFor({ timeout: 5000 });
@@ -773,29 +817,25 @@ const savedThreads = () =>
   check(git(shop, "branch", "--list", "db-refactor") === "" && !worktreeBranches(shop).includes("db-refactor"), "and its branch");
   check(!fs.existsSync(threadFile("Refactor the DB")), "and its chat");
 
-  // A chat's Delete… asks in the app too.
-  await worktreeRow(/^Add login$/).locator(".row-main").click();
-  await titleIs("Add login");
-  await tab("Fix login bug").locator(".row-main").click();
-  await titleIs("Fix login bug");
+  // A chat's Delete… asks in the app too: a task's agent's (Add login's, Fix login bug), from its tab's ×, as it has no row.
+  await showTab("Add login", "Agent 1");
   await page.click('button[aria-label="Past chats"]');
   check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Old idea"]), "a chat closed before is in its worktree's history", await page.locator(".chat-history .menu-item").allTextContents());
   await page.keyboard.press("Escape");
   await page.locator(".chat-history").waitFor({ state: "detached" });
-  await tab("Fix login bug").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  const closeAgent = page.locator('.main-header button[aria-label="Close Agent 1"]');
+  await closeAgent.click();
   await alert.waitFor({ timeout: 5000 });
   const chatAsk = await alertText();
   check(chatAsk.title === "Delete “Fix login bug”?" && chatAsk.detail === "This can’t be undone.", "deleting a chat asks first, in the app", chatAsk);
   await page.keyboard.press("Escape");
   await alert.waitFor({ state: "detached" });
-  check(fs.existsSync(threadFile("Fix login bug")) && (await tab("Fix login bug").count()) === 1, "Escape keeps it");
-  await tab("Fix login bug").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  check(fs.existsSync(threadFile("Fix login bug")) && JSON.stringify(await chatTabs()) === JSON.stringify(["Spec Manager", "Agent 1 *"]), "Escape keeps it", await chatTabs());
+  await closeAgent.click();
   await alert.getByRole("button", { name: "Delete" }).click();
-  await tab("Fix login bug").waitFor({ state: "detached", timeout: 5000 });
+  await closeAgent.waitFor({ state: "detached", timeout: 5000 });
   check(!fs.existsSync(threadFile("Fix login bug")), "Delete deletes it");
-  check(JSON.stringify(await tabs()) === JSON.stringify(["Add login *"]), "and shows the worktree's other chat", await tabs());
+  check((await shows("Add login")) && (await tabsAre(["Spec Manager *"])), "and shows the worktree's other chat, its task's own", await chatTabs());
 
   await blogRow.click({ button: "right" });
   await page.getByRole("menu").waitFor();

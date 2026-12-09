@@ -251,7 +251,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   const here = await until(() => savedThreads().find((t) => t.title === "Agent 1" && t.worktreePath === TASK), 10000);
   await until(async () => (await shownTab()) === "Agent 1");
   check(!!here && (await shownTab()) === "Agent 1" && Object.keys(layout().branches).length === 0, "Work here makes Agent 1 in the task's worktree, no branch, its tab shown", here && { worktreePath: here.worktreePath, tabs: await tabs() });
-  check((await page.locator(`.sidebar .row[data-chat="${here?.id}"] .lucide-bot`).count()) === 1, "the sidebar lists it under its task, a row with its robot");
+  check((await page.locator(`.sidebar .row[data-chat="${here?.id}"]`).count()) === 0, "the sidebar has no row for it: its task's row stands for its agents");
   await page.locator('.main-header button[aria-label="Close Agent 1"]').click();
   await page.locator(".alert").waitFor();
   await page.locator(".alert").getByRole("button", { name: "Delete" }).click();

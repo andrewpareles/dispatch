@@ -491,7 +491,8 @@ async function settled(page) {
   const typed = await page.evaluate(() => ({ value: document.querySelector(".composer textarea")?.value, focused: document.activeElement?.matches(".composer textarea") }));
   check(typed.value === "Typed anywhere" && typed.focused, "typing with nothing focused types into the chat's input box", typed);
   await page.fill(".composer textarea", "");
-  await page.locator('.tree .row[data-title^="First message of a new chat"] .row-main').focus();
+  // Its task's row (the new chat, its agent, has none of its own).
+  await page.locator('.tree .row[data-title^="Hello there"] .row-main').focus();
   await page.keyboard.type("x y");
   check(
     (await page.evaluate(() => document.querySelector(".composer textarea")?.value)) === "x y",
@@ -506,7 +507,8 @@ async function settled(page) {
   await page.click('.tree .row[data-title^="Hello there"] .row-main');
   await page.waitForSelector('button[aria-label="Send"]');
   check(!(await page.isVisible('button[aria-label="Stop"]')), "other chat isn't replying");
-  await page.click('.tree .row[data-title^="First message of a new chat"] .row-main');
+  // Back by its tab over the task's chat: it's the task's agent.
+  await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
   check(await page.isVisible('button[aria-label="Stop"]'), "back: still streaming");
   await settled(page);
   check((await page.$$eval(".messages-inner > .reply", (els) => els.at(-1)?.textContent ?? "")).includes("Keep going while I look away"), "back: reply finished");
@@ -514,22 +516,20 @@ async function settled(page) {
 
   // Chat status: orange while a reply streams in a chat that isn't open, blue once it's done
   // unseen, both rolled up into the worktree and the project; opening the chat clears it.
-  // A chat's row: the worktree's own for its first chat (Hello there), one under it for the other.
-  const chatRow = (title) => page.locator(`.tree .row[data-title^="${title}"]`);
-  // The worktree's row is named for its first chat.
+  // The worktree's row is its task's, named for its first chat (Hello there); the other chat, its agent, has no row of its
+  // own: its state is the task's row's.
   const worktreeRow = page.locator(".row.depth-1", { has: page.locator(".label", { hasText: /^Hello there/ }) });
   const projectRow = page.locator(".row.depth-0", { has: page.locator(".label", { hasText: "dispatch" }) });
-  const busyChat = chatRow("First message of a new chat");
   await send(page, "Status check ".repeat(40));
   await page.waitForSelector('button[aria-label="Stop"]');
   await page.click('.tree .row[data-title^="Hello there"] .row-main');
-  await busyChat.locator(".activity.replying").waitFor({ timeout: 5000 });
+  await worktreeRow.locator(".activity.replying").waitFor({ timeout: 5000 });
   await shot(app, "7-in-progress.png");
-  const spinner = await busyChat.locator(".activity").evaluate((el) => ({ label: el.getAttribute("aria-label"), drawn: el.children.length > 0, background: getComputedStyle(el).backgroundColor }));
-  check(spinner.label === "In progress" && spinner.drawn && spinner.background === "rgba(0, 0, 0, 0)", "status: a spinner on the chat while its reply streams, not an orange dot", spinner);
+  const spinner = await worktreeRow.locator(".activity").evaluate((el) => ({ label: el.getAttribute("aria-label"), drawn: el.children.length > 0, background: getComputedStyle(el).backgroundColor }));
+  check(spinner.label === "1 chat in progress" && spinner.drawn && spinner.background === "rgba(0, 0, 0, 0)", "status: a spinner on its task's row while the agent's reply streams, not an orange dot", spinner);
   check(
     (await worktreeRow.locator(".activity.replying").count()) === 1 && (await projectRow.locator(".activity").count()) === 0,
-    "status: in progress rolls up to the worktree; not to the project while it's open, its chats' rows showing theirs",
+    "status: in progress rolls up to the worktree; not to the project while it's open, its rows showing theirs",
   );
   const inIconsPlace = await worktreeRow.evaluate((row) => {
     const name = row.querySelector(".label").getBoundingClientRect();
@@ -545,15 +545,19 @@ async function settled(page) {
   await projectRow.locator(".activity.unread").waitFor({ timeout: 20000 });
   await shot(app, "8-unread.png");
   check((await projectRow.locator(".activity.unread").getAttribute("aria-label")) === "1 unread chat", "status: then blue (unread), rolled up the same way");
-  // Open again (its caret): the chat's and the worktree's, not the project's.
+  // Open again (its caret): the worktree's, for its agent's chat, not the project's.
   await projectRow.locator(".row-caret").click();
-  await busyChat.locator(".activity.unread").waitFor({ timeout: 5000 });
-  check((await worktreeRow.locator(".activity.unread").count()) === 1 && (await projectRow.locator(".activity").count()) === 0, "status: open again, the chat and its worktree have it, the project not");
-  await page.click('.tree .row[data-title^="First message of a new chat"] .row-main');
-  await busyChat.locator(".activity").waitFor({ state: "detached", timeout: 5000 });
+  await worktreeRow.locator(".activity.unread").waitFor({ timeout: 5000 });
+  check((await worktreeRow.locator(".activity.unread").count()) === 1 && (await projectRow.locator(".activity").count()) === 0, "status: open again, the worktree has it (its agent's chat's), the project not");
+  // Opened, by its tab over the task's chat.
+  await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
+  await worktreeRow.locator(".activity").waitFor({ state: "detached", timeout: 5000 });
   await page.waitForTimeout(400);
   const seen = threads()[1];
-  check(seen.readAt >= seen.messages.at(-1).createdAt && (await projectRow.locator(".activity").count()) === 0, "status: opening it marks it read, everywhere");
+  check(
+    seen.readAt >= seen.messages.at(-1).createdAt && (await worktreeRow.locator(".activity").count()) === 0 && (await projectRow.locator(".activity").count()) === 0,
+    "status: opening it marks it read, everywhere",
+  );
 
   await app.close();
 

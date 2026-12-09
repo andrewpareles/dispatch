@@ -1,5 +1,5 @@
-// Clicking a chat's row in the sidebar shows its chat at its bottom from the first frame: no frame
-// shows the chat's top, or nothing while the first chat's view draws (pressing alone changes nothing).
+// Clicking a chat's row in the sidebar, or an agent's tab over its task's chat, shows its chat at its bottom from the first
+// frame: no frame shows the chat's top, or nothing while the first chat's view draws (pressing alone changes nothing).
 // Usage: node e2e/tab-flash.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -17,6 +17,7 @@ const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "shop-repo");
 const FRONT = path.join(WORK, "shop-front");
+const CATALOG = path.join(WORK, "shop-catalog");
 const HOME = path.join(WORK, "home");
 const OUT = path.join(TMP, "shots");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,21 +39,26 @@ git(MAIN, "init", "-qb", "main");
 git(MAIN, "add", ".");
 git(MAIN, "commit", "-qm", "init");
 git(MAIN, "worktree", "add", "-q", "-b", "storefront", FRONT);
+git(MAIN, "worktree", "add", "-q", "-b", "catalog", CATALOG);
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-shop", name: "shop", path: MAIN }]));
 fs.mkdirSync(path.join(DATA, "threads"));
 const reply = (i) => `Step ${i}: here's the change.\n\n\`\`\`ts\nexport function total(items: number[]) {\n  return items.reduce((a, b) => a + b, 0) + ${i};\n}\n\`\`\`\n\n- one\n- two\n- three`;
-const chat = (title, createdAt) => {
+const chat = (title, createdAt, worktreePath = FRONT, worktreeLabel = "storefront") => {
   const id = randomUUID();
   const messages = [];
   for (let i = 0; i < 12; i++) {
     messages.push({ id: randomUUID(), role: "user", text: `${title}, part ${i}`, createdAt: createdAt + i });
     messages.push({ id: randomUUID(), role: "assistant", text: reply(i), createdAt: createdAt + i });
   }
-  fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify({ id, projectId: "p-shop", worktreePath: FRONT, worktreeLabel: "storefront", title, createdAt, updatedAt: createdAt + 20, readAt: Date.now(), messages }));
+  fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify({ id, projectId: "p-shop", worktreePath, worktreeLabel, title, createdAt, updatedAt: createdAt + 20, readAt: Date.now(), messages }));
 };
+// A task's chats: its own, then its agents, oldest first (Agent 1, Agent 2), tabs over its chat with no rows of their own.
 chat("Plan the store", 1000);
 chat("Fix the cart", 2000);
 chat("Write the long description of every product in the store's catalog", 2500);
+// Another task, whose row's name is long.
+const LONG_TASK = "Price every product in the store's catalog for each of the countries it ships to";
+chat(LONG_TASK, 3000, CATALOG, "catalog");
 const claudeDir = path.join(HOME, ".claude", "projects", FRONT.replace(/[^a-zA-Z0-9]/g, "-"));
 fs.mkdirSync(claudeDir, { recursive: true });
 const stamp = new Date(Date.now() - 60_000).toISOString();
@@ -83,8 +89,8 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
   };
   await page.locator('.tree .row.depth-1[data-title="Plan the store"]').click();
-  // Its row is its first chat's, named for it; its others are rows under it (Claude Code's isn't a row).
-  await page.locator(".tree .row[data-chat]").nth(2).waitFor({ timeout: 15000 });
+  // Its row is its first chat's, named for it; its others are its agents, a tab each over its chat (Claude Code's isn't one).
+  await page.locator(".main-header .main-tab", { hasText: "Agent 2" }).waitFor({ timeout: 15000 });
   // The column beside the chat starts closed, as each task's does: these checks are about the chat at full width.
   check((await page.locator(".side").count()) === 0, "the chat's column starts closed");
   await sleep(1500);
@@ -98,7 +104,7 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
       const msgs = document.querySelector(".messages:not([hidden])");
       const inner = document.querySelector(".messages-inner");
       return JSON.stringify({
-        selected: document.querySelector(".tree .row.selected")?.dataset.title,
+        tab: document.querySelector(".main-header .main-tab-item.selected .label")?.textContent,
         view: document.querySelector(".agent-continue") ? "agent" : document.querySelector(".thread") ? "thread" : document.querySelector(".new-chat") ? "new" : "?",
         first: inner?.querySelector(".message")?.textContent?.slice(0, 30),
         count: inner?.querySelectorAll(".message, .reply").length,
@@ -117,8 +123,11 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
   });
 
   const LONG = "Write the long description of every product in the store's catalog";
-  for (const [i, title] of ["Fix the cart", LONG, "Plan the store", LONG, "Fix the cart"].entries()) {
-    const box = await page.locator(`.tree .row[data-title="${title}"] .row-main`).boundingBox();
+  // Each chat by what shows it: an agent's, its tab over the task's chat; the task's own (Spec Manager), its row.
+  const clicks = [["Fix the cart", "Agent 1"], [LONG, "Agent 2"], ["Plan the store", "Spec Manager"], [LONG, "Agent 2"], ["Fix the cart", "Agent 1"]];
+  for (const [i, [title, tab]] of clicks.entries()) {
+    const target = tab === "Spec Manager" ? page.locator(`.tree .row[data-title="${title}"] .row-main`) : page.locator(".main-header .main-tab", { hasText: tab });
+    const box = await target.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await sleep(300);
     await page.evaluate(() => (window.frames_ = [], window.mark_("down")));
@@ -136,11 +145,11 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
     const frames = await page.evaluate(() => window.frames_);
     const shown = frames.filter((f) => f.state).map((f) => JSON.parse(f.state));
     const first = `${title}, part 0`.slice(0, 30);
-    const right = (s) => s.selected === title && s.first === first && s.count === 24 && s.height > 0 && s.bottom - s.top <= 2;
+    const right = (s) => s.tab === tab && s.first === first && s.count === 24 && s.height > 0 && s.bottom - s.top <= 2;
     const ups = frames.findIndex((f) => f.mark === "up");
     check(
       shown.length > 0 && shown.every(right) && frames.slice(0, ups).every((f) => !f.state),
-      `clicking "${title}" (${i + 1}) shows it at its bottom from the first frame (pressing alone changes nothing)`,
+      `clicking "${title}" (${i + 1}, ${tab === "Spec Manager" ? "its row" : `its tab, ${tab}`}) shows it at its bottom from the first frame (pressing alone changes nothing)`,
       frames.map((f) => (f.mark ? `-- ${f.mark}` : `${Math.round(f.t - frames[0].t)}ms ${f.state}`)),
     );
   }
@@ -160,7 +169,7 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
         cut: label.scrollWidth > label.clientWidth,
       };
     });
-  for (const title of [LONG, "Plan the store"]) {
+  for (const title of [LONG_TASK, "Plan the store"]) {
     await page.mouse.move(700, 500);
     await sleep(200);
     const before = await look(title);
@@ -172,13 +181,13 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
       const png = await app.evaluate(async ({ BrowserWindow }, r) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(r)).toPNG().toString("base64"), {
         x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height),
       });
-      fs.writeFileSync(path.join(OUT, `${PREFIX}-hover-${title === LONG ? "long" : "short"}.png`), Buffer.from(png, "base64"));
+      fs.writeFileSync(path.join(OUT, `${PREFIX}-hover-${title === LONG_TASK ? "long" : "short"}.png`), Buffer.from(png, "base64"));
     }
     check(before.shown === "hidden" && hovered.shown === "visible", `"${title}": its ⋯ shows on hover`, { before, hovered });
     check(hovered.mask === "none" && hovered.labelRight <= hovered.closeLeft, `"${title}": no fade; the title stops before the ⋯`, hovered);
     check(before.width === hovered.width && before.labelRight === hovered.labelRight, `"${title}": the ⋯'s room is kept while it's hidden, so nothing moves`, { before, hovered });
   }
-  check((await look(LONG)).cut, "a long title ends in an ellipsis, before the ⋯'s room");
+  check((await look(LONG_TASK)).cut, "a long title ends in an ellipsis, before the ⋯'s room");
 
   await app.close();
   console.log(failures ? `\n${failures} failed` : "\nall passed");

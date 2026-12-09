@@ -101,11 +101,18 @@ const saved = (t) => JSON.parse(threadFile(t));
   // A worktree's row: an orange dot while a chat of it waits on the user; its tooltip says for what, a line per chat ("what · chat").
   const waitingIn = (label) => worktree(label).locator(".row-main").first().locator(".activity.waiting");
   const waitingText = async (label) => ((await waitingIn(label).count()) ? tooltip(waitingIn(label)) : null);
-  /** The sidebar row that opens the chat titled `title` (a worktree's row opens its first). */
+  /** The sidebar row that opens the chat titled `title`: a task's, its first chat's. */
   const chatRow = (title) => page.locator(`.tree .row[data-title="${title}"]`);
+  /** The shown task's tab over its chat: its own chat's (Spec Manager), or an agent's (Agent 1…). */
+  const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText({ timeout: 2000 }).catch(() => null);
+  // Its other chats, its agents, have no rows: they're its tabs (Fix the tests, Plan the API's agent).
+  const AGENTS = { "Fix the tests": ["Plan the API", "Agent 1"] };
   const open = async (title) => {
-    await chatRow(title).locator(".row-main").click();
-    await page.locator(`.tree .row.selected[data-title="${title}"]`).waitFor();
+    const [task, tab] = AGENTS[title] ?? [title, "Spec Manager"];
+    await chatRow(task).locator(".row-main").click();
+    await page.locator(`.tree .row.selected[data-title="${task}"]`).waitFor();
+    if (tab !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
+    await until(async () => (await shownTab()) === tab);
   };
   const send = async (text) => {
     await page.fill(".thread-composer textarea", text);
@@ -299,8 +306,12 @@ const saved = (t) => JSON.parse(threadFile(t));
   check((await waitingText("feature")) === "Review the plan · Plan the API\nPick a test runner · Fix the tests", "its tooltip lists each, with its chat", await waitingText("feature"));
   await shot("light-waiting-two");
   await waitingIn("feature").click();
-  await page.locator('.tree .row.selected[data-title="Plan the API"]').waitFor({ timeout: 3000 }).catch(() => {});
-  check((await page.locator('.tree .row.selected[data-title="Plan the API"]').count()) === 1, "clicking it opens the worktree's own chat");
+  await until(async () => (await shownTab()) === "Spec Manager", 3000);
+  check(
+    (await page.locator('.tree .row.selected[data-title="Plan the API"]').count()) === 1 && (await shownTab()) === "Spec Manager",
+    "clicking it opens the worktree's own chat",
+    await shownTab(),
+  );
 
   await send("Looks good");
   await replyDone(A);
@@ -311,7 +322,12 @@ const saved = (t) => JSON.parse(threadFile(t));
   await open("Other work");
   await worktree("feature").locator(".row-main").first().click();
   await page.locator('.tree .row.selected[data-title="Plan the API"]').waitFor({ timeout: 3000 }).catch(() => {});
-  check((await page.locator('.tree .row.selected[data-title="Plan the API"]').count()) === 1, "with another of its chats waiting, its row still opens its own chat");
+  await until(async () => (await shownTab()) === "Spec Manager", 3000);
+  check(
+    (await page.locator('.tree .row.selected[data-title="Plan the API"]').count()) === 1 && (await shownTab()) === "Spec Manager",
+    "with another of its chats waiting, its row still opens its own chat",
+    await shownTab(),
+  );
 
   // Too many words: the agent's told to say it shorter, and nothing waits.
   await worktree("other").locator(".row-main").first().click();
@@ -320,11 +336,16 @@ const saved = (t) => JSON.parse(threadFile(t));
   await replyDone(C);
   check(saved(C).messages.at(-1).text.includes("1 to 4 words") && (await waitingIn("other").count()) === 0, "more than 4 words is sent back to the agent, and nothing waits", saved(C).messages.at(-1).text);
 
-  // A closed chat's wait doesn't count.
+  // A closed chat's wait doesn't count: the agent's, shown, closed with ⌘W (it has no row, nor its menu). Real key presses reach
+  // the app's shortcuts (before-input-event); Playwright's don't, so it's pressed the way Electron does.
   await worktree("feature").locator(".row-main").first().click();
   await open("Fix the tests");
-  await chatRow("Fix the tests").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Close" }).click();
+  await app.evaluate(({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents;
+    wc.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["meta"] });
+    wc.sendInputEvent({ type: "keyUp", keyCode: "W", modifiers: ["meta"] });
+  });
+  await until(() => !!saved(B).archivedAt);
   await until(async () => (await waitingIn("feature").count()) === 0);
   check((await waitingIn("feature").count()) === 0, "closing the chat that waits takes it off the worktree's line");
 

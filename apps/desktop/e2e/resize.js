@@ -195,8 +195,9 @@ const fits = (m) => Math.abs(m.has - m.wants) <= 1 && (m.capped || m.hidden <= 1
   await through("the new chat page's input box, the window made narrower and wider", fresh, windows);
   await page.fill(fresh, "");
 
-  // ---- a spec item's reply bar
-  await row("Plan").click();
+  // ---- a spec item's reply bar: in Plan, Talk's task's agent, on its tab
+  await row("Talk").click();
+  await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
   const item = page.locator(".messages:not([hidden]) .spec .spec-item").first();
   await item.locator(".spec-line").hover();
   await item.getByRole("button", { name: "Reply" }).click();

@@ -300,7 +300,12 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
   await page.locator(".composer .file-chip").waitFor();
   await page.press(".composer textarea", "Enter");
   await until(() => threads().length === 2);
-  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "Refactor the API" && document.querySelector(".tree .row.selected")?.dataset.chat.indexOf(":") === -1, null, { timeout: 15000 });
+  // The worktree's second chat of the app's: its task's (finish the refactor's) agent, shown on its tab, as it has no row.
+  await page.waitForFunction(
+    () => document.querySelector(".tree .row.selected")?.dataset.title === "finish the refactor" && document.querySelector(".main-header .main-tab-item.selected .label")?.textContent === "Agent 1",
+    null,
+    { timeout: 15000 },
+  );
   await page.waitForFunction(() => document.querySelector(".messages-inner > .reply")?.textContent.includes("Provider"), null, { timeout: 20000 });
   const second = threads()[1];
   check(

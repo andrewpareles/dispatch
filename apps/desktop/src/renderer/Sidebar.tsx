@@ -18,9 +18,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Blocks, Bot, Check, ChevronsUpDown, Download, FolderPlus, LoaderCircle, Settings, SquarePen, Users } from "lucide-react";
+import { Blocks, Check, ChevronsUpDown, Download, FolderPlus, LoaderCircle, Settings, SquarePen, Users } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppState, CloudState, NewProjectKind, Project, SortableKind, Thread, UserRequest, Worktree, WorktreeStatus } from "../shared/types";
 import { usePopupBounds } from "./popups";
 import { chatActivity, isUnread, rollUp, waitingIn, type Activity as ActivityKind, type Waiting } from "./activity";
@@ -459,10 +459,8 @@ const ProjectGroup = memo(function ProjectGroup({
 type ChatsProps = Omit<GroupProps, "current">;
 
 /**
- * A task (a worktree), its row standing for its first chat, the one the user talks to; under it, its agents, oldest first,
- * a row each: those working in its worktree (its other chats), and those on branches of their own, which move with it (the
- * branch's row is its agent's chat; any other chat there under it). Chats are rows, not tabs; other agents' are in a place's
- * history instead.
+ * A task (a worktree), its row standing for its first chat, the one the user talks to. Its agents (its other chats, and
+ * those on branches of their own) have no rows: they're its page's tabs, their state in its row's.
  */
 const WorktreeRow = memo(function WorktreeRow({
   project,
@@ -473,52 +471,23 @@ const WorktreeRow = memo(function WorktreeRow({
 }: ChatsProps & { project: Project; worktree: Worktree; statuses: Record<string, WorktreeStatus> | undefined; shown: string | null }) {
   const sortable = useSortableItem("worktree", project.id, worktree.path);
   const branches = useMemo(() => project.worktrees.filter((w) => w.task === worktree.path), [project.worktrees, worktree.path]);
-  const chatsIn = (path: string) => placeTabs(chats.threads, [], { projectId: project.id, worktreePath: path }, chats.shownKey).tabs;
-  const tabs = chatsIn(worktree.path);
-  const root = tabs[0] ?? null;
-  const others = tabs.filter((t) => t !== root);
-  const madeAt = (tab: Tab | undefined) => (tab && "createdAt" in tab.thread ? tab.thread.createdAt : 0);
-  // Its agents, oldest first: those in its worktree, and those on branches of their own (any other chat there after it).
-  const agents = [
-    ...others.map((tab) => ({ at: madeAt(tab), tab, branch: null, more: [] as Tab[] })),
-    ...branches.map((branch) => {
-      const there = chatsIn(branch.path);
-      return { at: madeAt(there[0]), tab: there[0] ?? null, branch, more: there.slice(1) };
-    }),
-  ].sort((a, b) => a.at - b.at);
+  const branchPaths = useMemo(() => branches.map((w) => w.path), [branches]);
+  const root = placeTabs(chats.threads, [], { projectId: project.id, worktreePath: worktree.path }, chats.shownKey).tabs[0] ?? null;
   return (
     <div ref={sortable.ref} style={sortable.style} className={clsx("group", sortable.dragging && "dragging")}>
       <PlaceRow
         project={project}
         worktree={worktree}
         root={root}
+        branches={branchPaths}
         status={statuses?.[worktree.path]}
         // Its branches with work it hasn't taken in yet.
         unmerged={branches.filter((w) => statuses?.[w.path]?.merge === "unmerged").length}
-        // Unless one of its agents' rows is: what's shown is that agent's chat.
-        selected={worktree.path === shown && !others.some((t) => t.key === chats.shownKey)}
+        // Chosen while any of its chats shows, an agent's too, on its branch or in its worktree.
+        selected={worktree.path === shown || branchPaths.includes(shown ?? "")}
         dragProps={sortable.dragProps}
         {...chats}
       />
-      {agents.map(({ tab, branch, more }) =>
-        branch ? (
-          <Fragment key={branch.path}>
-            <PlaceRow
-              branch
-              project={project}
-              worktree={branch}
-              root={tab}
-              status={statuses?.[branch.path]}
-              unmerged={0}
-              selected={branch.path === shown && !more.some((t) => t.key === chats.shownKey)}
-              {...chats}
-            />
-            <ChatRows tabs={more} depth={3} agents projectId={project.id} shownKey={chats.shownKey} replying={chats.replying} requests={chats.requests} />
-          </Fragment>
-        ) : (
-          tab && <ChatRows key={tab.key} tabs={[tab]} depth={2} agents projectId={project.id} shownKey={chats.shownKey} replying={chats.replying} requests={chats.requests} />
-        ),
-      )}
     </div>
   );
 });
@@ -526,10 +495,10 @@ const WorktreeRow = memo(function WorktreeRow({
 interface PlaceRowProps extends ChatsProps {
   project: Project;
   worktree: Worktree;
-  /** A task's branch, under its task. */
-  branch?: boolean;
   /** The chat a task's row stands for: its first of the app's own; none yet, a new one. */
   root: Tab | null;
+  /** Its agents' branches' worktrees: their chats' state is its row's too. */
+  branches: readonly string[];
   status: WorktreeStatus | undefined;
   /** Its branches with work it hasn't taken in yet. */
   unmerged: number;
@@ -538,7 +507,7 @@ interface PlaceRowProps extends ChatsProps {
 }
 
 /** A worktree's row, a line: its icon, its name and its chats' state, its pull requests, its line counts and what's next. */
-function PlaceRow({ project, worktree, branch, root, status, unmerged, selected, dragProps, threads, openThreadId, replying, requests }: PlaceRowProps) {
+function PlaceRow({ project, worktree, root, branches, status, unmerged, selected, dragProps, threads, openThreadId, replying, requests }: PlaceRowProps) {
   const { actions, renaming, setRenaming } = useContext(TreeContext);
   // A detached HEAD has no branch to rename, and the repository's own checkout keeps its.
   const renamable = !!worktree.branch && !worktree.isMain;
@@ -546,47 +515,36 @@ function PlaceRow({ project, worktree, branch, root, status, unmerged, selected,
   // It shows its chat's name, which Rename changes; with no chat of the app's there yet, its branch's.
   const renameKey = root?.kind === "chat" ? `chat:${root.thread.id}` : renamable ? `worktree:${worktree.path}` : null;
   const menu = useWorktreeMenu({ projectId: project.id, worktree, chats, unmerged, actions, onRename: renameKey ? () => setRenaming(renameKey) : undefined });
-  const activity = useMemo(() => rollUp(chats.filter((t) => !t.archivedAt), replying, openThreadId, requests), [chats, replying, openThreadId, requests]);
-  const waiting = useMemo(() => waitingIn(chats, requests), [chats, requests]);
+  // Its state is all its chats', its agents' on their branches too.
+  const everyChat = useMemo(
+    () => threads.filter((t) => t.projectId === project.id && !!t.worktreePath && (t.worktreePath === worktree.path || branches.includes(t.worktreePath))),
+    [threads, project.id, worktree.path, branches],
+  );
+  const activity = useMemo(() => rollUp(everyChat.filter((t) => !t.archivedAt), replying, openThreadId, requests), [everyChat, replying, openThreadId, requests]);
+  const waiting = useMemo(() => waitingIn(everyChat, requests), [everyChat, requests]);
 
   return (
     <Row
-      depth={branch ? 2 : 1}
-      // Its chats' state, in its icon's place: waiting on the user, a reply in progress, or unread. Else an agent's robot; a
-      // task's, nothing, its place kept, so the names line up.
+      depth={1}
+      // Its chats' state, in its icon's place: waiting on the user, a reply in progress, or unread; else nothing, its place
+      // kept, so the names line up.
       icon={
-        activity ? (
-          <span className="row-dot">
-            <Activity of={activity} waiting={waiting} />
-          </span>
-        ) : branch ? (
-          <Bot size={14} />
-        ) : (
-          <span className="row-dot" />
-        )
+        <span className="row-dot">
+          <Activity of={activity} waiting={waiting} />
+        </span>
       }
       label={root?.thread.title ?? worktree.label}
       selected={selected}
       onDoubleClick={renameKey ? () => setRenaming(renameKey) : undefined}
       dragProps={dragProps}
       chat={root}
-      // Its row is its chat, of the app's: that one; with none yet, a task's a new one there, an agent's branch the one
-      // waiting on the user, else the one shown there last.
-      onClick={() =>
-        root
-          ? actions.openChat(root.thread.id)
-          : branch
-            ? waiting[0]
-              ? actions.openChat(waiting[0].threadId)
-              : actions.openPlace(project.id, worktree.path)
-            : actions.openNewChatAt(project.id, worktree.path)
-      }
-      // One or the other: uncommitted lines, else what its pull request needs next (a branch's work goes into its task's
-      // instead). Icons only: clicking one is clicking the row.
+      // Its row is its chat, of the app's: that one; with none yet, a new one there.
+      onClick={() => (root ? actions.openChat(root.thread.id) : actions.openNewChatAt(project.id, worktree.path))}
+      // One or the other: uncommitted lines, else what its pull request needs next. Icons only: clicking one is clicking the row.
       end={
         <>
           <LineCounts status={status} />
-          {!branch && <PrActionIcon status={status} unmerged={unmerged} />}
+          <PrActionIcon status={status} unmerged={unmerged} />
         </>
       }
       menu={menu}
@@ -614,9 +572,7 @@ function PlaceRow({ project, worktree, branch, root, status, unmerged, selected,
 
 interface ChatRowsProps {
   tabs: Tab[];
-  depth: 1 | 2 | 3;
-  /** A branch's: the agents working there, the app's with a bot. */
-  agents?: boolean;
+  depth: 1 | 2;
   projectId: string | null;
   shownKey: string | null;
   replying: ReadonlySet<string>;
@@ -625,7 +581,7 @@ interface ChatRowsProps {
 }
 
 /** A place's open chats (the app's), each a row with a tab's menu that opens it. */
-function ChatRows({ tabs, depth, agents, projectId, shownKey, replying, requests }: ChatRowsProps) {
+function ChatRows({ tabs, depth, projectId, shownKey, replying, requests }: ChatRowsProps) {
   const { actions, renaming, setRenaming } = useContext(TreeContext);
   return tabs.map((tab) => {
     const open = tab.key === shownKey;
@@ -645,15 +601,13 @@ function ChatRows({ tabs, depth, agents, projectId, shownKey, replying, requests
         key={tab.key}
         depth={depth}
         chat={tab}
-        // Its state, in its icon's place: waiting on the user, a reply in progress, or unread. Else an agent's robot; a chat's,
-        // nothing, its place kept, so the names line up.
+        // Its state, in its icon's place: waiting on the user, a reply in progress, or unread; else nothing, its place kept, so
+        // the names line up.
         icon={
           activity ? (
             <span className="row-dot">
               <ActivityDot activity={activity} label={LABELS[activity]} tip={activity === "waiting" ? waitingTip(waitingIn([tab.thread as Thread], requests)) : undefined} />
             </span>
-          ) : agents ? (
-            <Bot size={14} />
           ) : (
             <span className="row-dot" />
           )
@@ -701,8 +655,8 @@ function Activity({ of, waiting }: { of: ReturnType<typeof rollUp>; waiting: Wai
 }
 
 interface RowProps {
-  /** 1: a task (or a project's chats without a folder), under its project; 2: a task's other chat, or its branch, under it; 3: an agent working in a branch, under it. */
-  depth?: 0 | 1 | 2 | 3;
+  /** 1: a task (or a project's chats without a folder), under its project; 2: a chat under its project's No folder. */
+  depth?: 0 | 1 | 2;
   /** The chat it opens, for checks: its key and title. */
   chat?: Tab | null;
   icon?: ReactNode;

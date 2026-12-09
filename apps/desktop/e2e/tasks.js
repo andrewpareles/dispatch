@@ -125,7 +125,14 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
     await page.locator(`.tree .row.selected[data-title="${title}"]`).waitFor();
   };
   const shownChat = () => page.locator(".tree .row.selected[data-title]").getAttribute("data-title", { timeout: 2000 }).catch(() => null);
-  const selectedRow = () => page.locator(".row:is(.depth-1, .depth-2, .depth-3).selected .label").innerText();
+  const selectedRow = () => page.locator(".row:is(.depth-1, .depth-2).selected .label").innerText();
+  // The task's tab shown: its chat's (Spec Manager), or its agent's (Agent 1), which has no row of its own.
+  const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText({ timeout: 2000 }).catch(() => null);
+  const openAgent = async () => {
+    await worktree("Plan the work").locator(".row-main").click();
+    await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
+    await until(async () => (await shownTab()) === "Agent 1");
+  };
   const replying = (id) => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), id);
   /** Sends `text` in the open chat `t` and waits for its reply: the message saved, and its block. */
   const ask = async (t, text, ms = 20000) => {
@@ -194,34 +201,20 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
     }),
   );
   check(
-    rows.length === 3 && rows[0] === "none Other work" && rows[1] === "none Plan the work" && ["  bot Add the page", "  activity Add the page"].includes(rows[2]),
-    "the sidebar: each task named for its chat, no chat's icon; the task's agent, on its branch, a row under it, named for its chat, a robot in its icon's place",
+    rows.length === 2 && rows[0] === "none Other work" && ["none Plan the work", "activity Plan the work"].includes(rows[1]),
+    "the sidebar: each task named for its chat, no chat's icon; the task's agent, on its branch, has no row: its state is the task's",
     rows,
   );
-  const lineUp = await page.evaluate(
-    ([task, agent]) => {
-      const row = (label) => [...document.querySelectorAll(".row")].find((r) => r.querySelector(".row-main .label")?.textContent === label);
-      const left = (el) => Math.round(el.getBoundingClientRect().left);
-      return {
-        taskName: left(row(task).querySelector(".label")),
-        // Its icon, or what's going on there in its place.
-        agentIcon: left(row(agent).querySelector(".row-main > svg, .row-main > .row-dot")),
-      };
-    },
-    ["Plan the work", "Add the page"],
-  );
-  check(lineUp.agentIcon === lineUp.taskName, "indented: the agent's icon under the task's name", lineUp);
   check((await selectedRow()) === "Plan the work", "the task's row is the selected one");
   await shot("branch-row");
 
-  // ---- the agent's row (its branch's) opens its chat, with its reply, and no tabs, and is the selected one
-  await worktree("Add the page").locator(".row-main").click();
+  // ---- the agent's tab (its branch's chat) opens its chat, with its reply; the task's row stays the selected one
+  await openAgent();
   await page.locator(".reply:visible", { hasText: "Write the page" }).first().waitFor({ timeout: 8000 });
-  await until(async () => (await selectedRow()) === "Add the page");
-  check((await selectedRow()) === "Add the page", "clicking the agent's row opens its chat, on its branch, and selects the row", await selectedRow());
+  check((await selectedRow()) === "Plan the work", "the agent's tab opens its chat, on its branch; the task's row stays selected, its agents having none", await selectedRow());
   check(
     (await page.locator(".main-header .chat-tab").count()) === 0 && (await page.locator('.main-header button[aria-label="New chat"]').count()) === 0,
-    "a branch's chats have no tabs: they're rows under it",
+    "a branch's chats have no tabs of their own",
   );
   await shot("agent-row");
   // A new chat from here: New chat opens the project's Kanban, whose Worktree picker puts it in the branch.
@@ -239,24 +232,10 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   const side = await until(() => savedThreads().find((t) => t.messages[0]?.text === "[text 1] A side question"));
   check(side?.worktreePath === BRANCH, "and saved there", side?.worktreePath);
   await until(async () => saved(side).messages.length === 2 && !(await replying(side.id)), 20000);
-  // Another agent's row under the branch; closed from its menu (a tab's), so the task messages its branch's own chat.
-  const sideRow = page.locator(".row.depth-3", { has: page.locator(".label", { hasText: "A side question" }) });
-  await sideRow.waitFor({ timeout: 5000 });
-  await sideRow.click({ button: "right" });
-  const sideMenu = (await page.getByRole("menuitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-  check(
-    sideMenu.length === 5 &&
-      sideMenu[0] === "Rename R" &&
-      sideMenu[1] === "Copy worktree name W" &&
-      ["Mark as read U", "Mark as unread U"].includes(sideMenu[2]) &&
-      sideMenu[3] === "Close C" &&
-      sideMenu[4] === "Delete… D",
-    "another chat's row under the branch has a tab's menu: Rename, Copy worktree name, Mark as read (or unread), Close, Delete…",
-    sideMenu,
-  );
-  await page.getByRole("menuitem", { name: "Close" }).click();
+  // Another chat on the agent's branch: no row of its own, as its agents have none; closed, so the task messages its branch's own chat.
+  check((await page.locator('.tree .row[data-title="A side question"]').count()) === 0, "another chat on the agent's branch has no row of its own");
+  await page.evaluate((id) => window.api.archiveThread(id, true), side.id);
   await until(() => !!saved(side).archivedAt);
-  await sideRow.waitFor({ state: "detached", timeout: 5000 });
   await worktree("Plan the work").locator(".row-main").click();
   await showChat("Plan the work");
 
@@ -282,11 +261,11 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   const chatLink = page.locator(".messages:not([hidden]) .reply .chat-link").last();
   const linked = await chatLink.evaluate((el) => ({ text: el.textContent, icon: el.querySelector("svg.lucide-bot") !== null, link: el.classList.contains("link"), web: el.closest(".reply").querySelector('a.link[href="https://example.com"]') !== null }));
   await chatLink.click();
-  const opened = await until(async () => (await shownChat()) === "Add the page", 5000);
+  const opened = await until(async () => (await shownTab()) === "Agent 1", 5000);
   check(
     linked.text === "Add the page" && linked.icon && linked.link && linked.web && opened === true,
     "a reply's link to the branch's chat shows as a link, the Bot icon before its title (a web link beside it as ever); clicked, it opens that chat",
-    { linked, shown: await shownChat() },
+    { linked, shown: await shownTab() },
   );
   await worktree("Plan the work").locator(".row-main").click();
   await showChat("Plan the work");
@@ -319,8 +298,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   check(waited?.branches[0]?.state === "done" && waited.branches[0].lastReply.includes("> Try again"), "messaged again, it replies and is done", waited);
 
   // ---- a branch's agent can't start branches of its own
-  await worktree("Add the page").locator(".row-main").click();
-  await until(async () => (await selectedRow()) === "Add the page");
+  await openAgent();
   message = await ask(B, "/system");
   check(!message.text.includes("This chat is a task") && !message.text.includes("start_branch"), "a branch's chat isn't told of start_branch", message.text.slice(-400));
 
@@ -338,7 +316,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   const turned = await next.locator("svg").evaluate((svg) => ({ cls: svg.getAttribute("class"), transform: getComputedStyle(svg).transform }));
   const [a, b] = (turned.transform.match(/matrix\(([^)]+)\)/)?.[1] ?? "").split(",").map(Number);
   check(turned.cls.includes("lucide-merge") && Math.abs(a) < 1e-6 && Math.abs(b - 1) < 1e-6, "its icon: lucide's merge, turned to head right", turned);
-  check((await worktree("Add the page").locator(".pr-action").count()) === 0, "the branch's row has no next step of its own: its work goes into its task");
+  check((await worktree("Add the page").count()) === 0, "the branch has no row, so no next step of its own: its work goes into its task's");
   await worktree("Plan the work").hover();
   const buttons = await worktree("Plan the work").locator(".row-buttons > button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   check(JSON.stringify(buttons) === JSON.stringify(["More"]), "the row has no button that merges by itself", buttons);
@@ -358,8 +336,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   check(JSON.stringify(sideAfter) === JSON.stringify(sideBefore) && !sideAfter.some((t) => t.trim() === "Changes"), "and no Changes tab beside it", { sideBefore, sideAfter });
   await shot("merge-suggestion");
   // The suggestion's the task's in its branch too.
-  await worktree("Add the page").locator(".row-main").click();
-  await until(async () => (await selectedRow()) === "Add the page");
+  await openAgent();
   await suggestion.waitFor({ timeout: 5000 }).catch(() => {});
   check(await suggestion.isVisible(), "in the branch, the suggestion is its task's");
   await worktree("Plan the work").locator(".row-main").click();

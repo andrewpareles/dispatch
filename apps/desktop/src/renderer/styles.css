@@ -210,16 +210,10 @@ textarea,
   background: var(--selected);
 }
 
-/* A task's branch, under its task: its icon under the task's name. */
+/* A chat under its project's No folder: its icon under No folder's name. */
 .row.depth-2 > .row-main,
 .row.depth-2 > .row-edit {
   padding-left: 30px;
-}
-
-/* An agent working in a branch, under it: its icon under the branch's name. */
-.row.depth-3 > .row-main,
-.row.depth-3 > .row-edit {
-  padding-left: 52px;
 }
 
 .row-main {

@@ -7,9 +7,13 @@ import { showGettingStarted } from "../gettingStarted";
 import { useGitHubLink } from "../gitHubLink";
 import "./Settings.css";
 
+/** Where void-dispatch, the review bots' GitHub App, is put on repositories, or its access to them changed. */
+const BOTS_ACCESS = "https://github.com/apps/void-dispatch/installations/new";
+
 /**
  * Settings › Account: the Dispatch account signed in (its email), and signing out of it, after which the window shows getting
- * started again, to sign in; and the GitHub account linked to it, which review bots go by, or Connect, linking one.
+ * started again, to sign in; the GitHub account linked to it, which review bots go by, or Connect, linking one; and the
+ * repositories void-dispatch can review, configured on GitHub.
  */
 export function AccountSettings() {
   const confirm = useConfirm();
@@ -48,6 +52,13 @@ export function AccountSettings() {
         )}
       </div>
       {github.error && <ErrorNote>{github.error}</ErrorNote>}
+      <div className="setting">
+        <span className="setting-label">Repos</span>
+        <span className="setting-value">void-dispatch’s access</span>
+        <button type="button" className="button" onClick={() => void api.openExternal(BOTS_ACCESS).catch((err: unknown) => setError(errorMessage(err)))}>
+          Configure
+        </button>
+      </div>
     </>
   );
 }

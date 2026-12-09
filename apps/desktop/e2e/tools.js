@@ -341,8 +341,17 @@ const server = http.createServer((req, res) => {
   check((await page.inputValue(".browser-address")) === `${site}/second`, "clicking a tab shows its page");
 
   // ---- the header, and closing each pane on its own
-  const firstMessage = view("README.md");
-  check((await page.locator(".tree .row.selected .label").textContent()) === firstMessage, "its row in the sidebar shows the chat's name", await page.locator(".tree .row.selected .label").textContent());
+  // The chat's beside the worktree's earlier one, so it's that task's agent: no row of its own, but its tab over the chat.
+  const placed = {
+    name: threads().find((t) => t.id === threadId)?.title,
+    row: await page.locator(".tree .row.selected .label").textContent(),
+    tab: await page.locator(".main-header .main-tab-item.selected .label").textContent(),
+  };
+  check(
+    placed.name === view("README.md") && placed.row === "Earlier work on the login page" && placed.tab === "Agent 1",
+    "the chat's named for its first message; the worktree's earlier chat's task's agent, it has no row: the one selected is the task's, and the chat's its tab, Agent 1",
+    placed,
+  );
   // Snapped to whole device pixels, so not always exactly 1px.
   const divider = await page.locator(".main-header").evaluate((el) => ({ style: getComputedStyle(el).borderBottomStyle, width: parseFloat(getComputedStyle(el).borderBottomWidth) }));
   check(divider.style === "solid" && divider.width > 0, "with a divider line under it", divider);
@@ -457,7 +466,7 @@ const server = http.createServer((req, res) => {
   await app.close();
   ({ app, page } = await launch());
   await openWork();
-  await page.locator(".tree .row[data-chat] .row-main", { hasText: view("README.md").slice(0, 20) }).first().click();
+  await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
   await page.waitForSelector(".tool-call", { timeout: 15000 });
   check((await page.locator(".tool-call").count()) >= 20, "after a restart, the chat shows its tool calls", await page.locator(".tool-call").count());
   ({ reply } = await ask(view("src/app.txt")));

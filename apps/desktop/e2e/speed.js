@@ -183,8 +183,23 @@ for (const project of projects) {
 // Chats to delete, in proj0's task2, after its own.
 const doomed = [0, 1, 2].map((i) => chat(`Doomed ${i}`, "p0", P0.tasks[2], 3));
 const notes = chat("Notes one", "p-notes", null, 30);
+// Another there: a chat's row's ⋯ Close goes back to the one shown before it in its place.
+const notesTwo = chat("Notes two", "p-notes", null, 3);
 const loose = chat("Loose one", null, null, 30);
 const named = (title) => threads.find((t) => t.title === title);
+// A task's agents (its other chats, and its branch's) have no rows: each is a tab over its chat, oldest first, its task's row
+// standing for them all. task0's: Heavy B, Light A, Light B, then Closed one while it's open, then its branch's, Fix agent; task2's,
+// after its own two others, the chats to delete, each the third once those before it have gone.
+const AGENTS = new Map([
+  [heavyB, ["Heavy A", "Agent 1"]],
+  [lightA, ["Heavy A", "Agent 2"]],
+  [lightB, ["Heavy A", "Agent 3"]],
+  [closed, ["Heavy A", "Agent 4"]],
+  [fixAgent, ["Heavy A", "Agent 4"]],
+  ...doomed.map((t) => [t, ["proj0 t2 c0", "Agent 3"]]),
+]);
+/** Where the chat shows: its row (its task's, for an agent) selected, and its tab over the chat (Spec Manager, its own; an agent's). */
+const where = (thread) => AGENTS.get(thread) ?? [thread.title, "Spec Manager"];
 const total = fs.readdirSync(path.join(DATA, "threads")).reduce((sum, f) => sum + fs.statSync(path.join(DATA, "threads", f)).size, 0);
 // A Claude Code chat in task0, of 400 messages. Claude Code cuts a long folder's name at 200 characters and adds a hash.
 {
@@ -336,12 +351,13 @@ function installTimer() {
 
   const row = (title) => page.locator(`.tree .row[data-title="${title}"] .row-main`);
   const place = (label) => page.locator(".tree .row-main", { has: page.locator(`.label:text-is("${label}")`) });
-  /** The chat `title` is shown, at its bottom, its last message from the user `last`. */
-  const chatShown = ([title, last]) => {
+  /** A chat is shown, its row `row` selected (its task's, for an agent) and its tab `tab` over it, at its bottom, its last message from the user `last`. */
+  const chatShown = ([row, tab, last]) => {
     const messages = document.querySelector(".messages:not([hidden])");
     return (
       !document.querySelector(".new-chat") &&
-      document.querySelector(".tree .row.selected")?.dataset.title === title &&
+      document.querySelector(".tree .row.selected")?.dataset.title === row &&
+      document.querySelector(".main-header .main-tab-item.selected .label")?.textContent === tab &&
       [...document.querySelectorAll(".messages-inner .message")].at(-1)?.textContent === last &&
       messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1
     );
@@ -359,9 +375,18 @@ function installTimer() {
     );
   };
   const whole = (thread) => [thread.title, lastSaid(thread), thread.messages.filter((m) => m.role === "user").length];
-  const opening = (thread, target = row(thread.title)) => [() => clickOn(target), chatShown, [thread.title, lastSaid(thread)]];
-  /** The chat, shown from its row (or `target`): how long it took. */
+  /** What shows the chat: its row; an agent's, its tab over its task's chat (shown). */
+  const opener = (thread) => (AGENTS.has(thread) ? page.locator(".main-header .main-tab", { hasText: where(thread)[1] }) : row(thread.title));
+  const opening = (thread, target = opener(thread)) => [() => clickOn(target), chatShown, [...where(thread), lastSaid(thread)]];
+  /** The chat, shown from its row (or `target`), an agent's from its tab, its task's page first if it isn't shown: how long it took. */
   const show = async (thread, target) => {
+    const agent = !target && AGENTS.get(thread);
+    const onTask = ([task, tab]) => document.querySelector(".page-title .bar-title")?.textContent === task && [...document.querySelectorAll(".main-header .main-tab .label")].some((l) => l.textContent === tab);
+    if (agent && !(await page.evaluate(onTask, agent))) {
+      await click(row(agent[0]));
+      await page.waitForFunction(onTask, agent);
+      await idle();
+    }
     const [act, done, arg] = opening(thread, target);
     const time = await timed(await act(), done, arg);
     await idle();
@@ -381,26 +406,28 @@ function installTimer() {
 
   await show(lightA);
 
-  // ---- the sidebar's rows: a chat in the same worktree, short or long, another worktree's, another project's, a branch's…
+  // ---- the sidebar's rows, and a task's agents' tabs: a chat in the same task, short or long, another worktree's, another
+  // project's, a branch's…
   {
     const [a, b] = await rounds(5, [opening(lightB), opening(lightA)]);
-    within("a short chat's row, in the same worktree", [...a, ...b], SWITCH);
+    within("a short chat's tab (an agent's), in the same task", [...a, ...b], SWITCH);
     const first = [];
     for (const t of [heavyA, heavyB, heavyC, heavyD]) first.push(await show(t));
     within("a chat of 500 messages, shown the first time", first, LONG_FIRST);
     const [c, d] = await rounds(4, [opening(heavyA), opening(heavyB)]);
-    within("a chat of 500 messages' row, in the same worktree", [...c, ...d], LONG);
+    within("a chat of 500 messages, in the same task: its row, or its agent's tab", [...c, ...d], LONG);
     const [e, f] = await rounds(4, [opening(named("proj0 t2 c0")), opening(named("proj0 t3 c0"))]);
     within("another worktree's row, its chat of 60 messages", [...e, ...f], SWITCH);
     const [g, h] = await rounds(4, [opening(named("proj3 t0 c0")), opening(named("proj5 t1 c0"))]);
     within("another project's worktree's row", [...g, ...h], SWITCH);
-    // An agent's row, on its branch: named for its chat.
-    const [i] = await rounds(4, [opening(fixAgent, place("Fix agent")), opening(lightA)]);
-    within("an agent's row, on a branch", i, SWITCH);
-    // A project's row opens its Kanban; its chats, with no folder, are rows under it.
-    const [j] = await rounds(4, [opening(notes), opening(lightA)]);
+    // An agent's tab, on its branch, from another of its task's.
+    await show(lightA);
+    const [i] = await rounds(4, [opening(fixAgent), opening(lightA)]);
+    within("an agent's tab, on a branch", i, SWITCH);
+    // A project's row opens its Kanban; its chats, with no folder, are rows under it. Back each time by a task's row.
+    const [j] = await rounds(4, [opening(notes), opening(lightC)]);
     within("a chat's row, in a project without a folder", j, SWITCH);
-    const [k] = await rounds(4, [opening(loose, place("No Project")), opening(lightA)]);
+    const [k] = await rounds(4, [opening(loose, place("No Project")), opening(lightC)]);
     within("Chats, in no project", k, SWITCH);
     const caret = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("proj2")') }).locator(".row-caret");
     const [l, m] = await rounds(4, [
@@ -413,13 +440,13 @@ function installTimer() {
 
   // ---- New chat (the project's Kanban) and back, ⌘N, ⌃Tab through a worktree's tabs
   {
-    const [a, b] = await rounds(4, [[() => clickOn(page.locator(".sidebar-top .row-main", { hasText: "New chat" })), kanbanShown], opening(lightA)]);
+    const [a, b] = await rounds(4, [[() => clickOn(page.locator(".sidebar-top .row-main", { hasText: "New chat" })), kanbanShown], opening(lightC)]);
     within("New chat, its project's Kanban", a, SWITCH);
     within("a chat's row, from the Kanban", b, SWITCH);
-    const [c] = await rounds(4, [[() => shortcut("N", "meta"), kanbanShown], opening(lightA)]);
+    const [c] = await rounds(4, [[() => shortcut("N", "meta"), kanbanShown], opening(lightC)]);
     within("⌘N", c, SWITCH);
     // task0's tabs, in order: Heavy A, Heavy B, Light A, Light B, then its new chat's (task0 picked on the Kanban).
-    const tab = (thread) => [() => shortcut("Tab", "control"), chatShown, [thread.title, lastSaid(thread)]];
+    const tab = (thread) => [() => shortcut("Tab", "control"), chatShown, [...where(thread), lastSaid(thread)]];
     await click(page.locator(".sidebar-top .row-main", { hasText: "New chat" }));
     await page.waitForFunction(kanbanShown);
     await pickWorktree("task0");
@@ -443,9 +470,9 @@ function installTimer() {
     for (let i = 0; i < 3; i++) {
       await (await menu())();
       await page.locator(".chat-history .menu-item").first().waitFor();
-      reopened.push(await timed(await clickOn(page.locator(`.chat-history .menu-item[data-tab="${closed.id}"]`)), chatShown, [closed.title, lastSaid(closed)]));
+      reopened.push(await timed(await clickOn(page.locator(`.chat-history .menu-item[data-tab="${closed.id}"]`)), chatShown, [...where(closed), lastSaid(closed)]));
       await idle();
-      closing.push(await timed(shortcut("W", "meta"), chatShown, [lightA.title, lastSaid(lightA)]));
+      closing.push(await timed(shortcut("W", "meta"), chatShown, [...where(lightA), lastSaid(lightA)]));
       await idle();
       await (await menu())();
       await page.locator(".chat-history .menu-item").first().waitFor();
@@ -459,15 +486,17 @@ function installTimer() {
     within("a Claude Code chat of 400 messages, from Past chats", agent, SWITCH);
   }
 
-  // ---- closing the chat shown (its row's ⋯ Close), deleting it (⋯ Delete…), closing the new chat page (⌘W): the one shown before it shows
+  // ---- closing the chat shown (its row's ⋯ Close), deleting it (an agent's, its tab's ×), closing the new chat page (⌘W): the one
+  // shown before it shows
   {
     /** As `chatShown`, the chat `gone`'s row no longer there. */
-    const shownFor = ([title, last, gone]) => {
+    const shownFor = ([row, tab, last, gone]) => {
       const messages = document.querySelector(".messages:not([hidden])");
       return (
         !document.querySelector(".new-chat") &&
         !document.querySelector(`.tree .row[data-title="${gone}"]`) &&
-        document.querySelector(".tree .row.selected")?.dataset.title === title &&
+        document.querySelector(".tree .row.selected")?.dataset.title === row &&
+        document.querySelector(".main-header .main-tab-item.selected .label")?.textContent === tab &&
         [...document.querySelectorAll(".messages:not([hidden]) .messages-inner .message")].at(-1)?.textContent === last &&
         messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1
       );
@@ -481,18 +510,20 @@ function installTimer() {
       await page.locator("[role=menu] [role=menuitem]").first().waitFor();
     };
     const item = (name) => page.locator("[role=menu] [role=menuitem]", { hasText: name });
-    // Light A shown, then Light B, closed: Light A again. Light B then opened again, from Past chats.
+    // Notes one shown, then Notes two, closed: Notes one again. Notes two then opened again, from Past chats. Chats in a project
+    // without a folder, whose rows have the menu: a task's agents have no rows.
     const closed = [];
+    await show(notes);
     for (let i = 0; i < 3; i++) {
-      await show(lightB);
-      await more(lightB.title);
-      closed.push(await timed(await clickOn(item("Close")), shownFor, [lightA.title, lastSaid(lightA), lightB.title]));
+      await show(notesTwo);
+      await more(notesTwo.title);
+      closed.push(await timed(await clickOn(item("Close")), shownFor, [...where(notes), lastSaid(notes), notesTwo.title]));
       await idle();
       await click(page.locator('.main-header [aria-label="Past chats"]'));
-      await click(page.locator(`.chat-history .menu-item[data-tab="${lightB.id}"]`));
-      await page.waitForFunction(chatShown, [lightB.title, lastSaid(lightB)]);
+      await click(page.locator(`.chat-history .menu-item[data-tab="${notesTwo.id}"]`));
+      await page.waitForFunction(chatShown, [...where(notesTwo), lastSaid(notesTwo)]);
       await idle();
-      await show(lightA);
+      await show(notes);
     }
     within("a chat's ⋯ Close, on the chat shown: the one shown before it", closed, SWITCH);
     const base = named("proj0 t2 c0");
@@ -500,14 +531,14 @@ function installTimer() {
     const deleted = [];
     for (const gone of doomed) {
       await show(gone);
-      await more(gone.title);
-      await click(item("Delete"));
+      // An agent's: its tab's ×, which deletes it, once asked.
+      await click(page.locator(`.main-header button[aria-label="Close ${where(gone)[1]}"]`));
       const sure = page.locator('.alert button:has-text("Delete")');
       await sure.waitFor();
-      deleted.push(await timed(await clickOn(sure), shownFor, [base.title, lastSaid(base), gone.title]));
+      deleted.push(await timed(await clickOn(sure), shownFor, [...where(base), lastSaid(base), gone.title]));
       await idle();
     }
-    within("a chat's ⋯ Delete…, on the chat shown: the one shown before it", deleted, SWITCH);
+    within("an agent's tab's ×, deleting the chat shown: the one shown before it", deleted, SWITCH);
     await show(lightA);
     const back = [];
     for (let i = 0; i < 3; i++) {
@@ -515,7 +546,7 @@ function installTimer() {
       await timed(shortcut("N", "meta"), kanbanShown);
       await idle();
       await pickWorktree("task0");
-      back.push(await timed(shortcut("W", "meta"), chatShown, [lightA.title, lastSaid(lightA)]));
+      back.push(await timed(shortcut("W", "meta"), chatShown, [...where(lightA), lastSaid(lightA)]));
       await idle();
     }
     within("⌘W, on the new chat page: the chat shown before it", back, SWITCH);
@@ -688,7 +719,7 @@ function installTimer() {
   }
   // ---- another chat, with the column open on a file beside it
   {
-    const [a, b] = await rounds(3, [opening(lightA), opening(heavyC)]);
+    const [a, b] = await rounds(3, [opening(lightC), opening(heavyC)]);
     within("a short chat's row, from one with a file open beside it", a, SWITCH);
     within("a chat of 500 messages' row, with a file of 6000 lines open beside it", b, LONG);
   }
@@ -816,8 +847,18 @@ function installTimer() {
       const text = `/tool bash {"command":"echo new ${i}"}`;
       await page.fill(".new-chat .composer textarea", text);
       await sleep(100);
-      // A spec, as new chats start: the message its first item.
-      created.push(await timed(key("Enter"), ([title, text]) => document.querySelector(".tree .row.selected")?.dataset.title === title && [...document.querySelectorAll(".messages:not([hidden]) .spec-item .spec-text")].at(-1)?.textContent === text, [text, text]));
+      // A spec, as new chats start: the message its first item. Beside task0's chats, it's the task's agent: its row's the task's,
+      // and its tab over the chat an agent's.
+      created.push(
+        await timed(
+          key("Enter"),
+          ([task, text]) =>
+            document.querySelector(".tree .row.selected")?.dataset.title === task &&
+            /^Agent \d+$/.test(document.querySelector(".main-header .main-tab-item.selected .label")?.textContent ?? "") &&
+            [...document.querySelectorAll(".messages:not([hidden]) .spec-item .spec-text")].at(-1)?.textContent === text,
+          [heavyA.title, text],
+        ),
+      );
       await quiet();
       await idle();
     }
@@ -895,15 +936,16 @@ function installTimer() {
     }
     within("a project added from its folder", added, MAKE);
 
+    // A chat's row's ⋯ Rename: one in a project without a folder (a task's agents have no rows).
     const renamed = [];
-    let title = lightB.title;
+    let title = notes.title;
     for (let i = 0; i < 3; i++) {
       const chatRow = page.locator(`.tree .row[data-title="${title}"]`);
       await chatRow.hover();
       await click(chatRow.locator('button[aria-label="More"]'));
       await click(page.getByRole("menuitem", { name: /Rename/ }));
       await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
-      title = `Light B ${i + 1}`;
+      title = `Notes one ${i + 1}`;
       await page.keyboard.press("Meta+A");
       await page.keyboard.type(title);
       renamed.push(await timed(key("Enter"), (t) => !!document.querySelector(`.tree .row[data-title="${t}"]`) && !document.querySelector(".tree .row-input"), title));

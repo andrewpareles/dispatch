@@ -181,9 +181,13 @@ const HELPERS = () => {
       await shot(`${name}-${theme}`);
     }
   };
+  // Conversation is its task's own chat, its row's; Spec and Asks are its agents, oldest first, each a tab over its chat.
+  const TABS = { Conversation: "Spec Manager", Spec: "Agent 1", Asks: "Agent 2" };
   const open = async (title) => {
-    await page.locator(`.tree .row[data-title="${title}"] .row-main`).click();
-    await page.locator(`.tree .row.selected[data-title="${title}"]`).waitFor();
+    await page.locator('.tree .row[data-title="Conversation"] .row-main').click();
+    await page.locator('.tree .row.selected[data-title="Conversation"]').waitFor();
+    if (TABS[title] !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: TABS[title] }).click();
+    await page.locator(".main-header .main-tab-item.selected", { hasText: TABS[title] }).waitFor();
   };
 
   // ---- a conversation: tool calls' lines, a run of them, a checklist, the instructions, files sent, a shell block, the composer

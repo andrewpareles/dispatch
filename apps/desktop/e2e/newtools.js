@@ -188,13 +188,19 @@ const server = http.createServer((req, res) => {
     }
     return got;
   };
-  // A worktree's group, by its row's name: its first chat's.
-  const NAMES = { feature: "Read the docs", other: "Other work" };
+  // A worktree's group, by its row's name: its first chat's. Its other chats, its agents, have no rows: they're its tabs over
+  // the chat, Agent 1 and on, oldest first.
+  const NAMES = { feature: "Read the docs", other: "Searched before" };
+  const AGENTS = { "GPT chat": "Agent 1", "Other work": "Agent 1" };
   const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${NAMES[label]}")`) });
+  /** The shown task's tab over its chat: its own chat's (Spec Manager), or an agent's. */
+  const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText({ timeout: 2000 }).catch(() => null);
   const open = async (label, title) => {
+    const tab = AGENTS[title] ?? "Spec Manager";
     await worktree(label).locator(".row-main").first().click();
-    await page.locator(`.tree .row[data-title="${title}"] .row-main`).click();
-    await page.locator(`.tree .row.selected[data-title="${title}"]`).waitFor();
+    await page.locator(`.tree .row.selected[data-title="${NAMES[label]}"]`).waitFor();
+    if (tab !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
+    await until(async () => (await shownTab()) === tab);
   };
   const replying = (t) => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), t.id);
   /** Sends `text` in the open chat `t` and waits for its reply: the message saved, and its block. */
@@ -420,7 +426,11 @@ const server = http.createServer((req, res) => {
   // Clicked, it brings the app up on that chat.
   await open("other", "Other work");
   await app.evaluate(() => globalThis.notes[0].emit("click"));
-  check(!!(await until(() => page.locator('.tree .row.selected[data-title="Read the docs"]').count())), "clicking one opens its chat", await page.locator(".tree .row.selected").getAttribute("data-title"));
+  check(
+    !!(await until(async () => (await page.locator('.tree .row.selected[data-title="Read the docs"]').count()) && (await shownTab()) === "Spec Manager")),
+    "clicking one opens its chat",
+    { row: await page.locator(".tree .row.selected").getAttribute("data-title"), tab: await shownTab() },
+  );
   check((await app.evaluate(() => globalThis.shows)) === 1, "and shows the window");
   // Not while the user is in the app.
   await app.evaluate(() => {

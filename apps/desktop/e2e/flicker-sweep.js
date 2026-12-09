@@ -1,7 +1,8 @@
 // No frame shows a passing state: around the interactions that once did, each frame and each change to
 // the page is recorded, and anything between the state before and the state after fails. A row dropped
 // in the sidebar goes straight to its place; a renamed row never shows its old name again; a new
-// project's name stays until its row takes its place; a closed chat's row goes with its menu; a chat
+// project's name stays until its row takes its place; a closed chat's row goes with its menu (a chat in no project's: a
+// task's other chats are its agents, with no rows); a chat
 // sent from the new chat page shows its page at once, then the chat, its reply started, nothing between; a
 // reply streaming in keeps the chat at its bottom in every frame; an answered question goes straight to
 // its line; the changes and a file open colored, the files' tree drawn, from their first frame, each tab
@@ -66,11 +67,11 @@ for (const name of ["alpha", "beta"]) {
   projects.push({ id: `p-${name}`, name, path: path.join(WORK, name) });
 }
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify(projects));
-const chat = (title, worktree, minutesAgo, messages) => {
+const chat = (title, worktree, minutesAgo, messages, projectId = "p-demo") => {
   const id = randomUUID();
   const at = Date.now() - minutesAgo * 60_000;
-  const name = path.basename(worktree).replace("demo-", "");
-  fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify({ id, projectId: "p-demo", worktreePath: worktree, worktreeLabel: name, title, createdAt: at, updatedAt: at, readAt: Date.now(), messages }));
+  const name = worktree ? path.basename(worktree).replace("demo-", "") : "";
+  fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify({ id, projectId, worktreePath: worktree, worktreeLabel: name, title, createdAt: at, updatedAt: at, readAt: Date.now(), messages }));
 };
 const said = (text, reply) => [
   { id: randomUUID(), role: "user", text, createdAt: 1 },
@@ -79,6 +80,8 @@ const said = (text, reply) => [
 chat("Plan the API", worktrees.feature, 30, said("Plan the API", "Here's the plan."));
 chat("Fix the tests", worktrees.feature, 20, said("Fix the tests", "Done: the tests pass."));
 chat("Other work", worktrees.other, 10, said("Other work", "Here it is."));
+// A chat in no project: a row of its own, under No Project (Fix the tests, Plan the API's agent, has none).
+chat("A loose idea", null, 5, said("A loose idea", "Noted."), null);
 
 // In the page from its start: each frame (after the app's own rAF callbacks), and each change to the
 // page, `digest`'s value, kept when it changes. window.__watch.start(digest), then .stop() for the values.
@@ -222,10 +225,10 @@ const RECORDER = `(() => {
     await more("third");
     await menuItem("Rename").click();
   }, "third two", "third-two");
-  await renamed("a chat renamed", "Fix the tests", async () => {
-    await chatRow("Fix the tests").click({ button: "right" });
+  await renamed("a chat renamed", "A loose idea", async () => {
+    await chatRow("A loose idea").click({ button: "right" });
     await menuItem("Rename").click();
-  }, "Fix them all");
+  }, "A looser idea");
 
   // ---- a new project: its name stays until its row takes its place
   await more("New chat");
@@ -262,10 +265,10 @@ const RECORDER = `(() => {
   await chatRow("Plan the API").locator(".row-main").click();
   await page.locator(".thread .message").first().waitFor();
   await sleep(500);
-  await chatRow("Fix them all").click({ button: "right" });
+  await chatRow("A looser idea").click({ button: "right" });
   {
     const log = await watch(
-      () => ({ menu: !!document.querySelector("[role=menu]"), row: !!document.querySelector('.tree .row[data-title="Fix them all"]') }),
+      () => ({ menu: !!document.querySelector("[role=menu]"), row: !!document.querySelector('.tree .row[data-title="A looser idea"]') }),
       () => menuItem("Close").click(),
     );
     check(values(log).every((v) => v.menu || !v.row), "a closed chat's row goes with its menu", values(log));
