@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { CloudState } from "../../shared/types";
-import { api, errorMessage } from "../api";
+import { api } from "../api";
 import { useConfirm } from "../ConfirmDialog";
-import { ErrorNote } from "../ErrorNote";
+import { showError } from "../ui/ErrorPopups";
 import { stateKey } from "../queries";
 import "./Settings.css";
 
@@ -20,16 +20,12 @@ export function ShareSettings({ cloud }: { cloud: CloudState }) {
   const link = useQuery({ queryKey: ["invite-link", org?.id], queryFn: () => api.inviteLink(org!.id), enabled: !!org, staleTime: Infinity });
   const members = useQuery({ queryKey: ["org-members", org?.id], queryFn: () => api.orgMembers(org!.id), enabled: !!org });
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const attempt = (action: () => Promise<unknown>) => {
-    setError(null);
-    action().catch((err: unknown) => setError(errorMessage(err)));
-  };
+  const attempt = (failed: string, action: () => Promise<unknown>) => void action().catch((err: unknown) => showError(failed, err));
   // Settings is only ever open signed in: no orgs means Dispatch's servers weren't reached (offline, or the checks' stand-in).
   if (!cloud.available || !org) return <p className="empty">Sharing isn’t available right now</p>;
 
   const copy = () =>
-    attempt(async () => {
+    attempt("Couldn’t copy the link", async () => {
       if (!link.data) return;
       await navigator.clipboard.writeText(link.data);
       setCopied(true);
@@ -37,18 +33,18 @@ export function ShareSettings({ cloud }: { cloud: CloudState }) {
     });
   const reset = () =>
     void confirm({ title: "Make a new invite link?", description: "The current link will stop working.", action: "New link" }).then((yes) => {
-      if (yes) attempt(async () => client.setQueryData(["invite-link", org.id], await api.resetInvite(org.id)));
+      if (yes) attempt("Couldn’t make a new link", async () => client.setQueryData(["invite-link", org.id], await api.resetInvite(org.id)));
     });
   const remove = (userId: string, name: string) =>
     void confirm({ title: `Remove ${name}?`, description: `${name} won’t see ${org.name}’s shared tasks any more.`, action: "Remove", danger: true }).then((yes) => {
-      if (yes) attempt(async () => {
+      if (yes) attempt(`Couldn’t remove ${name}`, async () => {
         await api.removeMember(org.id, userId);
         await client.invalidateQueries({ queryKey: ["org-members", org.id] });
       });
     });
   const leave = () =>
     void confirm({ title: `Leave ${org.name}?`, description: "You won’t see its shared tasks, until someone invites you again.", action: "Leave", danger: true }).then((yes) => {
-      if (yes) attempt(async () => {
+      if (yes) attempt(`Couldn’t leave ${org.name}`, async () => {
         await api.leaveOrg(org.id);
         await client.invalidateQueries({ queryKey: stateKey });
       });
@@ -90,7 +86,6 @@ export function ShareSettings({ cloud }: { cloud: CloudState }) {
           )}
         </div>
       ))}
-      {error && <ErrorNote>{error}</ErrorNote>}
     </>
   );
 }

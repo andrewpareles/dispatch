@@ -7,8 +7,8 @@ import { Decoration, Diff, Hunk, parseDiff, type ChangeData, type FileData, type
 import { Group, Panel, Separator } from "react-resizable-panels";
 import "react-diff-view/style/index.css";
 import type { ChangesScope, CommitSummary, PullRequestSummary } from "../shared/types";
-import { api, errorMessage } from "./api";
-import { ErrorNote } from "./ErrorNote";
+import { api } from "./api";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { FileIcon } from "./FileIcon";
 import { useFileMenu } from "./fileMenu";
 import { PullRequestIcon } from "./PullRequestIcon";
@@ -83,10 +83,12 @@ export function DiffView({ cwd, projectId, onEdit, onOpenPr }: { cwd: string; pr
   const { data, error, refetch } = useQuery({
     ...diffQuery(cwd, scope),
     // A commit's changes stay as they are.
-    refetchInterval: commit ? false : 5000,
+    // Not while it fails: its popup would come back each time (Retry, or coming back to the window, tries again).
+    refetchInterval: (query) => (commit || query.state.status === "error" ? false : 5000),
     refetchOnWindowFocus: !commit,
     staleTime: commit ? Infinity : 0,
   });
+  useErrorPopup(error, "Couldn’t load the changes", () => void refetch());
   const files = useMemo(() => (data === undefined ? undefined : diffFiles(data)), [data]);
   // Files opened or closed by hand, by key; the others open unless they're long.
   const [opened, setOpened] = useState<Record<string, boolean>>({});
@@ -144,9 +146,7 @@ export function DiffView({ cwd, projectId, onEdit, onOpenPr }: { cwd: string; pr
         </Panel>
         <Separator className="split-handle" />
         <Panel id="review-lines" minSize="200px" className="review-lines">
-          {error ? (
-            <ErrorNote onRetry={() => void refetch()}>{errorMessage(error)}</ErrorNote>
-          ) : !files ? null : files.length === 0 ? (
+          {!files ? null : files.length === 0 ? (
             <EmptyState>{scope === "uncommitted" ? "No uncommitted changes" : "No changes"}</EmptyState>
           ) : (
             <div className="changes" ref={scroller}>

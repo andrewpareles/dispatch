@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, errorMessage } from "../api";
-import { ErrorNote } from "../ErrorNote";
+import { api } from "../api";
 import { useAppUpdate } from "../queries";
+import { showError } from "../ui/ErrorPopups";
 import "./Settings.css";
 
 /**
@@ -18,10 +18,8 @@ export function UpdateSettings() {
   /** Looked, and there's none newer. */
   const [latest, setLatest] = useState(false);
   const [updating, setUpdating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const check = () => {
     setChecking(true);
-    setError(null);
     api
       .checkForUpdate()
       .then(
@@ -29,16 +27,15 @@ export function UpdateSettings() {
           if (found) client.setQueryData(["update"], found);
           setLatest(!found);
         },
-        (err: unknown) => setError(errorMessage(err)),
+        (err: unknown) => showError("Couldn’t check for updates", err),
       )
       .finally(() => setChecking(false));
   };
   const install = () => {
     setUpdating(true);
-    setError(null);
     api.installUpdate().catch((err: unknown) => {
       setUpdating(false);
-      setError(errorMessage(err));
+      showError("Couldn’t update", err);
     });
   };
   const status = update ? (update.downloaded ? `${update.version} is ready` : `Downloading ${update.version}…`) : checking ? "Checking…" : latest ? "Up to date" : null;
@@ -58,7 +55,6 @@ export function UpdateSettings() {
           </button>
         )}
       </div>
-      {error && <ErrorNote>{error}</ErrorNote>}
     </>
   );
 }

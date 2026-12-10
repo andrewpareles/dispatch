@@ -83,10 +83,6 @@
   min-width: 0;
 }
 
-.file-editor-pane > .error-note {
-  margin: var(--inset);
-}
-
 /* The open files, one tab each; the one in front underlined, as the column's tabs are. */
 .file-tabs {
   display: flex;
@@ -187,14 +183,6 @@
 
 .code-editor {
   height: 100%;
-}
-
-.file-save-error {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  left: 12px;
-  margin: 0;
 }
 
 /* An image attachment, as itself, fitted to the tab. */

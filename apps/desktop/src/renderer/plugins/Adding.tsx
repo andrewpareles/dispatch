@@ -2,8 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "radix-ui";
 import { useState } from "react";
 import type { ImportableServer, PluginInfo, PluginInput, RegistryServer } from "../../shared/types";
-import { api, errorMessage } from "../api";
-import { useConfirm } from "../ConfirmDialog";
+import { api } from "../api";
+import { showError } from "../ui/ErrorPopups";
 import { pluginsKey } from "./data";
 
 /** What's asked before a plugin's added: a registry entry's inputs (and a package's command), keys its server wants, or another app's command. */
@@ -24,7 +24,6 @@ export const runsHere = (server: ImportableServer) => !/^https?:\/\//.test(serve
  */
 export function useAdding() {
   const client = useQueryClient();
-  const confirm = useConfirm();
   const [asking, setAsking] = useState<Asking | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const mark = (key: string, on: boolean) =>
@@ -35,7 +34,7 @@ export function useAdding() {
       return next;
     });
   const report = (title: string, err: unknown) => {
-    if (!aborted(err)) void confirm({ title, description: errorMessage(err) });
+    if (!aborted(err)) showError(title, err);
   };
 
   /** Signs in, in the browser: its row says how it went (signing in, connected, or why it failed). */

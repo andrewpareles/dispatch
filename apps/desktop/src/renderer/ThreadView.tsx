@@ -12,7 +12,7 @@ import { useFileDrop } from "./attachments";
 import { callText, sentText } from "../shared/spec";
 import { interrupted, open as workLeft, savedLog, specOf } from "../shared/specState";
 import { chatFor, messageText, retryReply, uiMessages } from "./chat";
-import { ErrorNote } from "./ErrorNote";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { scrollQuietly } from "./scroll";
 import { Composer, FileChip } from "./Composer";
 import { FileLinks } from "./fileLinks";
@@ -135,12 +135,8 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
   // In a chat, its instruction files, beside its whole system prompt; in a spec and its tests, as its system prompt: all of it that's the user's.
   const instructions = (label: InstructionsLabel) =>
     thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} label={label} open={instructionsOpen} onOpenChange={setInstructionsOpen} />;
-  // Under the chat, or its spec: why the reply failed, with Retry.
-  const under = replyError && (
-    <ErrorNote className="reply-failed" onRetry={() => retryReply(thread)}>
-      {replyError.message}
-    </ErrorNote>
-  );
+  // Why the reply failed, with Retry.
+  useErrorPopup(replyError, "Couldn’t finish the reply", () => retryReply(thread));
   return (
     <div className="thread" {...dropProps}>
       {tests && (
@@ -187,7 +183,6 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
                   {agentsRunning === 1 ? "1 subagent running" : `${agentsRunning} subagents running`}
                 </p>
               )}
-              {under}
             </div>
           </RightClickMenus>
         </div>
@@ -201,7 +196,6 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
                 <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
               </FileLinks>
               <Working replying={replying} reply={live} since={since} requests={requests} agents={agentsRunning} />
-              {under}
             </div>
           </RightClickMenus>
         </div>

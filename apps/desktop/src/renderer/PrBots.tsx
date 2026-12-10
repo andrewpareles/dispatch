@@ -3,9 +3,9 @@ import clsx from "clsx";
 import { Bot, CircleAlert, CircleCheck, CircleMinus, CircleX, LoaderCircle, MessageSquareWarning, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BOT_COLORS, type BotColor, type BotRun, type PrBot, type Project } from "../shared/types";
-import { api, errorMessage } from "./api";
+import { api } from "./api";
 import { useConfirm } from "./ConfirmDialog";
-import { ErrorNote } from "./ErrorNote";
+import { showError } from "./ui/ErrorPopups";
 import { useGitHubLink } from "./gitHubLink";
 import { Markdown } from "./Markdown";
 import { ago } from "./time";
@@ -121,7 +121,6 @@ export function BotsSection({ project, onOpen }: { project: Project; onOpen(botI
           </button>
         </Tip>
       </div>
-      {github.error && <ErrorNote>{github.error}</ErrorNote>}
       {bots.map((bot) => (
         <button key={bot.id} type="button" className="list-item bot-row" data-bot={bot.name} onClick={() => onOpen(bot.id)}>
           <BotIcon color={bot.color} />
@@ -146,7 +145,6 @@ export function BotPage({ project, botId, back, onSaved, onDeleted }: { project:
   const [color, setColor] = useState<BotColor | null>(bot?.color ?? null);
   const [prompt, setPrompt] = useState(bot?.systemPrompt ?? "");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // Its own as it's read, once (a new one's page as it's typed).
   const [readFor, setReadFor] = useState<string | null>(null);
   if (bot && readFor !== bot.id) {
@@ -159,15 +157,14 @@ export function BotPage({ project, botId, back, onSaved, onDeleted }: { project:
   const runs = useQuery({ queryKey: ["bot-runs", botId], queryFn: () => api.botRuns(botId!), enabled: !!botId }).data;
   const changed = !bot || name !== bot.name || free !== bot.color || prompt !== bot.systemPrompt;
   const save = async () => {
-    if (!free) return setError("Every color’s taken: delete a bot first.");
+    if (!free) return showError("Couldn’t save the reviewer", "Every color’s taken: delete a reviewer first.");
     setBusy(true);
-    setError(null);
     try {
       const id = await api.saveBot(project.id, { id: bot?.id, name: name.trim(), color: free, systemPrompt: prompt, enabled: true });
       await client.invalidateQueries({ queryKey: ["bots", project.id] });
       onSaved(id);
     } catch (err) {
-      setError(errorMessage(err));
+      showError("Couldn’t save the reviewer", err);
     } finally {
       setBusy(false);
     }
@@ -180,7 +177,7 @@ export function BotPage({ project, botId, back, onSaved, onDeleted }: { project:
         await client.invalidateQueries({ queryKey: ["bots", project.id] });
         onDeleted();
       } catch (err) {
-        setError(errorMessage(err));
+        showError(`Couldn’t delete ${bot.name}`, err);
       }
     });
   return (
@@ -240,7 +237,6 @@ export function BotPage({ project, botId, back, onSaved, onDeleted }: { project:
             Save
           </button>
         </div>
-        {error && <ErrorNote>{error}</ErrorNote>}
         {bot && (
           <>
             <h2 className="divider">Runs</h2>
@@ -280,8 +276,7 @@ function RunRow({ run }: { run: BotRun }) {
 function RunDetail({ run }: { run: BotRun }) {
   return (
     <div className="bot-run-detail">
-      {run.comment ? <Markdown text={run.comment} /> : <p className="empty">{run.summary ?? RUN_STATE[run.status].label}</p>}
-      {run.error && <ErrorNote>{run.error}</ErrorNote>}
+      {run.comment ? <Markdown text={run.comment} /> : <p className="empty">{run.summary ?? run.error ?? RUN_STATE[run.status].label}</p>}
       {run.commentUrl && (
         <a className="link" href={run.commentUrl}>
           On GitHub

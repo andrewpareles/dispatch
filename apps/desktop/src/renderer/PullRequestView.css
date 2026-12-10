@@ -12,10 +12,6 @@
   color: var(--muted);
 }
 
-.pr-error {
-  margin: var(--inset);
-}
-
 .pr-header {
   flex: none;
   padding: 12px var(--inset);
@@ -199,10 +195,6 @@
   overflow: visible;
 }
 
-.pr-files > .error-note {
-  margin: 10px 12px;
-}
-
 .pr-review-bar {
   display: flex;
   align-items: center;
@@ -334,7 +326,6 @@
 }
 
 .pr-choose-form,
-.pr-choose > .error-note,
 .pr-list {
   width: min(420px, 100%);
 }
@@ -365,10 +356,6 @@
 
 .pr-choose-input::placeholder {
   color: var(--faint);
-}
-
-.pr-choose > .error-note {
-  margin: 0;
 }
 
 .pr-list {

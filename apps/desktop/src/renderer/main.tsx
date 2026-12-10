@@ -11,6 +11,7 @@ import type { SetupState } from "../shared/types";
 import { api } from "./api";
 import { App } from "./App";
 import { ConfirmProvider } from "./ConfirmDialog";
+import { ErrorPopups } from "./ui/ErrorPopups";
 import { onGettingStarted } from "./gettingStarted";
 import { VoidBraille } from "./ui/VoidBraille";
 import { accountQuery, stateKey, statusQuery } from "./queries";
@@ -142,6 +143,7 @@ createRoot(document.getElementById("root")!).render(
         <Tooltip.Provider delayDuration={400} skipDelayDuration={200} disableHoverableContent>
           <ConfirmProvider>
             <Boot />
+            <ErrorPopups />
           </ConfirmProvider>
         </Tooltip.Provider>
       </LucideProvider>

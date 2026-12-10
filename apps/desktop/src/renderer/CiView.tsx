@@ -1,7 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { api, errorMessage } from "./api";
-import { ErrorNote } from "./ErrorNote";
+import { api } from "./api";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { EmptyState } from "./ui/EmptyState";
 
 /** A worktree's CI files. */
@@ -10,7 +10,7 @@ export const ciQuery = (cwd: string) => queryOptions({ queryKey: ["ci", cwd], qu
 /** The worktree's CI files, a list at the top of the tab: each pipeline links to its runs where the repository's remote tells where they are. */
 export function CiView({ cwd }: { cwd: string }) {
   const { data, error, refetch } = useQuery({ ...ciQuery(cwd), refetchOnWindowFocus: true });
-  if (error) return <ErrorNote onRetry={() => void refetch()}>{errorMessage(error)}</ErrorNote>;
+  useErrorPopup(error, "Couldn’t read the CI files", () => void refetch());
   if (!data) return null;
   if (data.length === 0) return <EmptyState>No CI files in this worktree</EmptyState>;
   return (

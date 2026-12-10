@@ -610,46 +610,124 @@ button.link {
   line-height: var(--leading-md);
 }
 
-/* Something to know, where it happened: an error's in the danger color, Retry at its right. */
-.note,
-.error-note {
+/*
+ * What went wrong (docs/design.md, Error popup): at the window's top right, 16 in (clear of the input box's Send), the
+ * newest on top, 8 apart. Over everything, a dialog too, and clickable over one (a dialog turns the rest of the window's
+ * pointer off).
+ */
+.error-popups {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 70;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+  width: min(320px, calc(100vw - 32px));
+  margin: 0;
+  padding: 0;
+  outline: none;
+  list-style: none;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+/* A menu's card: ⚠ in --danger, what failed, why under it in --muted, Retry under them where it helps; × at its top right. */
+.error-popup {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 6px 8px 6px 10px;
+  padding: 8px 6px 10px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  line-height: var(--leading-md);
+  background: var(--input);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
 }
 
-.error-note {
-  margin-top: 10px;
-  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
-  background: color-mix(in srgb, var(--danger) 6%, transparent);
+.error-popup[data-state="open"] {
+  animation: error-popup-in 0.15s ease-out;
+}
+
+.error-popup[data-state="closed"] {
+  animation: error-popup-out 0.1s ease-in forwards;
+}
+
+.error-popup[data-swipe="move"] {
+  transform: translateX(var(--radix-toast-swipe-move-x));
+}
+
+.error-popup[data-swipe="cancel"] {
+  transform: translateX(0);
+  transition: transform 0.2s ease-out;
+}
+
+.error-popup[data-swipe="end"] {
+  animation: error-popup-swiped 0.1s ease-out forwards;
+}
+
+@keyframes error-popup-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes error-popup-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes error-popup-swiped {
+  from {
+    transform: translateX(var(--radix-toast-swipe-end-x));
+  }
+  to {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+.error-popup-icon {
+  flex: none;
+  margin-top: 3px;
   color: var(--danger);
 }
 
-/* On its words' first line's middle. */
-.error-note-icon {
-  flex: none;
-  margin-top: 3px;
+.error-popup-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
 }
 
-.error-note > .error {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
+.error-popup-title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-md);
+}
+
+/* Why, which can be long: up to 8 lines, then it scrolls; to copy, it can be selected. */
+.error-popup-message {
+  max-height: 128px;
+  overflow-y: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   cursor: auto;
   user-select: text;
 }
 
-/* As tall as its words' line, the box around them as it is. */
-.error-note > .button {
-  height: var(--control-sm);
-  margin: -2px 0;
-  padding: 0 8px;
+.error-popup-retry {
+  margin-top: 8px;
+}
+
+.error-popup-close {
+  margin-top: -1px;
 }
 
 /* Content set apart in the page: a tool call, a todo list, a comment. Outlined, its head a row of its own. */
@@ -1180,6 +1258,7 @@ button.link {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .error-popup,
   .loading,
   .loading-mark,
   .page-loading {

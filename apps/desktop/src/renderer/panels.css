@@ -348,10 +348,6 @@
   overflow: hidden;
 }
 
-.side-body > .error-note {
-  margin: var(--inset);
-}
-
 /* A new tab: what it can become, as list items in the middle of the column, in their pairs. */
 .side-new {
   display: flex;

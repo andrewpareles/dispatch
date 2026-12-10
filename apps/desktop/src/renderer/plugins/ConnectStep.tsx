@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { api, errorMessage } from "../api";
-import { ErrorNote } from "../ErrorNote";
+import { api } from "../api";
+import { showError } from "../ui/ErrorPopups";
 import { useAdding } from "./Adding";
 import { addedAs, useImportable, usePlugins, useRegistry } from "./data";
 import { FoundOption, RegistryRow } from "./Rows";
@@ -23,18 +23,16 @@ export function ConnectStep({ onDone }: { onDone(): void }) {
   const adding = useAdding();
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(() => new Set());
   const [going, setGoing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const offered = (found ?? []).filter((server) => !addedAs(plugins, server.key, server.where));
   const popular = (registry.data?.pages[0]?.servers ?? []).slice(0, POPULAR);
 
   const go = () => {
     const keys = offered.filter((server) => !unchecked.has(server.key)).map((server) => server.key);
     setGoing(true);
-    setError(null);
     // Brought over, the flow goes on: they connect meanwhile, each showing how it went on the Plugins page.
     (keys.length > 0 ? api.importServers(keys, false) : Promise.resolve()).then(onDone, (err: unknown) => {
       setGoing(false);
-      setError(errorMessage(err));
+      showError("Couldn’t add the plugins", err);
     });
   };
 
@@ -81,7 +79,6 @@ export function ConnectStep({ onDone }: { onDone(): void }) {
       <button type="button" className="button primary large connect-step-go" disabled={going} onClick={go}>
         Continue
       </button>
-      {error && <ErrorNote>{error}</ErrorNote>}
       {adding.dialog}
     </div>
   );

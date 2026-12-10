@@ -1,8 +1,7 @@
 import { GitMerge, GitPullRequestArrow, Merge, MessageSquare, type LucideIcon } from "lucide-react";
 import { useMemo } from "react";
 import type { Worktree, WorktreeStatus } from "../shared/types";
-import { errorMessage } from "./api";
-import { ErrorNote } from "./ErrorNote";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { usePendingComments, useProjectStatus, useSubmitReview } from "./queries";
 
 /**
@@ -61,6 +60,7 @@ export function PrSuggestion({ projectId, task, branches, actions }: { projectId
   const unmerged = useMemo(() => branches.filter((w) => statuses?.[w.path]?.merge === "unmerged").length, [branches, statuses]);
   const action = usePrAction(statuses?.[task], unmerged);
   const submit = useSubmitReview(action?.kind === "review" ? action.url : null);
+  useErrorPopup(submit.error, "Couldn’t submit the review");
   if (!action) return null;
   const { icon: Icon, label, className } = prActionLook(action);
   const run = () => {
@@ -75,7 +75,6 @@ export function PrSuggestion({ projectId, task, branches, actions }: { projectId
         <Icon size={13} className={className} />
         <span className="label">{label}</span>
       </button>
-      {action.kind === "review" && submit.error && <ErrorNote>{errorMessage(submit.error)}</ErrorNote>}
     </>
   );
 }

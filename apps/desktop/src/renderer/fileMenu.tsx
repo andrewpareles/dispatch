@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { Editor } from "../shared/types";
-import { api, errorMessage } from "./api";
-import { useConfirm } from "./ConfirmDialog";
+import { api } from "./api";
+import { showError } from "./ui/ErrorPopups";
 import type { MenuEntry } from "./RightClickMenu";
 
 const noEditors: Editor[] = [];
@@ -13,11 +13,10 @@ export const useEditors = (): Editor[] => useQuery({ queryKey: ["editors"], quer
 /** A menu's Open in, for a file or a folder: beside it, the editors installed, then the app the system opens it with. */
 export function useOpenIn(): (target: string) => MenuEntry {
   const editors = useEditors();
-  const confirm = useConfirm();
   return useCallback(
     (target: string): MenuEntry => {
       const open = (editor: string, name: string) =>
-        void api.openInEditor(editor, target).catch((err: unknown) => confirm({ title: `Couldn’t open it in ${name}`, description: errorMessage(err) }));
+        void api.openInEditor(editor, target).catch((err: unknown) => showError(`Couldn’t open it in ${name}`, err));
       return {
         label: "Open in",
         submenu: [
@@ -27,7 +26,7 @@ export function useOpenIn(): (target: string) => MenuEntry {
         ],
       };
     },
-    [editors, confirm],
+    [editors],
   );
 }
 

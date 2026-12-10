@@ -79,10 +79,6 @@
   margin-top: 32px;
 }
 
-.welcome-error {
-  margin-top: 12px;
-}
-
 /* Logging in or signing up: Continue with Google, "or", the email, then the password and its button, one under the other;
    Forgot password?, a link, in the middle under them. */
 .welcome-column {

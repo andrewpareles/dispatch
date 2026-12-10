@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import type { Skill, SkillId } from "../../shared/types";
-import { api, errorMessage } from "../api";
-import { ErrorNote } from "../ErrorNote";
+import { api } from "../api";
+import { useErrorPopup } from "../ui/ErrorPopups";
 import "./Settings.css";
 
 /**
@@ -19,11 +19,12 @@ export function SkillsSettings() {
   const done = { onSuccess: (all: Skill[]) => client.setQueryData(["skills"], all) };
   const save = useMutation({ mutationFn: ({ id, content }: { id: SkillId; content: string }) => api.saveSkill(id, content), ...done });
   const reset = useMutation({ mutationFn: (id: SkillId) => api.resetSkill(id), ...done });
-  const error = skills.error ?? save.error ?? reset.error;
+  useErrorPopup(skills.error, "Couldn’t load the skills");
+  useErrorPopup(save.error, "Couldn’t save the skill");
+  useErrorPopup(reset.error, "Couldn’t reset the skill");
 
   return (
     <>
-      {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
       {skills.data?.map((skill) => (
         <Collapsible.Root key={skill.id} className="skill" data-skill={skill.id}>
           <div className="skill-head">

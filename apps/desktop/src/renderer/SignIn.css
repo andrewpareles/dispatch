@@ -13,7 +13,7 @@
   -webkit-app-region: drag;
 }
 
-.sign-in :is(button, .sign-in-code, .sign-in-command, .error-note) {
+.sign-in :is(button, .sign-in-code, .sign-in-command) {
   -webkit-app-region: no-drag;
 }
 
@@ -54,9 +54,4 @@
   gap: 6px;
   margin: 0;
   color: var(--muted);
-}
-
-.sign-in-error {
-  max-width: 400px;
-  text-align: left;
 }

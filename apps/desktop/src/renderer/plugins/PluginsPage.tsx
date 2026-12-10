@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage } from "../api";
+import { api } from "../api";
 import { useConfirm } from "../ConfirmDialog";
-import { ErrorNote } from "../ErrorNote";
+import { showError, useErrorPopup } from "../ui/ErrorPopups";
 import { useAdding } from "./Adding";
 import { addedAs, pluginsKey, useImportable, usePlugins, useRegistry, useSettled } from "./data";
 import { AddedRow, FoundRow, RegistryRow } from "./Rows";
@@ -21,6 +21,7 @@ export function PluginsPage() {
   const [typed, setTyped] = useState("");
   const search = useSettled(typed.trim(), 250);
   const registry = useRegistry(search);
+  useErrorPopup(registry.error, "Couldn’t load the plugins", () => void registry.refetch());
   const adding = useAdding();
   const matches = (...texts: string[]) => !search || texts.some((text) => text.toLowerCase().includes(search.toLowerCase()));
   const added = (plugins ?? []).filter((plugin) => matches(plugin.title, plugin.name));
@@ -44,7 +45,7 @@ export function PluginsPage() {
     void run().then(
       () => client.invalidateQueries({ queryKey: pluginsKey }),
       (err: unknown) => {
-        if (!(err instanceof Error && err.name === "AbortError")) void confirm({ title, description: errorMessage(err) });
+        if (!(err instanceof Error && err.name === "AbortError")) showError(title, err);
       },
     );
 
@@ -91,9 +92,7 @@ export function PluginsPage() {
         )}
         <section>
           <h2 className="divider">All plugins</h2>
-          {registry.isError ? (
-            <ErrorNote onRetry={() => void registry.refetch()}>{errorMessage(registry.error)}</ErrorNote>
-          ) : registry.isPending ? (
+          {registry.isError ? null : registry.isPending ? (
             <div className="plugins-more">
               <LoaderCircle size={14} className="spin" aria-label="Loading" />
             </div>

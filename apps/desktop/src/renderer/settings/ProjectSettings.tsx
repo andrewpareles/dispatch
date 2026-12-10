@@ -1,9 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Folder, KeyRound, X } from "lucide-react";
-import { useState } from "react";
 import type { Project } from "../../shared/types";
-import { api, errorMessage } from "../api";
-import { ErrorNote } from "../ErrorNote";
+import { api } from "../api";
+import { showError } from "../ui/ErrorPopups";
 import { Tip } from "../Tip";
 import { folderName } from "../target";
 import "./Settings.css";
@@ -22,11 +21,10 @@ interface ProjectSettingsProps {
 export function ProjectSettings({ project, onRename, onSetFolder }: ProjectSettingsProps) {
   const client = useQueryClient();
   const envVars = useQuery({ queryKey: ["env-vars", project.id], queryFn: () => api.envVarNames(project.id) }).data ?? [];
-  const [error, setError] = useState<string | null>(null);
   const setFolder = (path?: string | null) =>
     void onSetFolder(path).then(
-      (why) => setError(why ?? null),
-      (err: unknown) => setError(errorMessage(err)),
+      (why) => void (why && showError("Couldn’t use that folder", why)),
+      (err: unknown) => showError("Couldn’t use that folder", err),
     );
   const rename = (input: HTMLInputElement) => {
     const name = input.value.replace(/\s+/g, " ").trim();
@@ -83,7 +81,7 @@ export function ProjectSettings({ project, onRename, onSetFolder }: ProjectSetti
                     onClick={() =>
                       void api.removeEnvVar(project.id, name).then(
                         (left) => client.setQueryData(["env-vars", project.id], left),
-                        (err: unknown) => setError(errorMessage(err)),
+                        (err: unknown) => showError(`Couldn’t remove ${name}`, err),
                       )
                     }
                   >
@@ -95,7 +93,6 @@ export function ProjectSettings({ project, onRename, onSetFolder }: ProjectSetti
           </ul>
         </div>
       )}
-      {error && <ErrorNote>{error}</ErrorNote>}
     </>
   );
 }

@@ -66,7 +66,7 @@ const SPEC = randomUUID();
 thread(CHAT, WT, "checkout-flow", "Add the checkout flow");
 thread(SPEC, WT2, "fix-totals", "Fix totals", { mode: "spec" });
 thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 });
-// A chat in no project, from before every chat was a project's: freeform's row, and its Kanban.
+// A chat in no project, from before every chat was a project's: No project's row, and its Kanban.
 thread(randomUUID(), null, null, "Plan the launch", { projectId: null });
 
 // Plugins: a registry, and MCP servers, on this computer: Notes, added and connected (its tools); Calendar, added, its
@@ -286,8 +286,8 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("dialog");
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
 
-  // The freeform Kanban: the chats in no project, each a task.
-  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("freeform")') }).click();
+  // No project's Kanban: the chats in none, each a task.
+  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("No project")') }).click();
   await page.locator('.kanban .task-row[data-title="Plan the launch"]').waitFor();
   await sleep(300);
   await shot("no-project");
@@ -295,7 +295,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   // New project's menu, then Existing GitHub Repo's repositories in its place: only when some are suggested, as with none it opens
   // the system's folder picker.
   if ((await page.evaluate(() => window.api.suggestProjects())).length > 0) {
-    await page.locator(".sidebar-top .row-main", { hasText: "New project" }).click();
+    await page.locator(".sidebar-bottom .row-main", { hasText: "New project" }).click();
     await page.getByRole("menuitem", { name: "Existing GitHub Repo" }).click();
     await page.getByRole("menuitem", { name: "Choose folder…" }).waitFor();
     await sleep(200);

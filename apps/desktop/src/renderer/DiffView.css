@@ -19,10 +19,6 @@
   min-width: 0;
 }
 
-.review-lines > .error-note {
-  margin: var(--inset);
-}
-
 /* The files changed; picking one goes to its lines. */
 .review-files {
   overflow: auto;

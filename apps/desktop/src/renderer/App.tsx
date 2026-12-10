@@ -7,7 +7,7 @@ import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import type { AgentPlace, AgentThread, AiSettings, AppCommand, NewProjectKind, AppState, BrowserState, ChatMode, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Visibility, Worktree, WorktreeStatus } from "../shared/types";
 import { isUnread, repliedUnseen } from "./activity";
-import { api, errorMessage } from "./api";
+import { api } from "./api";
 import { agentKey, agentTabValue, MainTabs, NEW_TAB, PastChats, placeTabs, useMainTabOrder, type AgentTab, type MainTab, type MainView, type Tab } from "./ChatTabs";
 import type { MenuEntry } from "./RightClickMenu";
 import { EyeToggle } from "./Eye";
@@ -20,6 +20,7 @@ import { FileLinks } from "./fileLinks";
 import { KEPT_CHATS, KeptChats } from "./KeptChats";
 import { PopupBoundary } from "./popups";
 import { useConfirm, useConfirming } from "./ConfirmDialog";
+import { showError } from "./ui/ErrorPopups";
 import { attachmentKey, OpenAttachment } from "./attachmentFiles";
 import { textDataUrl } from "./attachments";
 import { mergeMessage } from "./merge";
@@ -244,7 +245,7 @@ export function App() {
   /** The project whose Kanban shows (docs/design.md, The Kanban): its new chat's page, for the project itself rather than a worktree. */
   /**
    * A new chat's page is always a Kanban (docs/design.md, The Kanban), its input box at the bottom: its project's (with a
-   * worktree picked in its box, that's the box's), or freeform's for a chat in no project. There's no page of its own.
+   * worktree picked in its box, that's the box's), or No project's for a chat in none. There's no page of its own.
    */
   const kanbanShown = view.kind === "new";
   const kanbanProject = (kanbanShown && state?.projects.find((p) => p.id === view.target?.projectId)) || null;
@@ -408,7 +409,7 @@ export function App() {
   const report = (err: unknown) => {
     console.error(err);
     if (err instanceof Error && err.name === "AbortError") return;
-    void confirm({ title: "That didn't work", description: errorMessage(err) });
+    showError("That didn’t work", err);
   };
 
   /**
@@ -595,7 +596,7 @@ export function App() {
   const addProject = async (path?: string): Promise<string | null> => {
     const { state: next, projectId, error } = await api.addProject(path);
     if (error) {
-      await confirm({ title: "Couldn’t add that folder", description: error });
+      showError("Couldn’t add that folder", error);
       return null;
     }
     client.setQueryData(stateKey, next);
@@ -644,7 +645,7 @@ export function App() {
   };
 
   const actions = useStableCallbacks({
-    /** A project's row in the sidebar: its Kanban, its input box to start a task (null: freeform, the chats in no project). */
+    /** A project's row in the sidebar: its Kanban, its input box to start a task (null: No project's, the chats in none). */
     openKanban: (projectId: string | null) => startNew(projectId ? projectTarget(projectId) : noProject),
     createProject: (name: string, how: NewProjectKind) => {
       // Its row and its Kanban at once, quiet while its folder (and its GitHub repository) is made; then the project's own.
@@ -680,7 +681,7 @@ export function App() {
           client.setQueryData(stateKey, next);
           void client.invalidateQueries({ queryKey: ["status", projectId] });
         },
-        (err: unknown) => void confirm({ title: "Couldn’t rename the branch", description: errorMessage(err) }),
+        (err: unknown) => showError("Couldn’t rename the branch", err),
       ),
     /** From a Claude Code chat's tab: a new chat in its worktree, with the chat attached. */
     continueInVoid: (agentThread: AgentThread) =>
@@ -799,7 +800,7 @@ export function App() {
           }
         } catch (err) {
           void client.invalidateQueries({ queryKey: stateKey });
-          await confirm({ title: `Couldn’t delete “${label}”`, description: errorMessage(err) });
+          showError(`Couldn’t delete “${label}”`, err);
         } finally {
           void client.invalidateQueries({ queryKey: ["status", projectId] });
         }
@@ -1137,7 +1138,7 @@ export function App() {
   const headerTabs = tabOrder.filter((tab) => tab === "tests" || tab === (headerMode === "spec" ? "spec" : "chat")).map((tab) => ({ view: tab }));
   /**
    * The Kanban a page goes Back to (docs/design.md, Back): any page in a project but the Kanban goes to its project's; a chat
-   * in no project, to freeform.
+   * in no project, to No project's.
    */
   const backTo: { name: string; target: Target } | null =
     kanbanShown || view.kind === "plugins"
@@ -1145,7 +1146,7 @@ export function App() {
       : atProject
         ? { name: atProject.name, target: projectTarget(atProject.id) }
         : at?.projectId === null
-          ? { name: "freeform", target: noProject }
+          ? { name: "No project", target: noProject }
           : null;
   const backButton = backTo && (
     <Tip label={`Back to ${backTo.name}`}>
@@ -1331,7 +1332,7 @@ export function App() {
         <Panel id="sidebar" defaultSize="264px" minSize="200px" maxSize="480px" groupResizeBehavior="preserve-pixel-size">
           <Sidebar
             state={state}
-            // The project of what's shown (null: a chat in none, or the freeform Kanban); none, on Plugins.
+            // The project of what's shown (null: a chat in none, or No project's Kanban); none, on Plugins.
             shownProject={at ? at.projectId : undefined}
             pluginsShown={view.kind === "plugins"}
             pending={makingProjects}
@@ -1348,7 +1349,7 @@ export function App() {
                 <PluginsPage />
               </Suspense>
             )}
-            {/* A project's home (or freeform): its tasks, and the input box to start another; no tabs, no column beside it. */}
+            {/* A project's home (or No project's): its tasks, and the input box to start another; no tabs, no column beside it. */}
             {kanbanShown && (
               <Kanban
                 state={state}

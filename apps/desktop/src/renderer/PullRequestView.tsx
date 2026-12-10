@@ -5,8 +5,8 @@ import { Tabs } from "radix-ui";
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { getChangeKey, type ChangeData, type FileData } from "react-diff-view";
 import type { DiffSide, PendingComment, PullRequestComment, PullRequestDetails, ReviewComment } from "../shared/types";
-import { api, errorMessage } from "./api";
-import { ErrorNote } from "./ErrorNote";
+import { api } from "./api";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { ChangedFile, diffFiles } from "./DiffView";
 import { ago } from "./time";
 import { Markdown } from "./Markdown";
@@ -39,6 +39,7 @@ function ChoosePullRequest({ projectId, onChoose }: { projectId: string | null; 
       onChoose(pr.url);
     },
   });
+  useErrorPopup(open.error, "Couldn’t open that pull request");
   return (
     <div className="pr-choose">
       <form
@@ -61,7 +62,6 @@ function ChoosePullRequest({ projectId, onChoose }: { projectId: string | null; 
           Open
         </button>
       </form>
-      {open.error && <ErrorNote>{errorMessage(open.error)}</ErrorNote>}
       {prs && prs.length > 0 && (
         <ul className="pr-list" aria-label="Pull requests">
           {prs.map((pr) => (
@@ -87,7 +87,8 @@ function PullRequestPage({ url, projectId }: { url: string; projectId: string | 
     refetchOnWindowFocus: true,
   });
   const files = useMemo(() => (pr ? diffFiles(pr.diff) : []), [pr?.diff]);
-  if (!pr) return error ? <ErrorNote className="pr-error" onRetry={() => void refetch()}>{errorMessage(error)}</ErrorNote> : <LoaderCircle size={16} className="spin pr-loading" />;
+  useErrorPopup(error, "Couldn’t load the pull request", () => void refetch());
+  if (!pr) return error ? null : <LoaderCircle size={16} className="spin pr-loading" />;
   const state = pullRequestState(pr);
   return (
     <div className="pr">
@@ -219,6 +220,8 @@ const noPending: PendingComment[] = [];
 function FilesChanged({ pr, files }: { pr: PullRequestDetails; files: FileData[] }) {
   const pending = usePendingComments(pr.url);
   const submit = useSubmitReview(pr.url);
+  useErrorPopup(submit.error, "Couldn’t submit the review");
+  useErrorPopup(pr.diffError, "Couldn’t load the changes");
   const [draft, setDraft] = useState<Spot | null>(null);
   const comments = useMemo(() => byPath(pr.reviewComments), [pr.reviewComments]);
   const pendingByPath = useMemo(() => byPath(pending), [pending]);
@@ -234,8 +237,6 @@ function FilesChanged({ pr, files }: { pr: PullRequestDetails; files: FileData[]
           </button>
         </div>
       )}
-      {submit.error && <ErrorNote>{errorMessage(submit.error)}</ErrorNote>}
-      {pr.diffError && <ErrorNote>{pr.diffError}</ErrorNote>}
       <div className="changes">
         {files.map((file) => {
           const path = file.type === "delete" ? file.oldPath : file.newPath;
@@ -342,6 +343,7 @@ function CommentEditor({ url, spot, onDone }: { url: string; spot: Spot; onDone(
       onDone();
     },
   });
+  useErrorPopup(add.error, "Couldn’t add the comment");
   const save = () => {
     if (text.trim() && !add.isPending) add.mutate();
   };
@@ -368,7 +370,6 @@ function CommentEditor({ url, spot, onDone }: { url: string; spot: Spot; onDone(
           }
         }}
       />
-      {add.error && <ErrorNote>{errorMessage(add.error)}</ErrorNote>}
       <div className="pr-comment-editor-buttons">
         <button type="button" className="button" onClick={onDone}>
           Cancel

@@ -5,7 +5,7 @@ import { RadioGroup, Switch } from "radix-ui";
 import { useEffect, useState } from "react";
 import type { ConnectMethod, ProviderChoice, AiSettings as Settings } from "../../shared/types";
 import { api, errorMessage } from "../api";
-import { ErrorNote } from "../ErrorNote";
+import { useErrorPopup } from "../ui/ErrorPopups";
 import { Picker } from "../Picker";
 import { aiSettingsKey as settingsKey } from "../queries";
 import "./Settings.css";
@@ -18,7 +18,9 @@ function useAiSettingsChange() {
     mutationFn: (request: () => Promise<Settings>) => request(),
     onSuccess: (next) => client.setQueryData(settingsKey, next),
   });
-  return { settings: query.data, change, error: change.error ?? query.error };
+  useErrorPopup(query.error, "Couldn’t load the AI settings", undefined, "ai-settings");
+  useErrorPopup(change.error, "Couldn’t save the change");
+  return { settings: query.data, change };
 }
 
 /**
@@ -27,9 +29,9 @@ function useAiSettingsChange() {
  * providers, each in its ways of signing in, or any OpenAI-compatible API.
  */
 export function ProviderSettings({ onUnsavedChange }: { onUnsavedChange(unsaved: boolean): void }) {
-  const { settings, change, error } = useAiSettingsChange();
+  const { settings, change } = useAiSettingsChange();
   const [connecting, setConnecting] = useState(false);
-  if (!settings) return error ? <ErrorNote>{errorMessage(error)}</ErrorNote> : null;
+  if (!settings) return null;
   // With none yet, straight to the list.
   const listing = connecting || settings.providers.length === 0;
   const done = () => {
@@ -58,7 +60,6 @@ export function ProviderSettings({ onUnsavedChange }: { onUnsavedChange(unsaved:
           Connect a provider
         </button>
       )}
-      {error && !listing && <ErrorNote>{errorMessage(error)}</ErrorNote>}
     </>
   );
 }
@@ -73,6 +74,7 @@ interface ConnectProviderProps {
 /** The providers to connect, searched, popular ones first; then the one picked's ways of signing in. */
 function ConnectProvider({ onConnect, onCancel, onUnsavedChange }: ConnectProviderProps) {
   const choices = useQuery({ queryKey: ["provider-choices"], queryFn: api.providerChoices });
+  useErrorPopup(choices.error, "Couldn’t load the providers");
   const [chosen, setChosen] = useState<ProviderChoice | null>(null);
   if (chosen) {
     return (
@@ -107,7 +109,6 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange }: ConnectProvid
           )}
         </Command.List>
       </Command>
-      {choices.error && <ErrorNote>{errorMessage(choices.error)}</ErrorNote>}
       {onCancel && (
         <div className="connect-buttons">
           <button type="button" className="button" onClick={onCancel}>
@@ -135,6 +136,7 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange }: ConnectForm
   const values = Object.fromEntries(option.fields.map((f) => [f.name, typed[f.name] ?? f.value ?? ""]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useErrorPopup(error, `Couldn’t connect ${choice.name}`);
   const unsaved = Object.values(typed).some((v) => v.trim());
   useEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange]);
   // Gone (Settings closed, say), nothing of it is unsaved.
@@ -210,15 +212,14 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange }: ConnectForm
           Connect
         </button>
       </div>
-      {error && <ErrorNote>{error}</ErrorNote>}
     </form>
   );
 }
 
 /** In Settings › Configurations: the default model, and whether to ask before commands and edits. */
 export function ChatSettings() {
-  const { settings, change, error } = useAiSettingsChange();
-  if (!settings) return error ? <ErrorNote>{errorMessage(error)}</ErrorNote> : null;
+  const { settings, change } = useAiSettingsChange();
+  if (!settings) return null;
   return (
     <>
       {settings.models.length === 0 ? (
@@ -247,7 +248,6 @@ export function ChatSettings() {
           <Switch.Thumb className="switch-thumb" />
         </Switch.Root>
       </label>
-      {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
     </>
   );
 }

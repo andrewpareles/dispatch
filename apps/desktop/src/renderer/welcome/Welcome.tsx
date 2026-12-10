@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type 
 import { flushSync } from "react-dom";
 import type { CodeKind, GitHubAccount, SetupState } from "../../shared/types";
 import { api, errorMessage } from "../api";
-import { ErrorNote } from "../ErrorNote";
+import { useErrorPopup } from "../ui/ErrorPopups";
 import { accountQuery } from "../queries";
 import { useGitHubSignIn } from "../SignIn";
 import { drawHalftone } from "./halftone";
@@ -124,6 +124,16 @@ function Step({ title, words, children }: { title: ReactNode; words?: ReactNode;
 /** Where step 1 is: logging in (its first screen) or signing up; a code emailed; a forgotten password; Google, in the browser. */
 type AccountView = "log in" | "sign up" | "code" | "forgot" | "new password" | "google";
 
+/** What failed, by the step it failed on. */
+const FAILED: Record<AccountView, string> = {
+  "log in": "Couldn’t log in",
+  "sign up": "Couldn’t sign up",
+  code: "Couldn’t check the code",
+  forgot: "Couldn’t send the code",
+  "new password": "Couldn’t set the password",
+  google: "Couldn’t sign in with Google",
+};
+
 /**
  * Step 1, a Dispatch account, from its first screen: Google (in the browser, then back), or an email and a password, logging
  * in, or signing up instead. A new account's email is confirmed with the code emailed to it, as is choosing a new password
@@ -211,7 +221,7 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
     void api.cancelGoogle();
     go(form);
   };
-  const errorNote = error && <ErrorNote className="welcome-error">{error}</ErrorNote>;
+  useErrorPopup(error, FAILED[view]);
   const back = (to: AccountView) => (
     <button type="button" className="button ghost" onClick={() => go(to)}>
       Back
@@ -257,7 +267,6 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
           </button>
           {back(codeKind === "recovery" ? "forgot" : form)}
         </div>
-        {errorNote}
       </Step>
     );
   }
@@ -271,7 +280,6 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
           </button>
         </form>
         <div className="welcome-links">{back("log in")}</div>
-        {errorNote}
       </Step>
     );
   }
@@ -284,7 +292,6 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
             Continue
           </button>
         </form>
-        {errorNote}
       </Step>
     );
   }
@@ -326,7 +333,6 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
           {signingUp ? "Log in" : "Sign up"}
         </button>
       </p>
-      {errorNote}
     </Step>
   );
 }
@@ -345,8 +351,7 @@ function GoogleMark() {
 
 /** Step 2, GitHub, as the app signs in to it (useGitHubSignIn); with no GitHub CLI, how to get it. */
 function GitHubStep({ account }: { account: GitHubAccount }) {
-  const { signingIn, code, error, signIn, cancel, copyAndOpen, retry } = useGitHubSignIn();
-  const errorNote = error && <ErrorNote className="welcome-error">{error}</ErrorNote>;
+  const { signingIn, code, signIn, cancel, copyAndOpen, retry } = useGitHubSignIn();
   if (!account.gh) {
     return (
       <Step title={<>Your<br />GitHub</>} words="Dispatch signs in with the GitHub CLI, which isn’t installed. Install it, then try again.">
@@ -386,7 +391,6 @@ function GitHubStep({ account }: { account: GitHubAccount }) {
           Sign in with GitHub
         </button>
       </div>
-      {errorNote}
     </Step>
   );
 }

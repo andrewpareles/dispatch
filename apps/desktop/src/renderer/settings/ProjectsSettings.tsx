@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Folder } from "lucide-react";
 import type { FolderSetting } from "../../shared/types";
-import { api, errorMessage } from "../api";
+import { api } from "../api";
 import { useConfirm } from "../ConfirmDialog";
-import { ErrorNote } from "../ErrorNote";
+import { useErrorPopup } from "../ui/ErrorPopups";
 import { accountQuery } from "../queries";
 import { folderName } from "../target";
 import "./Settings.css";
@@ -18,7 +18,7 @@ function FolderRow({ label, queryKey, get, set }: { label: string; queryKey: rea
   const done = { onSuccess: (next: FolderSetting) => client.setQueryData(queryKey, next) };
   const choose = useMutation({ mutationFn: () => set(), ...done });
   const reset = useMutation({ mutationFn: () => set(null), ...done });
-  const error = folder.error ?? choose.error ?? reset.error;
+  useErrorPopup(folder.error ?? choose.error ?? reset.error, "Couldn’t change the folder");
   return (
     <>
       {folder.data && (
@@ -39,7 +39,6 @@ function FolderRow({ label, queryKey, get, set }: { label: string; queryKey: rea
           </button>
         </div>
       )}
-      {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
     </>
   );
 }
@@ -57,6 +56,7 @@ export function ProjectsSettings() {
     mutationFn: api.signOutOfGitHub,
     onSuccess: (next) => client.setQueryData(accountQuery.queryKey, next),
   });
+  useErrorPopup(disconnect.error, "Couldn’t disconnect GitHub");
   return (
     <div className="projects-settings">
       <FolderRow label="New project folder" queryKey={projectsKey} get={api.getProjectsFolder} set={api.setProjectsFolder} />
@@ -81,7 +81,6 @@ export function ProjectsSettings() {
           </button>
         </div>
       )}
-      {disconnect.error && <ErrorNote>{errorMessage(disconnect.error)}</ErrorNote>}
     </div>
   );
 }

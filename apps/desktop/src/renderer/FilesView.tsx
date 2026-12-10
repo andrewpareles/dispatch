@@ -10,7 +10,7 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import type { FileUIPart } from "ai";
 import type { FileContents } from "../shared/types";
 import { api, errorMessage } from "./api";
-import { ErrorNote } from "./ErrorNote";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { FileIcon } from "./FileIcon";
 import { fileQuery, refreshWorktree } from "./queries";
 import { attachmentOf, attachmentText, isAttachment } from "./attachmentFiles";
@@ -77,7 +77,9 @@ interface FilesViewProps {
 /** The Files tab: the worktree's files, beside those open (and attachments opened there), each a tab over its editor. */
 export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps) {
   useEffect(() => void CodeEditor.preload(), []);
-  const files = useQuery({ ...filesQuery(cwd ?? ""), enabled: cwd !== null, refetchInterval: 10_000, refetchOnWindowFocus: true });
+  // Polled, but not while it fails (docs/design.md, Error popup).
+  const files = useQuery({ ...filesQuery(cwd ?? ""), enabled: cwd !== null, refetchInterval: (query) => (query.state.status === "error" ? false : 10_000), refetchOnWindowFocus: true });
+  useErrorPopup(files.error, "Couldn’t list the files", () => void files.refetch());
   const tree = useMemo(() => (cwd ? fileTree(files.data ?? [], cwd) : []), [files.data, cwd]);
   const { save, failed } = useSave(cwd);
   // ⌘S saves the file in front, wherever in the tab the focus is: its editor, the tree or the tabs.
@@ -112,11 +114,7 @@ export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps)
     <div className="files" onKeyDown={onKeyDown}>
       <Group orientation="horizontal" className="files-split">
         <Panel id="file-tree" defaultSize="38%" minSize="120px">
-          {files.error ? (
-            <ErrorNote onRetry={() => void files.refetch()}>{errorMessage(files.error)}</ErrorNote>
-          ) : (
-            <Explorer entries={tree} selected={tab.active ? inWorktree(tab.active) : null} onOpen={(path) => onOpen(`${cwd}/${path}`)} />
-          )}
+          <Explorer entries={tree} selected={tab.active ? inWorktree(tab.active) : null} onOpen={(path) => onOpen(`${cwd}/${path}`)} />
         </Panel>
         <Separator className="split-handle" />
         <Panel id="file-editor" minSize="160px" className="file-editor-pane">
@@ -268,9 +266,10 @@ function FileTabs({ tab, name, onShow, onClose }: { tab: FilesTab; name(file: st
 
 /** The file in front: as it is on disk (read again every few seconds), or with the user's edits, which ⌘S in the tab saves. */
 function OpenFile({ file, line, at, error: saveError }: { file: string; line: number | null; at: number; error: string | null }) {
-  const { data, error, refetch } = useQuery({ ...fileQuery(file), refetchInterval: 4000, refetchOnWindowFocus: true });
+  const { data, error, refetch } = useQuery({ ...fileQuery(file), refetchInterval: (query) => (query.state.status === "error" ? false : 4000), refetchOnWindowFocus: true });
   const draft = useDrafts().get(file) ?? null;
-  if (error) return <ErrorNote onRetry={() => void refetch()}>{errorMessage(error)}</ErrorNote>;
+  useErrorPopup(error, "Couldn’t open the file", () => void refetch());
+  useErrorPopup(saveError, "Couldn’t save the file");
   if (!data) return null;
   if (data.kind === "binary") return <EmptyState>Binary file</EmptyState>;
   if (data.kind === "too-big") return <EmptyState>Too big to show ({Math.round(data.size / 1024 / 1024)} MB)</EmptyState>;
@@ -285,7 +284,6 @@ function OpenFile({ file, line, at, error: saveError }: { file: string; line: nu
           onChange={(text) => setDraft(file, text === data.text ? null : text)}
         />
       </Suspense>
-      {saveError && <ErrorNote className="file-save-error">{saveError}</ErrorNote>}
     </div>
   );
 }

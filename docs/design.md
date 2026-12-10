@@ -103,7 +103,7 @@ up with a bar's title. Between buttons with words, 8; icon buttons, 2 to 4; grou
 
 ### Elevation
 
-`--shadow-sm` for something dragged, `--shadow-md` for menus and tooltips, `--shadow-lg` for dialogs. Anything raised has
+`--shadow-sm` for something dragged, `--shadow-md` for menus, tooltips and error popups, `--shadow-lg` for dialogs. Anything raised has
 a 1px `--border` too.
 
 ## Components
@@ -116,7 +116,7 @@ a 1px `--border` too.
 - `.button.primary`: `--accent`. One on a screen, for what it's for.
 - `.button.danger`: `--danger`. Only to confirm deleting.
 - `.button.ghost`: no outline, words in `--muted` until pointed at. Actions in a bar, or over a list.
-- `.small` (24 tall, 8 in) beside a list or in a note; `.large` (32, 14 in) in a dialog or alone under a chat.
+- `.small` (24 tall, 8 in) beside a list or in an error popup; `.large` (32, 14 in) in a dialog or alone under a chat.
 
 Disabled: 40%. One whose tooltip says why (Tests' Refresh before there's a chat) is `aria-disabled` instead, so it can
 still be pointed at.
@@ -171,7 +171,7 @@ window.
 ### Back — `.bar-back`
 
 A page opened from another in the main area (a task from its project's Kanban) has Back at the very left of the bar
-under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a chat in no project's, "Back to freeform"). The bar's
+under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a chat in no project's, "Back to No project"). The bar's
 tabs come after it.
 
 ### Place — `.composer-eye`
@@ -310,10 +310,16 @@ Nothing to show in a pane: `<EmptyState>` (`ui/EmptyState.tsx`): one line in `--
 it, 12 down, the one button that would fill it, if there is one. Nothing in a list inside a page (Settings' closed chats):
 `.empty`, the line alone where the list would be, `--leading-md` tall, so what's under it stays on whole pixels.
 
-### Note — `.note`, `.error-note`
+### Error popup — `ErrorPopups`, `showError`, `useErrorPopup` (`ui/ErrorPopups.tsx`)
 
-Something to know where it happened: `--radius-md`, 6 by 10 in. An error (`ErrorNote`) is in `--danger` on a wash of it,
-Retry at its right as a small button.
+What went wrong, wherever it did: a small popup at the window's top right, 16 in from its edges (clear of the input box's
+Send), over everything (a dialog too); never a box in the page, nor a dialog. A menu's card (`--input`, a `--border` line, `--radius-md`,
+`--shadow-md`), 320 wide: ⚠ (`CircleAlert`, 14, `--danger`), then what failed (`--text-md` 500, "Couldn’t …"), and why
+under it (`--text-sm` in `--muted`; past 8 lines it scrolls; it can be selected); Retry (a small button, 8 under them)
+where trying again can help; × (a small icon button) at its top right. It slides in from the right (0.15s); swiped right,
+it goes. It stays till it's closed, retried, or what failed is gone (its view closed, the error cleared); closed, it's back
+only when it fails again (what's polled stops polling while it fails); the same error again doesn't stack; past three, the oldest go; the newest on top, 8 apart. `showError(title, error)` for something
+just done that failed; `useErrorPopup(error, title, retry)` for one that stands (a load, a send).
 
 ### Block — `.block`
 
@@ -324,16 +330,16 @@ tall with its icon (14) and words in `--muted`.
 
 - **The window**: the sidebar at the left; the chat, with its bar; the panes beside and under it, each with its bar. The
   bars line up across the window.
-- **The sidebar's projects**: under New project, 8 down (more than fit scroll): a row per project, touching as the sidebar's
+- **The sidebar's projects**: under Plugins, 8 down (more than fit scroll): a row per project, touching as the sidebar's
   rows do, and nothing under it (its tasks are on its Kanban): no icon nor dot, an icon's place kept, so the names line up
   with the rows' above; then its name. Clicked, it opens its Kanban; it's chosen while anything in the project shows, its Kanban or a task's
   page; dragged, it moves among the others. Its menu, right-clicked or from its ⋯: Rename; View in Settings; Remove…. While
-  there are chats in no project (from before every chat was a project's), freeform is a row under the projects, as a
+  there are chats in no project (from before every chat was a project's), No project is a row under the projects, as a
   project's, which opens their Kanban.
 - **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
 - **Nothing in a pane**: `EmptyState`, in its middle.
 - **The Kanban**: a project's home in the main area, which its row in the sidebar opens: its bar, "Project" and the
-  project's name its title (freeform's: "freeform", each of its chats a task, no PR Reviewers), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
+  project's name its title (No project's: "No project", each of its chats a task, no PR Reviewers), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
   middle, narrower than the chat's, its rows as the sidebar's: its tasks in groups, each its name alone over them (a
   bare divider: no count, no line): Needs you, Working, Ready, In PR, Unassigned, Done (folded at first, a caret after its name), in the middle of
   the space over PR Reviewers while they're few (more scroll from the top). Under the column,
@@ -369,7 +375,7 @@ tall with its icon (14) and words in `--muted`.
 - **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
   chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
-- **Plugins**: a row at the sidebar's top, under the org switcher, over New project, which opens the page in the main area (the sidebar only navigates). The
+- **Plugins**: a row at the sidebar's top, under the org switcher, which opens the page in the main area (the sidebar only navigates). The
   page: its bar, "Plugins" its title; under it, scrolled, a column at most 640 wide in the middle (16 in at least): a search
   field, then its parts, each its name in a divider: Added, In your other apps, and All plugins (the registry's, more as
   it's scrolled to its end). Each plugin a large list item: its logo, its name, a detail (an added one's state: its tools'
@@ -407,13 +413,13 @@ tall with its icon (14) and words in `--muted`.
 - **Someone else's task**: what its row on the Kanban opens, only to read: its title bar (its title, and who made it as
   its detail), then a bar with Back, Spec Manager and its agents' tabs (no ×,
   no +, no Tests), its spec's items without their buttons, or an agent's chat; no input box and no column beside it.
-- **The sidebar's top and bottom**: at its top, the org switcher, Plugins (`Blocks`) and New project (`FolderPlus`); at
-  its bottom, Settings (the update button, while there's one, over it). New project opens a menu (as right-clicking or double-clicking under the projects
+- **The sidebar's top and bottom**: at its top, the org switcher and Plugins (`Blocks`); at
+  its bottom, New project (`FolderPlus`) and Settings, the update button, while there's one, over them. New project opens a menu (as right-clicking or double-clicking under the projects
   does): Existing GitHub Repo, New GitHub Repo, Local (no repository on GitHub). Existing
   GitHub Repo lists, in the menu's place, the repositories suggested (the input box's project picker's, `Folder` their icons),
   then Choose folder… (`FolderPlus`, the system's folder picker), which it opens at once when none are suggested. New GitHub Repo and Local then name it, in a row under the projects; named, its row
   is there at once, as a project's, and its Kanban, quiet until it's made.
-- **An update, ready**: a small round button over the sidebar's Settings row, at its right (centered on the rows' ⋯, in a
+- **An update, ready**: a small round button over the sidebar's bottom rows (New project, Settings), at their right (centered on the rows' ⋯, in a
   row's height), in `--text` with the page's color for its icon, named by its tooltip.
 - **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window, empty, and in its
   middle the Braille cube (in `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
@@ -430,7 +436,7 @@ tall with its icon (14) and words in `--muted`.
   Log in under it. A step that's a field and its button (a code emailed, a new password) has them side by side; one
   that's only buttons, its primary one first. What else a step can do (Send it again, Back) is ghost buttons 12 under
   it, the first one's words in line with the fields; Back, and Cancel while Google's open in the browser, go back to
-  where they came from. An error is the error note, 12 under the rest. GitHub's code, as Sign in has it, 32 under its
+  where they came from. An error is an error popup. GitHub's code, as Sign in has it, 32 under its
   title; its waiting line (`--text-md`) 16 under its buttons. Step 3, AI connections, is the Plugins page's step
   (Connecting plugins, in the first run) as it draws itself; taller than the window, it scrolls in the column, 40 from
   the window's top and bottom. From one screen to the next, the one before fades out (0.15s), then the next fades in

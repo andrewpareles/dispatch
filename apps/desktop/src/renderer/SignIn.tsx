@@ -3,7 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { GitHubAccount } from "../shared/types";
 import { api, errorMessage } from "./api";
-import { ErrorNote } from "./ErrorNote";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { accountQuery } from "./queries";
 import "./SignIn.css";
 
@@ -45,7 +45,8 @@ export function useGitHubSignIn() {
   };
   /** Looks for the GitHub CLI again, once it's installed. */
   const retry = () => void client.refetchQueries({ queryKey: accountQuery.queryKey });
-  return { signingIn, code, error, signIn, cancel, copyAndOpen, retry };
+  useErrorPopup(error, "Couldn’t sign in to GitHub");
+  return { signingIn, code, signIn, cancel, copyAndOpen, retry };
 }
 
 /**
@@ -54,7 +55,7 @@ export function useGitHubSignIn() {
  * GitHub CLI, how to get it.
  */
 export function SignIn({ account }: { account: GitHubAccount }) {
-  const { signingIn, code, error, signIn, cancel, copyAndOpen, retry } = useGitHubSignIn();
+  const { signingIn, code, signIn, cancel, copyAndOpen, retry } = useGitHubSignIn();
 
   return (
     <main className="sign-in">
@@ -96,7 +97,6 @@ export function SignIn({ account }: { account: GitHubAccount }) {
           </button>
         </>
       )}
-      {error && <ErrorNote className="sign-in-error">{error}</ErrorNote>}
     </main>
   );
 }

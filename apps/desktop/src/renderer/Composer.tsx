@@ -4,7 +4,7 @@ import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { useOpenAttachment } from "./attachmentFiles";
-import { ErrorNote } from "./ErrorNote";
+import { useErrorPopup } from "./ui/ErrorPopups";
 
 interface ComposerProps {
   placeholder: string;
@@ -63,6 +63,7 @@ export function Composer({
   onSubmitAlt,
   beside,
 }: ComposerProps) {
+  useErrorPopup(error, "That didn’t work");
   const [own, setOwn] = useState(initialText);
   const text = kept ?? own;
   const setText = onTextChange ?? setOwn;
@@ -106,7 +107,6 @@ export function Composer({
           input.current?.focus();
         }}
       >
-        {error && <ErrorNote className="composer-error">{error}</ErrorNote>}
         {files.length > 0 && (
           <div className="composer-files">
             {files.map((file, i) => (

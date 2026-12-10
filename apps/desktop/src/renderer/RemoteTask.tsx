@@ -2,10 +2,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UIMessage } from "ai";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { RemoteChat, RemoteTask, Thread } from "../shared/types";
-import { api, errorMessage } from "./api";
+import { api } from "./api";
 import { agentTabValue, MainTabs } from "./ChatTabs";
 import { EmptyState } from "./ui/EmptyState";
-import { ErrorNote } from "./ErrorNote";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { RightClickMenus } from "./RightClickMenu";
 import { SpecView } from "./SpecView";
 import { MessageList, useChatScroll } from "./ThreadView";
@@ -28,6 +28,7 @@ export function RemoteTaskPage({ task, back }: { task: RemoteTask; back: ReactNo
   const client = useQueryClient();
   const key = ["remote-task", task.id];
   const { data: chats, error } = useQuery({ queryKey: key, queryFn: () => api.remoteTask(task.id) });
+  useErrorPopup(error, "Couldn’t load this task");
   // Followed while it shows: each change to its chats is read again.
   useEffect(() => {
     void api.watchRemoteTask(task.id).catch(() => {});
@@ -75,7 +76,6 @@ export function RemoteTaskPage({ task, back }: { task: RemoteTask; back: ReactNo
                 ) : shown ? (
                   <MessageList messages={messages} />
                 ) : null}
-                {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
               </div>
             </Remote.Provider>
           </RightClickMenus>

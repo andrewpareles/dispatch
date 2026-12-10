@@ -2,8 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { FileUIPart, UIMessage } from "ai";
 import { useEffect, useMemo, type ReactNode } from "react";
 import type { AgentThread, Message } from "../shared/types";
-import { errorMessage } from "./api";
-import { ErrorNote } from "./ErrorNote";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { chatFile } from "./chatFile";
 import { FileLinks } from "./fileLinks";
 import { agentThreadQuery } from "./queries";
@@ -33,6 +32,7 @@ interface AgentThreadViewProps {
 /** Another coding agent's chat as its files have it, read again when they change; only read. */
 export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggestion }: AgentThreadViewProps) {
   const { data, error, refetch } = useQuery(agentThreadQuery(thread));
+  useErrorPopup(error, "Couldn’t read this chat");
   // The sidebar looks for changes every few seconds; read again when it finds one.
   useEffect(() => {
     if (data && thread.updatedAt >= data.readAt) void refetch();
@@ -51,7 +51,6 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggest
             <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
               <MessageList messages={messages} onRun={onRun} pinned={pinned?.toolCallId ?? null} />
             </FileLinks>
-            {error && <ErrorNote>{errorMessage(error)}</ErrorNote>}
           </div>
         </RightClickMenus>
       </div>

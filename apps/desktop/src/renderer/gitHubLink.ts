@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, errorMessage } from "./api";
+import { useErrorPopup } from "./ui/ErrorPopups";
 
 /**
  * The GitHub account linked to the Dispatch account, which PR reviewers go by (a pull request's author): its login (null,
@@ -24,5 +25,6 @@ export function useGitHubLink() {
       .finally(() => setConnecting(false));
   };
   const cancel = () => void api.cancelGitHub();
-  return { login, connecting, connect, cancel, error };
+  useErrorPopup(error, "Couldn’t connect GitHub");
+  return { login, connecting, connect, cancel };
 }

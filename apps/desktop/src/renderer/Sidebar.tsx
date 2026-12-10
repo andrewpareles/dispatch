@@ -15,7 +15,7 @@ import { AnchoredMenu, MoreMenu, RightClickMenu, type MenuEntry } from "./RightC
 import { Tip } from "./Tip";
 
 export interface SidebarActions {
-  /** A project's Kanban (null: freeform, the chats in no project), its input box to start a task. */
+  /** A project's Kanban (null: No project's, the chats in none), its input box to start a task. */
   openKanban(projectId: string | null): void;
   /** Takes the project out of the app; nothing on disk changes. */
   removeProject(projectId: string): void;
@@ -39,7 +39,7 @@ export interface SidebarActions {
 
 interface SidebarProps {
   state: AppState;
-  /** The project what's shown is in (its Kanban, a task's page, a PR reviewer's): its id; null, freeform; undefined, none (Plugins). */
+  /** The project what's shown is in (its Kanban, a task's page, a PR reviewer's): its id; null, No project; undefined, none (Plugins). */
   shownProject: string | null | undefined;
   /** The Plugins page is what's shown. */
   pluginsShown: boolean;
@@ -67,8 +67,8 @@ const DRAG = { activationConstraint: { distance: 5 } };
 const VERTICAL = [restrictToVerticalAxis];
 
 /**
- * The sidebar (docs/design.md, The sidebar's projects): the org picked, Plugins and New project; then the projects, a row
- * each, which open their Kanbans, and freeform while there are chats in no project; Settings at the bottom.
+ * The sidebar (docs/design.md, The sidebar's projects): the org picked and Plugins; then the projects, a row each, which
+ * open their Kanbans, and No project while there are chats in none; at the bottom, New project and Settings.
  */
 export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown, pending, pendingShown, actions }: SidebarProps) {
   /** A new project's name is being typed, where it will show (under the projects), and how it'll be made. */
@@ -83,7 +83,7 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
   const tree = useMemo(() => ({ actions, renaming, setRenaming }), [actions, renaming]);
   const sensors = useSensors(useSensor(PointerSensor, DRAG));
   const projectIds = useMemo(() => state.projects.map((p) => p.id), [state.projects]);
-  // Chats in no project, open: freeform's row while there are any.
+  // Chats in no project, open: No project's row while there are any.
   const freeform = useMemo(() => state.threads.some((t) => t.projectId === null && !t.archivedAt), [state.threads]);
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
@@ -117,20 +117,10 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
     <TreeContext.Provider value={tree}>
       <nav className="sidebar">
         <div className="titlebar" />
-        {/* The org picked, then Plugins, then New project (its menu; a new one's name typed in a row under the projects). */}
+        {/* The org picked, then Plugins. */}
         <div className="sidebar-top">
           <OrgSwitcher cloud={state.cloud} onSwitch={actions.switchOrg} onShare={actions.openShare} />
           <Row icon={<Blocks size={14} />} label="Plugins" selected={pluginsShown} onClick={actions.openPlugins} />
-          <AnchoredMenu
-            entries={shownNew}
-            open={newOpen}
-            onOpenChange={(open) => {
-              setNewOpen(open);
-              newClosed(open);
-            }}
-          >
-            <Row icon={<FolderPlus size={14} />} label="New project" />
-          </AnchoredMenu>
         </div>
         <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={VERTICAL} onDragEnd={onDragEnd}>
           {/* Right-clicking a row opens its own menu instead: the innermost menu wins. */}
@@ -177,7 +167,7 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
                   <div className="group">
                     <Row
                       icon={<span className="row-dot" />}
-                      label="freeform"
+                      label="No project"
                       selected={shownProject === null}
                       onClick={() => actions.openKanban(null)}
                     />
@@ -187,9 +177,20 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
             </div>
           </RightClickMenu>
         </DndContext>
-        {/* While a newer version's ready, the update button; then Settings. */}
+        {/* While a newer version's ready, the update button, over them all; then New project (its menu; a new one's name
+            typed in a row under the projects), and Settings. */}
         <div className="sidebar-bottom">
           <UpdateButton />
+          <AnchoredMenu
+            entries={shownNew}
+            open={newOpen}
+            onOpenChange={(open) => {
+              setNewOpen(open);
+              newClosed(open);
+            }}
+          >
+            <Row icon={<FolderPlus size={14} />} label="New project" />
+          </AnchoredMenu>
           <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} />
         </div>
       </nav>
@@ -293,8 +294,8 @@ function rowContent({ icon, label, selected, onClick, dragProps, end, buttons, r
 }
 
 /**
- * A newer version of the app, found: a small round button over Settings' row, at its right, that puts it in, once it's
- * downloaded (a spinner till then), and opens the app again as it.
+ * A newer version of the app, found: a small round button over the sidebar's bottom rows, at their right, that puts it in,
+ * once it's downloaded (a spinner till then), and opens the app again as it.
  */
 function UpdateButton() {
   const update = useAppUpdate();
