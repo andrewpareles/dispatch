@@ -66,6 +66,8 @@ const SPEC = randomUUID();
 thread(CHAT, WT, "checkout-flow", "Add the checkout flow");
 thread(SPEC, WT2, "fix-totals", "Fix totals", { mode: "spec" });
 thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 });
+// A chat in no project, from before every chat was a project's: No Project's row, and its Kanban.
+thread(randomUUID(), null, null, "Plan the launch", { projectId: null });
 
 // Plugins: a registry, and MCP servers, on this computer: Notes, added and connected (its tools); Calendar, added, its
 // server asking to sign in; Tracker, added, unreachable; and a server set up in another app (a Claude Code file).
@@ -186,7 +188,11 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
     await until(async () => !(await replying(id)), 30000);
     await sleep(400);
   };
-  const row = (label) => page.locator(".row.depth-1 .row-main", { has: page.locator(`.label:text-is("${label}")`) });
+  // A task, from its project's Kanban: shop's row in the sidebar, then the task's row (clicked, or right-clicked).
+  const openTask = async (title, options) => {
+    await page.locator(".tree .row-main", { has: page.locator('.label:text-is("shop")') }).click();
+    await page.locator(`.kanban .task-row[data-title="${title}"]`).click(options);
+  };
 
   await sleep(800);
   // The project's home, its Kanban: its tasks, and the input box to start another.
@@ -209,7 +215,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await sleep(300);
   await shot("new-chat");
 
-  await row("Add the checkout flow").click();
+  await openTask("Add the checkout flow");
   await page.locator(".thread-composer textarea").waitFor();
   await send(CHAT, '/tool read_file {"path":"src/cart.ts"}\n/tool bash {"command":"git status --short"}');
   await send(CHAT, "Add a checkout page that shows the cart's total, and a receipt after paying.");
@@ -250,7 +256,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("side-ci");
   await page.click('.panel-toggles button[aria-label="Side panel"]');
 
-  await row("Fix totals").click();
+  await openTask("Fix totals");
   await page.locator(".thread-composer textarea").waitFor();
   await send(SPEC, "Totals should round to cents, half up.");
   await send(SPEC, '/tool ask_user_options {"question":"Which rounding?","options":["Half up","Banker\'s"]}');
@@ -261,13 +267,19 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("tests-empty");
   await page.getByRole("tab", { name: "Spec Manager" }).click();
 
-  await page.locator(".row.depth-1", { has: page.locator('.label:text-is("Add the checkout flow")') }).click({ button: "right" });
+  await openTask("Add the checkout flow", { button: "right" });
   await page.getByRole("menu").waitFor();
   await shot("menu");
   await page.getByRole("menuitem", { name: "Delete…" }).click();
   await page.getByRole("alertdialog").waitFor();
   await shot("dialog");
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+
+  // No Project's Kanban: the chats in no project, each a task.
+  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("No Project")') }).click();
+  await page.locator('.kanban .task-row[data-title="Plan the launch"]').waitFor();
+  await sleep(300);
+  await shot("no-project");
 
   // Plugins: the page (added, from other apps, the registry's), a plugin's tools, Install's and a key's dialogs; then a
   // plugin's tool asking in a chat.
@@ -288,7 +300,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("plugins-key");
   await page.locator(".alert").getByRole("button", { name: "Cancel" }).click();
   await page.evaluate(() => window.api.setAutoApprove(false));
-  await row("Add the checkout flow").click();
+  await openTask("Add the checkout flow");
   await page.locator(".thread-composer textarea").waitFor();
   await page.fill(".thread-composer textarea", '/tool mcp__notes__delete_note {"id":2}');
   await page.press(".thread-composer textarea", "Enter");
@@ -306,11 +318,19 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await sleep(500);
   await shot("settings-config");
 
-  // A newer version, downloaded: its small round button beside Settings.
+  // A newer version, downloaded: its small round button over Settings, at the left.
   await page.keyboard.press("Escape");
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("update:changed", { version: "9.9.9", downloaded: true }));
   await page.locator(".update-button").waitFor();
   await shot("update");
+  // Settings' Version, with it known: Update in Check for updates' place.
+  await page.locator(".sidebar-bottom .row-main").click();
+  await page.locator(".page.settings").waitFor();
+  await page.locator(".settings-nav").getByRole("button", { name: "Configurations", exact: true }).click();
+  await page.locator(".setting", { has: page.locator('.setting-label:text-is("Version")') }).scrollIntoViewIfNeeded();
+  await sleep(500);
+  await shot("settings-update");
+  await page.keyboard.press("Escape");
 
   // Signed out of GitHub: the page to sign in on, in place of the app; then, signing in, the code to enter there.
   fs.writeFileSync(

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LucideProvider } from "lucide-react";
 import { Tooltip } from "radix-ui";
 import clsx from "clsx";
-import { StrictMode, useEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { StrictMode, useEffect, useRef, useState, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import type { SetupState } from "../shared/types";
 import { api } from "./api";
@@ -29,9 +29,6 @@ const STATUS_WAIT = 4000;
 /** Getting started (welcome/Welcome.tsx), loaded only for it. */
 type WelcomeScreen = ComponentType<{ state: SetupState; onDone(): void }>;
 
-/** Whether getting started shows rather than the app: known as soon as it starts reading. */
-let firstRun = false;
-
 /**
  * What the window first shows, read before it's drawn: on the first run, the Welcome screen; then the app's state, and its
  * projects' git status (their changes' line counts, their pull requests), each until it's read or fails, for a few seconds
@@ -39,7 +36,6 @@ let firstRun = false;
  */
 async function readFirst(): Promise<{ welcome: WelcomeScreen; setup: SetupState } | null> {
   const setup = await api.setup().catch(() => null);
-  firstRun = setup?.needed ?? false;
   const welcome = setup?.needed ? { welcome: (await import("./welcome/Welcome")).Welcome, setup } : null;
   // The GitHub account too: signed out, once the Welcome's done (if it shows), the window shows the page to sign in on rather
   // than the app.
@@ -77,18 +73,6 @@ const LOADER_FADE = 200;
 // Read from the start, before anything's drawn.
 const reading = readFirst().catch(() => null);
 
-/**
- * The sidebar's width as the app will draw it: as last dragged (react-resizable-panels saves the layout, App's "sidebar", as
- * each panel's share of the window), else as it starts (App's sidebar Panel).
- */
-function sidebarWidth(): number {
-  try {
-    const saved = JSON.parse(localStorage.getItem("react-resizable-panels:sidebar") ?? "null");
-    if (typeof saved?.sidebar === "number") return Math.round((saved.sidebar / 100) * window.innerWidth);
-  } catch {}
-  return 264;
-}
-
 /** The window shows once (main.ts waits for it): the frame after next, by when this one's painted. */
 let shown = false;
 function showWindow(): void {
@@ -99,9 +83,8 @@ function showWindow(): void {
 
 /**
  * What the window shows first (docs/design.md, Loading): the app once what it shows is read, the window showing with it. If
- * that takes a moment, meanwhile the loader: the window shows with the sidebar's column empty (but before the Welcome
- * screen) and the loader in the middle of the rest, fading in; once the app's read and drawn under it, and it's shown long
- * enough, it fades out to the app.
+ * that takes a moment, meanwhile the loader: the window shows, empty, with the loader in its middle, fading in; once the
+ * app's read and drawn under it, and it's shown long enough, it fades out to the app.
  */
 function Boot() {
   const [read, setRead] = useState<{ welcome: { welcome: WelcomeScreen; setup: SetupState } | null } | null>(null);
@@ -137,14 +120,7 @@ function Boot() {
     <>
       {read && <Root welcome={read.welcome} />}
       {(loading === "shown" || loading === "going") && (
-        <div
-          className={clsx("loading", loading === "going" && "going")}
-          role="progressbar"
-          aria-label="Loading"
-          style={{ "--loading-sidebar": `${sidebarWidth()}px` } as CSSProperties}
-        >
-          {/* The Welcome screen to come has none. */}
-          {!firstRun && <div className="loading-sidebar" />}
+        <div className={clsx("loading", loading === "going" && "going")} role="progressbar" aria-label="Loading">
           <div className="loading-main">
             <span className="loading-mark">
               <VoidBraille />

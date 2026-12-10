@@ -34,12 +34,12 @@ export interface KanbanTask {
 }
 
 /**
- * A project's tasks. In a repository, a task is a worktree the app made (not a task's branch): its first chat open, its
- * others, and its branches' agents' chats. Elsewhere, and for chats without a folder (one added to Unassigned, say), each
- * chat is one.
+ * A project's tasks (null: the chats in no project, each one). In a repository, a task is a worktree the app made (not a
+ * task's branch): its first chat open, its others, and its branches' agents' chats. Elsewhere, and for chats without a
+ * folder (one added to Unassigned, say), each chat is one.
  */
-export function kanbanTasks(state: AppState, project: Project, statuses: Record<string, WorktreeStatus> | undefined): KanbanTask[] {
-  const open = state.threads.filter((t) => t.projectId === project.id && !t.archivedAt);
+export function kanbanTasks(state: AppState, project: Project | null, statuses: Record<string, WorktreeStatus> | undefined): KanbanTask[] {
+  const open = state.threads.filter((t) => t.projectId === (project?.id ?? null) && !t.archivedAt);
   const replying = new Set(state.replying);
   const task = (chats: Thread[], worktreePath: string | null): KanbanTask => {
     const merge = worktreePath ? statuses?.[worktreePath]?.merge : undefined;
@@ -47,12 +47,12 @@ export function kanbanTasks(state: AppState, project: Project, statuses: Record<
     return { chat: chats[0], chats, worktreePath, group, changedAt: Math.max(...chats.map((t) => t.updatedAt)) };
   };
   const tasks: KanbanTask[] = [];
-  const inWorktrees = project.path && project.git;
+  const inWorktrees = project?.path && project.git;
   for (const chat of open) {
     if (inWorktrees && chat.worktreePath !== null) continue;
     tasks.push(task([chat], chat.worktreePath));
   }
-  if (inWorktrees) {
+  if (project && inWorktrees) {
     const chatsIn = (path: string) => open.filter((t) => t.worktreePath === path).sort((a, b) => a.createdAt - b.createdAt);
     for (const worktree of project.worktrees.filter((w) => !w.task)) {
       const own = chatsIn(worktree.path);
@@ -66,7 +66,8 @@ export function kanbanTasks(state: AppState, project: Project, statuses: Record<
 
 interface KanbanProps {
   state: AppState;
-  project: Project;
+  /** null: No Project's, the chats in none (no review bots, nothing shared). */
+  project: Project | null;
   /** The new chat's input box, kept at the bottom. */
   composer: ReactNode;
   /** A task's row clicked: its first chat. */
@@ -88,20 +89,21 @@ interface KanbanProps {
 export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote, onOpenBot, actions }: KanbanProps) {
   // The task whose name is being typed in place (its chat's id), from its menu's Rename.
   const [renaming, setRenaming] = useState<string | null>(null);
-  const statuses = useProjectStatus(project.id);
+  const statuses = useProjectStatus(project?.id ?? null);
   // Its review bots, and their runs: each task's badges, by its pull request.
-  const bots = useBots(project.id);
-  const runs = useProjectRuns(project.id);
+  const bots = useBots(project?.id ?? null);
+  const runs = useProjectRuns(project?.id ?? null);
   const tasks = useMemo(() => kanbanTasks(state, project, statuses), [state, project, statuses]);
-  const remote = useMemo(() => state.remoteTasks.filter((t) => t.projectId === project.id), [state.remoteTasks, project.id]);
+  const remote = useMemo(() => (project ? state.remoteTasks.filter((t) => t.projectId === project.id) : []), [state.remoteTasks, project]);
   const replying = useMemo(() => new Set(state.replying), [state.replying]);
-  // A task here kept on this Mac: its crossed eye at its row's very left, and the space for it at every row's.
-  const eyeSlot = tasks.some((t) => t.chat.visibility !== "shared");
+  // A task here kept on this Mac: its crossed eye at its row's very left, and the space for it at every row's. Chats in no
+  // project are never shared, so theirs have none.
+  const eyeSlot = !!project && tasks.some((t) => t.chat.visibility !== "shared");
   const [doneOpen, setDoneOpen] = useState(false);
   return (
     <div className="kanban">
       <header className="bar">
-        <span className="bar-title">Project {project.name}</span>
+        <span className="bar-title">{project ? `Project ${project.name}` : "No Project"}</span>
       </header>
       <div className="kanban-scroll">
         {/* Its tasks, in the middle of the space there is when they're few; its review bots at the bottom, apart from them. */}
@@ -137,7 +139,7 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
                         key={task.chat.id}
                         task={task}
                         status={task.worktreePath ? statuses?.[task.worktreePath] : undefined}
-                        unmerged={project.worktrees.filter((w) => !!task.worktreePath && w.task === task.worktreePath && statuses?.[w.path]?.merge === "unmerged").length}
+                        unmerged={project?.worktrees.filter((w) => !!task.worktreePath && w.task === task.worktreePath && statuses?.[w.path]?.merge === "unmerged").length ?? 0}
                         eyeSlot={eyeSlot}
                         project={project}
                         actions={actions}
@@ -163,7 +165,7 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
             );
           })}
         </div>
-        <BotsSection project={project} onOpen={onOpenBot} />
+        {project && <BotsSection project={project} onOpen={onOpenBot} />}
       </div>
       {composer}
     </div>
@@ -251,7 +253,8 @@ function TaskRow({
   eyeSlot: boolean;
   /** Its branches with work not yet merged into it: merging them is what its pull request needs next. */
   unmerged: number;
-  project: Project;
+  /** null: a chat in no project. */
+  project: Project | null;
   actions: TaskMenuActions;
   /** Its name being typed in place, from its menu's Rename. */
   renaming: boolean;
@@ -268,10 +271,11 @@ function TaskRow({
   const activity = rollUp(task.chats, replying, null, state.requests);
   // Its menu, right-clicked or from its ⋯, as its sidebar row's: its worktree's, in a repository; else its chat's.
   const openIn = useOpenIn();
-  const worktree = task.worktreePath ? project.worktrees.find((w) => w.path === task.worktreePath) : undefined;
-  const menu = worktree
-    ? worktreeMenu(openIn, { projectId: project.id, worktree, chats: task.chats.filter((t) => t.worktreePath === worktree.path), unmerged, actions, onRename })
-    : chatMenu(chat, actions, onRename);
+  const worktree = task.worktreePath ? project?.worktrees.find((w) => w.path === task.worktreePath) : undefined;
+  const menu =
+    project && worktree
+      ? worktreeMenu(openIn, { projectId: project.id, worktree, chats: task.chats.filter((t) => t.worktreePath === worktree.path), unmerged, actions, onRename })
+      : chatMenu(chat, actions, onRename);
   return (
     <RightClickMenu entries={menu}>
       <div
@@ -291,7 +295,7 @@ function TaskRow({
           }
         }}
       >
-        <PrivateMark kept={chat.visibility !== "shared"} slot={eyeSlot} />
+        <PrivateMark kept={!!project && chat.visibility !== "shared"} slot={eyeSlot} />
         {/* Its state where its icon was: waiting on the user, a reply in progress, or unread; else its place, kept. */}
         <span className="row-dot">{activity && <ActivityDot activity={activity.activity} label={activity.label} />}</span>
         {renaming ? <NameInput className="row-input" label="Name" value={chat.title} onDone={onRenamed} /> : <span className="label">{chat.title}</span>}

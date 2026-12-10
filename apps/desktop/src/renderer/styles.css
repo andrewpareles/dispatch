@@ -177,8 +177,9 @@ textarea,
   padding: 0 8px 16px;
 }
 
+/* Projects, a row each, 2 apart as a list's rows are. */
 .tree > .group + .group {
-  margin-top: 12px;
+  margin-top: 2px;
 }
 
 /* Lifted while being dragged. */
@@ -208,12 +209,6 @@ textarea,
 
 .row.selected {
   background: var(--selected);
-}
-
-/* A chat under its project's No folder: its icon under No folder's name. */
-.row.depth-2 > .row-main,
-.row.depth-2 > .row-edit {
-  padding-left: 30px;
 }
 
 .row-main {
@@ -267,19 +262,7 @@ textarea,
   top: -1px;
 }
 
-/* Projects read as small section headings, with the expand caret after the name. */
-.label.heading {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-}
-
-/* A project with no folder (or Chats) whose chats are shown. */
-.row.selected .label.heading {
-  color: var(--text);
-}
-
-/* A name typed in place of a row's label: a new project's, or a project's or branch's new one. */
+/* A name typed in place of a row's label: a new project's, or a project's new one. */
 .row-edit {
   display: flex;
   flex: 1;
@@ -290,22 +273,12 @@ textarea,
   padding: 0 4px 0 8px;
 }
 
-/* After a name being made into something (a new project, which can take a few seconds): a spinner, at the row's right. */
-.row-edit > .row-busy {
-  flex: none;
-  margin-right: 4px;
-  color: var(--muted);
-}
-
 .row-edit > svg,
 .row-edit > .row-dot {
   flex: none;
 }
 
-/*
- * Its text where the label's was, on the same screen pixels: lifted as the label is, by room under
- * it, a heading's by less (measured: its smaller text lands a pixel higher).
- */
+/* Its text where the label's was, on the same screen pixels: lifted as the label is, by room under it. */
 .row-input {
   flex: 1;
   min-width: 0;
@@ -322,17 +295,11 @@ textarea,
   user-select: text;
 }
 
-.row-input.heading {
-  padding-bottom: 2px;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-}
-
 .row-input::placeholder {
   color: var(--faint);
 }
 
-/* A worktree's dot, in the place an icon would take, so names line up with or without one. */
+/* A project's dot (its chats' state), in the place an icon would take, so names line up with or without one. */
 .row-dot {
   display: inline-flex;
   flex: none;
@@ -340,7 +307,7 @@ textarea,
   width: 14px;
 }
 
-/* A chat waiting on the user (orange) or unread (blue), on its tab and rolled up into its worktree and project. Even, so it centers on whole pixels. */
+/* A chat waiting on the user (orange) or unread (blue), on its task's row and rolled up into its project's. Even, so it centers on whole pixels. */
 .activity {
   flex: none;
   width: 8px;
@@ -381,8 +348,8 @@ textarea,
 }
 
 /*
- * Hover buttons: "+" on projects, archive on worktrees. Their box keeps its space while hidden,
- * so the label and indicators never move, and right-aligned they line up across rows.
+ * Hover buttons: a project's ⋯, a task's. Their box keeps its space while hidden, so the label and
+ * indicators never move, and right-aligned they line up across rows.
  */
 .row-buttons {
   display: flex;
@@ -400,39 +367,6 @@ textarea,
 .task-row[data-state="open"] .row-buttons,
 .task-row:has(.row-button[aria-expanded="true"]) .row-buttons {
   visibility: visible;
-}
-
-/*
- * A project's caret, a button right after its name: it shows or hides the project's tasks, as the row, clicked, opens its
- * Kanban. The row's main part ends at its name; past the caret, the rest of the row (.row-fill) is clicked and dragged as
- * the row is.
- */
-.row-main:has(+ .row-caret) {
-  flex: 0 1 auto;
-  padding-right: 0;
-}
-
-.row-caret {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control-sm);
-  height: var(--control-sm);
-  margin-left: 2px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: none;
-}
-
-.row-caret:hover {
-  background: var(--selected);
-}
-
-.row-fill {
-  flex: 1;
-  align-self: stretch;
-  min-width: 0;
 }
 
 .row-button {
@@ -531,10 +465,11 @@ textarea,
 }
 
 /* Settings, and beside it, when a newer version of the app is ready, its update button. */
+/* Settings, and over it, while a newer version's ready, the update button. */
 .sidebar-bottom {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  gap: 2px;
   padding: 8px;
 }
 
@@ -568,22 +503,18 @@ textarea,
   padding-top: 2px;
 }
 
-.sidebar-bottom > .row {
-  flex: 1;
-  min-width: 0;
-}
-
 /*
- * A newer version of the app, ready: a small round button beside Settings' row, not in it, in the words' color, that puts
- * it in. Centered in an icon button's square, so it sits where a row's buttons do.
+ * A newer version of the app, ready: a small round button over Settings' row, in the words' color, that puts it in. At the
+ * left, centered on the rows' icons, in a row's height.
  */
 .update-button {
   display: grid;
   flex: none;
   place-items: center;
+  align-self: flex-start;
   width: 22px;
   height: 22px;
-  margin: 0 3px;
+  margin: 3px 4px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);

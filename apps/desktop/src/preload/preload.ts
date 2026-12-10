@@ -119,6 +119,8 @@ const api: Api = {
   appUpdate: () => ipcRenderer.invoke("update:get"),
   onAppUpdate: (listener) => listen("update:changed", listener),
   installUpdate: () => ipcRenderer.invoke("update:install"),
+  checkForUpdate: () => ipcRenderer.invoke("update:check"),
+  appVersion: () => ipcRenderer.invoke("app:version"),
   windowDrawn: () => ipcRenderer.send("window:drawn"),
 
   terminalOpen: (cwd) => ipcRenderer.invoke("terminal:open", cwd),

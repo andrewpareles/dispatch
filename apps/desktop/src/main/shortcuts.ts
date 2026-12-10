@@ -7,7 +7,6 @@ import type { AppCommand } from "../shared/types";
  * elsewhere.
  */
 const SHORTCUTS: { command: AppCommand; code: string; mod?: true; ctrl?: true; shift?: true; alt?: true }[] = [
-  { command: "new-chat", mod: true, code: "KeyN" },
   { command: "next-chat", mod: true, shift: true, code: "BracketRight" },
   { command: "previous-chat", mod: true, shift: true, code: "BracketLeft" },
   { command: "next-chat", ctrl: true, code: "Tab" },

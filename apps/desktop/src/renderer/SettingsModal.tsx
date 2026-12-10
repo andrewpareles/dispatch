@@ -8,6 +8,7 @@ import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { BrowserSettings } from "./settings/BrowserSettings";
 import { PrivacySettings } from "./settings/PrivacySettings";
+import { UpdateSettings } from "./settings/UpdateSettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { SkillsSettings } from "./settings/SkillsSettings";
 import { ProjectsSettings } from "./settings/ProjectsSettings";
@@ -93,6 +94,7 @@ export function SettingsModal({
           <AppearanceSettings />
           <BrowserSettings />
           <PrivacySettings />
+          <UpdateSettings />
         </>
       ),
     },

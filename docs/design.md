@@ -171,7 +171,7 @@ window.
 ### Back — `.bar-back`
 
 A page opened from another in the main area (a task from its project's Kanban) has Back at the very left of the bar
-under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"). The bar's
+under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a chat in no project's, "Back to No Project"). The bar's
 tabs come after it.
 
 ### Eye — `.composer-eye`
@@ -196,13 +196,14 @@ nothing to open); `--selected` when it's the one shown. Rows in a list are 2 apa
 
 ### Task row — `.task-row`
 
-A task on its project's Kanban, as its row in the sidebar looks: a list item (28 tall); at its very left, `EyeOff` (14,
-`--faint`) when it stays on this Mac (while one does, every row leaves its space, so their titles line up, as Past chats
-leaves a logo's); its state where its icon was (the sidebar's dot; else nothing, its place kept), its title; then at its
-right, as details: who made it, its review bots' badges, then what the sidebar's row has at its end: its uncommitted line
-counts, else what its pull request needs next (`PrActionIcon`). An unassigned one has Start (`CircleArrowUp`, a small icon
-button) in their place. Clicking it opens the task; right-clicking it, or its ⋯ (shown on hover, at its very right, as a
-sidebar row's), gives its sidebar row's menu, Rename typing its name in place.
+A task on its project's Kanban: a list item (28 tall); at its very left, `EyeOff` (14, `--faint`) when it stays on this
+Mac (while one does, every row leaves its space, so their titles line up, as Past chats leaves a logo's); its chats' state
+where an icon would be (`ActivityDot`: waiting on you, a reply in progress, or unread; else nothing, its place kept), its
+title; then at its right, as details: who made it, its review bots' badges, then its uncommitted line counts, else what
+its pull request needs next (`PrActionIcon`). An unassigned one has Start (`CircleArrowUp`, a small icon button) in their
+place. Clicking it opens the task; right-clicking it, or its ⋯ (shown on hover, at its very right), gives its menu: Merge
+branches (while its agents' branches have work it hasn't), Open in, Copy worktree name, then Rename (its name typed in
+place), Mark as read or unread, then Archive, Delete…; a chat's with no worktree: Rename, Mark as read or unread, Delete….
 
 ### Page loading — `.page-loading`
 
@@ -223,9 +224,8 @@ A color to pick (a review bot's): round, 20 across, 8 apart; the one picked ring
 
 ### Caret — `Caret`
 
-A project in the sidebar has a caret right after its name (`ui/Caret.tsx`): a chevron 12 wide in `--faint`, pointing right
-while it's collapsed and down while it's open. It's a button (24 square, `--selected` when pointed at, its tooltip
-Collapse or Expand): it shows or hides the project's tasks, as the row itself, clicked, opens the project's Kanban. In a chat, what opens (a run of tool calls, the system prompt) has the
+What folds has a caret (`ui/Caret.tsx`): a chevron 12 wide in `--faint`, pointing right while it's folded and down while
+it's open, after its name (the Kanban's Done). In a chat, what opens (a run of tool calls, the system prompt) has the
 same chevron before its words, turning down as it opens. A spec's item has its chevron at its very right, pointing
 down, turning up as it opens; opening shows all its words and its followups (no line of their own), its height growing to
 theirs in 0.15s, and closing shrinks it back the same way.
@@ -275,7 +275,7 @@ under its words and 12 apart.
 
 The whole window, in place of the app (Settings), nothing dimmed: Radix's Dialog, so Escape closes it as Back does. At
 the left, where the sidebar is, as wide and on `--sidebar`, a column of what's in it as list items: Back (its arrow, 14,
-in `--muted`) at the top where New chat is, 12 over the rest. Beside it, what's chosen. Both start under the title bar's
+in `--muted`) at the top where the sidebar's first row is, 12 over the rest. Beside it, what's chosen. Both start under the title bar's
 height, and only that moves the window.
 
 ### Braille cube — `VoidBraille`, `.void-braille`
@@ -316,19 +316,16 @@ tall with its icon (14) and words in `--muted`.
 
 - **The window**: the sidebar at the left; the chat, with its bar; the panes beside and under it, each with its bar. The
   bars line up across the window.
-- **The sidebar's projects**: a project's row, clicked, opens its Kanban; its caret, a button, shows or hides its tasks.
-  Its menu, right-clicked or from its ⋯: Rename; Settings…; Remove….
-  Chats in no project are under No Project, a heading under the projects.
-- **The sidebar's tasks**: a task's row names it as its chat's name (its Spec Manager's), not its branch's. Its agents have
-  no rows (they're its page's tabs): their state is its row's, which is chosen while any of them shows. No row has a
-  chat's icon: a chat's state, its dot, shows in the place an icon would take, kept empty otherwise, so the names line
-  up. A task's menu, right-clicked or from its ⋯:
-  Merge branches (while its agents' branches have work it hasn't), Open in, Copy worktree name, then Rename (its chat's
-  name), Mark as read or unread, then Archive, Delete…; a chat's in no folder: Rename, Mark as read or unread, Delete….
+- **The sidebar's projects**: under Plugins, a row per project, and nothing under it (its tasks are on its Kanban): its
+  chats' state where an icon would be (`ActivityDot`; else nothing, its place kept, so the names line up with Plugins'),
+  then its name. Clicked, it opens its Kanban; it's chosen while anything in the project shows, its Kanban or a task's
+  page; dragged, it moves among the others. Its menu, right-clicked or from its ⋯: Rename; View in Settings; Remove…. While
+  there are chats in no project (from before every chat was a project's), No Project is a row under the projects, as a
+  project's, which opens their Kanban.
 - **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
 - **Nothing in a pane**: `EmptyState`, in its middle.
-- **The Kanban**: a project's home in the main area, which New chat and a project's row, clicked, open: its bar, "Project"
-  and the project's name its title, and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
+- **The Kanban**: a project's home in the main area, which its row in the sidebar opens: its bar, "Project" and the
+  project's name its title (No Project's: "No Project", each of its chats a task, no Review Bots), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
   middle, narrower than the chat's, its rows as the sidebar's: its tasks in groups, each its name in a divider with its
   count: Needs you, Working, Ready, In PR, Unassigned, Done (folded at first, a caret after its name), in the middle of
   the space over Review Bots while they're few (more scroll from the top). Under the column,
@@ -362,7 +359,7 @@ tall with its icon (14) and words in `--muted`.
 - **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
   chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
-- **Plugins**: a row in the sidebar under New chat, which opens the page in the main area (the sidebar only navigates). The
+- **Plugins**: a row at the sidebar's top (under the org switcher), which opens the page in the main area (the sidebar only navigates). The
   page: its bar, "Plugins" its title; under it, scrolled, a column at most 640 wide in the middle (16 in at least): a search
   field, then its parts, each its name in a divider: Added, In your other apps, and All plugins (the registry's, more as
   it's scrolled to its end). Each plugin a large list item: its logo, its name, a detail (an added one's state: its tools'
@@ -386,8 +383,10 @@ tall with its icon (14) and words in `--muted`.
   its box; no lines between skills. Account: Email (Sign out at its right), then GitHub: the GitHub account linked to the
   Dispatch account (`@login`), which review bots go by, or Connect (GitHub's sign-in in the browser; while it waits,
   Waiting for GitHub… and Cancel); then Repos, void-dispatch's access, with Configure, GitHub's page for the repositories
-  it can review, in the browser.
-- **The org switcher**: once there's an account, at the sidebar's top over New chat, a row with the org picked's name
+  it can review, in the browser. Configurations ends with Version: the app's, and Check for updates, which looks now
+  (Checking…, then Up to date, or the one found: Downloading 0.2.20… or 0.2.20 is ready), Update in its place once one's
+  found, as the sidebar's update button does.
+- **The org switcher**: once there's an account, at the sidebar's top over Plugins, a row with the org picked's name
   (`Users` its icon) and `ChevronsUpDown` (12, `--faint`) at its right; it opens a menu of the account's orgs (the one
   picked checked, at the item's right) and, after a separator, Share with friends…, which opens Settings there. The org
   picked is whose shared tasks the Kanban shows, and where tasks shared from then on go.
@@ -398,15 +397,14 @@ tall with its icon (14) and words in `--muted`.
 - **Someone else's task**: what its row on the Kanban opens, only to read: its title bar (its title, and who made it as
   its detail), then a bar with Back, Spec Manager and its agents' tabs (no ×,
   no +, no Tests), its spec's items without their buttons, or an agent's chat; no input box and no column beside it.
-- **The sidebar's bottom**: New project (`FolderPlus`), a row over Settings', which opens a menu (as New chat's ⋯ does,
-  and right-clicking or double-clicking under the projects): Create GitHub repo, Existing repo (the system's folder
+- **The sidebar's bottom**: New project (`FolderPlus`), a row over Settings', which opens a menu (as right-clicking or
+  double-clicking under the projects does): Create GitHub repo, Existing repo (the system's folder
   picker), Local (no repository on GitHub). The first and last then name it, in a row under the projects; named, its row
   is there at once, as a project's, and its Kanban, quiet until it's made.
-- **An update, ready**: a small round button beside the sidebar's Settings row, not in it, in `--text` with the page's
-  color for its icon, named by its tooltip.
-- **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window as the app will be,
-  empty: the sidebar's column (none before the Welcome screen), and in the middle of the rest the Braille cube (in
-  `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
+- **An update, ready**: a small round button over the sidebar's Settings row, at its left (centered on the rows' icons, in
+  a row's height), in `--text` with the page's color for its icon, named by its tooltip.
+- **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window, empty, and in its
+  middle the Braille cube (in `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
 - **The Welcome screen**: getting started, until a Dispatch account's signed in and it's been gone through on this
   computer; always dark. The cube in dots with the V through it (the brand's Halftone, dark, through, in `--faint` to
   `--text`) bleeds off the window's right and fades out toward the words, none of it under them or within 40 of them: a

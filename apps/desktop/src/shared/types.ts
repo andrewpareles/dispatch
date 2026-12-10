@@ -324,7 +324,7 @@ export interface Editor {
 }
 
 /** What a keyboard shortcut asks the app to do. */
-export type AppCommand = "new-chat" | "next-chat" | "previous-chat" | "toggle-terminal" | "toggle-side" | "close-pane" | "close-tab";
+export type AppCommand = "next-chat" | "previous-chat" | "toggle-terminal" | "toggle-side" | "close-pane" | "close-tab";
 
 export interface Thread {
   id: string;
@@ -823,6 +823,13 @@ export interface Api {
   onAppUpdate(listener: (update: AppUpdate | null) => void): () => void;
   /** Puts the update in now, once it's downloaded: the app quits and opens again as the new version. */
   installUpdate(): Promise<void>;
+  /**
+   * Looks for a newer release now (Settings' Check for updates), unless one's found already: the one found, downloading or
+   * downloaded; null with none, or run from source. Rejects if it couldn't look (offline, say).
+   */
+  checkForUpdate(): Promise<AppUpdate | null>;
+  /** The app's version, as Settings shows it. */
+  appVersion(): Promise<string>;
   /** The window has drawn what it first shows, read first (see the renderer's main.tsx): show it. */
   windowDrawn(): void;
 

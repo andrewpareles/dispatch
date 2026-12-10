@@ -1,12 +1,11 @@
 import type { Thread, Worktree } from "../shared/types";
 import { isUnread } from "./activity";
-import { useOpenIn } from "./fileMenu";
 import type { MenuEntry } from "./RightClickMenu";
 
 /** A task's merge of its agents' branches into its own, as its menus and its row's next step name it. */
 export const MERGE = "Merge branches";
 
-/** What a task's row's menus do, its sidebar row's and its Kanban row's alike (the sidebar's actions). */
+/** What a task's row's menu does, on its Kanban (the app's actions). */
 export interface TaskMenuActions {
   mergeBranches(projectId: string, task: string): void;
   markRead(threadId: string): void;
@@ -32,16 +31,6 @@ function reading(chats: Thread[], actions: TaskMenuActions): MenuEntry[] {
   return newest ? [{ label: "Mark as unread", key: "u", run: () => actions.markUnread(newest.id) }] : [];
 }
 
-/**
- * A worktree's row's menu, right-clicked or from its ⋯, in the sidebar and on the Kanban alike: merging its agents'
- * branches (while they have work it hasn't), opening its folder, copying its worktree's name; renaming it (its chat, as
- * the row shows it), marking it read or unread; archiving it (if it's Dispatch's own), deleting it (not the repository's
- * own checkout: that's the project's folder).
- */
-export function useWorktreeMenu(of: WorktreeMenuOf): MenuEntry[] {
-  return worktreeMenu(useOpenIn(), of);
-}
-
 interface WorktreeMenuOf {
   projectId: string;
   worktree: Worktree;
@@ -53,7 +42,12 @@ interface WorktreeMenuOf {
   onRename?(): void;
 }
 
-/** The same, for a row that has its folder's Open in already (useOpenIn), or that may have no worktree. */
+/**
+ * A task's row's menu on the Kanban, right-clicked or from its ⋯, for a task in a worktree (`openIn`: useOpenIn's): merging
+ * its agents' branches (while they have work it hasn't), opening its folder, copying its worktree's name; renaming it (its
+ * chat, as the row shows it), marking it read or unread; archiving it (if it's Dispatch's own), deleting it (not the
+ * repository's own checkout: that's the project's folder).
+ */
 export function worktreeMenu(openIn: (target: string) => MenuEntry, { projectId, worktree, chats, unmerged, actions, onRename }: WorktreeMenuOf): MenuEntry[] {
   const read = reading(chats, actions);
   const away: MenuEntry[] = [
