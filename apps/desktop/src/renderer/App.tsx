@@ -249,7 +249,7 @@ export function App() {
   const kanbanId = view.kind === "new" && view.target?.worktreePath === null ? view.target.projectId : null;
   const kanbanProject = (kanbanId && state?.projects.find((p) => p.id === kanbanId)) || null;
   /**
-   * No Project's Kanban: a new chat's page in no project, while there are chats in none (from before every chat was a
+   * The projectless Kanban: a new chat's page in no project, while there are chats in none (from before every chat was a
    * project's), lists them, as a project's Kanban does its tasks. With none, it's a new chat's page.
    */
   const looseKanban = view.kind === "new" && view.target?.projectId === null && !!state?.threads.some((t) => t.projectId === null && !t.archivedAt);
@@ -650,7 +650,7 @@ export function App() {
   };
 
   const actions = useStableCallbacks({
-    /** A project's row in the sidebar: its Kanban, its input box to start a task (null: No Project's, its chats'). */
+    /** A project's row in the sidebar: its Kanban, its input box to start a task (null: projectless, the chats in no project). */
     openKanban: (projectId: string | null) => startNew(projectId ? projectTarget(projectId) : noProject),
     createProject: (name: string, how: NewProjectKind) => {
       // Its row and its Kanban at once, quiet while its folder (and its GitHub repository) is made; then the project's own.
@@ -1128,7 +1128,7 @@ export function App() {
   const headerTabs = tabOrder.filter((tab) => tab === "tests" || tab === (headerMode === "spec" ? "spec" : "chat")).map((tab) => ({ view: tab }));
   /**
    * The Kanban a page goes Back to (docs/design.md, Back): any page in a project but the Kanban goes to its project's; a chat
-   * in no project, to No Project's.
+   * in no project, to projectless.
    */
   const backTo: { name: string; target: Target } | null =
     kanbanShown || view.kind === "plugins"
@@ -1136,7 +1136,7 @@ export function App() {
       : atProject
         ? { name: atProject.name, target: projectTarget(atProject.id) }
         : at?.projectId === null && view.kind !== "new"
-          ? { name: "No Project", target: noProject }
+          ? { name: "projectless", target: noProject }
           : null;
   const backButton = backTo && (
     <Tip label={`Back to ${backTo.name}`}>
@@ -1325,7 +1325,7 @@ export function App() {
         <Panel id="sidebar" defaultSize="264px" minSize="200px" maxSize="480px" groupResizeBehavior="preserve-pixel-size">
           <Sidebar
             state={state}
-            // The project of what's shown (null: a chat in none, or No Project's Kanban); none, on Plugins.
+            // The project of what's shown (null: a chat in none, or the projectless Kanban); none, on Plugins.
             shownProject={at ? at.projectId : undefined}
             openThreadId={thread?.id ?? null}
             pluginsShown={view.kind === "plugins"}
@@ -1343,7 +1343,7 @@ export function App() {
                 <PluginsPage />
               </Suspense>
             )}
-            {/* A project's home (or No Project's): its tasks, and the input box to start another; no tabs, no column beside it. */}
+            {/* A project's home (or projectless): its tasks, and the input box to start another; no tabs, no column beside it. */}
             {kanbanShown && (
               <Kanban
                 state={state}

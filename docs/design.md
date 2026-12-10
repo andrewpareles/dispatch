@@ -171,7 +171,7 @@ window.
 ### Back — `.bar-back`
 
 A page opened from another in the main area (a task from its project's Kanban) has Back at the very left of the bar
-under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a chat in no project's, "Back to No Project"). The bar's
+under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a chat in no project's, "Back to projectless"). The bar's
 tabs come after it.
 
 ### Eye — `.composer-eye`
@@ -320,12 +320,12 @@ tall with its icon (14) and words in `--muted`.
   chats' state where an icon would be (`ActivityDot`; else nothing, its place kept, so the names line up with Plugins'),
   then its name. Clicked, it opens its Kanban; it's chosen while anything in the project shows, its Kanban or a task's
   page; dragged, it moves among the others. Its menu, right-clicked or from its ⋯: Rename; View in Settings; Remove…. While
-  there are chats in no project (from before every chat was a project's), No Project is a row under the projects, as a
+  there are chats in no project (from before every chat was a project's), projectless is a row under the projects, as a
   project's, which opens their Kanban.
 - **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
 - **Nothing in a pane**: `EmptyState`, in its middle.
 - **The Kanban**: a project's home in the main area, which its row in the sidebar opens: its bar, "Project" and the
-  project's name its title (No Project's: "No Project", each of its chats a task, no Review Bots), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
+  project's name its title (projectless's: "projectless", each of its chats a task, no Review Bots), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
   middle, narrower than the chat's, its rows as the sidebar's: its tasks in groups, each its name in a divider with its
   count: Needs you, Working, Ready, In PR, Unassigned, Done (folded at first, a caret after its name), in the middle of
   the space over Review Bots while they're few (more scroll from the top). Under the column,

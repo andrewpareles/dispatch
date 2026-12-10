@@ -17,7 +17,7 @@ import { AnchoredMenu, MoreMenu, RightClickMenu, type MenuEntry } from "./RightC
 import { Tip } from "./Tip";
 
 export interface SidebarActions {
-  /** A project's Kanban (null: No Project's, its chats'), its input box to start a task. */
+  /** A project's Kanban (null: projectless, the chats in no project), its input box to start a task. */
   openKanban(projectId: string | null): void;
   /** Takes the project out of the app; nothing on disk changes. */
   removeProject(projectId: string): void;
@@ -41,7 +41,7 @@ export interface SidebarActions {
 
 interface SidebarProps {
   state: AppState;
-  /** The project what's shown is in (its Kanban, a task's page, a review bot's): its id; null, No Project's; undefined, none's (Plugins). */
+  /** The project what's shown is in (its Kanban, a task's page, a review bot's): its id; null, projectless; undefined, none (Plugins). */
   shownProject: string | null | undefined;
   /** The app's chat that's shown, if one is: it's seen, so not unread. */
   openThreadId: string | null;
@@ -73,7 +73,7 @@ const noThreads: Thread[] = [];
 
 /**
  * The sidebar (docs/design.md, The sidebar's projects): the org picked and Plugins; then the projects, a row each, which open
- * their Kanbans, and No Project's while there are chats in none; New project and Settings at the bottom.
+ * their Kanbans, and projectless while there are chats in no project; New project and Settings at the bottom.
  */
 export const Sidebar = memo(function Sidebar({ state, shownProject, openThreadId, pluginsShown, pending, pendingShown, actions }: SidebarProps) {
   /** A new project's name is being typed, where it will show (under the projects), and how it'll be made. */
@@ -183,7 +183,7 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, openThreadId
                 <div className="group">
                   <Row
                     icon={<StateDot threads={loose} openThreadId={shownProject === null ? openThreadId : null} replying={replying} requests={state.requests} />}
-                    label="No Project"
+                    label="projectless"
                     selected={shownProject === null}
                     onClick={() => actions.openKanban(null)}
                   />

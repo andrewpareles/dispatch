@@ -66,7 +66,7 @@ const SPEC = randomUUID();
 thread(CHAT, WT, "checkout-flow", "Add the checkout flow");
 thread(SPEC, WT2, "fix-totals", "Fix totals", { mode: "spec" });
 thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 });
-// A chat in no project, from before every chat was a project's: No Project's row, and its Kanban.
+// A chat in no project, from before every chat was a project's: projectless's row, and its Kanban.
 thread(randomUUID(), null, null, "Plan the launch", { projectId: null });
 
 // Plugins: a registry, and MCP servers, on this computer: Notes, added and connected (its tools); Calendar, added, its
@@ -275,8 +275,8 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("dialog");
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
 
-  // No Project's Kanban: the chats in no project, each a task.
-  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("No Project")') }).click();
+  // The projectless Kanban: the chats in no project, each a task.
+  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("projectless")') }).click();
   await page.locator('.kanban .task-row[data-title="Plan the launch"]').waitFor();
   await sleep(300);
   await shot("no-project");

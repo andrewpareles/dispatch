@@ -66,7 +66,7 @@ export function kanbanTasks(state: AppState, project: Project | null, statuses: 
 
 interface KanbanProps {
   state: AppState;
-  /** null: No Project's, the chats in none (no review bots, nothing shared). */
+  /** null: projectless, the chats in no project (no review bots, nothing shared). */
   project: Project | null;
   /** The new chat's input box, kept at the bottom. */
   composer: ReactNode;
@@ -103,7 +103,7 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
   return (
     <div className="kanban">
       <header className="bar">
-        <span className="bar-title">{project ? `Project ${project.name}` : "No Project"}</span>
+        <span className="bar-title">{project ? `Project ${project.name}` : "projectless"}</span>
       </header>
       <div className="kanban-scroll">
         {/* Its tasks, in the middle of the space there is when they're few; its review bots at the bottom, apart from them. */}
