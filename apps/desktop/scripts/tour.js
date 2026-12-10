@@ -66,7 +66,7 @@ const SPEC = randomUUID();
 thread(CHAT, WT, "checkout-flow", "Add the checkout flow");
 thread(SPEC, WT2, "fix-totals", "Fix totals", { mode: "spec" });
 thread(randomUUID(), WT2, "fix-totals", "Round to cents", { createdAt: at + 5 });
-// A chat in no project, from before every chat was a project's: projectless's row, and its Kanban.
+// A chat in no project, from before every chat was a project's: freeform's row, and its Kanban.
 thread(randomUUID(), null, null, "Plan the launch", { projectId: null });
 
 // Plugins: a registry, and MCP servers, on this computer: Notes, added and connected (its tools); Calendar, added, its
@@ -197,9 +197,20 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await sleep(800);
   // The project's home, its Kanban: its tasks, and the input box to start another.
   await shot("kanban");
-  // A new review bot's page, from the Kanban's Review Bots: its name, color and prompt as they're typed; then Back to the Kanban.
+  // A task's row pointed at: its ⋯ at its end; then its place (laptop or cloud) pointed at, its tooltip over it, the icon as it was.
+  if (!ONLY.length || ONLY.some((name) => name.startsWith("kanban-"))) {
+    await page.locator(".kanban .task-row").first().hover();
+    await sleep(300);
+    await shot("kanban-hover");
+    await page.locator(".kanban .task-place").first().hover();
+    await page.locator(".tooltip").waitFor();
+    await sleep(300);
+    await shot("kanban-place");
+    await page.mouse.move(0, 400);
+  }
+  // A new PR reviewer's page, from the Kanban's PR Reviewers: its name, color and prompt as they're typed; then Back to the Kanban.
   if (!ONLY.length || ONLY.includes("bot")) {
-    await page.click('.kanban .kanban-bots button[aria-label="New review bot"]');
+    await page.click('.kanban .kanban-bots button[aria-label="New PR reviewer"]');
     await page.locator(".bot-page").waitFor();
     await page.fill(".bot-page .bot-name", "Security");
     await page.fill(".bot-page .bot-prompt", "Fail the pull request if it logs a secret, or sends one anywhere it shouldn't.");
@@ -208,12 +219,12 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
     await page.click(".bot-page .bar-back");
     await page.locator(".kanban").waitFor();
   }
-  // A worktree's new chat page: the worktree picked in the Kanban's box.
+  // A worktree picked in the Kanban's box: the Kanban still, its box for a chat in that worktree.
   await page.click('.kanban .new-chat button[aria-label="Worktree"]');
   await page.getByRole("option", { name: "checkout-flow", exact: true }).click();
-  await page.locator(".new-chat:not(.docked)").waitFor();
+  await page.locator('.kanban .new-chat button[aria-label="Worktree"]', { hasText: "checkout-flow" }).waitFor();
   await sleep(300);
-  await shot("new-chat");
+  await shot("kanban-worktree");
 
   await openTask("Add the checkout flow");
   await page.locator(".thread-composer textarea").waitFor();
@@ -275,11 +286,22 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("dialog");
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
 
-  // The projectless Kanban: the chats in no project, each a task.
-  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("projectless")') }).click();
+  // The freeform Kanban: the chats in no project, each a task.
+  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("freeform")') }).click();
   await page.locator('.kanban .task-row[data-title="Plan the launch"]').waitFor();
   await sleep(300);
   await shot("no-project");
+
+  // New project's menu, then Existing GitHub Repo's repositories in its place: only when some are suggested, as with none it opens
+  // the system's folder picker.
+  if ((await page.evaluate(() => window.api.suggestProjects())).length > 0) {
+    await page.locator(".sidebar-top .row-main", { hasText: "New project" }).click();
+    await page.getByRole("menuitem", { name: "Existing GitHub Repo" }).click();
+    await page.getByRole("menuitem", { name: "Choose folder…" }).waitFor();
+    await sleep(200);
+    await shot("existing-repo");
+    await page.keyboard.press("Escape");
+  }
 
   // Plugins: the page (added, from other apps, the registry's), a plugin's tools, Install's and a key's dialogs; then a
   // plugin's tool asking in a chat.
@@ -310,7 +332,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await until(async () => !(await replying(CHAT)), 30000);
   await page.evaluate(() => window.api.setAutoApprove(true));
 
-  await page.locator(".sidebar-bottom .row-main").click();
+  await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
   await page.locator(".page.settings").waitFor();
   await sleep(400);
   await shot("settings");
@@ -324,7 +346,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await page.locator(".update-button").waitFor();
   await shot("update");
   // Settings' Version, with it known: Update in Check for updates' place.
-  await page.locator(".sidebar-bottom .row-main").click();
+  await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
   await page.locator(".page.settings").waitFor();
   await page.locator(".settings-nav").getByRole("button", { name: "Configurations", exact: true }).click();
   await page.locator(".setting", { has: page.locator('.setting-label:text-is("Version")') }).scrollIntoViewIfNeeded();

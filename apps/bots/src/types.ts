@@ -1,4 +1,4 @@
-/** A project's review bot: a row of pr_bots (supabase/migrations/20261209000000_orgs_tasks_bots.sql). */
+/** A project's PR reviewer: a row of pr_bots (supabase/migrations/20261209000000_orgs_tasks_bots.sql). */
 export interface Bot {
   id: string;
   project_id: string;

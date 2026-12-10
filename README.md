@@ -36,8 +36,8 @@ VoidScript organization), with what people share with their org. Nothing a perso
 path and no project, repository, branch or chat name goes to either, but for a task they share with their org (its eye
 open, as new tasks start): its title, branch, pull request and chats go to Supabase, for their org to read (Sharing,
 below); its chats include what its agents did (tool calls, their output cut short), so they can quote code. A project's
-review bots send each pull request's diff to Claude on Amazon Bedrock, as void-dispatch, and keep what they said, which can
-quote it too, but not the diff (Review bots, below). Model keys and MCP servers' settings stay on the computer, encrypted
+PR reviewers send each pull request's diff to Claude on Amazon Bedrock, as void-dispatch, and keep what they said, which can
+quote it too, but not the diff (PR Reviewers, below). Model keys and MCP servers' settings stay on the computer, encrypted
 with Electron's `safeStorage`.
 
 ### Usage data (PostHog)
@@ -122,15 +122,15 @@ row level security lets an org's members read its rows, and only a task's creato
 | Table | What |
 |---|---|
 | `orgs`, `org_members`, `org_invites` | Each org, its members (owner or member), and its invite link's token |
-| `projects` | A repository an org works on (`github.com/owner/name`), made as a task there is first shared or a review bot made |
+| `projects` | A repository an org works on (`github.com/owner/name`), made as a task there is first shared or a PR reviewer made |
 | `tasks`, `task_chats`, `messages` | A shared task (its title, state on the Kanban, branch, pull request, and the computer it's on), its Spec Manager and Agent chats, and their messages (tool output cut short, files left out), written as they change, a reply as it comes; crossing a task's eye takes them down |
-| `pr_bots`, `pr_bot_runs` | A project's review bots (name, color, system prompt, who last changed it), and each one's verdict on a pull request's commit (summary, comment, tokens used); not the diff, though a comment can quote it |
+| `pr_bots`, `pr_bot_runs` | A project's PR reviewers (name, color, system prompt, who last changed it), and each one's verdict on a pull request's commit (summary, comment, tokens used); not the diff, though a comment can quote it |
 
 The app keeps the org picked in `org.json` in its data folder (`apps/desktop/src/main/cloud.ts`).
 
-### Review bots (AWS)
+### PR Reviewers (AWS)
 
-A project's review bots review the pull requests its org's members open there, as the void-dispatch GitHub App: GitHub's
+A project's PR reviewers review the pull requests its org's members open there, as the void-dispatch GitHub App: GitHub's
 webhook reaches a Lambda function URL, which queues a run of each bot (SQS); a worker asks Claude on Amazon Bedrock with the
 bot's prompt and the pull request's diff, then sets the bot's check on the commit and, on a fail, comments (`[red-bot]: …`).
 Nothing but the run is kept. A pull request's author counts as a member only by the GitHub account linked to their Dispatch
@@ -144,7 +144,7 @@ The project's settings, in Supabase's dashboard: Authentication › URL Configur
 Sign In / Providers › Google, the OAuth client "Dispatch (Supabase sign-in)" of the Google Cloud project "App - Dispatch"
 (useglass.ai), its redirect Supabase's `…/auth/v1/callback`; Sign In / Providers › GitHub, the GitHub OAuth app "Dispatch
 (Supabase sign-in)" (glassdevtools), its callback Supabase's `…/auth/v1/callback`, with Allow manual linking on, so
-Settings › Account › GitHub can link a person's GitHub account, which review bots go by; Emails › Templates, Confirm sign up and Reset password showing
+Settings › Account › GitHub can link a person's GitHub account, which PR reviewers go by; Emails › Templates, Confirm sign up and Reset password showing
 the code (`{{ .Token }}`); Emails › SMTP Settings, Resend's `smtp.resend.com`, sending from `auth@void-dispatch.com`
 (void-dispatch.com verified in Resend, its DKIM, SPF and DMARC records in Vercel's DNS).
 

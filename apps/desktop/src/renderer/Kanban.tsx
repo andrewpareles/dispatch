@@ -1,4 +1,4 @@
-import { CircleArrowUp, EyeOff } from "lucide-react";
+import { CircleArrowUp, Cloud, Laptop } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { taskStatus, type TaskStatus } from "../shared/kanban";
 import type { AppState, Project, RemoteTask, Thread, WorktreeStatus } from "../shared/types";
@@ -66,7 +66,7 @@ export function kanbanTasks(state: AppState, project: Project | null, statuses: 
 
 interface KanbanProps {
   state: AppState;
-  /** null: projectless, the chats in no project (no review bots, nothing shared). */
+  /** null: freeform, the chats in no project (no PR reviewers, nothing shared). */
   project: Project | null;
   /** The new chat's input box, kept at the bottom. */
   composer: ReactNode;
@@ -76,7 +76,7 @@ interface KanbanProps {
   onStart(chat: Thread): void;
   /** Someone else's task's row clicked, shared with the org: it, to read. */
   onOpenRemote(task: RemoteTask): void;
-  /** A review bot's row clicked (its page), or + (null: a new bot's). */
+  /** A PR reviewer's row clicked (its page), or + (null: a new bot's). */
   onOpenBot(botId: string | null): void;
   /** What a task's row's menu does, as its sidebar row's does (the sidebar's actions). */
   actions: TaskMenuActions & { finishRename(threadId: string, title: string | null): void };
@@ -90,23 +90,20 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
   // The task whose name is being typed in place (its chat's id), from its menu's Rename.
   const [renaming, setRenaming] = useState<string | null>(null);
   const statuses = useProjectStatus(project?.id ?? null);
-  // Its review bots, and their runs: each task's badges, by its pull request.
+  // Its PR reviewers, and their runs: each task's badges, by its pull request.
   const bots = useBots(project?.id ?? null);
   const runs = useProjectRuns(project?.id ?? null);
   const tasks = useMemo(() => kanbanTasks(state, project, statuses), [state, project, statuses]);
   const remote = useMemo(() => (project ? state.remoteTasks.filter((t) => t.projectId === project.id) : []), [state.remoteTasks, project]);
   const replying = useMemo(() => new Set(state.replying), [state.replying]);
-  // A task here kept on this Mac: its crossed eye at its row's very left, and the space for it at every row's. Chats in no
-  // project are never shared, so theirs have none.
-  const eyeSlot = !!project && tasks.some((t) => t.chat.visibility !== "shared");
   const [doneOpen, setDoneOpen] = useState(false);
   return (
     <div className="kanban">
       <header className="bar">
-        <span className="bar-title">{project ? `Project ${project.name}` : "projectless"}</span>
+        <span className="bar-title">{project ? `Project ${project.name}` : "freeform"}</span>
       </header>
       <div className="kanban-scroll">
-        {/* Its tasks, in the middle of the space there is when they're few; its review bots at the bottom, apart from them. */}
+        {/* Its tasks, in the middle of the space there is when they're few; its PR reviewers at the bottom, apart from them. */}
         <div className="kanban-tasks">
           {GROUPS.map(({ id, label }) => {
             // This computer's and others', newest first.
@@ -140,7 +137,6 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
                         task={task}
                         status={task.worktreePath ? statuses?.[task.worktreePath] : undefined}
                         unmerged={project?.worktrees.filter((w) => !!task.worktreePath && w.task === task.worktreePath && statuses?.[w.path]?.merge === "unmerged").length ?? 0}
-                        eyeSlot={eyeSlot}
                         project={project}
                         actions={actions}
                         renaming={renaming === task.chat.id}
@@ -157,7 +153,7 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
                       />
                     ) : (
                       theirs && (
-                        <RemoteRow key={theirs.id} task={theirs} eyeSlot={eyeSlot} badges={<BotBadges bots={bots} runs={latestRuns(runs, theirs.prNumber ?? undefined)} />} onOpen={() => onOpenRemote(theirs)} />
+                        <RemoteRow key={theirs.id} task={theirs} badges={<BotBadges bots={bots} runs={latestRuns(runs, theirs.prNumber ?? undefined)} />} onOpen={() => onOpenRemote(theirs)} />
                       )
                     ),
                   )}
@@ -173,7 +169,7 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
 }
 
 /** Someone else's task, shared with the org: its row as a task's is (docs/design.md, Task row), working while it is, with who made it. */
-function RemoteRow({ task, eyeSlot, badges, onOpen }: { task: RemoteTask; eyeSlot: boolean; badges: ReactNode; onOpen(): void }) {
+function RemoteRow({ task, badges, onOpen }: { task: RemoteTask; badges: ReactNode; onOpen(): void }) {
   return (
     <div
       className="list-item task-row"
@@ -189,8 +185,6 @@ function RemoteRow({ task, eyeSlot, badges, onOpen }: { task: RemoteTask; eyeSlo
         }
       }}
     >
-      {/* Shared, so never crossed: the eye's space, while a task here is kept on its Mac. */}
-      <PrivateMark kept={false} slot={eyeSlot} />
       {task.status === "working" ? (
         <span className="row-dot">
           <ActivityDot activity="replying" label="In progress" />
@@ -202,6 +196,7 @@ function RemoteRow({ task, eyeSlot, badges, onOpen }: { task: RemoteTask; eyeSlo
       ) : (
         <span className="row-dot" />
       )}
+      <TaskPlace shared />
       <span className="label">{task.title}</span>
       <span className="task-row-end">
         <span className="task-creator">{task.creatorName}</span>
@@ -211,31 +206,26 @@ function RemoteRow({ task, eyeSlot, badges, onOpen }: { task: RemoteTask; eyeSlo
   );
 }
 
-/**
- * At a task row's very left: the crossed eye, for a task kept on this Mac; else, while another row on the Kanban has one, its
- * space, so the rows' titles line up (as Past chats leaves a logo's space).
- */
-function PrivateMark({ kept, slot }: { kept: boolean; slot: boolean }) {
-  if (!kept) return slot ? <span className="task-private-slot" aria-hidden /> : null;
+/** Where a task is (docs/design.md, Task row), before its title: shared with the org, a cloud; kept on this Mac, a laptop. */
+function TaskPlace({ shared }: { shared: boolean }) {
+  const label = shared ? "Shared with your org" : "Only on this Mac";
   return (
-    <Tip label="Only on this Mac">
-      <span className="task-private" role="img" aria-label="Only on this Mac">
-        <EyeOff size={14} />
+    <Tip label={label}>
+      <span className="task-place" role="img" aria-label={label}>
+        {shared ? <Cloud size={14} /> : <Laptop size={14} />}
       </span>
     </Tip>
   );
 }
 
 /**
- * A task's row (docs/design.md, Task row), as its sidebar row looks: the crossed eye at its very left if it's kept on this
- * Mac, its state, its title; then who made it, its review bots' badges, and its line counts or what its pull request needs next,
- * as at the sidebar row's end; or Start.
+ * A task's row (docs/design.md, Task row): its state, where it is (a cloud, shared; a laptop, kept on this Mac), its title;
+ * then who made it, its PR reviewers' badges, and its line counts or what its pull request needs next; or Start.
  */
 function TaskRow({
   task,
   status,
   unmerged,
-  eyeSlot,
   project,
   actions,
   renaming,
@@ -249,8 +239,6 @@ function TaskRow({
 }: {
   task: KanbanTask;
   status: WorktreeStatus | undefined;
-  /** Another task on the Kanban is kept on this Mac: this one leaves its crossed eye's space too. */
-  eyeSlot: boolean;
   /** Its branches with work not yet merged into it: merging them is what its pull request needs next. */
   unmerged: number;
   /** null: a chat in no project. */
@@ -262,7 +250,7 @@ function TaskRow({
   onRenamed(title: string | null): void;
   replying: ReadonlySet<string>;
   state: AppState;
-  /** Its review bots' badges, after its pull request's number. */
+  /** Its PR reviewers' badges, after its pull request's number. */
   badges: ReactNode;
   onOpen(): void;
   onStart(): void;
@@ -295,9 +283,10 @@ function TaskRow({
           }
         }}
       >
-        <PrivateMark kept={!!project && chat.visibility !== "shared"} slot={eyeSlot} />
         {/* Its state where its icon was: waiting on the user, a reply in progress, or unread; else its place, kept. */}
         <span className="row-dot">{activity && <ActivityDot activity={activity.activity} label={activity.label} />}</span>
+        {/* Shared with the org, or kept on this Mac (chats in no project always are). */}
+        <TaskPlace shared={!!project && chat.visibility === "shared"} />
         {renaming ? <NameInput className="row-input" label="Name" value={chat.title} onDone={onRenamed} /> : <span className="label">{chat.title}</span>}
         <span className="task-row-end">
           {chat.creator && <span className="task-creator">{chat.creator.name}</span>}

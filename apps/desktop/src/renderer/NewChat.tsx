@@ -1,8 +1,7 @@
 import type { FileUIPart } from "ai";
-import clsx from "clsx";
-import { CornerDownRight, Folder, FolderPlus, GitBranch, Package, Plus, X } from "lucide-react";
+import { CornerDownRight, GitBranch, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { AgentThread, AppState, Suggestion, Visibility } from "../shared/types";
+import type { AgentThread, AppState, Visibility } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
 import { errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
@@ -14,16 +13,12 @@ import { draftKey, draftOf, moveDraft, setDraft } from "./newChatDrafts";
 import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
 import { useAgentThreads, useSetDefaultModel } from "./queries";
-import { noProject, projectTarget, type Target } from "./target";
+import type { Target } from "./target";
 
-const CHOOSE_FOLDER = "__choose_folder__";
-const NO_PROJECT = "__no_project__";
-const SUGGESTED = "suggested:";
 const NEW_WORKTREE = "__new_worktree__";
 
 interface NewChatProps {
   state: AppState;
-  suggestions: Suggestion[];
   target: Target | null;
   /** A message to start with, sent right away if `autoSubmit`. */
   initialText?: string;
@@ -36,8 +31,6 @@ interface NewChatProps {
   /** Goes on with another agent's chat suggested here: it's attached. */
   onContinue(thread: AgentThread): void;
   onTargetChange(target: Target): void;
-  /** Makes a project of the repo at `path`, or of a folder it asks for, and shows its new chat: its ID, or null for none made. */
-  onAddProject(path?: string): Promise<string | null>;
   /** Sends it, shared or kept on this Mac as the eye says (in a project). */
   onSubmit(target: Target, text: string, visibility?: Visibility): Promise<void>;
   /** ⌘Enter, on the Kanban: the task goes to Unassigned instead of starting. */
@@ -45,13 +38,10 @@ interface NewChatProps {
   onOpenSettings(): void;
   /** Floats over the input box: the task's next step, in a task. */
   suggestion?: ReactNode;
-  /** Kept at the bottom of the Kanban, rather than in the middle of a page of its own. */
-  docked?: boolean;
 }
 
 export function NewChat({
   state,
-  suggestions,
   target,
   initialText,
   autoSubmit,
@@ -60,12 +50,10 @@ export function NewChat({
   onRemoveFile,
   onContinue,
   onTargetChange,
-  onAddProject,
   onSubmit,
   onSubmitAlt,
   onOpenSettings,
   suggestion,
-  docked,
 }: NewChatProps) {
   const setDefaultModel = useSetDefaultModel();
   const [busy, setBusy] = useState(false);
@@ -115,26 +103,6 @@ export function NewChat({
       throw err;
     }
   }
-  const addProject = (path?: string) =>
-    void attempt(async () => {
-      const added = await onAddProject(path);
-      if (!added || !key) return;
-      // Its new chat shows: what's typed goes there with the page.
-      const to = draftKey(projectTarget(added));
-      moveDraft(key, to);
-      setText(draftOf(to));
-    }).catch(() => {});
-
-  const pickProject = (value: string) => {
-    if (value === CHOOSE_FOLDER) addProject();
-    else if (value === NO_PROJECT) moveTo(noProject);
-    else if (value.startsWith(SUGGESTED)) addProject(value.slice(SUGGESTED.length));
-    else moveTo(projectTarget(value));
-  };
-  const suggested = [
-    { label: "Suggested", options: suggestions.map((s) => ({ value: SUGGESTED + s.path, label: s.label, icon: <Folder size={14} /> })) },
-  ];
-
   // A new task (in a project, on its Kanban) has the eye; a chat in a task's worktree goes as its task does.
   const newTask = !!project && target?.worktreePath === null;
   /** Sends what's typed one way or the other, the box waiting while it goes. */
@@ -149,7 +117,7 @@ export function NewChat({
   };
 
   return (
-    <div className={clsx("new-chat", docked && "docked")} {...dropProps}>
+    <div className="new-chat" {...dropProps}>
       <div className="new-chat-box">
         <Composer
           placeholder="Describe a task"
@@ -176,18 +144,6 @@ export function NewChat({
           // A new task, on the Kanban: ⌘Enter adds it to Unassigned.
           onSubmitAlt={onSubmitAlt && newTask ? send(onSubmitAlt) : undefined}
         >
-          <Picker
-            label="Project"
-            icon={project ? <Package size={14} /> : <X size={14} />}
-            value={project?.id ?? NO_PROJECT}
-            options={[
-              { value: NO_PROJECT, label: "Don’t work in a project", icon: <X size={14} /> },
-              { value: CHOOSE_FOLDER, label: "Choose folder…", icon: <FolderPlus size={14} /> },
-              ...state.projects.map((p) => ({ value: p.id, label: p.name, icon: <Package size={14} /> })),
-            ]}
-            groups={suggested}
-            onChange={pickProject}
-          />
           {/* Only a project whose folder is a repository has worktrees; a plain folder's chats work in it. */}
           {project?.path && project.git && (
             <Picker

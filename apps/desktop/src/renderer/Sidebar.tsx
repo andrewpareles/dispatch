@@ -3,7 +3,7 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Blocks, Check, ChevronsUpDown, Download, FolderPlus, LoaderCircle, Settings, Users } from "lucide-react";
+import { Blocks, Check, ChevronsUpDown, Download, Folder, FolderPlus, LoaderCircle, Settings, Users } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { createContext, memo, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppState, CloudState, NewProjectKind, Project, SortableKind, Thread, UserRequest } from "../shared/types";
@@ -12,12 +12,12 @@ import { rollUp, waitingIn, type Waiting } from "./activity";
 import { api } from "./api";
 import { ActivityDot } from "./Indicators";
 import { NameInput } from "./NameInput";
-import { useAppUpdate } from "./queries";
+import { useAppUpdate, useSuggestions } from "./queries";
 import { AnchoredMenu, MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { Tip } from "./Tip";
 
 export interface SidebarActions {
-  /** A project's Kanban (null: projectless, the chats in no project), its input box to start a task. */
+  /** A project's Kanban (null: freeform, the chats in no project), its input box to start a task. */
   openKanban(projectId: string | null): void;
   /** Takes the project out of the app; nothing on disk changes. */
   removeProject(projectId: string): void;
@@ -31,8 +31,8 @@ export interface SidebarActions {
   openPlugins(): void;
   /** A new project, named: its row and its Kanban there at once, quiet while its folder (and GitHub repository) is made. */
   createProject(name: string, how: NewProjectKind): void;
-  /** A project of a folder there is (a repository's, or a plain folder), picked in the system's folder picker. */
-  addExistingProject(): void;
+  /** A project of a folder there is (a repository's, or a plain folder): `path`'s, else one picked in the system's folder picker. */
+  addExistingProject(path?: string): void;
   /** A project still being made: its Kanban, quiet until it's there. */
   openPendingProject(key: string): void;
   openProjectSettings(projectId: string): void;
@@ -41,7 +41,7 @@ export interface SidebarActions {
 
 interface SidebarProps {
   state: AppState;
-  /** The project what's shown is in (its Kanban, a task's page, a review bot's): its id; null, projectless; undefined, none (Plugins). */
+  /** The project what's shown is in (its Kanban, a task's page, a PR reviewer's): its id; null, freeform; undefined, none (Plugins). */
   shownProject: string | null | undefined;
   /** The app's chat that's shown, if one is: it's seen, so not unread. */
   openThreadId: string | null;
@@ -72,14 +72,17 @@ const VERTICAL = [restrictToVerticalAxis];
 const noThreads: Thread[] = [];
 
 /**
- * The sidebar (docs/design.md, The sidebar's projects): the org picked and Plugins; then the projects, a row each, which open
- * their Kanbans, and projectless while there are chats in no project; New project and Settings at the bottom.
+ * The sidebar (docs/design.md, The sidebar's projects): the org picked, New project and Plugins; then the projects, a row
+ * each, which open their Kanbans, and freeform while there are chats in no project; Settings at the bottom.
  */
 export const Sidebar = memo(function Sidebar({ state, shownProject, openThreadId, pluginsShown, pending, pendingShown, actions }: SidebarProps) {
   /** A new project's name is being typed, where it will show (under the projects), and how it'll be made. */
   const [naming, setNaming] = useState<NewProjectKind | null>(null);
   /** New project's menu is open: from its row, right-clicking under the projects, or double-clicking there. */
   const [newOpen, setNewOpen] = useState(false);
+  /** Existing GitHub Repo was chosen in it: it lists the repositories to pick from instead, until it closes. */
+  const [picking, setPicking] = useState(false);
+  const suggestions = useSuggestions();
   const [renaming, setRenaming] = useState<string | null>(null);
 
   const tree = useMemo(() => ({ actions, renaming, setRenaming }), [actions, renaming]);
@@ -113,91 +116,110 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, openThreadId
     actions.reorder("project", null, arrayMove(projectIds, from, to));
   };
 
-  // New project: how it's made, then (for one made here) its name, typed under the projects.
+  // New project: how it's made, then (for one made here) its name, typed under the projects. Existing GitHub Repo: in the
+  // menu's place, the repositories suggested (those worked in with other agents), then Choose folder…, the system's folder
+  // picker; with none suggested, that picker at once.
   const newProject: MenuEntry[] = [
-    { label: "Create GitHub repo", key: "g", run: () => setNaming("github") },
-    { label: "Existing repo", key: "e", run: actions.addExistingProject },
+    suggestions.length > 0
+      ? { label: "Existing GitHub Repo", key: "e", keep: true, run: () => setPicking(true) }
+      : { label: "Existing GitHub Repo", key: "e", run: () => actions.addExistingProject() },
+    { label: "New GitHub Repo", key: "n", run: () => setNaming("github") },
     { label: "Local", key: "l", run: () => setNaming("local") },
   ];
-  const newMenu: MenuEntry[] = [{ label: "New project", submenu: newProject }];
+  const existing: MenuEntry[] = [
+    ...suggestions.map((s): MenuEntry => ({ label: s.label, icon: <Folder size={14} />, run: () => actions.addExistingProject(s.path) })),
+    "separator",
+    { label: "Choose folder…", icon: <FolderPlus size={14} />, run: () => actions.addExistingProject() },
+  ];
+  const shownNew = picking ? existing : newProject;
+  const newMenu: MenuEntry[] = [{ label: "New project", submenu: shownNew }];
+  // Closed, it's how a project's made again, the next time it opens.
+  const newClosed = (open: boolean) => void (open || setPicking(false));
 
   return (
     <TreeContext.Provider value={tree}>
       <nav className="sidebar">
         <div className="titlebar" />
+        {/* The org picked, then New project (its menu; a new one's name typed in a row under the projects), then Plugins. */}
         <div className="sidebar-top">
           <OrgSwitcher cloud={state.cloud} onSwitch={actions.switchOrg} onShare={actions.openShare} />
+          <AnchoredMenu
+            entries={shownNew}
+            open={newOpen}
+            onOpenChange={(open) => {
+              setNewOpen(open);
+              newClosed(open);
+            }}
+          >
+            <Row icon={<FolderPlus size={14} />} label="New project" />
+          </AnchoredMenu>
           <Row icon={<Blocks size={14} />} label="Plugins" selected={pluginsShown} onClick={actions.openPlugins} />
         </div>
         <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={VERTICAL} onDragEnd={onDragEnd}>
           {/* Right-clicking a row opens its own menu instead: the innermost menu wins. */}
-          <RightClickMenu entries={newMenu}>
+          <RightClickMenu entries={newMenu} onOpenChange={newClosed}>
             <div
               className="tree"
-              // Double-clicking the space under everything does what New project does.
+              // Double-clicking the space under the projects does what New project does.
               onDoubleClick={(e) => {
-                const last = e.currentTarget.lastElementChild;
-                if (e.target === e.currentTarget && (!last || e.clientY > last.getBoundingClientRect().bottom)) setNewOpen(true);
+                if (e.target === e.currentTarget) setNewOpen(true);
               }}
             >
-              <SortableContext items={projectIds} strategy={verticalListSortingStrategy}>
-                {state.projects.map((project) => (
-                  <ProjectRow
-                    key={project.id}
-                    project={project}
-                    threads={threadsOf.get(project.id) ?? noThreads}
-                    selected={shownProject === project.id}
-                    // The chat shown is in the project shown: the others don't draw again for it.
-                    openThreadId={shownProject === project.id ? openThreadId : null}
-                    replying={replying}
-                    requests={state.requests}
-                  />
+              <div className="tree-projects">
+                <SortableContext items={projectIds} strategy={verticalListSortingStrategy}>
+                  {state.projects.map((project) => (
+                    <ProjectRow
+                      key={project.id}
+                      project={project}
+                      threads={threadsOf.get(project.id) ?? noThreads}
+                      selected={shownProject === project.id}
+                      // The chat shown is in the project shown: the others don't draw again for it.
+                      openThreadId={shownProject === project.id ? openThreadId : null}
+                      replying={replying}
+                      requests={state.requests}
+                    />
+                  ))}
+                </SortableContext>
+                {/* Projects being made: each a row, as a project's, at once (its page quiet until it's there), no spinner. */}
+                {pending.map((p) => (
+                  <div key={p.key} className="group">
+                    <Row icon={<span className="row-dot" />} label={p.name} selected={pendingShown === p.key} onClick={() => actions.openPendingProject(p.key)} />
+                  </div>
                 ))}
-              </SortableContext>
-              {/* Projects being made: each a row, as a project's, at once (its page quiet until it's there), no spinner. */}
-              {pending.map((p) => (
-                <div key={p.key} className="group">
-                  <Row icon={<span className="row-dot" />} label={p.name} selected={pendingShown === p.key} onClick={() => actions.openPendingProject(p.key)} />
-                </div>
-              ))}
-              {naming && (
-                <div className="group">
-                  <Row
-                    icon={<span className="row-dot" />}
-                    label=""
-                    rename={{
-                      value: "",
-                      placeholder: "Project name",
-                      // Named, it's there at once: its row in this one's place, and its page.
-                      onDone: (name) => {
-                        const how = naming;
-                        setNaming(null);
-                        if (name) actions.createProject(name, how);
-                      },
-                    }}
-                  />
-                </div>
-              )}
-              {/* Chats in no project (from before every chat was a project's): a row as a project's, which opens their Kanban. */}
-              {loose.length > 0 && (
-                <div className="group">
-                  <Row
-                    icon={<StateDot threads={loose} openThreadId={shownProject === null ? openThreadId : null} replying={replying} requests={state.requests} />}
-                    label="projectless"
-                    selected={shownProject === null}
-                    onClick={() => actions.openKanban(null)}
-                  />
-                </div>
-              )}
+                {naming && (
+                  <div className="group">
+                    <Row
+                      icon={<span className="row-dot" />}
+                      label=""
+                      rename={{
+                        value: "",
+                        placeholder: "Project name",
+                        // Named, it's there at once: its row in this one's place, and its page.
+                        onDone: (name) => {
+                          const how = naming;
+                          setNaming(null);
+                          if (name) actions.createProject(name, how);
+                        },
+                      }}
+                    />
+                  </div>
+                )}
+                {/* Chats in no project (from before every chat was a project's): a row as a project's, which opens their Kanban. */}
+                {loose.length > 0 && (
+                  <div className="group">
+                    <Row
+                      icon={<StateDot threads={loose} openThreadId={shownProject === null ? openThreadId : null} replying={replying} requests={state.requests} />}
+                      label="freeform"
+                      selected={shownProject === null}
+                      onClick={() => actions.openKanban(null)}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           </RightClickMenu>
         </DndContext>
-        {/* A new project, named in a row under the others; over Settings. */}
-        <div className="sidebar-new-project">
-          <AnchoredMenu entries={newProject} open={newOpen} onOpenChange={setNewOpen}>
-            <Row icon={<FolderPlus size={14} />} label="New project" />
-          </AnchoredMenu>
-        </div>
+        {/* While a newer version's ready, the update button; then Settings. */}
         <div className="sidebar-bottom">
           <UpdateButton />
           <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} />

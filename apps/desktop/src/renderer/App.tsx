@@ -40,7 +40,6 @@ import {
   useAppState,
   useProjectStatus,
   useStableCallbacks,
-  useSuggestions,
   useUpdateState,
 } from "./queries";
 import { SettingsModal, type SettingsSection } from "./SettingsModal";
@@ -95,7 +94,7 @@ export type View =
   | { kind: "plugins" }
   /** Someone else's task, shared with the org: to read. */
   | { kind: "remote"; taskId: string }
-  /** A project's review bot's page (null: a new bot's). */
+  /** A project's PR reviewer's page (null: a new bot's). */
   | { kind: "bot"; projectId: string; botId: string | null }
   /** A chat being started (its worktree and its chat being made): its page at once, quiet until it's there. */
   | { kind: "starting"; key: string }
@@ -126,7 +125,6 @@ export function App() {
   const account = useQuery(accountQuery).data;
   const aiSettings = useAiSettings();
   const setChatMode = useSetChatMode();
-  const suggestions = useSuggestions();
   const update = useUpdateState();
   const client = useQueryClient();
   const confirm = useConfirm();
@@ -193,7 +191,7 @@ export function App() {
   };
   /** Someone else's shared task shown, as the org has it now. */
   const remoteShown = view.kind === "remote" ? state?.remoteTasks.find((t) => t.id === view.taskId) : undefined;
-  /** The project whose review bot's page shows. */
+  /** The project whose PR reviewer's page shows. */
   const botProject = (view.kind === "bot" && state?.projects.find((p) => p.id === view.projectId)) || null;
   // Where what's shown is: a chat's place, or the new chat's target; a shared task's project here.
   const at =
@@ -242,18 +240,14 @@ export function App() {
     const tabs = place ? (newTabsByPlace[placeKey(place)] ?? []) : [];
     return newKey && !tabs.includes(newKey) ? [...tabs, newKey] : tabs;
   }, [newTabsByPlace, place?.projectId, place?.worktreePath, newKey]);
-  /** A new chat in a place, not about to make a worktree: ⌘W closes it. */
-  const newInPlace = view.kind === "new" && atPlace;
   const atProject = state?.projects.find((p) => p.id === at?.projectId);
   /** The project whose Kanban shows (docs/design.md, The Kanban): its new chat's page, for the project itself rather than a worktree. */
-  const kanbanId = view.kind === "new" && view.target?.worktreePath === null ? view.target.projectId : null;
-  const kanbanProject = (kanbanId && state?.projects.find((p) => p.id === kanbanId)) || null;
   /**
-   * The projectless Kanban: a new chat's page in no project, while there are chats in none (from before every chat was a
-   * project's), lists them, as a project's Kanban does its tasks. With none, it's a new chat's page.
+   * A new chat's page is always a Kanban (docs/design.md, The Kanban), its input box at the bottom: its project's (with a
+   * worktree picked in its box, that's the box's), or freeform's for a chat in no project. There's no page of its own.
    */
-  const looseKanban = view.kind === "new" && view.target?.projectId === null && !!state?.threads.some((t) => t.projectId === null && !t.archivedAt);
-  const kanbanShown = !!kanbanProject || looseKanban;
+  const kanbanShown = view.kind === "new";
+  const kanbanProject = (kanbanShown && state?.projects.find((p) => p.id === view.target?.projectId)) || null;
   /**
    * A chat in a project is shown as its task (docs/design.md, A task): its Spec Manager is its task's first chat, and in a
    * repository, its agents are its branches' chats, oldest first. Elsewhere a chat is its own task.
@@ -280,7 +274,7 @@ export function App() {
   }, [taskRoot, branches, state?.threads, atProject?.git, task?.worktreePath]);
   /** The agent whose chat is shown, if it's one of the task's. */
   const shownAgent = agentChats.find((a) => a.chat.id === thread?.id) ?? null;
-  // A task's project's review bots, and their latest runs on its pull request: its Review Bots tab, and their feedback to review.
+  // A task's project's PR reviewers, and their latest runs on its pull request: its PR Reviewers tab, and their feedback to review.
   const reviewProject = taskRoot && atProject?.git && task?.worktreePath ? atProject.id : null;
   const projectBots = useBots(reviewProject);
   const projectRuns = useProjectRuns(reviewProject);
@@ -582,14 +576,14 @@ export function App() {
         .then(() => setView((current) => (current === before ? { kind: "agent", projectId, thread: tab.thread } : current)));
     }
   };
-  /** `tab` is leaving the tabs: if it's shown, show the one shown before it, else its neighbor, else a new chat. */
+  /** `tab` is leaving the tabs: if it's shown, show the one shown before it, else its neighbor, else its project's Kanban. */
   const leaveTab = (tab: Tab) => {
     if (tab.key !== shownKey || !place || !atPlace) return;
     const i = tabs.findIndex((t) => t.key === tab.key);
     const rest = tabs.filter((t) => t.key !== tab.key);
     const next = lastShown(rest) ?? rest[i] ?? rest[i - 1];
     if (next) showTab(place.projectId, next);
-    else startNew(place);
+    else startNew(place.projectId ? projectTarget(place.projectId) : noProject);
   };
   const setArchived = (threadId: string, archived: boolean) =>
     update(
@@ -650,7 +644,7 @@ export function App() {
   };
 
   const actions = useStableCallbacks({
-    /** A project's row in the sidebar: its Kanban, its input box to start a task (null: projectless, the chats in no project). */
+    /** A project's row in the sidebar: its Kanban, its input box to start a task (null: freeform, the chats in no project). */
     openKanban: (projectId: string | null) => startNew(projectId ? projectTarget(projectId) : noProject),
     createProject: (name: string, how: NewProjectKind) => {
       // Its row and its Kanban at once, quiet while its folder (and its GitHub repository) is made; then the project's own.
@@ -673,7 +667,7 @@ export function App() {
         },
       );
     },
-    addExistingProject: () => void addProject().catch(report),
+    addExistingProject: (path?: string) => void addProject(path).catch(report),
     openPendingProject: (key: string) => setView({ kind: "making-project", key }),
     openProjectSettings: (projectId: string) => {
       setSettingsSection(`project:${projectId}`);
@@ -953,7 +947,7 @@ export function App() {
     mergePr: (number: number) => task?.projectId && task.worktreePath && actions.mergePrIn(task.projectId, task.worktreePath, number),
   });
   // The task's next step, floating over the input box, in its branches too (their work goes into it): not for a new chat that
-  // will make a worktree. A review bot failed its pull request's latest commit: reviewing that feedback first.
+  // will make a worktree. A PR reviewer failed its pull request's latest commit: reviewing that feedback first.
   const failedReviews = projectBots.flatMap((bot) => {
     const run = taskRuns.get(bot.id);
     return run?.status === "failed" ? [{ bot, run }] : [];
@@ -967,8 +961,14 @@ export function App() {
       )
     ) : null;
 
-  // A reply started or ended, or a tool call started or stopped waiting: fetch the state again.
-  useEffect(() => api.onStateChanged(() => void client.invalidateQueries({ queryKey: stateKey })), [client]);
+  // A reply started or ended, or a tool call started or stopped waiting: fetch the state again. Heard only from here, once the
+  // window's drawn, so what changed while it read what it first shows (the account's orgs, read as the app starts) is read
+  // again now too.
+  useEffect(() => {
+    const off = api.onStateChanged(() => void client.invalidateQueries({ queryKey: stateKey }));
+    void client.invalidateQueries({ queryKey: stateKey });
+    return off;
+  }, [client]);
   useEffect(() => api.onWorktreeChanged((worktree) => refreshWorktree(client, worktree)), [client]);
   // Each chat's folder's instruction files, read ahead: its card shows with the chat, not a moment after, pushing it down.
   const folders = useMemo(() => [...new Set(state?.threads.flatMap((t) => (t.worktreePath ? [t.worktreePath] : [])))].join("\n"), [state?.threads]);
@@ -1091,16 +1091,15 @@ export function App() {
           return;
         }
         case "close-tab": {
-          // The tab in front where the user is: beside the chat (in Files, the file in front; with none, Files itself),
-          // or the chat's own (as its × does; a new chat's even when it's the only tab).
+          // The tab in front where the user is, beside the chat (in Files, the file in front; with none, Files itself).
           if ((inBrowser || lastArea.current === "side") && sideShown && panes.shown) {
             const front = panes.side.find((t) => t.key === panes.shown);
             if (front?.kind === "files" && front.active) return void closeFileTab(front.active, confirm, (file) => updatePanes((p) => closeFile(p, file)));
             return closeSideTab(panes.shown);
           }
-          const shown = tabs.find((t) => t.key === shownKey);
-          if (shown) return actions.close(shown);
-          if (newKey && (newInPlace || newTabs.length > 1)) actions.closeNew(newKey);
+          // Elsewhere nothing's closed (a task's chats stay its tasks'): a page goes back to its Kanban, as its Back does; a
+          // Kanban, the top, stays.
+          if (backTo) showNewChat(backTo.target);
         }
       }
     },
@@ -1128,15 +1127,15 @@ export function App() {
   const headerTabs = tabOrder.filter((tab) => tab === "tests" || tab === (headerMode === "spec" ? "spec" : "chat")).map((tab) => ({ view: tab }));
   /**
    * The Kanban a page goes Back to (docs/design.md, Back): any page in a project but the Kanban goes to its project's; a chat
-   * in no project, to projectless.
+   * in no project, to freeform.
    */
   const backTo: { name: string; target: Target } | null =
     kanbanShown || view.kind === "plugins"
       ? null
       : atProject
         ? { name: atProject.name, target: projectTarget(atProject.id) }
-        : at?.projectId === null && view.kind !== "new"
-          ? { name: "projectless", target: noProject }
+        : at?.projectId === null
+          ? { name: "freeform", target: noProject }
           : null;
   const backButton = backTo && (
     <Tip label={`Back to ${backTo.name}`}>
@@ -1164,12 +1163,12 @@ export function App() {
             : [],
         )
       : undefined;
-  // Its Review Bots tab, once its project has review bots: each one's latest run on the task's pull request.
+  // Its PR Reviewers tab, once its project has PR reviewers: each one's latest run on the task's pull request.
   const reviewTab: AgentTab | undefined =
     agentTabs && taskRoot && projectBots.length > 0
       ? {
           key: "review-bots",
-          label: "Review Bots",
+          label: "PR Reviewers",
           onPick: () => {
             hideMaking();
             setReviewFor(taskRoot.id);
@@ -1277,13 +1276,11 @@ export function App() {
     </div>
   );
 
-  // The new chat's input box: a page of its own in a worktree, or kept at the bottom of a project's Kanban (`docked`).
-  const newChat = (docked: boolean) => (
+  // The new chat's input box, kept at the bottom of the Kanban.
+  const newChat = () => (
     <NewChat
       key={send?.id}
-      docked={docked}
       state={state}
-      suggestions={suggestions}
       suggestion={suggestion}
       target={view.kind === "new" ? view.target : null}
       initialText={send?.text}
@@ -1306,7 +1303,6 @@ export function App() {
         if (newKey) addNewTab(target, newKey);
         setView({ kind: "new", target, send, files, tab: newKey ?? undefined });
       }}
-      onAddProject={addProject}
       onOpenSettings={actions.openApiKeys}
       onSubmit={(target, text, visibility) => startChat(target, text, { files, worktreeName: send?.worktreeName, visibility })}
       onSubmitAlt={addUnassigned}
@@ -1325,7 +1321,7 @@ export function App() {
         <Panel id="sidebar" defaultSize="264px" minSize="200px" maxSize="480px" groupResizeBehavior="preserve-pixel-size">
           <Sidebar
             state={state}
-            // The project of what's shown (null: a chat in none, or the projectless Kanban); none, on Plugins.
+            // The project of what's shown (null: a chat in none, or the freeform Kanban); none, on Plugins.
             shownProject={at ? at.projectId : undefined}
             openThreadId={thread?.id ?? null}
             pluginsShown={view.kind === "plugins"}
@@ -1343,12 +1339,12 @@ export function App() {
                 <PluginsPage />
               </Suspense>
             )}
-            {/* A project's home (or projectless): its tasks, and the input box to start another; no tabs, no column beside it. */}
+            {/* A project's home (or freeform): its tasks, and the input box to start another; no tabs, no column beside it. */}
             {kanbanShown && (
               <Kanban
                 state={state}
                 project={kanbanProject}
-                composer={newChat(true)}
+                composer={newChat()}
                 onOpen={(chat) => actions.openChat(chat.id)}
                 onStart={startTask}
                 onOpenRemote={(task) => setView({ kind: "remote", taskId: task.id })}
@@ -1356,7 +1352,7 @@ export function App() {
                 actions={actions}
               />
             )}
-            {/* A review bot's page, from the Kanban; saved, the bot's own; deleted, the Kanban again. */}
+            {/* A PR reviewer's page, from the Kanban; saved, the bot's own; deleted, the Kanban again. */}
             {view.kind === "bot" && botProject && (
               <BotPage
                 key={view.botId ?? "new"}
@@ -1537,12 +1533,6 @@ export function App() {
                                   </FileLinks>
                                 </div>
                               </div>
-                            </div>
-                          )}
-                          {/* Kept while its Tests tab shows, so what's typed in it stays. */}
-                          {!agentThread && (
-                            <div className="new-chat-kept" hidden={mainTab === "tests"}>
-                              {newChat(false)}
                             </div>
                           )}
                         </>

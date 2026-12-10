@@ -320,16 +320,16 @@ textarea.input {
   flex: none;
 }
 
-/* The eye, in the input box left of Send (32 tall), on Send's middle: shared with the org, or kept on this Mac. */
+/* Where a task goes, in the input box left of Send (32 tall), on Send's middle: a cloud, shared with the org; a laptop, kept on this Mac. */
 .composer-eye {
   flex: none;
   margin-bottom: 2px;
 }
 
 /*
- * A task on its project's Kanban, as its sidebar row looks: a list item, the crossed eye at its very left if it's kept on this
- * Mac, its state in its icon's place, its title cut short before its details, and its details at its right: who made it, its
- * review bots' badges, then its line counts or what its pull request needs next, as at the sidebar row's end (or Start).
+ * A task on its project's Kanban: a list item, its state, where it is (a cloud or a laptop), its title cut short before its
+ * details, and its details at its right: who made it, its PR reviewers' badges, then its line counts or what
+ * its pull request needs next (or Start), then its ⋯ at its end.
  */
 .task-row > .label {
   flex: 0 1 auto;
@@ -349,13 +349,16 @@ textarea.input {
   font-size: var(--text-sm);
 }
 
-/* At its very left, before its state: the crossed eye (14, --faint), or its space while another row has one. */
-.task-private,
-.task-private-slot {
+/* Its ⋯ 2 in from its end, as a sidebar row's is from its: past the row's inset, not flush with its side. */
+.task-row-end > .row-buttons {
+  margin-right: calc(2px - var(--inset-row));
+}
+
+/* Where it is, before its title, as a list item's icon (14, --muted): a cloud, shared; a laptop, kept on this Mac. Its tooltip doesn't change it. */
+.task-place {
   display: inline-flex;
   flex: none;
-  width: 14px;
-  color: var(--faint);
+  color: var(--muted);
 }
 
 /* Its words and badges a pixel up, on the title's; the line counts and the pull request's icon sit as at a sidebar row's end. */
@@ -1168,7 +1171,7 @@ button.link {
   }
 }
 
-/* Review bots (docs/design.md, Bot badge, Color swatch). A bot's robot, in its color. */
+/* PR Reviewers (docs/design.md, Bot badge, Color swatch). A bot's robot, in its color. */
 .bot-icon {
   flex: none;
 }

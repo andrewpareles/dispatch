@@ -7,12 +7,12 @@ import { showGettingStarted } from "../gettingStarted";
 import { useGitHubLink } from "../gitHubLink";
 import "./Settings.css";
 
-/** Where void-dispatch, the review bots' GitHub App, is put on repositories, or its access to them changed. */
+/** Where void-dispatch, the PR reviewers' GitHub App, is put on repositories, or its access to them changed. */
 const BOTS_ACCESS = "https://github.com/apps/void-dispatch/installations/new";
 
 /**
  * Settings › Account: the Dispatch account signed in (its email), and signing out of it, after which the window shows getting
- * started again, to sign in; the GitHub account linked to it, which review bots go by, or Connect, linking one; and the
+ * started again, to sign in; the GitHub account linked to it, which PR reviewers go by, or Connect, linking one; and the
  * repositories void-dispatch can review, configured on GitHub.
  */
 export function AccountSettings() {

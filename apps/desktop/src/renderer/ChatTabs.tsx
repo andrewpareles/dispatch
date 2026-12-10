@@ -102,7 +102,7 @@ export function useMainTabOrder(): [MainView[], (from: MainView, to: MainView) =
  * another place among them, and some right-clicked for a menu (`menus`); then `children` (the
  * place's past chats). A tab's picked as it's clicked, not as it's pressed: one pressed to be dragged
  * isn't. Over a task (`agents`, docs/design.md, A task): its chat's tab, Spec Manager whichever its
- * mode, then its agents' tabs, then Review Bots, then Tests, then + for another agent, last.
+ * mode, then its agents' tabs, then PR Reviewers, then Tests, then + for another agent, last.
  */
 export function MainTabs({
   tabs,
@@ -129,7 +129,7 @@ export function MainTabs({
   agents?: AgentTab[];
   /** The + after its agents: a new agent, on a branch of its own (a new worktree) or in the task's worktree (here). */
   onAddAgent?(where: AgentPlace): void;
-  /** Its Review Bots tab, once its project has review bots: after its agents, before Tests. */
+  /** Its PR Reviewers tab, once its project has PR reviewers: after its agents, before Tests. */
   review?: AgentTab;
   children?: ReactNode;
 }) {

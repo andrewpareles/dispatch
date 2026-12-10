@@ -3,9 +3,9 @@ import { useState } from "react";
 import { api, errorMessage } from "./api";
 
 /**
- * The GitHub account linked to the Dispatch account, which review bots go by (a pull request's author): its login (null,
+ * The GitHub account linked to the Dispatch account, which PR reviewers go by (a pull request's author): its login (null,
  * none; undefined, not read yet); and linking one, GitHub's sign-in in the browser, as Settings › Account and the Kanban's
- * Review Bots do (docs/design.md, Settings).
+ * PR Reviewers do (docs/design.md, Settings).
  */
 export function useGitHubLink() {
   const client = useQueryClient();

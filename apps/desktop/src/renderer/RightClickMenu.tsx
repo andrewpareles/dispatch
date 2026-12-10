@@ -6,10 +6,11 @@ import { usePopupBounds } from "./popups";
 
 /**
  * An action in a row's or tab's menu, maybe with an icon before it. `key`: pressed while the menu
- * is open, it chooses this. One with `submenu` opens more beside it.
+ * is open, it chooses this. `keep`: chosen, the menu stays open, its entries changed in its place by
+ * what it runs. One with `submenu` opens more beside it.
  */
 export type MenuEntry =
-  | { label: string; run(): void; key?: string; danger?: boolean; icon?: ReactNode }
+  | { label: string; run(): void; key?: string; danger?: boolean; icon?: ReactNode; keep?: boolean }
   | { label: string; submenu: MenuEntry[] }
   | "separator";
 
@@ -44,8 +45,9 @@ function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof Drop
           className={clsx("menu-item", entry.danger && "danger")}
           data-key={entry.key}
           aria-keyshortcuts={entry.key?.toUpperCase()}
-          onSelect={() => {
-            chosen.current = true;
+          onSelect={(event) => {
+            if (entry.keep) event.preventDefault();
+            else chosen.current = true;
             entry.run();
           }}
         >
@@ -80,10 +82,20 @@ function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof Drop
 }
 
 /** The right-click menu for a row or a tab, or for the empty space around them. */
-export function RightClickMenu({ entries, disabled, children }: { entries: MenuEntry[]; disabled?: boolean; children: ReactNode }) {
+export function RightClickMenu({
+  entries,
+  disabled,
+  onOpenChange,
+  children,
+}: {
+  entries: MenuEntry[];
+  disabled?: boolean;
+  onOpenChange?(open: boolean): void;
+  children: ReactNode;
+}) {
   const menu = useEntries(entries, ContextMenu);
   return (
-    <ContextMenu.Root>
+    <ContextMenu.Root onOpenChange={onOpenChange}>
       <ContextMenu.Trigger asChild disabled={disabled}>
         {children}
       </ContextMenu.Trigger>

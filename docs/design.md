@@ -50,7 +50,7 @@ new, and GitHub's for pull requests.
 | `--busy`, `--unread` | Waiting on the user, or a reply going; something new |
 
 Pull requests (`--pr-*`, `--banner-*`), files' icons (`--seti-*`) and code (`--tok-*`) keep their own colors: GitHub's,
-VS Code's and GitHub's. Review bots (`--bot-red`, `--bot-orange`, `--bot-yellow`, `--bot-green`, `--bot-teal`, `--bot-blue`,
+VS Code's and GitHub's. PR Reviewers (`--bot-red`, `--bot-orange`, `--bot-yellow`, `--bot-green`, `--bot-teal`, `--bot-blue`,
 `--bot-purple`, `--bot-pink`) have the color their makers pick, one bot to a color in a project: on their robot, their
 badges and the tag their comments start with.
 
@@ -171,13 +171,13 @@ window.
 ### Back — `.bar-back`
 
 A page opened from another in the main area (a task from its project's Kanban) has Back at the very left of the bar
-under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a chat in no project's, "Back to projectless"). The bar's
+under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a chat in no project's, "Back to freeform"). The bar's
 tabs come after it.
 
-### Eye — `.composer-eye`
+### Place — `.composer-eye`
 
-Whether a task is shared with the org: an icon button in the input box, left of Send, `Eye` while it's shared and `EyeOff`
-while it stays on this Mac, its tooltip saying which. Clicking it switches. Only a task's creator has it.
+Whether a task is shared with the org: an icon button in the input box, left of Send, `Cloud` while it's shared and
+`Laptop` while it stays on this Mac, its tooltip saying which. Clicking it switches. Only a task's creator has it.
 
 ### Tabs — `.tab`, `.tab-bar`
 
@@ -192,16 +192,19 @@ whole pixel, so whatever follows the tabs (Past chats, its menu) sits on whole p
 Every list's rows are these, as the sidebar's (`.row`) and a menu's are: 28 tall (`.compact` 24, `.large` 32),
 `--radius-sm`, its words 8 in, an icon (14, `--muted`) 8 before them, a detail after them (`.list-detail`, `--text-sm`
 in `--muted`), when at its right end (`.list-time`, `--text-sm` in `--faint`), buttons at its right (`.icon-button.small`). `--hover` when pointed at, unless it's disabled (it has
-nothing to open); `--selected` when it's the one shown. Rows in a list are 2 apart.
+nothing to open); `--selected` when it's the one shown. Rows in a list are 2 apart. The sidebar's rows touch instead: each
+6 taller (34), its background 3 in from its top and bottom, so they seem 6 apart with no space between them that's no row's.
 
 ### Task row — `.task-row`
 
-A task on its project's Kanban: a list item (28 tall); at its very left, `EyeOff` (14, `--faint`) when it stays on this
-Mac (while one does, every row leaves its space, so their titles line up, as Past chats leaves a logo's); its chats' state
-where an icon would be (`ActivityDot`: waiting on you, a reply in progress, or unread; else nothing, its place kept), its
-title; then at its right, as details: who made it, its review bots' badges, then its uncommitted line counts, else what
-its pull request needs next (`PrActionIcon`). An unassigned one has Start (`CircleArrowUp`, a small icon button) in their
-place. Clicking it opens the task; right-clicking it, or its ⋯ (shown on hover, at its very right), gives its menu: Merge
+A task on its project's Kanban: a list item (28 tall); its chats' state where an icon would be (`ActivityDot`: waiting on
+you, a reply in progress, or unread; else nothing, its place kept); then where it is, as an icon (14, `--muted`, the same
+pointed at): `Cloud` when it's shared with the org (its tooltip Shared with your org), `Laptop` when it stays on this Mac
+(Only on this Mac; a chat in no project always does); its title; then at its right, as
+details: who made it, its PR reviewers' badges, then its uncommitted line counts, else what its pull request needs next
+(`PrActionIcon`). An unassigned one has Start
+(`CircleArrowUp`, a small icon button) in their place. Clicking it opens the task; right-clicking it, or its ⋯ (shown on
+hover, 2 in from its end, as a sidebar row's), gives its menu: Merge
 branches (while its agents' branches have work it hasn't), Open in, Copy worktree name, then Rename (its name typed in
 place), Mark as read or unread, then Archive, Delete…; a chat's with no worktree: Rename, Mark as read or unread, Delete….
 
@@ -212,14 +215,14 @@ taken 0.4s (most don't), fading in over 0.3s; no words, and nothing else on the 
 
 ### Bot badge — `.bot-badge`
 
-A review bot's verdict on a task's pull request, after its number on the task's row: its robot (react-icons' Tabler robot,
+A PR reviewer's verdict on a task's pull request, after its number on the task's row: its robot (Lucide's `Bot`, react-icons' LuBot,
 12, in its `--bot-*` color) and how its latest run went (10): a check in `--added`, an × in `--removed`, `LoaderCircle`
 spinning while it runs, else in `--muted`; on `--bubble`, `--radius-full`, 18 tall, 4 apart; its tooltip the bot's
 name and what it found in a line.
 
 ### Color swatch — `.bot-swatch`
 
-A color to pick (a review bot's): round, 20 across, 8 apart; the one picked ringed (2 of the page's color, then 2 of
+A color to pick (a PR reviewer's): round, 20 across, 8 apart; the one picked ringed (2 of the page's color, then 2 of
 `--text`); one another bot has, faded to 25% and disabled, its tooltip saying whose.
 
 ### Caret — `Caret`
@@ -258,7 +261,7 @@ as its row does.
 Radix's menus, selects and context menus, and cmdk's lists: on `--input`, outlined, `--radius-md`, `--shadow-md`, 4 in.
 Its items (`.menu-item`) are list items with `--radius-xs` corners, `--selected` when highlighted, a key that picks one at
 the right in `--faint`. Groups are split by `.menu-separator`, and named, if they need it, by a `.menu-label` (a section
-label).
+label). An item can lead to more in the menu's own place (its entries change, it stays open), as Existing GitHub Repo does.
 
 ### Tooltip — `.tooltip`
 
@@ -275,7 +278,7 @@ under its words and 12 apart.
 
 The whole window, in place of the app (Settings), nothing dimmed: Radix's Dialog, so Escape closes it as Back does. At
 the left, where the sidebar is, as wide and on `--sidebar`, a column of what's in it as list items: Back (its arrow, 14,
-in `--muted`) at the top where the sidebar's first row is, 12 over the rest. Beside it, what's chosen. Both start under the title bar's
+in `--muted`) at the top, 12 over the rest. Beside it, what's chosen. Both start under the title bar's
 height, and only that moves the window.
 
 ### Braille cube — `VoidBraille`, `.void-braille`
@@ -316,27 +319,30 @@ tall with its icon (14) and words in `--muted`.
 
 - **The window**: the sidebar at the left; the chat, with its bar; the panes beside and under it, each with its bar. The
   bars line up across the window.
-- **The sidebar's projects**: under Plugins, a row per project, and nothing under it (its tasks are on its Kanban): its
+- **The sidebar's projects**: under Plugins, 8 down (more than fit scroll): a row per project, touching as the sidebar's
+  rows do, and nothing under it (its tasks are on its Kanban): its
   chats' state where an icon would be (`ActivityDot`; else nothing, its place kept, so the names line up with Plugins'),
   then its name. Clicked, it opens its Kanban; it's chosen while anything in the project shows, its Kanban or a task's
   page; dragged, it moves among the others. Its menu, right-clicked or from its ⋯: Rename; View in Settings; Remove…. While
-  there are chats in no project (from before every chat was a project's), projectless is a row under the projects, as a
+  there are chats in no project (from before every chat was a project's), freeform is a row under the projects, as a
   project's, which opens their Kanban.
 - **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
 - **Nothing in a pane**: `EmptyState`, in its middle.
 - **The Kanban**: a project's home in the main area, which its row in the sidebar opens: its bar, "Project" and the
-  project's name its title (projectless's: "projectless", each of its chats a task, no Review Bots), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
+  project's name its title (freeform's: "freeform", each of its chats a task, no PR Reviewers), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
   middle, narrower than the chat's, its rows as the sidebar's: its tasks in groups, each its name in a divider with its
   count: Needs you, Working, Ready, In PR, Unassigned, Done (folded at first, a caret after its name), in the middle of
-  the space over Review Bots while they're few (more scroll from the top). Under the column,
-  kept at the bottom, the input box as on a new chat, as wide as the column, its pickers under it: Enter starts a task,
-  ⌘Enter adds it to Unassigned.
-- **Review Bots**: at the bottom of the Kanban's column, apart from its tasks (32 under them at least), "Review Bots" in
-  a divider with + (a small icon button, "New review bot") at its right; then a list item per bot, its robot (14, its
-  color) and its name, which opens its page. With bots, until you've linked GitHub (Settings' Account), a line under its
-  divider (`.empty`, in line with its rows' words): They review your pull requests once you connect GitHub, a link that
-  does (while it waits, Waiting for GitHub… and Cancel).
-- **A review bot**: its page, in the Kanban's place, as the Plugins page is laid out: its title bar (its robot, its name),
+  the space over PR Reviewers while they're few (more scroll from the top). Under the column,
+  kept at the bottom, the input box, as wide as the column, its pickers under it (Worktree, in a repository; the model;
+  permissions; no Project's: the project is the Kanban's): Enter starts a task, ⌘Enter adds it to Unassigned. A new chat
+  has no page of its own: a worktree picked under the box keeps the Kanban, the box then for a chat in it. ⌘W on a task's page
+  goes back to its Kanban, closing nothing (its chats stay its task's); on a Kanban, it does nothing.
+- **PR Reviewers**: at the bottom of the Kanban's column, apart from its tasks (32 under them at least), "PR Reviewers" in
+  a divider with + (a small icon button, "New PR reviewer") at its right; then a list item per bot, its robot (14, its
+  color) and its name, which opens its page. Until you've linked GitHub (which they go by; Settings' Account too), Connect
+  GitHub, a small primary button, left of its + (while it waits, Waiting for GitHub…, a ghost one, which clicked stops
+  waiting).
+- **A PR reviewer**: its page, in the Kanban's place, as the Plugins page is laid out: its title bar (its robot, its name),
   and under it a bar with Back (and Delete…, a ghost button, at the right); then settings' rows: Name (a field), Color (the swatches), System prompt (a
   field in `--font-mono` `--text-sm`, 160 tall at least, its name on its first line); Save (primary) at the right, 12
   down. Then Runs, a divider, and a list item per run, newest first: how it went (as a badge's state, 14), its pull
@@ -346,20 +352,20 @@ tall with its icon (14) and words in `--muted`.
   Manager's). Under it, its tab bar: Back, then its tabs: its chat's, one, Spec Manager whichever its mode, its spec or
   its conversation (right-clicked: Chat mode, or Spec mode, which switches it, its name the same), then Agent 1, Agent 2… (its agents, oldest
   first, in its worktree or on branches of their own, each with its ×, which deletes it, its branch too, after asking),
-  then Review Bots (once its project has review bots), then Tests, then + at the very right (a menu: New worktree, an agent on a
+  then PR Reviewers (once its project has PR reviewers), then Tests, then + at the very right (a menu: New worktree, an agent on a
   branch of its own, its tab there at once, as any tab, its page quiet (`.page-loading`) until its worktree's made; or
   Work here, an agent in the task's worktree). The column
   beside it as a chat's, but the task's own, its agents' tabs sharing it: closed, with no tabs, until it's opened (its
-  toggle, or a file, link or command shown in it), then as it was left there, whatever other tasks do. Review Bots: a
+  toggle, or a file, link or command shown in it), then as it was left there, whatever other tasks do. PR Reviewers: a
   list item per bot, its latest run on the task's pull request: its robot (14, its color), its name, how it went (as a
   badge's state, 14), what it found in a line (`.list-detail`) and when (`--faint`); clicked, it opens under its line to
   what it said, as a bot's run does; one yet to run says so, disabled. Before there's a pull request, a line in its
-  middle. A bot failed the pull request's latest commit: Review bots' feedback floats over the input box (in
+  middle. A bot failed the pull request's latest commit: PR Reviewers' feedback floats over the input box (in
   `--banner-review`), sending the Spec Manager what each failing bot said.
 - **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
   chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
-- **Plugins**: a row at the sidebar's top (under the org switcher), which opens the page in the main area (the sidebar only navigates). The
+- **Plugins**: a row at the sidebar's top, under New project, which opens the page in the main area (the sidebar only navigates). The
   page: its bar, "Plugins" its title; under it, scrolled, a column at most 640 wide in the middle (16 in at least): a search
   field, then its parts, each its name in a divider: Added, In your other apps, and All plugins (the registry's, more as
   it's scrolled to its end). Each plugin a large list item: its logo, its name, a detail (an added one's state: its tools'
@@ -381,12 +387,12 @@ tall with its icon (14) and words in `--muted`.
   24 down, just under the page's top fade. Its sections' list follows the page: the one across the line a divider's
   height down (so one scrolled to is) is chosen, or at the page's end, the last. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to its words and
   its box; no lines between skills. Account: Email (Sign out at its right), then GitHub: the GitHub account linked to the
-  Dispatch account (`@login`), which review bots go by, or Connect (GitHub's sign-in in the browser; while it waits,
+  Dispatch account (`@login`), which PR reviewers go by, or Connect (GitHub's sign-in in the browser; while it waits,
   Waiting for GitHub… and Cancel); then Repos, void-dispatch's access, with Configure, GitHub's page for the repositories
   it can review, in the browser. Configurations ends with Version: the app's, and Check for updates, which looks now
   (Checking…, then Up to date, or the one found: Downloading 0.2.20… or 0.2.20 is ready), Update in its place once one's
   found, as the sidebar's update button does.
-- **The org switcher**: once there's an account, at the sidebar's top over Plugins, a row with the org picked's name
+- **The org switcher**: once there's an account, at the sidebar's top, a row with the org picked's name
   (`Users` its icon) and `ChevronsUpDown` (12, `--faint`) at its right; it opens a menu of the account's orgs (the one
   picked checked, at the item's right) and, after a separator, Share with friends…, which opens Settings there. The org
   picked is whose shared tasks the Kanban shows, and where tasks shared from then on go.
@@ -397,9 +403,11 @@ tall with its icon (14) and words in `--muted`.
 - **Someone else's task**: what its row on the Kanban opens, only to read: its title bar (its title, and who made it as
   its detail), then a bar with Back, Spec Manager and its agents' tabs (no ×,
   no +, no Tests), its spec's items without their buttons, or an agent's chat; no input box and no column beside it.
-- **The sidebar's bottom**: New project (`FolderPlus`), a row over Settings', which opens a menu (as right-clicking or
-  double-clicking under the projects does): Create GitHub repo, Existing repo (the system's folder
-  picker), Local (no repository on GitHub). The first and last then name it, in a row under the projects; named, its row
+- **The sidebar's top and bottom**: at its top, the org switcher, New project (`FolderPlus`) and Plugins (`Blocks`); at
+  its bottom, Settings (the update button, while there's one, over it). New project opens a menu (as right-clicking or double-clicking under the projects
+  does): Existing GitHub Repo, New GitHub Repo, Local (no repository on GitHub). Existing
+  GitHub Repo lists, in the menu's place, the repositories suggested (the input box's project picker's, `Folder` their icons),
+  then Choose folder… (`FolderPlus`, the system's folder picker), which it opens at once when none are suggested. New GitHub Repo and Local then name it, in a row under the projects; named, its row
   is there at once, as a project's, and its Kanban, quiet until it's made.
 - **An update, ready**: a small round button over the sidebar's Settings row, at its left (centered on the rows' icons, in
   a row's height), in `--text` with the page's color for its icon, named by its tooltip.

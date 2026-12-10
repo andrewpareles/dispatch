@@ -71,6 +71,11 @@ let watched: { taskId: string; channel: RealtimeChannel } | null = null;
 let ticking = false;
 /** What was last sent of each row, by its key, so only what changed goes again. */
 const sent = new Map<string, string>();
+/**
+ * The tasks shared from here as the server last had them, by id: null until it's asked again what's up from here (as the
+ * app starts, the account or the org changes, or taking one down fails).
+ */
+let lastSharing: Set<string> | null = null;
 /** The chats sent of each task, and the messages sent of each chat, by id: those gone here are taken down. */
 const sentChats = new Map<string, Set<string>>();
 const sentMessages = new Map<string, Set<string>>();
@@ -136,6 +141,7 @@ async function restart(): Promise<void> {
   others.clear();
   // Another account's, perhaps: everything's sent again, to what it can see.
   for (const kept of [sent, sentChats, sentMessages, goingSince, projectRows]) kept.clear();
+  lastSharing = null;
   client = cloudClient();
   const account = client ? await currentAccount() : null;
   if (!client || !account) {
@@ -210,7 +216,7 @@ async function follow(): Promise<void> {
       if (id && others.delete(id)) deps.changed();
     })
     // The org's bots, and the runs the account can see (the database's rules say which, as they can't for what's deleted):
-    // badges and the Review Bots tab read again.
+    // badges and the PR Reviewers tab read again.
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "pr_bot_runs" }, botsChanged)
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "pr_bot_runs" }, botsChanged)
     .on("postgres_changes", { event: "*", schema: "public", table: "pr_bots", filter: `org_id=eq.${org}` }, botsChanged)
@@ -315,20 +321,27 @@ async function upload(): Promise<void> {
   const sharing = new Set(tasks.filter((task) => orgs.some((o) => o.id === (task.root.orgId ?? current))).map((task) => task.root.id));
   // Up from this computer and not shared now (made private, closed or deleted here, while the app was closed or signed out
   // too): taken down, its chats and messages with it. What's up is the server's to say, not what was sent since the app opened.
-  // This computer's own, as `mine` says: its device's, or with none.
-  const own = client.from("tasks").select("id").eq("creator_id", me.id);
-  const up = ok(await (device ? own.or(`device_id.eq.${device},device_id.is.null`) : own.is("device_id", null))) as { id: string }[];
-  for (const { id } of up) {
-    if (sharing.has(id)) continue;
-    try {
-      ok(await client.from("tasks").delete().eq("id", id));
-      sent.delete(`task:${id}`);
-      for (const chat of sentChats.get(id) ?? []) forgetChat(chat);
-      sentChats.delete(id);
-    } catch (err) {
-      console.error("couldn't take down a task:", err instanceof Error ? err.message : err);
+  // Asked once (as the app starts, or the account or org changes), then only when one here stops being shared, not every tick.
+  if (!lastSharing || [...lastSharing].some((id) => !sharing.has(id))) {
+    let downed = true;
+    // This computer's own, as `mine` says: its device's, or with none.
+    const own = client.from("tasks").select("id").eq("creator_id", me.id);
+    const up = ok(await (device ? own.or(`device_id.eq.${device},device_id.is.null`) : own.is("device_id", null))) as { id: string }[];
+    for (const { id } of up) {
+      if (sharing.has(id)) continue;
+      try {
+        ok(await client.from("tasks").delete().eq("id", id));
+        sent.delete(`task:${id}`);
+        for (const chat of sentChats.get(id) ?? []) forgetChat(chat);
+        sentChats.delete(id);
+      } catch (err) {
+        downed = false;
+        console.error("couldn't take down a task:", err instanceof Error ? err.message : err);
+      }
     }
-  }
+    // One that couldn't be taken down: asked again next time.
+    lastSharing = downed ? sharing : null;
+  } else lastSharing = sharing;
   const replying = new Set(deps.replying());
   const requests = deps.requests();
   const subagents = deps.subagents();
@@ -569,6 +582,7 @@ export function registerCloud(given: Deps): void {
   ipcMain.handle("cloud:switch-org", async (_event, org: unknown) => {
     if (!orgs.some((o) => o.id === org)) throw new Error("Org not found.");
     current = org as string;
+    lastSharing = null;
     await writeJson(savedOrg(), { current });
     await tasksChannel?.unsubscribe();
     tasksChannel = null;
@@ -596,7 +610,7 @@ export function registerCloud(given: Deps): void {
   ipcMain.handle("cloud:task", (_event, taskId: unknown) => chatsOf(String(taskId)));
   ipcMain.handle("cloud:watch", (_event, taskId: unknown) => watch(typeof taskId === "string" ? taskId : null));
 
-  // The project's review bots, the org picked's (the runner on AWS reads them as a pull request opens), and their runs.
+  // The project's PR reviewers, the org picked's (the runner on AWS reads them as a pull request opens), and their runs.
   ipcMain.handle("cloud:bots", async (_event, projectId: unknown): Promise<PrBot[]> => {
     const project = await cloudProjectOf(String(projectId), false);
     if (!project) return [];
@@ -606,7 +620,7 @@ export function registerCloud(given: Deps): void {
     if (!BOT_COLORS.includes(bot.color as BotColor)) throw new Error("Pick a color.");
     if (!client || !me || !current) throw new Error("Can’t reach Dispatch’s servers right now, so the bot can’t be saved.");
     const project = await cloudProjectOf(String(projectId), true);
-    if (!project) throw new Error("Review bots review pull requests on GitHub, and this project’s folder has no GitHub remote.");
+    if (!project) throw new Error("PR Reviewers review pull requests on GitHub, and this project’s folder has no GitHub remote.");
     const fields = {
       name: String(bot.name ?? "").trim().slice(0, 60) || `${bot.color} bot`,
       color: bot.color,

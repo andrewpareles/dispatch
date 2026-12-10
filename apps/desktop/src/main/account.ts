@@ -60,7 +60,7 @@ interface Backend {
   exchange(code: string): Promise<void>;
   signOut(): Promise<void>;
   saveProfile(change: ProfileChange): Promise<void>;
-  /** The GitHub account linked to the account (its identity's), copied to its profile, where review bots find it: its login, or null. */
+  /** The GitHub account linked to the account (its identity's), copied to its profile, where PR reviewers find it: its login, or null. */
   linkGitHub(): Promise<string | null>;
   deviceSeen(): Promise<void>;
   /** Supabase itself, signed in as the account, for what's shared with its orgs (cloud.ts); the stand-in has none. */
@@ -289,7 +289,7 @@ async function signedIn(): Promise<void> {
 
 /**
  * The GitHub account the person signed in to GitHub as, through their account (its linked GitHub identity), copied to their
- * profile, where review bots find whose pull requests are whose. Not the app's own GitHub sign-in (getting started's step 2):
+ * profile, where PR reviewers find whose pull requests are whose. Not the app's own GitHub sign-in (getting started's step 2):
  * nothing vouches for that to anyone else, so a profile saying it could say anyone's.
  */
 export async function syncGitHub(): Promise<void> {
@@ -375,7 +375,7 @@ export const account = {
   cancelBrowser(): void {
     browserWaiting?.cancel();
   },
-  /** The GitHub account linked to the account, which review bots go by (its pull requests' author): its login; null, none. */
+  /** The GitHub account linked to the account, which PR reviewers go by (its pull requests' author): its login; null, none. */
   gitHub: async (): Promise<string | null> => ((await currentAccount()) ? backend.linkGitHub() : null),
   /** GitHub's sign-in, in the browser, linking the GitHub account signed in to the account: its login once it's back; null, cancelled. */
   async connectGitHub(): Promise<string | null> {

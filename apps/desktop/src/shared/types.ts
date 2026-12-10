@@ -398,11 +398,11 @@ export interface RemoteTask {
   updatedAt: number;
 }
 
-/** A review bot's color: its robot's, its badges', and its comments' tag ("[red-bot]: …"), one bot to a color in a project. */
+/** A PR reviewer's color: its robot's, its badges', and its comments' tag ("[red-bot]: …"), one bot to a color in a project. */
 export type BotColor = "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
 export const BOT_COLORS: BotColor[] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
 
-/** A project's review bot (the org's, in the cloud): it reviews every pull request its members open in the project's repository. */
+/** A project's PR reviewer (the org's, in the cloud): it reviews every pull request its members open in the project's repository. */
 export interface PrBot {
   id: string;
   name: string;
@@ -665,7 +665,7 @@ export interface Api {
   /** Follows the shared task shown (null: none): its chats changing, onRemoteTaskChanged says so. */
   watchRemoteTask(taskId: string | null): Promise<void>;
   onRemoteTaskChanged(listener: (taskId: string) => void): () => void;
-  /** The project's review bots, the org picked's: none outside a GitHub repository, or signed out. */
+  /** The project's PR reviewers, the org picked's: none outside a GitHub repository, or signed out. */
   bots(projectId: string): Promise<PrBot[]>;
   /** Makes a bot for the project, or changes one (`id`): its id. */
   saveBot(projectId: string, bot: Omit<PrBot, "id"> & { id?: string }): Promise<string>;
@@ -780,7 +780,7 @@ export interface Api {
   /** Signs in with Google, in the browser: resolves once it's come back signed in; null, once it's cancelled (cancelGoogle). */
   signInWithGoogle(): Promise<SetupState | null>;
   cancelGoogle(): Promise<void>;
-  /** The GitHub account linked to the Dispatch account (signed in to through it), which review bots go by: its login, or null. */
+  /** The GitHub account linked to the Dispatch account (signed in to through it), which PR reviewers go by: its login, or null. */
   gitHubLinked(): Promise<string | null>;
   /** Links one, in the browser: its login once it's back; null, once it's cancelled (cancelGitHub). */
   connectGitHub(): Promise<string | null>;

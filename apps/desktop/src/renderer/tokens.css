@@ -43,7 +43,7 @@
   --banner-review: #9a6700;
   --banner-merge: #8250df;
   --on-banner: #ffffff;
-  /* Review bots' own colors, as their makers pick them: a bot's robot, its badges, its comments' tag ("[red-bot]: …"). */
+  /* PR Reviewers' own colors, as their makers pick them: a bot's robot, its badges, its comments' tag ("[red-bot]: …"). */
   --bot-red: #d1242f;
   --bot-orange: #c4570d;
   --bot-yellow: #9a6700;
