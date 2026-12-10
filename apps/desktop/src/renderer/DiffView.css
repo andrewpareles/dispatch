@@ -149,6 +149,7 @@
 }
 
 /* A file's row, which stays in view while its lines scroll under it; its ⋯ as far in from the right as its chevron from the left. */
+/* Its buttons (Edit file, ⋯) as far in from its end as from its top and bottom: 2 (docs/design.md, Hover buttons). */
 .changed-file-header {
   position: sticky;
   top: 0;
@@ -156,8 +157,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 28px;
-  padding-right: 5px;
+  height: var(--control-md);
+  padding-right: calc((var(--control-md) - var(--control-sm)) / 2);
   background: var(--sidebar);
   font-size: var(--text-md);
 }

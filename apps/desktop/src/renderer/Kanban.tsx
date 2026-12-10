@@ -1,27 +1,65 @@
-import { Check, CircleArrowUp, Cloud, Laptop, TriangleAlert } from "lucide-react";
+import clsx from "clsx";
+import { CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Cloud, GitMerge, GitPullRequest, Laptop, LoaderCircle, type LucideIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { chatState, taskStatus, type ChatState, type TaskStatus } from "../shared/kanban";
+import { taskStatus, waitingFor, type TaskStatus } from "../shared/kanban";
 import type { AppState, Project, RemoteTask, Thread, UserRequest, WorktreeStatus } from "../shared/types";
-import { isUnread } from "./activity";
 import { useOpenIn } from "./fileMenu";
-import { ActivityDot, LineCounts } from "./Indicators";
+import { LineCounts } from "./Indicators";
 import { NameInput } from "./NameInput";
 import { BotBadges, BotsSection, latestRuns, useBots, useProjectRuns } from "./PrBots";
 import { PrActionIcon } from "./prAction";
 import { useProjectStatus } from "./queries";
 import { MoreMenu, RightClickMenu } from "./RightClickMenu";
 import { chatMenu, worktreeMenu, type TaskMenuActions } from "./taskMenu";
+import { ago } from "./time";
 import { Tip } from "./Tip";
+import { Avatar } from "./ui/Avatar";
 import { Caret } from "./ui/Caret";
 
-const GROUPS: { id: TaskStatus; label: string }[] = [
-  { id: "needs_you", label: "Needs you" },
-  { id: "working", label: "Working" },
-  { id: "ready", label: "Ready" },
-  { id: "in_pr", label: "In PR" },
-  { id: "unassigned", label: "Unassigned" },
-  { id: "done", label: "Done" },
+/** The Kanban's groups, in order, each with its icon (docs/design.md, The Kanban): its color is its group's (ui.css). */
+const GROUPS: { id: TaskStatus; label: string; icon: LucideIcon }[] = [
+  { id: "needs_you", label: "Needs you", icon: CircleAlert },
+  { id: "working", label: "Working", icon: LoaderCircle },
+  { id: "ready", label: "Ready", icon: CircleCheck },
+  { id: "in_pr", label: "In PR", icon: GitPullRequest },
+  { id: "unassigned", label: "Unassigned", icon: CircleDashed },
+  { id: "done", label: "Done", icon: GitMerge },
 ];
+
+/** Where a task is: shared with the org, or kept on this Mac (docs/design.md, Place). */
+type Place = "shared" | "private";
+
+/** The Kanban's filters (docs/design.md, The Kanban): who made a task, and where it is; none on, all show. */
+interface Filters {
+  people: ReadonlySet<string>;
+  places: ReadonlySet<Place>;
+}
+
+const NO_FILTERS: Filters = { people: new Set(), places: new Set() };
+
+/** Each Kanban's filters, by project (null: No project's), kept while the app's open: back from a task, they're as they were. */
+const filtersKept = new Map<string | null, Filters>();
+
+function useFilters(projectId: string | null): [Filters, (next: Filters) => void] {
+  const [filters, setFilters] = useState(() => filtersKept.get(projectId) ?? NO_FILTERS);
+  // Another project's Kanban in its place: its own.
+  const [shownFor, setShownFor] = useState(projectId);
+  if (shownFor !== projectId) {
+    setShownFor(projectId);
+    setFilters(filtersKept.get(projectId) ?? NO_FILTERS);
+  }
+  const set = (next: Filters) => {
+    filtersKept.set(projectId, next);
+    setFilters(next);
+  };
+  return [filters, set];
+}
+
+const toggled = <T,>(set: ReadonlySet<T>, value: T): ReadonlySet<T> => {
+  const next = new Set(set);
+  if (!next.delete(value)) next.add(value);
+  return next;
+};
 
 /** A task: its first chat (the one its row opens), and all of its chats, its agents' on its branches too. */
 export interface KanbanTask {
@@ -83,8 +121,8 @@ interface KanbanProps {
 }
 
 /**
- * A project's home (docs/design.md, The Kanban): its tasks in groups, this computer's and those shared with the org picked
- * from elsewhere (only to read), newest first; then the input box that starts another.
+ * A project's home (docs/design.md, The Kanban): its tasks in groups, a table, this computer's and those shared with the org
+ * picked from elsewhere (only to read), newest first; then the input box that starts another.
  */
 export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote, onOpenBot, actions }: KanbanProps) {
   // The task whose name is being typed in place (its chat's id), from its menu's Rename.
@@ -96,41 +134,55 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
   const tasks = useMemo(() => kanbanTasks(state, project, statuses), [state, project, statuses]);
   const remote = useMemo(() => (project ? state.remoteTasks.filter((t) => t.projectId === project.id) : []), [state.remoteTasks, project]);
   const replying = useMemo(() => new Set(state.replying), [state.replying]);
-  const [doneOpen, setDoneOpen] = useState(false);
+  // The groups folded: Done at first; any, by its heading. A group's rows are drawn once it's first open, then kept, so they
+  // slide shut and open (a folded one's out of reach).
+  const [folded, setFolded] = useState<ReadonlySet<TaskStatus>>(() => new Set(["done"]));
+  const [opened, setOpened] = useState<ReadonlySet<TaskStatus>>(() => new Set(GROUPS.map((g) => g.id).filter((id) => id !== "done")));
+  const fold = (id: TaskStatus) => {
+    setFolded((was) => toggled(was, id));
+    setOpened((was) => (was.has(id) ? was : new Set([...was, id])));
+  };
+  // Who made a task of this computer's (the person column): you, by the account's name as it is now.
+  const me = state.cloud.me?.name ?? null;
+  const personOf = (task: KanbanTask) => me ?? task.chat.creator?.name ?? null;
+  const placeOf = (task: KanbanTask): Place => (project && task.chat.visibility === "shared" ? "shared" : "private");
+  const [filters, setFilters] = useFilters(project?.id ?? null);
+  const shows = (person: string | null, place: Place) =>
+    (filters.people.size === 0 || (person !== null && filters.people.has(person))) && (filters.places.size === 0 || filters.places.has(place));
+  // Who made its tasks, to filter by: you first, then the others as they come.
+  const people = [...new Set([...tasks.map(personOf), ...remote.map((t) => t.creatorName)].filter((name): name is string => !!name))];
+  // Its groups with tasks the filters show: this computer's and others', newest first.
+  const groups = GROUPS.map((group) => ({
+    ...group,
+    inGroup: [
+      ...tasks.filter((t) => t.group === group.id && shows(personOf(t), placeOf(t))).map((task) => ({ at: task.changedAt, local: task, remote: null })),
+      ...remote.filter((t) => t.status === group.id && shows(t.creatorName, "shared")).map((task) => ({ at: task.updatedAt, local: null, remote: task })),
+    ].sort((a, b) => b.at - a.at),
+  })).filter((group) => group.inGroup.length > 0);
   return (
     <div className="kanban">
       <header className="bar">
         <span className="bar-title">{project ? `Project ${project.name}` : "No project"}</span>
+        <KanbanFilters people={people} places={project ? ["shared", "private"] : []} filters={filters} onChange={setFilters} />
       </header>
       <div className="kanban-scroll">
-        {/* Its tasks, in the middle of the space there is when they're few; its PR reviewers at the bottom, apart from them. */}
+        {/* Its tasks from the top, a table under its head; its PR reviewers at the bottom, apart from them. */}
         <div className="kanban-tasks">
-          {GROUPS.map(({ id, label }) => {
-            // This computer's and others', newest first.
-            const inGroup = [
-              ...tasks.filter((t) => t.group === id).map((task) => ({ at: task.changedAt, local: task, remote: null })),
-              ...remote.filter((t) => t.status === id).map((task) => ({ at: task.updatedAt, local: null, remote: task })),
-            ].sort((a, b) => b.at - a.at);
-            if (inGroup.length === 0) return null;
-            const folds = id === "done";
-            // Its name alone (no count, no line); Done's with its caret.
-            const heading = (
-              <>
-                {label}
-                {folds && <Caret open={doneOpen} />}
-              </>
-            );
+          {groups.length > 0 && <KanbanHead />}
+          {groups.length === 0 && (tasks.length > 0 || remote.length > 0) && <p className="empty">No tasks</p>}
+          {groups.map(({ id, label, icon: Icon, inGroup }) => {
+            const open = !folded.has(id);
             return (
               <section key={id} className="kanban-group" data-group={id}>
-                {folds ? (
-                  <button type="button" className="divider bare kanban-fold" aria-expanded={doneOpen} onClick={() => setDoneOpen((open) => !open)}>
-                    {heading}
-                  </button>
-                ) : (
-                  <h2 className="divider bare">{heading}</h2>
-                )}
-                {(!folds || doneOpen) &&
-                  inGroup.map(({ local: task, remote: theirs }) =>
+                {/* Its caret, icon and name (no count, no line): clicked, it folds or opens, its rows sliding shut or open. */}
+                <button type="button" className="divider bare kanban-heading" aria-expanded={open} aria-controls={`kanban-rows-${id}`} onClick={() => fold(id)}>
+                  <Caret open={open} />
+                  <Icon size={14} className={clsx("kanban-group-icon", id === "working" && "spin")} />
+                  {label}
+                </button>
+                <div id={`kanban-rows-${id}`} className="kanban-rows" data-open={open} inert={!open}>
+                  <div className="kanban-rows-inner">
+                  {opened.has(id) && inGroup.map(({ local: task, remote: theirs }) =>
                     task ? (
                       <TaskRow
                         key={task.chat.id}
@@ -147,6 +199,7 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
                         }}
                         replying={replying}
                         state={state}
+                        person={me ?? task.chat.creator?.name ?? null}
                         badges={<BotBadges bots={bots} runs={latestRuns(runs, (task.worktreePath && statuses?.[task.worktreePath]?.pr?.number) || undefined)} />}
                         onOpen={() => onOpen(task.chat)}
                         onStart={() => onStart(task.chat)}
@@ -157,6 +210,8 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
                       )
                     ),
                   )}
+                  </div>
+                </div>
               </section>
             );
           })}
@@ -168,7 +223,59 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
   );
 }
 
-/** Someone else's task, shared with the org: its row as a task's is (docs/design.md, Task row), working while it is, with who made it. */
+/** The table's head (docs/design.md, The Kanban): its columns' names, over its rows, in their columns. */
+function KanbanHead() {
+  return (
+    <div className="kanban-head" aria-hidden>
+      <span>Task</span>
+      <span className="kanban-head-end">Changes</span>
+      <span>PR</span>
+      <span>By</span>
+      <span className="kanban-head-end">Updated</span>
+      <span />
+    </div>
+  );
+}
+
+/**
+ * The Kanban's filters, at its bar's right (docs/design.md, The Kanban): where (a cloud, shared; a laptop, this Mac; a
+ * project's only) and who (each one's Avatar, their name its tooltip). Clicked, only theirs show, as many as are on; none on,
+ * all do.
+ */
+function KanbanFilters({ people, places, filters, onChange }: { people: string[]; places: Place[]; filters: Filters; onChange(next: Filters): void }) {
+  return (
+    <div className="kanban-filters">
+      {places.length > 0 && (
+        <span className="kanban-filter">
+          {places.map((place) => {
+            const label = place === "shared" ? "Shared with your org" : "Only on this Mac";
+            const on = filters.places.has(place);
+            return (
+              <Tip key={place} label={label}>
+                <button type="button" className={clsx("icon-button small", on && "on")} aria-label={label} aria-pressed={on} onClick={() => onChange({ ...filters, places: toggled(filters.places, place) })}>
+                  {place === "shared" ? <Cloud size={14} /> : <Laptop size={14} />}
+                </button>
+              </Tip>
+            );
+          })}
+        </span>
+      )}
+      {people.length > 0 && (
+        <span className="kanban-filter">
+          {people.map((name) => (
+            <Tip key={name} label={name}>
+              <button type="button" className="avatar-toggle" aria-label={name} aria-pressed={filters.people.has(name)} onClick={() => onChange({ ...filters, people: toggled(filters.people, name) })}>
+                <Avatar name={name} />
+              </button>
+            </Tip>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Someone else's task, shared with the org: its row as a task's is (docs/design.md, Task row), its columns the same, working while it is. */
 function RemoteRow({ task, badges, onOpen }: { task: RemoteTask; badges: ReactNode; onOpen(): void }) {
   return (
     <div
@@ -185,55 +292,24 @@ function RemoteRow({ task, badges, onOpen }: { task: RemoteTask; badges: ReactNo
         }
       }}
     >
-      {/* As a task here's: waiting on its maker, working, or done (not started: nothing). */}
-      <span className="row-dot">
-        <TaskMark
-          mark={task.status === "needs_you" ? "waiting" : task.status === "working" ? "replying" : task.status === "unassigned" ? null : "done"}
-          waitingFor={task.creatorName}
-        />
+      <span className="task-title">
+        <TaskPlace shared />
+        <span className="label">{task.title}</span>
       </span>
-      <TaskPlace shared />
-      <span className="label">{task.title}</span>
-      <span className="task-row-end">
-        <span className="task-creator">{task.creatorName}</span>
+      <span className="task-changes" />
+      <span className="task-pr">
+        {task.prNumber && <span>#{task.prNumber}</span>}
         {badges}
       </span>
+      <TaskPerson name={task.creatorName} />
+      <span className="task-time">{ago(task.updatedAt, true)}</span>
+      <span className="task-actions" />
     </div>
   );
 }
 
-type Mark = ChatState;
 
-/** Which of a task's chats' states its row shows: the first of these any of them is in. */
-const MARK_ORDER: Mark[] = ["waiting", "unread", "replying", "stopped", "done"];
-
-/**
- * A task's state, at its row's left (docs/design.md, Task row), from all its chats (`chatState`): a dot while one has one
- * (waiting on you, its spec's orange dots too, else unread), else a spinner while one's replying, else a warning while one
- * didn't finish, else a check once all of them are done. Not started, nothing.
- */
-function taskMark(task: KanbanTask, replying: ReadonlySet<string>, requests: UserRequest[], subagents: Record<string, number>): Mark | null {
-  if (task.chats[0]?.unassigned) return null;
-  const states = new Set(task.chats.map((t) => chatState(t, { replying, requests, subagents, unread: isUnread(t) })));
-  return MARK_ORDER.find((mark) => states.has(mark)) ?? null;
-}
-
-const MARK_LABELS: Record<Mark, string> = { waiting: "Waiting for you", unread: "Unread", replying: "In progress", done: "Done", stopped: "Didn’t finish" };
-
-/** A task's state's mark (`taskMark`): its dot or spinner, as a chat's; done, a check (12, --muted); else a warning (12, --busy). */
-function TaskMark({ mark, waitingFor }: { mark: Mark | null; waitingFor?: string }) {
-  if (!mark) return null;
-  if (mark !== "done" && mark !== "stopped") return <ActivityDot activity={mark} label={mark === "waiting" && waitingFor ? `Waiting for ${waitingFor}` : MARK_LABELS[mark]} />;
-  return (
-    <Tip label={MARK_LABELS[mark]}>
-      <span className={`task-${mark}`} role="img" aria-label={MARK_LABELS[mark]}>
-        {mark === "done" ? <Check size={12} /> : <TriangleAlert size={12} />}
-      </span>
-    </Tip>
-  );
-}
-
-/** Where a task is (docs/design.md, Task row), before its title: shared with the org, a cloud; kept on this Mac, a laptop. */
+/** Where a task is (docs/design.md, Place), before its title, set as it's made: shared with the org, a cloud; kept on this Mac, a laptop. */
 function TaskPlace({ shared }: { shared: boolean }) {
   const label = shared ? "Shared with your org" : "Only on this Mac";
   return (
@@ -245,9 +321,34 @@ function TaskPlace({ shared }: { shared: boolean }) {
   );
 }
 
+/** Who made a task (docs/design.md, Task row): their avatar alone, their name its tooltip. */
+function TaskPerson({ name }: { name: string | null }) {
+  return (
+    <span className="task-person">
+      {name && (
+        <Tip label={name}>
+          <span className="task-person-avatar" role="img" aria-label={name}>
+            <Avatar name={name} />
+          </span>
+        </Tip>
+      )}
+    </span>
+  );
+}
+
+/** What a task waits on you for, in a few words (its first chat that does, as its notification says it): its row's why. */
+function waitsOn(task: KanbanTask, replying: ReadonlySet<string>, requests: UserRequest[]): string | null {
+  for (const chat of task.chats) {
+    const what = waitingFor(chat, { requests, replying: replying.has(chat.id) });
+    if (what) return what;
+  }
+  return null;
+}
+
 /**
- * A task's row (docs/design.md, Task row): its state, where it is (a cloud, shared; a laptop, kept on this Mac), its title;
- * then who made it, its PR reviewers' badges, and its line counts or what its pull request needs next; or Start.
+ * A task's row (docs/design.md, Task row), a table's, every row's columns the same: its state; where it is (a cloud, shared;
+ * a laptop, kept on this Mac) and its title; its uncommitted lines; its pull request (what it needs next, its number, its PR
+ * reviewers' badges); who made it; when it last changed; Start (Unassigned) and its ⋯.
  */
 function TaskRow({
   task,
@@ -260,6 +361,7 @@ function TaskRow({
   onRenamed,
   replying,
   state,
+  person,
   badges,
   onOpen,
   onStart,
@@ -277,13 +379,16 @@ function TaskRow({
   onRenamed(title: string | null): void;
   replying: ReadonlySet<string>;
   state: AppState;
+  /** Who made it. */
+  person: string | null;
   /** Its PR reviewers' badges, after its pull request's number. */
   badges: ReactNode;
   onOpen(): void;
   onStart(): void;
 }) {
   const { chat } = task;
-  const mark = taskMark(task, replying, state.requests, state.subagents);
+  // Why it needs you, after its title, while it does.
+  const why = waitsOn(task, replying, state.requests);
   // Its menu, right-clicked or from its ⋯, as its sidebar row's: its worktree's, in a repository; else its chat's.
   const openIn = useOpenIn();
   const worktree = task.worktreePath ? project?.worktrees.find((w) => w.path === task.worktreePath) : undefined;
@@ -310,17 +415,25 @@ function TaskRow({
           }
         }}
       >
-        {/* Its state where its icon was: waiting on the user, a reply in progress, or unread; else its place, kept. */}
-        <span className="row-dot">
-          <TaskMark mark={mark} />
+        {/* Shared with the org, or kept on this Mac (chats in no project always are); then its title. */}
+        <span className="task-title">
+          <TaskPlace shared={!!project && chat.visibility === "shared"} />
+          {renaming ? <NameInput className="row-input" label="Name" value={chat.title} onDone={onRenamed} /> : <span className="label">{chat.title}</span>}
+          {why && <span className="task-why">{why}</span>}
         </span>
-        {/* Shared with the org, or kept on this Mac (chats in no project always are). */}
-        <TaskPlace shared={!!project && chat.visibility === "shared"} />
-        {renaming ? <NameInput className="row-input" label="Name" value={chat.title} onDone={onRenamed} /> : <span className="label">{chat.title}</span>}
-        <span className="task-row-end">
-          {chat.creator && <span className="task-creator">{chat.creator.name}</span>}
+        <span className="task-changes">
+          <LineCounts status={status} />
+        </span>
+        {/* Its pull request: what it needs next, its number, its PR reviewers' badges. */}
+        <span className="task-pr">
+          <PrActionIcon status={status} unmerged={unmerged} />
+          {status?.pr && <span>#{status.pr.number}</span>}
           {badges}
-          {task.group === "unassigned" ? (
+        </span>
+        <TaskPerson name={person} />
+        <span className="task-time">{ago(task.changedAt, true)}</span>
+        <span className="task-actions">
+          {task.group === "unassigned" && (
             <Tip label="Start">
               <button
                 type="button"
@@ -334,12 +447,6 @@ function TaskRow({
                 <CircleArrowUp size={14} />
               </button>
             </Tip>
-          ) : (
-            // As at its sidebar row's end: its uncommitted lines, else what its pull request needs next.
-            <>
-              <LineCounts status={status} />
-              <PrActionIcon status={status} unmerged={unmerged} />
-            </>
           )}
           {/* Its ⋯, as a sidebar row's: shown on hover, its space kept so nothing moves. */}
           <span className="row-buttons">

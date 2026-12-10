@@ -210,7 +210,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   }
   // A new PR reviewer's page, from the Kanban's PR Reviewers: its name, color and prompt as they're typed; then Back to the Kanban.
   if (!ONLY.length || ONLY.includes("bot")) {
-    await page.click('.kanban .kanban-bots button[aria-label="New PR reviewer"]');
+    await page.click('.kanban .kanban-bots button[aria-label="New PR Reviewer"]');
     await page.locator(".bot-page").waitFor();
     await page.fill(".bot-page .bot-name", "Security");
     await page.fill(".bot-page .bot-prompt", "Fail the pull request if it logs a secret, or sends one anywhere it shouldn't.");
@@ -326,9 +326,10 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await page.locator(".thread-composer textarea").waitFor();
   await page.fill(".thread-composer textarea", '/tool mcp__notes__delete_note {"id":2}');
   await page.press(".thread-composer textarea", "Enter");
-  await page.locator(".approval").waitFor();
+  // The shown chat's: a chat kept drawn keeps its Tests view too, hidden, which shows the same request.
+  await page.locator(".messages:not([hidden]) .approval").waitFor();
   await shot("plugins-approval");
-  await page.locator(".approval").getByRole("button", { name: "Deny" }).click();
+  await page.locator(".messages:not([hidden]) .approval").getByRole("button", { name: "Deny" }).click();
   await until(async () => !(await replying(CHAT)), 30000);
   await page.evaluate(() => window.api.setAutoApprove(true));
 

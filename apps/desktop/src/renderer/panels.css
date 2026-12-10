@@ -189,10 +189,10 @@
   padding-right: 6px;
 }
 
+/* Pointed at, a background behind it; its icon keeps its color (nothing pointed at darkens: docs/design.md, Icon button). */
 .side-tab-close:hover,
 .main-tab-close:hover {
   background: var(--selected);
-  color: var(--text);
 }
 
 /*

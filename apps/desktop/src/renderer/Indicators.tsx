@@ -1,24 +1,4 @@
-import clsx from "clsx";
-import { LoaderCircle } from "lucide-react";
-import type { ReactNode } from "react";
 import type { WorktreeStatus } from "../shared/types";
-import type { Activity } from "./activity";
-import { Tip } from "./Tip";
-
-/** Orange while it waits on the user, an orange spinner (the spec items') while a reply's in progress, blue while one's unread; `tip` says more than `label`, if given. */
-export function ActivityDot({ activity, label, tip }: { activity: Activity; label: string; tip?: ReactNode }) {
-  return (
-    <Tip label={tip ?? label}>
-      {activity === "replying" ? (
-        <span className="activity replying" role="img" aria-label={label}>
-          <LoaderCircle size={12} className="spin" />
-        </span>
-      ) : (
-        <span className={clsx("activity", activity)} role="img" aria-label={label} />
-      )}
-    </Tip>
-  );
-}
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 

@@ -125,9 +125,9 @@
   color: var(--muted);
 }
 
+/* Pointed at, a background behind it; its icon keeps its color (nothing pointed at darkens: docs/design.md, Icon button). */
 .run-button:hover {
   background: var(--hover);
-  color: var(--text);
 }
 
 /* A file a reply mentions, a link (.link): clicking opens it beside the chat. In `code` it keeps code's look. */

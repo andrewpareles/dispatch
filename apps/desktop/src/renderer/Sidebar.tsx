@@ -71,7 +71,7 @@ const VERTICAL = [restrictToVerticalAxis];
  * open their Kanbans, and No project while there are chats in none; at the bottom, New project and Settings.
  */
 export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown, pending, pendingShown, actions }: SidebarProps) {
-  /** A new project's name is being typed, where it will show (under the projects), and how it'll be made. */
+  /** A new project's name is being typed, where it will show (under the projects and No project), and how it'll be made. */
   const [naming, setNaming] = useState<NewProjectKind | null>(null);
   /** New project's menu is open: from its row, right-clicking under the projects, or double-clicking there. */
   const [newOpen, setNewOpen] = useState(false);
@@ -138,7 +138,18 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
                     <ProjectRow key={project.id} project={project} selected={shownProject === project.id} />
                   ))}
                 </SortableContext>
-                {/* Projects being made: each a row, as a project's, at once (its page quiet until it's there), no spinner. */}
+                {/* Chats in no project (from before every chat was a project's): a row as a project's, which opens their Kanban. */}
+                {freeform && (
+                  <div className="group">
+                    <Row
+                      icon={<span className="row-dot" />}
+                      label="No project"
+                      selected={shownProject === null}
+                      onClick={() => actions.openKanban(null)}
+                    />
+                  </div>
+                )}
+                {/* Under them all, No project's too: projects being made, each a row, as a project's, at once (its page quiet until it's there), no spinner; then a new one's name, typed. */}
                 {pending.map((p) => (
                   <div key={p.key} className="group">
                     <Row icon={<span className="row-dot" />} label={p.name} selected={pendingShown === p.key} onClick={() => actions.openPendingProject(p.key)} />
@@ -159,17 +170,6 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
                           if (name) actions.createProject(name, how);
                         },
                       }}
-                    />
-                  </div>
-                )}
-                {/* Chats in no project (from before every chat was a project's): a row as a project's, which opens their Kanban. */}
-                {freeform && (
-                  <div className="group">
-                    <Row
-                      icon={<span className="row-dot" />}
-                      label="No project"
-                      selected={shownProject === null}
-                      onClick={() => actions.openKanban(null)}
                     />
                   </div>
                 )}

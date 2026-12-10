@@ -716,21 +716,6 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  handleState("thread:read", 1, async (_event, threadId: string) => {
-    await updateThread(threadId, (thread) => {
-      thread.readAt = Date.now();
-      delete thread.unread;
-    });
-    return loadState();
-  });
-
-  handleState("thread:unread", 1, async (_event, threadId: string) => {
-    await updateThread(threadId, (thread) => {
-      thread.unread = true;
-    });
-    return loadState();
-  });
-
   handleState("thread:delete", 1, async (_event, threadId: string) => {
     const thread = await requireThread(threadId);
     stopChat(thread.id);

@@ -2,22 +2,20 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FileUIPart } from "ai";
 import clsx from "clsx";
 import { ArrowLeft, LoaderCircle, PanelRight } from "lucide-react";
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import type { AgentPlace, AgentThread, AiSettings, AppCommand, NewProjectKind, AppState, BrowserState, ChatMode, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Visibility, Worktree, WorktreeStatus } from "../shared/types";
-import { isUnread, repliedUnseen } from "./activity";
 import { api } from "./api";
 import { agentKey, agentTabValue, MainTabs, NEW_TAB, PastChats, placeTabs, useMainTabOrder, type AgentTab, type MainTab, type MainView, type Tab } from "./ChatTabs";
 import type { MenuEntry } from "./RightClickMenu";
-import { EyeToggle } from "./Eye";
 import { Kanban } from "./Kanban";
 import { RemoteTaskPage } from "./RemoteTask";
 import { BotFeedbackSuggestion, BotPage, latestRuns, ReviewsView, useBots, useProjectRuns } from "./PrBots";
 import { EmptyState } from "./ui/EmptyState";
 import { TestsView } from "./TestsView";
 import { FileLinks } from "./fileLinks";
-import { KEPT_CHATS, KeptChats } from "./KeptChats";
+import { ChatPlace, KEPT_CHATS, KeptChats, useChatBoxes } from "./KeptChats";
 import { PopupBoundary } from "./popups";
 import { useConfirm, useConfirming } from "./ConfirmDialog";
 import { showError } from "./ui/ErrorPopups";
@@ -405,6 +403,9 @@ export function App() {
   const keptIds = useRef<string[]>([]);
   if (thread && keptIds.current[0] !== thread.id) keptIds.current = [thread.id, ...keptIds.current.filter((id) => id !== thread.id)].slice(0, KEPT_CHATS);
   const kept = keptIds.current.filter((id) => state?.threads.some((t) => t.id === id));
+  const chatBoxes = useChatBoxes(kept);
+  // The chat pane: the kept chats' popups stay inside it, as everything in it does (ChatPane).
+  const [chatPane, setChatPane] = useState<HTMLDivElement | null>(null);
   // What failed with no place of its own to say so (an action from the sidebar or a menu, say): the app's notice says it, with OK.
   const report = (err: unknown) => {
     console.error(err);
@@ -831,18 +832,6 @@ export function App() {
       if (tab.kind === "chat") setArchived(tab.thread.id, false);
       if (at) showTab(at.projectId, tab);
     },
-    markRead: (threadId: string) => {
-      const readAt = Date.now();
-      update(
-        () => api.markRead(threadId),
-        (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, readAt, unread: undefined } : t)) }),
-      ).catch(report);
-    },
-    markUnread: (threadId: string) =>
-      update(
-        () => api.markUnread(threadId),
-        (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, unread: true as const } : t)) }),
-      ).catch(report),
     finishRename: (threadId: string, title: string | null) => {
       if (!title) return;
       update(
@@ -1107,23 +1096,6 @@ export function App() {
   });
   useEffect(() => api.onCommand(commands.run), [commands]);
 
-  // The open chat's replies are seen as they arrive; marked unread, it's read once it's next opened (not while it's open:
-  // marked so there, it stays so till then).
-  const unseen = thread !== undefined && repliedUnseen(thread);
-  useEffect(() => {
-    if (thread && (unseen || thread.unread)) actions.markRead(thread.id);
-  }, [unseen, thread?.id]);
-  // Visiting a task (any of its pages) reads it: its other chats too, its agents' on their branches, as its Kanban row counts
-  // them, so its dot goes as it's visited.
-  const visited = task?.worktreePath && (view.kind === "thread" || view.kind === "agent") ? `${task.projectId}\n${task.worktreePath}` : null;
-  useEffect(() => {
-    if (!visited || !state || !task?.worktreePath) return;
-    const paths = new Set([task.worktreePath, ...branches.map((b) => b.path)]);
-    for (const t of state.threads) {
-      if (t.id !== thread?.id && !t.archivedAt && t.projectId === task.projectId && t.worktreePath && paths.has(t.worktreePath) && isUnread(t)) actions.markRead(t.id);
-    }
-  }, [visited]);
-
   if (!state) return null;
   if (account && !account.signedIn) return <SignIn account={account} />;
 
@@ -1186,18 +1158,6 @@ export function App() {
           },
         }
       : undefined;
-  // The task's eye, by its chats' input boxes: its first chat's, shared or kept here (from before tasks were shared: kept here).
-  const eye = taskRoot && (
-    <EyeToggle
-      visibility={taskRoot.visibility ?? "private"}
-      onChange={(visibility) =>
-        update(
-          () => api.setThreadVisibility(taskRoot.id, visibility),
-          (s) => ({ ...s, threads: s.threads.map((t) => (t.id === taskRoot.id ? { ...t, visibility } : t)) }),
-        ).catch(report)
-      }
-    />
-  );
   /** The chat's own mode (each chat keeps its own), shown at once and then saved; Spec, the app's too, which new chats start in. */
   const pickMode = (chat: Thread, mode: ChatMode) => {
     const id = chat.id;
@@ -1422,7 +1382,7 @@ export function App() {
                 <span className="bar-title">{pageTitle}</span>
               </header>
               <Group orientation="horizontal" className="main-split">
-                <ChatPane>
+                <ChatPane onPane={setChatPane}>
                   <Group orientation="vertical" className="chat-split">
                     <Panel id="conversation" minSize="160px" className="conversation">
                       <header className="bar main-header">
@@ -1465,53 +1425,7 @@ export function App() {
                       )}
                       {/* A Review tab: its bot's latest run on the task's pull request, in the chat's place. */}
                       {!makingShown && reviewsShown && <ReviewsView bots={projectBots} runs={taskRuns} pr={taskPr} />}
-                      {!makingShown && !reviewsShown && <KeptChats shown={thread?.id ?? null} kept={kept}>
-                        {(id) => {
-                          const kept = state.threads.find((t) => t.id === id);
-                          if (!kept) return null;
-                          // What's only the shown one's: the requests waiting and the next step, the agents running.
-                          const shown = kept.id === thread?.id;
-                          return (
-                            <Suspense fallback={null}>
-                              <ThreadView
-                                thread={kept}
-                                mode={modeOf(kept)}
-                                tab={mainTabs.get(kept.id) ?? "chat"}
-                                onSpec={() => showSpec(kept)}
-                                requests={shown ? threadRequests : noRequests}
-                                agentsRunning={shown ? agentsRunning : 0}
-                                since={state.replyingSince[kept.id]}
-                                onAnswer={actions.answer}
-                                // A command in a reply runs in the chat's terminal, if it has a folder.
-                                onRun={kept.worktreePath !== null ? actions.runCommand : undefined}
-                                onOpenFile={actions.openFile}
-                                // An Unassigned task starts as it's written to: its worktree first, then what was sent.
-                                onSend={(text, files) =>
-                                  update(async () => {
-                                    if (kept.unassigned) await api.startThread(kept.id);
-                                    return api.sendMessage(kept.id, text, files);
-                                  })
-                                }
-                                onSendSpec={(text, files) =>
-                                  update(async () => {
-                                    if (kept.unassigned) await api.startThread(kept.id);
-                                    return api.sendSpec(kept.id, text, files);
-                                  })
-                                }
-                                onModelChange={(model) =>
-                                  update(
-                                    () => api.setThreadModel(kept.id, model),
-                                    (s) => ({ ...s, threads: s.threads.map((t) => (t.id === kept.id ? { ...t, model } : t)) }),
-                                  ).catch(report)
-                                }
-                                onOpenSettings={actions.openApiKeys}
-                                suggestion={shown ? suggestion : undefined}
-                                beside={shown ? eye : undefined}
-                              />
-                            </Suspense>
-                          );
-                        }}
-                      </KeptChats>}
+                      {!makingShown && !reviewsShown && <ChatPlace box={thread ? (chatBoxes.get(thread.id) ?? null) : null} />}
                       {thread ? null : agentThread && mainTab === "chat" ? (
                         <Suspense fallback={null}>
                           <AgentThreadView
@@ -1570,6 +1484,58 @@ export function App() {
                 )}
               </Group>
             </OpenAttachment.Provider>}
+            {/* The chats kept drawn (KeptChats), out of the page but the shown one's, which ChatPlace puts in it: kept while a
+                Kanban or another page shows, so a chat opened again is as it was. After the page, so its box is in it first. */}
+            <OpenAttachment.Provider value={actions.openAttachment}>
+              <PopupBoundary.Provider value={chatPane}>
+                <KeptChats boxes={chatBoxes} kept={kept}>
+                  {(id) => {
+                    const kept = state.threads.find((t) => t.id === id);
+                    if (!kept) return null;
+                    // What's only the shown one's: the requests waiting and the next step, the agents running.
+                    const shown = kept.id === thread?.id;
+                    return (
+                      <Suspense fallback={null}>
+                        <ThreadView
+                          thread={kept}
+                          mode={modeOf(kept)}
+                          tab={mainTabs.get(kept.id) ?? "chat"}
+                          onSpec={() => showSpec(kept)}
+                          requests={shown ? threadRequests : noRequests}
+                          agentsRunning={shown ? agentsRunning : 0}
+                          since={state.replyingSince[kept.id]}
+                          onAnswer={actions.answer}
+                          // A command in a reply runs in the chat's terminal, if it has a folder.
+                          onRun={kept.worktreePath !== null ? actions.runCommand : undefined}
+                          onOpenFile={actions.openFile}
+                          // An Unassigned task starts as it's written to: its worktree first, then what was sent.
+                          onSend={(text, files) =>
+                            update(async () => {
+                              if (kept.unassigned) await api.startThread(kept.id);
+                              return api.sendMessage(kept.id, text, files);
+                            })
+                          }
+                          onSendSpec={(text, files) =>
+                            update(async () => {
+                              if (kept.unassigned) await api.startThread(kept.id);
+                              return api.sendSpec(kept.id, text, files);
+                            })
+                          }
+                          onModelChange={(model) =>
+                            update(
+                              () => api.setThreadModel(kept.id, model),
+                              (s) => ({ ...s, threads: s.threads.map((t) => (t.id === kept.id ? { ...t, model } : t)) }),
+                            ).catch(report)
+                          }
+                          onOpenSettings={actions.openApiKeys}
+                          suggestion={shown ? suggestion : undefined}
+                        />
+                      </Suspense>
+                    );
+                  }}
+                </KeptChats>
+              </PopupBoundary.Provider>
+            </OpenAttachment.Provider>
           </main>
         </Panel>
       </Group>
@@ -1603,10 +1569,18 @@ const placeKey = (place: Target) => `${place.projectId ?? ""}\0${place.worktreeP
 
 /** The task a place is in: the place, or for a task's branch, its task. */
 /** The chat's pane, beside the side panel: menus and tooltips opened in it stay in it, clear of the browser there. */
-function ChatPane({ children }: { children: ReactNode }) {
+function ChatPane({ children, onPane }: { children: ReactNode; onPane(pane: HTMLDivElement | null): void }) {
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
+  // As the kept chats' (KeptChats, out of it) know it too.
+  const ref = useCallback(
+    (el: HTMLDivElement | null) => {
+      setPane(el);
+      onPane(el);
+    },
+    [onPane],
+  );
   return (
-    <Panel id="chat" minSize="360px" className="main-pane" elementRef={setPane}>
+    <Panel id="chat" minSize="360px" className="main-pane" elementRef={ref}>
       <PopupBoundary.Provider value={pane}>{children}</PopupBoundary.Provider>
     </Panel>
   );

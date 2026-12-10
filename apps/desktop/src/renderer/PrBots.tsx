@@ -115,8 +115,8 @@ export function BotsSection({ project, onOpen }: { project: Project; onOpen(botI
             {github.connecting ? "Waiting for GitHub…" : "Connect GitHub"}
           </button>
         )}
-        <Tip label="New PR reviewer">
-          <button type="button" className="icon-button small" aria-label="New PR reviewer" onClick={() => onOpen(null)}>
+        <Tip label="New PR Reviewer">
+          <button type="button" className="icon-button small" aria-label="New PR Reviewer" onClick={() => onOpen(null)}>
             <Plus size={14} />
           </button>
         </Tip>
@@ -185,7 +185,7 @@ export function BotPage({ project, botId, back, onSaved, onDeleted }: { project:
       {/* Its title alone, its robot before it (docs/design.md, Bar); Back and Delete… in the bar under it. */}
       <header className="bar">
         {free && <BotIcon color={free} size={16} />}
-        <span className="bar-title">{bot?.name || name.trim() || "New PR reviewer"}</span>
+        <span className="bar-title">{bot?.name || name.trim() || "New PR Reviewer"}</span>
       </header>
       <div className="bar">
         {back}

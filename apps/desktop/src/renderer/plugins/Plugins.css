@@ -58,11 +58,13 @@
 }
 
 /* What can be done, at its right, 4 apart. */
+/* Its ⋯ as far in from the row's end as from its top and bottom: 4, in a row 32 tall (docs/design.md, Hover buttons). */
 .plugin-end {
   display: flex;
   flex: none;
   align-items: center;
   gap: 4px;
+  margin-right: calc((var(--control-lg) - var(--control-sm)) / 2 - var(--inset-row));
   margin-left: auto;
 }
 

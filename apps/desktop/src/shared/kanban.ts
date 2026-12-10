@@ -1,6 +1,7 @@
 import { itemIds } from "./spec";
-import { ended, interrupted, savedLog, specOf, type Item } from "./specState";
+import { savedLog, specOf, type Followup, type Item } from "./specState";
 import type { MergeState, Thread, UserRequest } from "./types";
+import { requestLabel } from "./waiting";
 
 /**
  * Where a task is on its project's Kanban (docs/design.md, The Kanban), as the window groups it and as it's shared with
@@ -27,29 +28,36 @@ export function specItems(thread: Thread, replying: boolean): Item[] | null {
   return specOf(savedLog(thread.messages), replying);
 }
 
-/** Something in a spec waits on the user (its item's orange dot): what its agent told them, asked them, or needs from them. */
-export const specWaits = (items: Item[] | null): boolean => !!items?.some((item) => item.state !== "revoked" && item.awaiting.length > 0);
+/** What a spec's item waits on the user for, in a few words, as a notification says it: what it asked, or a note or picture to see. */
+function followupLabel(followup: Followup): string | null {
+  if (followup.kind === "ask") return followup.what;
+  if (followup.kind === "options") return requestLabel({ kind: "questions", questions: followup.questions });
+  if (followup.kind === "note") return "Read a note";
+  if (followup.kind === "visual") return "Look at a picture";
+  return null;
+}
 
 /**
- * A chat's state, as its task's Kanban row shows it (docs/design.md, Task row): waiting on the user (a request, what its last
- * reply waits on, or its spec's orange dot), unread, replying (or its subagents at work), else done (its spec's items all
- * done or dropped; without a spec, its last reply ended as its agent ended it) or stopped (not: stopped, failed, out of
- * steps, or never replied to). Not begun: none. `unread`: whether it has a reply the user hasn't seen.
+ * What a chat waits on the user for, in a few words, as its notification says it (a Kanban row's why): a request (Allow a
+ * command, Answer a question…), else what its reply waits on (its agent's own words), else its spec's first item waiting.
  */
-export type ChatState = "waiting" | "unread" | "replying" | "done" | "stopped";
-export function chatState(
-  thread: Thread,
-  { replying, requests, subagents, unread }: { replying: ReadonlySet<string>; requests: UserRequest[]; subagents: Record<string, number>; unread: boolean },
-): ChatState | null {
-  if (thread.messages.length === 0) return null;
-  const busy = replying.has(thread.id) || (subagents[thread.id] ?? 0) > 0;
-  const items = specItems(thread, busy);
-  if (requests.some((r) => r.threadId === thread.id) || (!thread.archivedAt && awaiting(thread) !== null) || specWaits(items)) return "waiting";
-  if (unread) return "unread";
-  if (busy) return "replying";
-  if (items && items.length > 0) return items.every(ended) ? "done" : "stopped";
-  return interrupted(thread.messages) ? "stopped" : "done";
+export function waitingFor(thread: Thread, { requests, replying }: { requests: UserRequest[]; replying: boolean }): string | null {
+  const request = requests.find((r) => r.threadId === thread.id);
+  if (request) return requestLabel(request);
+  const what = thread.archivedAt ? null : awaiting(thread);
+  if (what) return what;
+  for (const item of specItems(thread, replying) ?? []) {
+    if (item.state === "revoked") continue;
+    for (const followup of item.awaiting) {
+      const label = followupLabel(followup);
+      if (label) return label;
+    }
+  }
+  return null;
 }
+
+/** Something in a spec waits on the user (its item's orange dot): what its agent told them, asked them, or needs from them. */
+export const specWaits = (items: Item[] | null): boolean => !!items?.some((item) => item.state !== "revoked" && item.awaiting.length > 0);
 
 /**
  * A task's status, from all its chats (its first one first): Unassigned until it's started; then Needs you while any

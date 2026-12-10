@@ -47,7 +47,7 @@ new, and GitHub's for pull requests.
 | `--accent`, `--on-accent` | The one primary action on a screen; links; what's checked or on; the outline of a field being typed in |
 | `--danger`, `--on-danger` | Deleting; errors |
 | `--added`, `--removed` | Lines added and removed; tests passed and failed |
-| `--busy`, `--unread` | Waiting on the user, or a reply going; something new |
+| `--busy` | Waiting on the user, or a reply going |
 
 Pull requests (`--pr-*`, `--banner-*`), files' icons (`--seti-*`) and code (`--tok-*`) keep their own colors: GitHub's,
 VS Code's and GitHub's. PR Reviewers (`--bot-red`, `--bot-orange`, `--bot-yellow`, `--bot-green`, `--bot-teal`, `--bot-blue`,
@@ -123,8 +123,9 @@ still be pointed at.
 
 ### Icon button — `.icon-button`
 
-28 square (`.small`: 24), `--radius-sm`, its icon in `--muted`; `--hover` and `--text` when pointed at; `--selected` while
-pressed (`.on`) or its menu's open. Always named by a tooltip (`Tip`).
+28 square (`.small`: 24), `--radius-sm`, its icon in `--muted`; `--hover` behind it when pointed at, its icon's color as
+it was (pointing at a thing, or its tooltip showing, never darkens it: not a row's ⋯, nor a tab's or a chip's ×);
+`--selected` while pressed (`.on`, its icon then `--text`) or its menu's open. Always named by a tooltip (`Tip`).
 
 ### Field — `.input`
 
@@ -174,10 +175,12 @@ A page opened from another in the main area (a task from its project's Kanban) h
 under its title bar: an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a chat in no project's, "Back to No project"). The bar's
 tabs come after it.
 
-### Place — `.composer-eye`
+### Place — `.task-place`, `.composer-eye`
 
-Whether a task is shared with the org: an icon button in the input box, left of Send, `Cloud` while it's shared and
-`Laptop` while it stays on this Mac, its tooltip saying which. Clicking it switches. Only a task's creator has it.
+Whether a task is shared with the org, each task's own, set as it's made: `Cloud` while it's shared and `Laptop` while it
+stays on this Mac, its tooltip saying which. A new one's in the Kanban's input box, left of Send, an icon button that
+switches what it'll be. Then it only shows, before the task's title on the Kanban (14, `--muted`): it isn't switched after
+it's made, nor anywhere else (not in a task's own input boxes, its Spec Manager's or its agents').
 
 ### Tabs — `.tab`, `.tab-bar`
 
@@ -195,23 +198,37 @@ in `--muted`), when at its right end (`.list-time`, `--text-sm` in `--faint`), b
 nothing to open); `--selected` when it's the one shown. Rows in a list are 2 apart. The sidebar's rows touch instead: each
 6 taller (34), its background 3 in from its top and bottom, so they seem 6 apart with no space between them that's no row's.
 
+### Hover buttons — `.row-buttons`, `.row-button`
+
+A row's ⋯ (and the other small buttons at its end: a changed file's Edit file, a plugin's Retry): 24 square, shown on
+hover (and while its menu is open), their space kept while hidden. The last one is as far in from the row's end as from
+the top and bottom of the row's background: (its height − 24) / 2, so 2 in a sidebar row's (28) or a changed file's
+header, and 4 in a Kanban task's row or a plugin's (32).
+
+### Avatar — `Avatar`, `.avatar`
+
+A person, where it says who (a Kanban task's maker): their initials, one or two (`--text-xs` 600, in `--bg`), on a circle
+18 across in one of the PR Reviewers' colors, picked by their name, so the same name always has the same one; their name
+its tooltip.
+
 ### Task row — `.task-row`
 
-A task on its project's Kanban: a list item (28 tall); its state, from all its chats, where an icon would be: a dot while
-one has one (`ActivityDot`): orange while one waits on you (a request, what its reply waits on, or its spec's orange dots,
-an item's note, question or ask), else blue while one's unread; else a spinner while one's replying (or its subagents work);
-else `TriangleAlert` (12, `--busy`, its tooltip Didn’t finish) while one didn't finish (its spec's items not all done or
-dropped, and nothing going; without a spec, its last reply stopped, failed, ran out of steps, or never came); else `Check`
-(12, `--muted`, its tooltip Done) once they're all done. Not started, nothing, its place kept. One waiting on you is in
-Needs you. A teammate's task's state: waiting on them, working
-or done. Then where it is, as an icon (14, `--muted`, the same pointed at): `Cloud` when it's shared with the org (its tooltip Shared with your org), `Laptop` when it stays on this Mac
-(Only on this Mac; a chat in no project always does); its title; then at its right, as
-details: who made it, its PR reviewers' badges, then its uncommitted line counts, else what its pull request needs next
-(`PrActionIcon`). An unassigned one has Start
-(`CircleArrowUp`, a small icon button) in their place. Clicking it opens the task; right-clicking it, or its ⋯ (shown on
-hover, 2 in from its end, as a sidebar row's), gives its menu: Merge
+A task on its project's Kanban, a table's row: a list item 32 tall, every row's columns the same, 12 apart, nothing at its
+left (no state's mark, nor room for one): its group says where it is. Its rows touch, as the sidebar's do: each 2 taller
+(34), its background 1 in from its top and bottom, so they seem 2 apart while a click anywhere between them is on one (a
+group's heading takes the 12 over it the same way; the PR Reviewers' rows touch too). First, the rest of the row, where it is (Place:
+`Cloud`, Shared with your org; `Laptop`, Only on this Mac; a chat in no project always is) and its title, cut short, 20 in (under its group's caret: its place under the heading's icon,
+its title under its name; Task, over them, as far in); while
+it waits on you (a request, what its reply waits on, or its spec's orange dots: it's in Needs you), why at the title
+column's right end, in a few words as its notification
+says it (`--text-sm` in `--busy`: Allow a command, Allow a file change, Answer a question, Enter {key}, its agent's own few
+words, or a spec's Read a note, Look at a picture), a long title cut short before it; its uncommitted line counts (80, at its
+right); its pull request (96, 12 more in from the line counts than the columns' 12: what it needs next, `PrActionIcon`; its number, `--text-sm` in `--muted`; its PR
+reviewers' badges); who made it (18: their Avatar alone, their name its tooltip); when it last changed (64, at its right, `--text-sm` in `--faint`, "1h ago"); then Start
+(`CircleArrowUp`, a small icon button; an unassigned one's) and its ⋯ (52, at its right). Clicking it opens the task; right-clicking it, or its ⋯ (shown on
+hover, as far in from its end as from its top and bottom), gives its menu: Merge
 branches (while its agents' branches have work it hasn't), Open in, Copy worktree name, then Rename (its name typed in
-place), Mark as read or unread, then Archive, Delete…; a chat's with no worktree: Rename, Mark as read or unread, Delete….
+place), then Archive, Delete…; a chat's with no worktree: Rename, Delete…. Nothing is read or unread: there's no such state.
 
 ### Page loading — `.page-loading`
 
@@ -312,8 +329,8 @@ it, 12 down, the one button that would fill it, if there is one. Nothing in a li
 
 ### Error popup — `ErrorPopups`, `showError`, `useErrorPopup` (`ui/ErrorPopups.tsx`)
 
-What went wrong, wherever it did: a small popup at the window's top right, 16 in from its edges (clear of the input box's
-Send), over everything (a dialog too); never a box in the page, nor a dialog. A menu's card (`--input`, a `--border` line, `--radius-md`,
+What went wrong, wherever it did: a small popup at the window's top right, 16 in from its right and 8 under its two bars
+(clear of their buttons and of the input box's Send), over everything (a dialog too); never a box in the page, nor a dialog. A menu's card (`--input`, a `--border` line, `--radius-md`,
 `--shadow-md`), 320 wide: ⚠ (`CircleAlert`, 14, `--danger`), then what failed (`--text-md` 500, "Couldn’t …"), and why
 under it (`--text-sm` in `--muted`; past 8 lines it scrolls; it can be selected); Retry (a small button, 8 under them)
 where trying again can help; × (a small icon button) at its top right. It slides in from the right (0.15s); swiped right,
@@ -339,16 +356,24 @@ tall with its icon (14) and words in `--muted`.
 - **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
 - **Nothing in a pane**: `EmptyState`, in its middle.
 - **The Kanban**: a project's home in the main area, which its row in the sidebar opens: its bar, "Project" and the
-  project's name its title (No project's: "No project", each of its chats a task, no PR Reviewers), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
-  middle, narrower than the chat's, its rows as the sidebar's: its tasks in groups, each its name alone over them (a
-  bare divider: no count, no line): Needs you, Working, Ready, In PR, Unassigned, Done (folded at first, a caret after its name), in the middle of
-  the space over PR Reviewers while they're few (more scroll from the top). Under the column,
-  kept at the bottom, the input box, as wide as the column, its pickers under it (Worktree, in a repository; the model;
+  project's name its title (No project's: "No project", each of its chats a task, no PR Reviewers), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 800 wide in
+  the middle: its tasks, a table (Task row) from the top, 16 under the bar (never centered: nothing moves as tasks come and
+  go), under its head (its columns' names in their columns: Task,
+  Changes, PR, By, Updated; `--text-xs` 500 in `--faint`, 24 tall, kept at the top as it scrolls), in groups, each its name over them: a row as its tasks' are (32 tall, inset as theirs), a button that folds or opens it,
+  its caret, icon (14, its color) and name 8 apart (a bare divider's words), `--hover` behind all of it when pointed at;
+  no count, no line): Needs you (`CircleAlert`, `--busy`), Working
+  (`LoaderCircle`, turning, `--busy`: the spec items' spinner), Ready (`CircleCheck`, `--added`), In PR (`GitPullRequest`, `--pr-open`), Unassigned
+  (`CircleDashed`, `--faint`), Done (`GitMerge`, `--pr-merged`; folded at first). Folding or opening, its rows slide shut or open (0.15s, once; still, without motion); folded, they're kept, out of sight and reach. Its filters at its bar's right: where
+  (a project's: `Cloud` and `Laptop`, small icon buttons, on while they filter, their tooltips as Place's) and, 12 after,
+  who (an Avatar each, a button 24 square, their name its tooltip; on, a ring round it, the others dimmed): on, only the
+  tasks they name show, as many as are on; none on, all do. Each Kanban keeps its own while the app's open. With none
+  showing, "No tasks". Under the column,
+  kept at the bottom, the input box, as wide, its pickers under it (Worktree, in a repository; the model;
   permissions; no Project's: the project is the Kanban's): Enter starts a task, ⌘Enter adds it to Unassigned. A new chat
   has no page of its own: a worktree picked under the box keeps the Kanban, the box then for a chat in it. ⌘W on a task's page
   goes back to its Kanban, closing nothing (its chats stay its task's); on a Kanban, it does nothing.
 - **PR Reviewers**: at the bottom of the Kanban's column, apart from its tasks (32 under them at least), "PR Reviewers" (a
-  bare divider) with + (a small icon button, "New PR reviewer") at its right; then a list item per bot, its robot (14, its
+  bare divider) with + (a small icon button, "New PR Reviewer") at its right; then a list item per bot, its robot (14, its
   color) and its name, which opens its page. Until you've linked GitHub (which they go by; Settings' Account too), Connect
   GitHub, a small primary button, left of its + (while it waits, Waiting for GitHub…, a ghost one, which clicked stops
   waiting).
@@ -417,7 +442,7 @@ tall with its icon (14) and words in `--muted`.
   its bottom, New project (`FolderPlus`) and Settings, the update button, while there's one, over them. New project opens a menu (as right-clicking or double-clicking under the projects
   does): Existing GitHub Repo, New GitHub Repo, Local (no repository on GitHub). Existing
   GitHub Repo lists, in the menu's place, the repositories suggested (the input box's project picker's, `Folder` their icons),
-  then Choose folder… (`FolderPlus`, the system's folder picker), which it opens at once when none are suggested. New GitHub Repo and Local then name it, in a row under the projects; named, its row
+  then Choose folder… (`FolderPlus`, the system's folder picker), which it opens at once when none are suggested. New GitHub Repo and Local then name it, in a row under the projects and No project; named, its row
   is there at once, as a project's, and its Kanban, quiet until it's made.
 - **An update, ready**: a small round button over the sidebar's bottom rows (New project, Settings), at their right (centered on the rows' ⋯, in a
   row's height), in `--text` with the page's color for its icon, named by its tooltip.

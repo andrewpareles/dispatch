@@ -24,7 +24,6 @@
   --danger: #b42318;
   --on-danger: #ffffff;
   --busy: #ea7a0c;
-  --unread: #2f6fed;
   --added: #1a7f37;
   --removed: #cf222e;
   --pr: #b45309;
@@ -135,7 +134,6 @@
     --danger: #f97066;
     --on-danger: #2b0b08;
     --busy: #f59a3c;
-    --unread: #5b93ff;
     --added: #3fb950;
     --removed: #f85149;
     --pr: #d29922;

@@ -5,14 +5,8 @@ import { scrollQuietly } from "./scroll";
 /** How many chats stay drawn once shown: shown again, one is put back as it was, not drawn again. */
 export const KEPT_CHATS = 4;
 
-/**
- * The chats shown last (`kept`, the shown one among them), each drawn into a box of its own, kept as
- * it was: where it was scrolled, what was opened in it, what was typed in it. The shown one's box
- * is in the page, here; the others are out of it, laid out no more (and not in the page's queries),
- * kept up to date as their chats change. Shown again, a chat's laid out again, but not drawn again:
- * about half the time a chat of hundreds of messages takes to draw.
- */
-export function KeptChats({ shown, kept, children }: { shown: string | null; kept: string[]; children(id: string): ReactNode }) {
+/** The kept chats' boxes, by chat: one made as a chat's first kept, gone once it isn't (KeptChats, ChatPlace). */
+export function useChatBoxes(kept: string[]): Map<string, HTMLDivElement> {
   const [boxes] = useState(() => new Map<string, HTMLDivElement>());
   for (const id of kept) {
     if (boxes.has(id)) continue;
@@ -21,20 +15,26 @@ export function KeptChats({ shown, kept, children }: { shown: string | null; kep
     boxes.set(id, box);
   }
   for (const id of [...boxes.keys()]) if (!kept.includes(id)) boxes.delete(id);
-  return (
-    <>
-      {/* First: its effects put the shown chat's box in the page before the chat's own run, which measure it. */}
-      <ChatPlace box={shown === null ? null : (boxes.get(shown) ?? null)} />
-      {kept.map((id) => createPortal(children(id), boxes.get(id)!, id))}
-    </>
-  );
+  return boxes;
+}
+
+/**
+ * The chats shown last (`kept`), each drawn into its box (`useChatBoxes`), kept as it was: where it was scrolled, what was
+ * opened in it, what was typed in it. The shown one's box is in the page, where ChatPlace is; the others are out of it,
+ * laid out no more (and not in the page's queries), kept up to date as their chats change. Kept while the page shows
+ * something else (a Kanban, Plugins) too: shown again, a chat's laid out again, but not drawn again, about half the time a
+ * chat of hundreds of messages takes to draw, and nothing of it flashes. After ChatPlace in the page, so its effects put the
+ * shown chat's box in the page before the chat's own run, which measure it.
+ */
+export function KeptChats({ boxes, kept, children }: { boxes: Map<string, HTMLDivElement>; kept: string[]; children(id: string): ReactNode }) {
+  return <>{kept.map((id) => createPortal(children(id), boxes.get(id)!, id))}</>;
 }
 
 /** Where a chat was scrolled as it went out of the page: its scroller's top, and whether that was its bottom. */
 const scrolled = new WeakMap<Element, { top: number; bottom: boolean }>();
 
 /** Where the shown chat's box goes: in the page, the others out of it, each back where it was scrolled once it's back. */
-function ChatPlace({ box }: { box: HTMLDivElement | null }) {
+export function ChatPlace({ box }: { box: HTMLDivElement | null }) {
   const place = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = place.current!;
