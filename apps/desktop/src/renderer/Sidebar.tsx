@@ -67,7 +67,7 @@ const DRAG = { activationConstraint: { distance: 5 } };
 const VERTICAL = [restrictToVerticalAxis];
 
 /**
- * The sidebar (docs/design.md, The sidebar's projects): the org picked, New project and Plugins; then the projects, a row
+ * The sidebar (docs/design.md, The sidebar's projects): the org picked, Plugins and New project; then the projects, a row
  * each, which open their Kanbans, and freeform while there are chats in no project; Settings at the bottom.
  */
 export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown, pending, pendingShown, actions }: SidebarProps) {
@@ -117,9 +117,10 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
     <TreeContext.Provider value={tree}>
       <nav className="sidebar">
         <div className="titlebar" />
-        {/* The org picked, then New project (its menu; a new one's name typed in a row under the projects), then Plugins. */}
+        {/* The org picked, then Plugins, then New project (its menu; a new one's name typed in a row under the projects). */}
         <div className="sidebar-top">
           <OrgSwitcher cloud={state.cloud} onSwitch={actions.switchOrg} onShare={actions.openShare} />
+          <Row icon={<Blocks size={14} />} label="Plugins" selected={pluginsShown} onClick={actions.openPlugins} />
           <AnchoredMenu
             entries={shownNew}
             open={newOpen}
@@ -130,7 +131,6 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
           >
             <Row icon={<FolderPlus size={14} />} label="New project" />
           </AnchoredMenu>
-          <Row icon={<Blocks size={14} />} label="Plugins" selected={pluginsShown} onClick={actions.openPlugins} />
         </div>
         <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={VERTICAL} onDragEnd={onDragEnd}>
           {/* Right-clicking a row opens its own menu instead: the innermost menu wins. */}
@@ -293,7 +293,7 @@ function rowContent({ icon, label, selected, onClick, dragProps, end, buttons, r
 }
 
 /**
- * A newer version of the app, found: a small round button over Settings' row, at its left, that puts it in, once it's
+ * A newer version of the app, found: a small round button over Settings' row, at its right, that puts it in, once it's
  * downloaded (a spinner till then), and opens the app again as it.
  */
 function UpdateButton() {

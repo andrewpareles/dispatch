@@ -541,6 +541,11 @@ textarea.input {
   background: var(--border);
 }
 
+/* Its name alone, no line (the Kanban's groups and PR Reviewers). */
+.divider.bare::after {
+  content: none;
+}
+
 /* A number (or a word) after a tab's or a row's words. */
 .count {
   display: inline-flex;

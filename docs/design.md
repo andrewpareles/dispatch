@@ -247,7 +247,7 @@ Over a group of rows, naming it: `--text-xs` 500 in `--faint`, 8 in.
 A page's part's name, over it (Settings' sections, the Plugins page's): a row 36 tall, its words at the left,
 `--text-sm` 500 in `--muted`, then 12 after them a line, 1px `--border`, through the row's middle on to the right.
 `.divider.middle`, a word between two ways to do something (the Welcome screen's "or"): its word in the middle, and from
-either side to 12 short of it a line.
+either side to 12 short of it a line. `.divider.bare`, its words alone, no line (the Kanban's groups, PR Reviewers).
 
 ### Count — `.count`
 
@@ -324,10 +324,9 @@ tall with its icon (14) and words in `--muted`.
 
 - **The window**: the sidebar at the left; the chat, with its bar; the panes beside and under it, each with its bar. The
   bars line up across the window.
-- **The sidebar's projects**: under Plugins, 8 down (more than fit scroll): a row per project, touching as the sidebar's
-  rows do, and nothing under it (its tasks are on its Kanban): its
-  chats' state where an icon would be (`ActivityDot`; else nothing, its place kept, so the names line up with Plugins'),
-  then its name. Clicked, it opens its Kanban; it's chosen while anything in the project shows, its Kanban or a task's
+- **The sidebar's projects**: under New project, 8 down (more than fit scroll): a row per project, touching as the sidebar's
+  rows do, and nothing under it (its tasks are on its Kanban): no icon nor dot, an icon's place kept, so the names line up
+  with the rows' above; then its name. Clicked, it opens its Kanban; it's chosen while anything in the project shows, its Kanban or a task's
   page; dragged, it moves among the others. Its menu, right-clicked or from its ⋯: Rename; View in Settings; Remove…. While
   there are chats in no project (from before every chat was a project's), freeform is a row under the projects, as a
   project's, which opens their Kanban.
@@ -335,15 +334,15 @@ tall with its icon (14) and words in `--muted`.
 - **Nothing in a pane**: `EmptyState`, in its middle.
 - **The Kanban**: a project's home in the main area, which its row in the sidebar opens: its bar, "Project" and the
   project's name its title (freeform's: "freeform", each of its chats a task, no PR Reviewers), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 480 wide in the
-  middle, narrower than the chat's, its rows as the sidebar's: its tasks in groups, each its name in a divider with its
-  count: Needs you, Working, Ready, In PR, Unassigned, Done (folded at first, a caret after its name), in the middle of
+  middle, narrower than the chat's, its rows as the sidebar's: its tasks in groups, each its name alone over them (a
+  bare divider: no count, no line): Needs you, Working, Ready, In PR, Unassigned, Done (folded at first, a caret after its name), in the middle of
   the space over PR Reviewers while they're few (more scroll from the top). Under the column,
   kept at the bottom, the input box, as wide as the column, its pickers under it (Worktree, in a repository; the model;
   permissions; no Project's: the project is the Kanban's): Enter starts a task, ⌘Enter adds it to Unassigned. A new chat
   has no page of its own: a worktree picked under the box keeps the Kanban, the box then for a chat in it. ⌘W on a task's page
   goes back to its Kanban, closing nothing (its chats stay its task's); on a Kanban, it does nothing.
-- **PR Reviewers**: at the bottom of the Kanban's column, apart from its tasks (32 under them at least), "PR Reviewers" in
-  a divider with + (a small icon button, "New PR reviewer") at its right; then a list item per bot, its robot (14, its
+- **PR Reviewers**: at the bottom of the Kanban's column, apart from its tasks (32 under them at least), "PR Reviewers" (a
+  bare divider) with + (a small icon button, "New PR reviewer") at its right; then a list item per bot, its robot (14, its
   color) and its name, which opens its page. Until you've linked GitHub (which they go by; Settings' Account too), Connect
   GitHub, a small primary button, left of its + (while it waits, Waiting for GitHub…, a ghost one, which clicked stops
   waiting).
@@ -370,7 +369,7 @@ tall with its icon (14) and words in `--muted`.
 - **The Tests tab**: over its suites, the counts at the left and Refresh (ghost, small) at the right. Before there's a
   chat, Refresh is disabled: "Start a chat to refresh".
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
-- **Plugins**: a row at the sidebar's top, under New project, which opens the page in the main area (the sidebar only navigates). The
+- **Plugins**: a row at the sidebar's top, under the org switcher, over New project, which opens the page in the main area (the sidebar only navigates). The
   page: its bar, "Plugins" its title; under it, scrolled, a column at most 640 wide in the middle (16 in at least): a search
   field, then its parts, each its name in a divider: Added, In your other apps, and All plugins (the registry's, more as
   it's scrolled to its end). Each plugin a large list item: its logo, its name, a detail (an added one's state: its tools'
@@ -408,14 +407,14 @@ tall with its icon (14) and words in `--muted`.
 - **Someone else's task**: what its row on the Kanban opens, only to read: its title bar (its title, and who made it as
   its detail), then a bar with Back, Spec Manager and its agents' tabs (no ×,
   no +, no Tests), its spec's items without their buttons, or an agent's chat; no input box and no column beside it.
-- **The sidebar's top and bottom**: at its top, the org switcher, New project (`FolderPlus`) and Plugins (`Blocks`); at
+- **The sidebar's top and bottom**: at its top, the org switcher, Plugins (`Blocks`) and New project (`FolderPlus`); at
   its bottom, Settings (the update button, while there's one, over it). New project opens a menu (as right-clicking or double-clicking under the projects
   does): Existing GitHub Repo, New GitHub Repo, Local (no repository on GitHub). Existing
   GitHub Repo lists, in the menu's place, the repositories suggested (the input box's project picker's, `Folder` their icons),
   then Choose folder… (`FolderPlus`, the system's folder picker), which it opens at once when none are suggested. New GitHub Repo and Local then name it, in a row under the projects; named, its row
   is there at once, as a project's, and its Kanban, quiet until it's made.
-- **An update, ready**: a small round button over the sidebar's Settings row, at its left (centered on the rows' icons, in
-  a row's height), in `--text` with the page's color for its icon, named by its tooltip.
+- **An update, ready**: a small round button over the sidebar's Settings row, at its right (centered on the rows' ⋯, in a
+  row's height), in `--text` with the page's color for its icon, named by its tooltip.
 - **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window, empty, and in its
   middle the Braille cube (in `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
 - **The Welcome screen**: getting started, until a Dispatch account's signed in and it's been gone through on this

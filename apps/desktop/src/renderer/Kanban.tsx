@@ -113,21 +113,21 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
             ].sort((a, b) => b.at - a.at);
             if (inGroup.length === 0) return null;
             const folds = id === "done";
+            // Its name alone (no count, no line); Done's with its caret.
             const heading = (
               <>
                 {label}
-                <span className="count">{inGroup.length}</span>
                 {folds && <Caret open={doneOpen} />}
               </>
             );
             return (
               <section key={id} className="kanban-group" data-group={id}>
                 {folds ? (
-                  <button type="button" className="divider kanban-fold" aria-expanded={doneOpen} onClick={() => setDoneOpen((open) => !open)}>
+                  <button type="button" className="divider bare kanban-fold" aria-expanded={doneOpen} onClick={() => setDoneOpen((open) => !open)}>
                     {heading}
                   </button>
                 ) : (
-                  <h2 className="divider">{heading}</h2>
+                  <h2 className="divider bare">{heading}</h2>
                 )}
                 {(!folds || doneOpen) &&
                   inGroup.map(({ local: task, remote: theirs }) =>

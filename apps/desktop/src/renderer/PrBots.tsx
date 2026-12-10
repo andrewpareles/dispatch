@@ -103,7 +103,7 @@ export function BotsSection({ project, onOpen }: { project: Project; onOpen(botI
   return (
     <section className="kanban-group kanban-bots" data-group="bots">
       <div className="kanban-bots-head">
-        <h2 className="divider">PR Reviewers</h2>
+        <h2 className="divider bare">PR Reviewers</h2>
         {/* They review a pull request by its author's linked GitHub account: until you've linked one, Connect GitHub (while it
             waits, clicked again, it stops waiting). */}
         {github.login === null && (

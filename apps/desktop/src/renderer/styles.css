@@ -508,16 +508,16 @@ textarea,
 
 /*
  * A newer version of the app, ready: a small round button over Settings' row, in the words' color, that puts it in. At the
- * left, centered on the rows' icons, in a row's height.
+ * right, centered on the rows' ⋯ (24 wide, 2 in from their end), in a row's height.
  */
 .update-button {
   display: grid;
   flex: none;
   place-items: center;
-  align-self: flex-start;
+  align-self: flex-end;
   width: 22px;
   height: 22px;
-  margin: 6px 4px;
+  margin: 6px 3px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);
