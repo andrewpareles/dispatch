@@ -5,12 +5,10 @@ import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
 import { Blocks, Check, ChevronsUpDown, Download, Folder, FolderPlus, LoaderCircle, Settings, Users } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { createContext, memo, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AppState, CloudState, NewProjectKind, Project, SortableKind, Thread, UserRequest } from "../shared/types";
+import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
+import type { AppState, CloudState, NewProjectKind, Project, SortableKind } from "../shared/types";
 import { usePopupBounds } from "./popups";
-import { rollUp, waitingIn, type Waiting } from "./activity";
 import { api } from "./api";
-import { ActivityDot } from "./Indicators";
 import { NameInput } from "./NameInput";
 import { useAppUpdate, useSuggestions } from "./queries";
 import { AnchoredMenu, MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
@@ -43,8 +41,6 @@ interface SidebarProps {
   state: AppState;
   /** The project what's shown is in (its Kanban, a task's page, a PR reviewer's): its id; null, freeform; undefined, none (Plugins). */
   shownProject: string | null | undefined;
-  /** The app's chat that's shown, if one is: it's seen, so not unread. */
-  openThreadId: string | null;
   /** The Plugins page is what's shown. */
   pluginsShown: boolean;
   /** Projects being made, named: a row each under the others, as a project's (no spinner), until each is there. */
@@ -69,13 +65,12 @@ const TreeContext = createContext<Tree>(null!);
  */
 const DRAG = { activationConstraint: { distance: 5 } };
 const VERTICAL = [restrictToVerticalAxis];
-const noThreads: Thread[] = [];
 
 /**
  * The sidebar (docs/design.md, The sidebar's projects): the org picked, New project and Plugins; then the projects, a row
  * each, which open their Kanbans, and freeform while there are chats in no project; Settings at the bottom.
  */
-export const Sidebar = memo(function Sidebar({ state, shownProject, openThreadId, pluginsShown, pending, pendingShown, actions }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown, pending, pendingShown, actions }: SidebarProps) {
   /** A new project's name is being typed, where it will show (under the projects), and how it'll be made. */
   const [naming, setNaming] = useState<NewProjectKind | null>(null);
   /** New project's menu is open: from its row, right-clicking under the projects, or double-clicking there. */
@@ -86,28 +81,10 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, openThreadId
   const [renaming, setRenaming] = useState<string | null>(null);
 
   const tree = useMemo(() => ({ actions, renaming, setRenaming }), [actions, renaming]);
-  const replying = useMemo(() => new Set(state.replying), [state.replying]);
   const sensors = useSensors(useSensor(PointerSensor, DRAG));
   const projectIds = useMemo(() => state.projects.map((p) => p.id), [state.projects]);
-  // Each project's open chats (no project's under null), the same array while they're the same chats: a project none of
-  // whose chats changed doesn't draw again.
-  const byProject = useRef(new Map<string | null, Thread[]>());
-  const threadsOf = useMemo(() => {
-    const next = new Map<string | null, Thread[]>();
-    for (const t of state.threads) {
-      if (t.archivedAt) continue;
-      const list = next.get(t.projectId);
-      if (list) list.push(t);
-      else next.set(t.projectId, [t]);
-    }
-    for (const [id, list] of next) {
-      const last = byProject.current.get(id);
-      if (last && last.length === list.length && last.every((t, i) => t === list[i])) next.set(id, last);
-    }
-    byProject.current = next;
-    return next;
-  }, [state.threads]);
-  const loose = threadsOf.get(null) ?? noThreads;
+  // Chats in no project, open: freeform's row while there are any.
+  const freeform = useMemo(() => state.threads.some((t) => t.projectId === null && !t.archivedAt), [state.threads]);
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     const from = projectIds.indexOf(String(active.id));
@@ -168,16 +145,7 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, openThreadId
               <div className="tree-projects">
                 <SortableContext items={projectIds} strategy={verticalListSortingStrategy}>
                   {state.projects.map((project) => (
-                    <ProjectRow
-                      key={project.id}
-                      project={project}
-                      threads={threadsOf.get(project.id) ?? noThreads}
-                      selected={shownProject === project.id}
-                      // The chat shown is in the project shown: the others don't draw again for it.
-                      openThreadId={shownProject === project.id ? openThreadId : null}
-                      replying={replying}
-                      requests={state.requests}
-                    />
+                    <ProjectRow key={project.id} project={project} selected={shownProject === project.id} />
                   ))}
                 </SortableContext>
                 {/* Projects being made: each a row, as a project's, at once (its page quiet until it's there), no spinner. */}
@@ -205,10 +173,10 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, openThreadId
                   </div>
                 )}
                 {/* Chats in no project (from before every chat was a project's): a row as a project's, which opens their Kanban. */}
-                {loose.length > 0 && (
+                {freeform && (
                   <div className="group">
                     <Row
-                      icon={<StateDot threads={loose} openThreadId={shownProject === null ? openThreadId : null} replying={replying} requests={state.requests} />}
+                      icon={<span className="row-dot" />}
                       label="freeform"
                       selected={shownProject === null}
                       onClick={() => actions.openKanban(null)}
@@ -229,21 +197,11 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, openThreadId
   );
 });
 
-interface ProjectRowProps {
-  project: Project;
-  /** Its open chats. */
-  threads: Thread[];
-  /** What's shown is in it: its Kanban, or one of its tasks' pages. */
-  selected: boolean;
-  openThreadId: string | null;
-  /** Chats with a reply in progress. */
-  replying: ReadonlySet<string>;
-  /** Tool calls waiting for the user. */
-  requests: UserRequest[];
-}
-
-/** A project's row: its chats' state where its icon would be, its name; clicked, its Kanban; dragged, it moves among the others. */
-const ProjectRow = memo(function ProjectRow({ project, threads, selected, openThreadId, replying, requests }: ProjectRowProps) {
+/**
+ * A project's row: its name (no dot: its tasks' states are its Kanban's), where an icon would be its place kept, so names line
+ * up with Plugins'; clicked, its Kanban; dragged, it moves among the others. Chosen while what's shown is in it.
+ */
+const ProjectRow = memo(function ProjectRow({ project, selected }: { project: Project; selected: boolean }) {
   const { actions, renaming, setRenaming } = useContext(TreeContext);
   const sortable = useSortable({ id: project.id });
   // Everything that can be done to it, from right-clicking it or its ⋯ (clicked, it opens its Kanban).
@@ -260,7 +218,7 @@ const ProjectRow = memo(function ProjectRow({ project, threads, selected, openTh
       className={clsx("group", sortable.isDragging && "dragging")}
     >
       <Row
-        icon={<StateDot threads={threads} openThreadId={openThreadId} replying={replying} requests={requests} />}
+        icon={<span className="row-dot" />}
         label={project.name}
         selected={selected}
         dragProps={{ ...sortable.attributes, ...sortable.listeners }}
@@ -282,29 +240,6 @@ const ProjectRow = memo(function ProjectRow({ project, threads, selected, openTh
     </div>
   );
 });
-
-/**
- * A place's chats' state, in its row's icon's place: waiting on the user (its tip says for what), a reply in progress, or
- * unread; else nothing, its place kept, so the names line up.
- */
-function StateDot({ threads, openThreadId, replying, requests }: Omit<ProjectRowProps, "project" | "selected">) {
-  const activity = useMemo(() => rollUp(threads, replying, openThreadId, requests), [threads, replying, openThreadId, requests]);
-  const waiting = useMemo(() => waitingIn(threads, requests), [threads, requests]);
-  return <span className="row-dot">{activity && <ActivityDot {...activity} tip={activity.activity === "waiting" ? waitingTip(waiting) : undefined} />}</span>;
-}
-
-/** What chats wait on the user for, a line each, with the chat's name. */
-const waitingTip = (waiting: Waiting[]) =>
-  waiting.length === 0 ? undefined : (
-    <div className="tip-list">
-      {waiting.map((w, i) => (
-        <div key={i}>
-          {w.what}
-          <span className="tip-detail"> · {w.title}</span>
-        </div>
-      ))}
-    </div>
-  );
 
 interface RowProps {
   icon?: ReactNode;

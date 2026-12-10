@@ -1,8 +1,8 @@
-import { CircleArrowUp, Cloud, Laptop } from "lucide-react";
+import { Check, CircleArrowUp, Cloud, Laptop, TriangleAlert } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { taskStatus, type TaskStatus } from "../shared/kanban";
-import type { AppState, Project, RemoteTask, Thread, WorktreeStatus } from "../shared/types";
-import { rollUp } from "./activity";
+import { chatState, taskStatus, type ChatState, type TaskStatus } from "../shared/kanban";
+import type { AppState, Project, RemoteTask, Thread, UserRequest, WorktreeStatus } from "../shared/types";
+import { isUnread } from "./activity";
 import { useOpenIn } from "./fileMenu";
 import { ActivityDot, LineCounts } from "./Indicators";
 import { NameInput } from "./NameInput";
@@ -185,17 +185,13 @@ function RemoteRow({ task, badges, onOpen }: { task: RemoteTask; badges: ReactNo
         }
       }}
     >
-      {task.status === "working" ? (
-        <span className="row-dot">
-          <ActivityDot activity="replying" label="In progress" />
-        </span>
-      ) : task.status === "needs_you" ? (
-        <span className="row-dot">
-          <ActivityDot activity="waiting" label={`Waiting for ${task.creatorName}`} />
-        </span>
-      ) : (
-        <span className="row-dot" />
-      )}
+      {/* As a task here's: waiting on its maker, working, or done (not started: nothing). */}
+      <span className="row-dot">
+        <TaskMark
+          mark={task.status === "needs_you" ? "waiting" : task.status === "working" ? "replying" : task.status === "unassigned" ? null : "done"}
+          waitingFor={task.creatorName}
+        />
+      </span>
       <TaskPlace shared />
       <span className="label">{task.title}</span>
       <span className="task-row-end">
@@ -203,6 +199,37 @@ function RemoteRow({ task, badges, onOpen }: { task: RemoteTask; badges: ReactNo
         {badges}
       </span>
     </div>
+  );
+}
+
+type Mark = ChatState;
+
+/** Which of a task's chats' states its row shows: the first of these any of them is in. */
+const MARK_ORDER: Mark[] = ["waiting", "unread", "replying", "stopped", "done"];
+
+/**
+ * A task's state, at its row's left (docs/design.md, Task row), from all its chats (`chatState`): a dot while one has one
+ * (waiting on you, its spec's orange dots too, else unread), else a spinner while one's replying, else a warning while one
+ * didn't finish, else a check once all of them are done. Not started, nothing.
+ */
+function taskMark(task: KanbanTask, replying: ReadonlySet<string>, requests: UserRequest[], subagents: Record<string, number>): Mark | null {
+  if (task.chats[0]?.unassigned) return null;
+  const states = new Set(task.chats.map((t) => chatState(t, { replying, requests, subagents, unread: isUnread(t) })));
+  return MARK_ORDER.find((mark) => states.has(mark)) ?? null;
+}
+
+const MARK_LABELS: Record<Mark, string> = { waiting: "Waiting for you", unread: "Unread", replying: "In progress", done: "Done", stopped: "Didn’t finish" };
+
+/** A task's state's mark (`taskMark`): its dot or spinner, as a chat's; done, a check (12, --muted); else a warning (12, --busy). */
+function TaskMark({ mark, waitingFor }: { mark: Mark | null; waitingFor?: string }) {
+  if (!mark) return null;
+  if (mark !== "done" && mark !== "stopped") return <ActivityDot activity={mark} label={mark === "waiting" && waitingFor ? `Waiting for ${waitingFor}` : MARK_LABELS[mark]} />;
+  return (
+    <Tip label={MARK_LABELS[mark]}>
+      <span className={`task-${mark}`} role="img" aria-label={MARK_LABELS[mark]}>
+        {mark === "done" ? <Check size={12} /> : <TriangleAlert size={12} />}
+      </span>
+    </Tip>
   );
 }
 
@@ -256,7 +283,7 @@ function TaskRow({
   onStart(): void;
 }) {
   const { chat } = task;
-  const activity = rollUp(task.chats, replying, null, state.requests);
+  const mark = taskMark(task, replying, state.requests, state.subagents);
   // Its menu, right-clicked or from its ⋯, as its sidebar row's: its worktree's, in a repository; else its chat's.
   const openIn = useOpenIn();
   const worktree = task.worktreePath ? project?.worktrees.find((w) => w.path === task.worktreePath) : undefined;
@@ -284,7 +311,9 @@ function TaskRow({
         }}
       >
         {/* Its state where its icon was: waiting on the user, a reply in progress, or unread; else its place, kept. */}
-        <span className="row-dot">{activity && <ActivityDot activity={activity.activity} label={activity.label} />}</span>
+        <span className="row-dot">
+          <TaskMark mark={mark} />
+        </span>
         {/* Shared with the org, or kept on this Mac (chats in no project always are). */}
         <TaskPlace shared={!!project && chat.visibility === "shared"} />
         {renaming ? <NameInput className="row-input" label="Name" value={chat.title} onDone={onRenamed} /> : <span className="label">{chat.title}</span>}

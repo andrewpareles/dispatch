@@ -197,9 +197,14 @@ nothing to open); `--selected` when it's the one shown. Rows in a list are 2 apa
 
 ### Task row — `.task-row`
 
-A task on its project's Kanban: a list item (28 tall); its chats' state where an icon would be (`ActivityDot`: waiting on
-you, a reply in progress, or unread; else nothing, its place kept); then where it is, as an icon (14, `--muted`, the same
-pointed at): `Cloud` when it's shared with the org (its tooltip Shared with your org), `Laptop` when it stays on this Mac
+A task on its project's Kanban: a list item (28 tall); its state, from all its chats, where an icon would be: a dot while
+one has one (`ActivityDot`): orange while one waits on you (a request, what its reply waits on, or its spec's orange dots,
+an item's note, question or ask), else blue while one's unread; else a spinner while one's replying (or its subagents work);
+else `TriangleAlert` (12, `--busy`, its tooltip Didn’t finish) while one didn't finish (its spec's items not all done or
+dropped, and nothing going; without a spec, its last reply stopped, failed, ran out of steps, or never came); else `Check`
+(12, `--muted`, its tooltip Done) once they're all done. Not started, nothing, its place kept. One waiting on you is in
+Needs you. A teammate's task's state: waiting on them, working
+or done. Then where it is, as an icon (14, `--muted`, the same pointed at): `Cloud` when it's shared with the org (its tooltip Shared with your org), `Laptop` when it stays on this Mac
 (Only on this Mac; a chat in no project always does); its title; then at its right, as
 details: who made it, its PR reviewers' badges, then its uncommitted line counts, else what its pull request needs next
 (`PrActionIcon`). An unassigned one has Start

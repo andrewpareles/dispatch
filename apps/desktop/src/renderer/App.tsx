@@ -6,7 +6,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import type { AgentPlace, AgentThread, AiSettings, AppCommand, NewProjectKind, AppState, BrowserState, ChatMode, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Visibility, Worktree, WorktreeStatus } from "../shared/types";
-import { repliedUnseen } from "./activity";
+import { isUnread, repliedUnseen } from "./activity";
 import { api, errorMessage } from "./api";
 import { agentKey, agentTabValue, MainTabs, NEW_TAB, PastChats, placeTabs, useMainTabOrder, type AgentTab, type MainTab, type MainView, type Tab } from "./ChatTabs";
 import type { MenuEntry } from "./RightClickMenu";
@@ -1112,6 +1112,16 @@ export function App() {
   useEffect(() => {
     if (thread && (unseen || thread.unread)) actions.markRead(thread.id);
   }, [unseen, thread?.id]);
+  // Visiting a task (any of its pages) reads it: its other chats too, its agents' on their branches, as its Kanban row counts
+  // them, so its dot goes as it's visited.
+  const visited = task?.worktreePath && (view.kind === "thread" || view.kind === "agent") ? `${task.projectId}\n${task.worktreePath}` : null;
+  useEffect(() => {
+    if (!visited || !state || !task?.worktreePath) return;
+    const paths = new Set([task.worktreePath, ...branches.map((b) => b.path)]);
+    for (const t of state.threads) {
+      if (t.id !== thread?.id && !t.archivedAt && t.projectId === task.projectId && t.worktreePath && paths.has(t.worktreePath) && isUnread(t)) actions.markRead(t.id);
+    }
+  }, [visited]);
 
   if (!state) return null;
   if (account && !account.signedIn) return <SignIn account={account} />;
@@ -1323,7 +1333,6 @@ export function App() {
             state={state}
             // The project of what's shown (null: a chat in none, or the freeform Kanban); none, on Plugins.
             shownProject={at ? at.projectId : undefined}
-            openThreadId={thread?.id ?? null}
             pluginsShown={view.kind === "plugins"}
             pending={makingProjects}
             pendingShown={view.kind === "making-project" ? view.key : null}

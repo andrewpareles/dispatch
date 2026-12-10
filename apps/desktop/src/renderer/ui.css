@@ -354,6 +354,18 @@ textarea.input {
   margin-right: calc(2px - var(--inset-row));
 }
 
+/* Done (every chat's last reply ended as its agent ended it): a check (12, --muted) in its state's place. */
+.task-done {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+/* A chat's last reply didn't finish (stopped, failed, out of steps, or never came): a warning (12, --busy) in its place. */
+.task-stopped {
+  display: inline-flex;
+  color: var(--busy);
+}
+
 /* Where it is, before its title, as a list item's icon (14, --muted): a cloud, shared; a laptop, kept on this Mac. Its tooltip doesn't change it. */
 .task-place {
   display: inline-flex;
