@@ -1,6 +1,7 @@
-// Drives the built desktop app (hidden) against scratch repos and a scratch data dir: the
-// sidebar's layout and its right-click menus, and each worktree's chats as
-// tabs. Usage: node e2e/sidebar.js [shots-prefix]
+// Drives the built desktop app (hidden) against scratch repos and a scratch data dir: the sidebar, a row per project
+// (and the No project row, while there are chats in none) that opens its Kanban, no state dot, and its right-click menu;
+// the Kanban's groups and task rows, their state, line counts, next steps and menus; and each task's chats as tabs.
+// Usage: node e2e/sidebar.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
@@ -15,6 +16,8 @@ const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "sidebar");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
+// The app's home: empty, so no repositories are suggested for a new project, nor other agents' chats found.
+const HOME = path.join(WORK, "home");
 const OUT = path.join(TMP, "shots");
 
 let failures = 0;
@@ -22,6 +25,7 @@ function check(ok, what, got) {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got)}`}`);
   if (!ok) failures++;
 }
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: gitEnv }).trim();
@@ -48,6 +52,7 @@ const worktreeBranches = (dir) =>
 // ---- scratch repos
 fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(BIN, { recursive: true });
+fs.mkdirSync(HOME, { recursive: true });
 // A stand-in GitHub CLI: nothing to say, but a new project's repository made (a bare one, here) for it to push to.
 fs.writeFileSync(
   path.join(BIN, "gh"),
@@ -93,19 +98,28 @@ fs.writeFileSync(
   JSON.stringify([
     { id: "p-shop", name: "shop", path: shop }, // added first, so first in the sidebar: new projects go under
     { id: "p-blog", name: "blog", path: blog },
-    { id: "p-notes", name: "notes" }, // from before projects had folders: none, so its chats are rows of their own under it
+    { id: "p-notes", name: "notes" }, // from before projects had folders: none, so each of its chats is a task of its own
   ]),
 );
 // A key for the mock model (--mock-ai stores keys unencrypted), so chats get replies.
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
 const ids = {};
-function thread(worktreePath, worktreeLabel, title, createdAt, extra = {}) {
+/** A chat: its first message, its title; with `reply`, a reply to it, after. */
+function thread(worktreePath, worktreeLabel, title, createdAt, { reply, ...extra } = {}) {
   const id = randomUUID();
   ids[title] = id;
-  const messages = [{ id: randomUUID(), role: "user", text: title, createdAt }];
-  const t = { id, projectId: "p-shop", worktreePath, worktreeLabel, title, createdAt, updatedAt: createdAt, messages, ...extra };
+  const messages = [{ id: randomUUID(), role: "user", text: title, createdAt }, ...(reply ? [reply] : [])];
+  const t = { id, projectId: "p-shop", worktreePath, worktreeLabel, title, createdAt, updatedAt: reply?.createdAt ?? createdAt, messages, ...extra };
   fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify(t));
 }
+/** A reply that waits on the user for `what` (its ask_user_text call). */
+const waitsFor = (what, createdAt) => ({
+  id: randomUUID(),
+  role: "assistant",
+  text: "",
+  parts: [{ type: "tool-ask_user_text", toolCallId: "call-1", state: "output-available", input: { awaiting: what }, output: { shown: true } }],
+  createdAt,
+});
 thread(login, "login-feature", "Add login", 1000);
 thread(login, "login-feature", "Fix login bug", 2000);
 thread(login, "login-feature", "Old idea", 1500, { archivedAt: 3000 });
@@ -114,21 +128,24 @@ thread(front, "storefront", "Plan the shop", 900);
 thread(front, "storefront", "Pick a theme", 910);
 thread(front, "storefront", "Set up payments", 920);
 thread(docs, DOCS, DOCS_TASK, 800);
-thread(blogPosts, "posts", "Blog chat", 950, { projectId: "p-blog" });
+// It waits on the user: its task's row on blog's Kanban says so.
+thread(blogPosts, "posts", "Blog chat", 950, { projectId: "p-blog", reply: waitsFor("Pick a tag", 951) });
 thread(null, "", "Jot down ideas", 960, { projectId: "p-notes" });
 thread(null, "", "Outline a talk", 970, { projectId: "p-notes" });
-thread(null, "", "Draft a post", 980, { projectId: "p-notes" });
+// Replied to, as its agent ended it, and never read since: unread; read, done.
+thread(null, "", "Draft a post", 980, { projectId: "p-notes", reply: { id: randomUUID(), role: "assistant", text: "Here's a draft.", createdAt: 981, finished: true } });
+// Chats in no project, from before every chat was a project's: the No project row, and its Kanban.
+thread(null, "", "Sketch an idea", 990, { projectId: null });
+thread(null, "", "Call the bank", 995, { projectId: null });
 const threadFile = (title) => path.join(DATA, "threads", `${ids[title]}.json`);
 const savedThreads = () =>
   fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
-
-// Worktrees in sidebar order (main, then by name); chats in the order they started; closed ones left out.
 
 (async () => {
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
+    env: { ...gitEnv, HOME, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
     timeout: 30000,
   });
   const errors = [];
@@ -154,11 +171,36 @@ const savedThreads = () =>
     await row.getByRole("button", { name: "More" }).click();
     await page.getByRole("menuitem", { name: "Archive" }).click();
   };
-  const projectRow = (name) => page.locator(".row.depth-0", { has: page.locator(".label", { hasText: exact(name) }) });
-  /** A task's row (its worktree's), by its name: its chat's, or with none yet, its branch's. */
-  const worktreeRow = (label) => page.locator(".row.depth-1", { has: page.locator(".label", { hasText: label }) });
-  /** The row that opens the chat titled `title`: a task's, for its first chat, or a chat's of its own (one with no folder). */
-  const tab = (title) => page.locator(`.tree .row[data-title="${title}"]`);
+  /** A project's row in the sidebar (the No project row too), by its name. */
+  const projectRow = (name) => page.locator(".tree .row", { has: page.locator(".row-main > .label", { hasText: exact(name) }) });
+  /** The sidebar's rows under Plugins, by name, top to bottom: the projects', then the No project row, while there are chats in none. */
+  const projectNames = () => page.locator(".tree .row .label").allTextContents();
+  /** The rows in the sidebar that are the selected one (each a project's, Plugins', or the No project one), by name. */
+  const selected = () => page.locator(".sidebar .row.selected .label").allTextContents();
+  /** A task's row on the Kanban shown, by its name: its first chat's. */
+  const taskRow = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
+  /** The Kanban shown's tasks, top to bottom. */
+  const kanbanTasks = () => page.locator(".kanban .task-row").evaluateAll((rows) => rows.map((r) => r.dataset.title));
+  /** The task shown is `title`: its page's title (its first chat's), whichever of its tabs shows. */
+  const titleIs = (title) =>
+    page
+      .waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, title, { timeout: 5000 })
+      .then(() => true, () => false);
+  /** `name`'s Kanban (a project's, or the No project one), from its row in the sidebar; with `done`, its Done group unfolded. */
+  const openKanban = async (name, { done = false } = {}) => {
+    await projectRow(name).locator(".row-main").click();
+    await page.waitForFunction((t) => document.querySelector(".kanban .bar-title")?.textContent === t, name === "No project" ? name : `Project ${name}`, { timeout: 5000 });
+    const fold = page.locator(".kanban .kanban-fold");
+    if (done && (await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+  };
+  /** Opens a task from its project's Kanban (shop's, unless said): its row there (under Done, unfolded, if it's there), its first chat. */
+  const openTask = async (title, project = "shop") => {
+    await openKanban(project);
+    const fold = page.locator(".kanban .kanban-fold");
+    if ((await taskRow(title).count()) === 0 && (await fold.count()) === 1 && (await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+    await taskRow(title).click();
+    await titleIs(title);
+  };
   /** Waits up to 3s for something the main process saves. */
   const savedSoon = async (test) => {
     for (let i = 0; i < 30; i++) {
@@ -167,52 +209,194 @@ const savedThreads = () =>
     }
     return false;
   };
-  /** The shown place's chats' rows, in order, the shown one starred. */
-  const tabs = () =>
-    page.evaluate(() =>
-      [...(document.querySelector(".tree .row.selected")?.closest(".group")?.querySelectorAll(".row[data-title]") ?? [])].map((r) => `${r.dataset.title}${r.classList.contains("selected") ? " *" : ""}`),
-    );
   const box = (loc) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; });
   const visibility = (loc) => loc.evaluate((el) => getComputedStyle(el).visibility);
+  /** The pointer off every row: in the main area, left of the Kanban's column (480 wide, in the middle), over no row of it. */
+  const away = () => page.mouse.move(330, 400);
   const shot = async (name, rect) => {
     if (!PREFIX) return;
     const png = await app.evaluate(async ({ BrowserWindow }, rect) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(rect)).toPNG().toString("base64"), rect);
     fs.mkdirSync(OUT, { recursive: true });
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}`), Buffer.from(png, "base64"));
   };
+  // Real key presses reach the app's shortcuts (before-input-event); Playwright's don't, so press
+  // them the way Electron does.
+  const shortcut = (keyCode, ...modifiers) =>
+    app.evaluate(
+      ({ BrowserWindow }, [keyCode, modifiers]) => {
+        const wc = BrowserWindow.getAllWindows()[0].webContents;
+        wc.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+        wc.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+      },
+      [keyCode, modifiers],
+    );
+  /**
+   * The chat shown is the task's on its tab `label` (its own chat's, Spec Manager; an agent's, Agent 1…), not a new chat: the
+   * page is the task's, and that tab is the one selected over its chat.
+   */
+  const shows = (task, label = "Spec Manager") =>
+    page
+      .waitForFunction(
+        ([task, label]) =>
+          document.querySelector(".page-title .bar-title")?.textContent === task &&
+          document.querySelector(".main-header .main-tab-item.selected .label")?.textContent === label &&
+          !document.querySelector(".new-chat"),
+        [task, label],
+        { timeout: 5000 },
+      )
+      .then(() => true, () => false);
+  /** The shown task's chats' tabs over its chat, in order, the shown one starred: its own chat's (Spec Manager), then its agents'. */
+  const chatTabs = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".main-header .main-tab-item")]
+        .filter((el) => el.querySelector(".main-tab")?.dataset.view !== "tests")
+        .map((el) => `${el.querySelector(".label").textContent}${el.classList.contains("selected") ? " *" : ""}`),
+    );
+  /** Waits up to 5s for the shown task's chats' tabs to be `want`; whether they were. */
+  const tabsAre = async (want) => {
+    for (const end = Date.now() + 5000; Date.now() < end; await page.waitForTimeout(100)) if (JSON.stringify(await chatTabs()) === JSON.stringify(want)) return true;
+    return false;
+  };
+  /** Picks the shown task's tab `label`, over its chat. */
+  const pickTab = (label) => page.locator(".main-header .main-tab", { hasText: exact(label) }).click();
+  /** Shows shop's task's tab `label`: its row on the Kanban clicked (its own chat, Spec Manager), then, for an agent's, that tab picked. */
+  const showTab = async (task, label = "Spec Manager") => {
+    await openTask(task);
+    await shows(task);
+    if (label !== "Spec Manager") await pickTab(label);
+    await shows(task, label);
+  };
+  /** On the project's Kanban, the worktree picked in its box's Worktree picker: the box then starts a chat there. */
+  const pickWorktree = async (label) => {
+    await page.locator(".kanban .new-chat").waitFor({ timeout: 5000 });
+    await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await page.waitForFunction((label) => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent === label, label, { timeout: 5000 });
+  };
+  /** A chat closed (archived), as nothing in the window does any more: through the app's API, the window then told. */
+  const closeChat = async (title) => {
+    await page.evaluate((id) => window.api.archiveThread(id, true), ids[title]);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("state:changed"));
+    await savedSoon(() => typeof JSON.parse(fs.readFileSync(threadFile(title), "utf8")).archivedAt === "number");
+  };
+  // Warnings are the app's own dialogs; count any native message box, which should never show.
+  await app.evaluate(({ dialog }) => {
+    globalThis.nativeBoxes = 0;
+    dialog.showMessageBox = async () => {
+      globalThis.nativeBoxes++;
+      return { response: 1, checkboxChecked: false };
+    };
+  });
+  const alert = page.getByRole("alertdialog");
+  const alertText = async () => ({
+    title: await alert.locator(".alert-title").textContent(),
+    detail: await alert.locator(".alert-description").textContent(),
+    buttons: await alert.getByRole("button").allTextContents(),
+  });
   const shopRow = projectRow("shop");
   const blogRow = projectRow("blog");
-  const longRow = worktreeRow(/^Update the docs/);
+  const longRow = taskRow(DOCS_TASK);
+  const dbRow = taskRow("Refactor the DB");
+  const loginRow = taskRow("Add login");
 
-  // ---- status: what a worktree's pull request needs next, on worktree rows only; nothing once merged
-  await worktreeRow(/^Add login$/).locator(".pr-action").waitFor({ timeout: 15000 });
-  const next = await worktreeRow(/^Add login$/)
+  // ---- status, on its tasks' rows on the Kanban, where the app opens (the first project's): what a task's pull request needs
+  // next; nothing once merged
+  await loginRow.locator(".pr-action").waitFor({ timeout: 15000 });
+  const next = await loginRow
     .locator(".pr-action")
     .evaluate((el) => ({ kind: el.dataset.kind, icon: el.querySelector("svg").getAttribute("class"), color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, label: el.getAttribute("aria-label") }));
   check(
     next.kind === "create" && next.icon.includes("lucide-git-pull-request-arrow") && next.color === "rgb(26, 127, 55)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Create PR",
-    "a branch not yet merged shows what's next, Create PR: its icon, in green, on no background",
+    "a branch not yet merged shows what's next on its task's row, Create PR: its icon, in green, on no background",
     next,
   );
-  check((await worktreeRow(/^done-work$/).locator(".pr-action, .line-counts").count()) === 0, "a merged one shows nothing");
-  await page.mouse.move(700, 400);
-  await shot("preview-sidebar.png", { x: 0, y: 40, width: 290, height: 470 });
+  // Merged into main, the docs' task is Done, folded at first.
+  await page.locator('.kanban .kanban-fold[aria-expanded="false"]').click({ timeout: 15000 });
   await longRow.locator(".line-counts").waitFor();
   check(
-    (await longRow.locator(".line-counts").textContent()) === "+4−1" && (await longRow.locator(".pr-action").count()) === 0,
-    "a worktree with uncommitted lines shows only those, not what its pull request needs",
+    (await longRow.evaluate((el) => el.closest(".kanban-group").dataset.group)) === "done" &&
+      (await longRow.locator(".line-counts").textContent()) === "+4−1" &&
+      (await longRow.locator(".pr-action").count()) === 0,
+    "a worktree with uncommitted lines shows only those, not what its pull request needs (merged, its task's under Done)",
     await longRow.locator(".line-counts").textContent(),
   );
-  check((await worktreeRow(/^Add login$/).locator(".line-counts").count()) === 0, "one without shows only what's next");
-  check((await page.locator(".row.depth-0 :is(.line-counts, .pr-action)").count()) === 0, "project rows show neither");
+  // The groups' headings, PR Reviewers' too: their names alone, no count and no line; Done's with its caret.
+  const headings = await page.evaluate(() =>
+    [...document.querySelectorAll(".kanban :is(.kanban-group > .divider, .kanban-bots h2.divider)")].map((h) => ({
+      name: h.textContent,
+      count: h.querySelectorAll(".count").length,
+      line: getComputedStyle(h, "::after").content !== "none",
+      caret: !!h.querySelector(".caret"),
+    })),
+  );
+  check(
+    headings.some((h) => h.name === "Done") &&
+      headings.every((h) => h.count === 0 && !h.line) &&
+      same(headings.filter((h) => h.caret).map((h) => h.name), ["Done"]),
+    "the Kanban's groups' headings, and PR Reviewers', are their names alone, no count or line; Done's has its caret",
+    headings,
+  );
+  check((await loginRow.locator(".line-counts").count()) === 0, "one without shows only what's next");
+  check((await page.locator(".sidebar :is(.line-counts, .pr-action)").count()) === 0, "the sidebar's rows show neither");
+  await away();
+  await shot("preview-sidebar.png", { x: 0, y: 40, width: 290, height: 470 });
 
-  // ---- a place's row is one line, like any other: its name, and what's after it on that line
-  const places = await page.locator(".tree .row.depth-1").evaluateAll((els) => els.map((el) => ({ label: el.querySelector(".label").textContent, height: Math.round(el.getBoundingClientRect().height) })));
-  check(places.length > 0 && places.every((p) => p.height === 28), "each worktree's row is one line, 28px tall", places);
+  // ---- the sidebar lists projects only: a row each, and the No project row while there are chats in none, from just under
+  // Plugins; nothing under them (their tasks are on their Kanbans), and no New chat. At its top, Plugins; at its bottom, New
+  // project and Settings.
+  check(
+    same(await projectNames(), ["shop", "blog", "notes", "No project"]),
+    "a row per project, in their order, then the No project row (there are chats in none): no task's or chat's rows",
+    await projectNames(),
+  );
+  const look = await page.evaluate(() => {
+    const plugins = [...document.querySelectorAll(".sidebar-top .row")].find((r) => r.querySelector(".label")?.textContent === "Plugins");
+    const last = [...document.querySelectorAll(".sidebar-top .row")].at(-1);
+    const style = (el) => { const s = getComputedStyle(el); return `${s.fontSize} ${s.fontWeight} ${s.color}`; };
+    const left = (el) => Math.round(el.getBoundingClientRect().left);
+    const rows = [...document.querySelectorAll(".tree .row")];
+    return {
+      top: [...document.querySelectorAll(".sidebar-top .row .label")].map((l) => l.textContent),
+      bottom: [...document.querySelectorAll(".sidebar-bottom .row .label")].map((l) => l.textContent),
+      extras: document.querySelectorAll(".sidebar :is([data-chat], [data-title], .row-caret, .caret, .lucide-message-square)").length,
+      slots: rows.map((r) => r.querySelector(".row-main").firstElementChild?.className),
+      text: [...new Set(rows.map((r) => style(r.querySelector(".label"))))],
+      plugins: style(plugins.querySelector(".label")),
+      heights: rows.map((r) => Math.round(r.getBoundingClientRect().height)),
+      apart: rows.slice(1).map((r, i) => Math.round(r.getBoundingClientRect().top - rows[i].getBoundingClientRect().bottom)),
+      // Where its background shows (pointed at, chosen): in from its top and its bottom.
+      insets: [...new Set(rows.map((r) => { const s = getComputedStyle(r, "::before"); return `${s.top} ${s.bottom}`; }))],
+      // From the sidebar's top's last row (Plugins') to the first project's.
+      under: Math.round(rows[0].getBoundingClientRect().top - last.getBoundingClientRect().bottom),
+      names: [...new Set(rows.map((r) => left(r.querySelector(".label"))))],
+      pluginsName: left(plugins.querySelector(".label")),
+      dots: [...new Set(rows.map((r) => left(r.querySelector(".row-dot"))))],
+      pluginsIcon: left(plugins.querySelector(".row-main > svg")),
+    };
+  });
+  check(
+    same(look.top, ["Plugins"]) && same(look.bottom, ["New project", "Settings"]),
+    "no New chat: at the sidebar's top, Plugins (signed out, no org switcher over it); at its bottom, New project, then Settings",
+    { top: look.top, bottom: look.bottom },
+  );
+  check(look.extras === 0, "no row has a caret, a chat's icon, or a chat of its own");
+  check(look.slots.every((c) => c === "row-dot"), "each row keeps its dot's place before its name, where an icon would be", look.slots);
+  check(look.text.length === 1 && look.text[0] === look.plugins, "project names are plain rows' text, as Plugins' is, not small muted headings", { rows: look.text, plugins: look.plugins });
+  check(
+    look.heights.every((h) => h === 34) && look.apart.every((a) => a === 0) && same(look.insets, ["3px 3px"]),
+    "each row is one line, 34px tall, touching the next, its background 3 in from its top and bottom: 6 apart, it seems",
+    { heights: look.heights, apart: look.apart, insets: look.insets },
+  );
+  check(look.under === 8, "the projects start 8 under Plugins, at the top of the space between it and New project", look.under);
+  check(
+    same(look.names, [look.pluginsName]) && same(look.dots, [look.pluginsIcon]),
+    "project names start where Plugins' does, their dots' (empty) places where its icon is",
+    look,
+  );
 
   // ---- with more rows than fit, the list fades out at an edge with more past it, and is sharp at an end it's scrolled to
   // Made short, so its rows don't fit.
-  await page.locator(".tree").evaluate((el) => (el.style.flex = "0 0 120px"));
+  await page.locator(".tree").evaluate((el) => (el.style.flex = "0 0 60px"));
   const fadesAt = (where) =>
     page.locator(".tree").evaluate(async (el, where) => {
       el.scrollTop = where === "top" ? 0 : where === "end" ? el.scrollHeight : (el.scrollHeight - el.clientHeight) / 2;
@@ -238,102 +422,172 @@ const savedThreads = () =>
   });
   check(!fitted.scrolls && fitted.start === "0px" && fitted.end === "0px", "made tall enough to fit while scrolled to its end, it's sharp at both edges, its top no longer faded", fitted);
 
-  // ---- flat tree of tasks: no indent per level; projects are small headings with the caret after the name
-  const left = async (loc) => Math.round((await box(loc)).left);
-  const edges = [await left(shopRow.locator(".label")), await left(worktreeRow(/^Refactor the DB$/).locator(".row-main > .row-dot"))];
-  check(edges[0] === edges[1], "project names and tasks' icons' places start at the same edge", edges);
-  const icons = await page.evaluate(() => ({
-    chats: document.querySelectorAll(".tree .lucide-message-square").length,
-    tasks: [...document.querySelectorAll(".tree .row.depth-1 .row-main")].map((m) => m.firstElementChild?.getAttribute("class")),
-    agents: [...document.querySelectorAll(".tree .row.depth-2 .row-main")].map((m) => m.firstElementChild?.getAttribute("class")),
-  }));
+  // ---- a project's row has no state dot, its place before its name kept empty, whatever its chats' state: that's on their tasks'
+  // rows on its Kanban (waiting on the user, unread, a reply in progress; else done, or didn't finish)
+  /** Each sidebar row's dot's place: what's in it. */
+  const dots = () => page.evaluate(() => [...document.querySelectorAll(".tree .row")].map((r) => r.querySelector(".row-main > .row-dot")?.childElementCount ?? null));
+  /** A task's row's state on the Kanban shown, by its name: its mark's label. */
+  const markOf = (title) => taskRow(title).evaluate((r) => r.querySelector(".row-dot > [aria-label]")?.getAttribute("aria-label") ?? null);
+  check(same(await dots(), [0, 0, 0, 0]), "no project's row has a state dot: its place, before its name, stays empty (blog's chat waits on you; notes' has a reply unread)", await dots());
+  await openKanban("blog");
+  const blogMark = await markOf("Blog chat");
+  await openKanban("notes");
+  const notesMarks = { draft: await markOf("Draft a post"), jot: await markOf("Jot down ideas") };
   check(
-    icons.chats === 0 && icons.tasks.length === 9 && icons.tasks.every((c) => c === "row-dot") && icons.agents.length === 0,
-    "no row has a chat's icon: a task's (or a chat's with no folder) keeps its place, for its state's dot; its agents have no rows",
-    icons,
+    blogMark === "Waiting for you" && same(notesMarks, { draft: "Unread", jot: "Didn’t finish" }),
+    "their tasks' rows on their Kanbans have it: blog's chat waits on you, notes' Draft a post has a reply unread, Jot down ideas never had one",
+    { blogMark, notesMarks },
   );
-  check(
-    JSON.stringify(await page.locator(".tree .row.depth-1 .label").allTextContents()) ===
-      JSON.stringify(["Refactor the DB", DOCS_TASK, "Add login", "Plan the shop", "done-work", "Blog chat", "Jot down ideas", "Outline a talk", "Draft a post"]),
-    "a row per task, named for its chat (one with none yet, for its branch), not each repository's own checkout (main); in a project with no folder, a row per chat",
-    await page.locator(".tree .row.depth-1 .label").allTextContents(),
-  );
-  const underWorktrees = await page.locator(".tree .row.depth-2[data-chat]").evaluateAll((els) => els.map((el) => el.dataset.title));
-  check(
-    JSON.stringify(underWorktrees) === JSON.stringify([]),
-    "a task's row stands for its first chat; its agents (its other open chats, here) have no rows of their own",
-    underWorktrees,
-  );
-  const heading = await shopRow.locator(".label").evaluate((el) => ({
-    size: getComputedStyle(el).fontSize,
-    weight: getComputedStyle(el).fontWeight,
-    // Its caret, a button right after its name: after the row's main part, which ends at the name.
-    caretAfter: !el.nextElementSibling && !!el.parentElement.nextElementSibling?.matches(".row-caret") && !!el.parentElement.nextElementSibling.querySelector(".caret"),
-  }));
-  check(heading.size === "12px" && heading.weight === "500" && heading.caretAfter, "project names are small, with the caret after them", heading);
-  await worktreeRow(/^Add login$/).hover();
-  await page.waitForTimeout(200);
-  await shot("sidebar.png", { x: 0, y: 40, width: 290, height: 470 });
+  await openTask("Refactor the DB");
+  await page.fill(".thread-composer textarea", "Status check ".repeat(40));
+  await page.press(".thread-composer textarea", "Enter");
+  await page.waitForSelector('button[aria-label="Stop"]', { timeout: 5000 });
+  await openKanban("shop");
+  const busy = await taskRow("Refactor the DB").locator(".row-dot > .activity.replying").waitFor({ timeout: 5000 }).then(() => markOf("Refactor the DB"), () => null);
+  check(busy === "In progress" && same(await dots(), [0, 0, 0, 0]), "a reply in progress: its task's row on the Kanban has a spinner; its project's row, still nothing", { busy, dots: await dots() });
+  await away();
+  await shot("in-progress.png", { x: 0, y: 0, width: 1200, height: 780 });
+  const unreadAway = await taskRow("Refactor the DB").locator(".row-dot > .activity.unread").waitFor({ timeout: 20000 }).then(() => markOf("Refactor the DB"), () => null);
+  check(unreadAway === "Unread", "done while it's not shown: unread, blue", unreadAway);
+  await openTask("Refactor the DB");
+  await openKanban("shop");
+  // What was typed is its spec's item, as the one it began with is: neither marked done, nothing running, it didn't finish.
+  check((await markOf("Refactor the DB")) === "Didn’t finish", "opened, it's read: no longer unread, its spec's items not done, a warning", await markOf("Refactor the DB"));
+  await openTask("Draft a post", "notes");
+  await openKanban("notes");
+  check((await markOf("Draft a post")) === "Done", "so is a chat with an unread reply, opened from its project's Kanban: its reply finished, done, a check", await markOf("Draft a post"));
 
-  // ---- line counts sit at the right, just left of the hover buttons; the merge state in the same place
-  const rows = { project: shopRow, worktree: worktreeRow(/^Refactor the DB$/), long: longRow };
+  // ---- a project's row is the selected one while anything of it shows: its Kanban, its tasks' pages, whichever of their tabs
+  await openKanban("shop");
+  check(
+    same(await selected(), ["shop"]) && (await shopRow.locator('.row-main[aria-current="true"]').count()) === 1,
+    "on its Kanban, the project's row is the selected one",
+    await selected(),
+  );
+  await showTab("Plan the shop", "Agent 1");
+  check(same(await selected(), ["shop"]), "and on its tasks' pages, whichever of their tabs shows", await selected());
+  await openTask("Blog chat", "blog");
+  check(same(await selected(), ["blog"]), "another project's task: that project's row instead", await selected());
+  await page.locator(".sidebar-top .row-main", { hasText: "Plugins" }).click();
+  await page.locator(".plugins-page").waitFor({ timeout: 5000 });
+  check(same(await selected(), ["Plugins"]), "Plugins: its row, no project's", await selected());
+
+  // ---- chats in no project: the No project row, under the projects, opens their Kanban, each chat a task (no PR Reviewers; none
+  // shared, so each only on this Mac, and its box with no choice of it); a chat's page goes Back to it; with none left, the row goes
+  await openKanban("No project");
+  const noProject = await page.evaluate(() => ({
+    title: document.querySelector(".kanban .bar-title")?.textContent,
+    tasks: [...document.querySelectorAll(".kanban .task-row")].map((r) => `${r.dataset.title}: ${r.querySelector(".task-place")?.getAttribute("aria-label")}`),
+    bots: document.querySelectorAll(".kanban .kanban-bots").length,
+    choice: document.querySelectorAll(".kanban .composer-eye").length,
+    selected: [...document.querySelectorAll(".sidebar .row.selected .label")].map((l) => l.textContent),
+  }));
+  check(
+    same(noProject, { title: "No project", tasks: ["Call the bank: Only on this Mac", "Sketch an idea: Only on this Mac"], bots: 0, choice: 0, selected: ["No project"] }),
+    "the No project row opens its Kanban, No project: each chat in no project a task, newest first, only on this Mac; no PR Reviewers, nothing to share; its row the selected one",
+    noProject,
+  );
+  await shot("no-project.png", { x: 0, y: 0, width: 1200, height: 780 });
+  await taskRow("Sketch an idea").click();
+  const looseShown = await titleIs("Sketch an idea");
+  const looseBack = await page.locator(".bar-back").getAttribute("aria-label", { timeout: 5000 }).catch(() => null);
+  check(looseShown && looseBack === "Back to No project" && same(await selected(), ["No project"]), "a chat in no project, opened there: the No project row still selected, its page's Back to No project", { looseShown, looseBack, selected: await selected() });
+  await page.locator(".bar-back").click();
+  const backToLoose = await page
+    .waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "No project", null, { timeout: 5000 })
+    .then(() => true, () => false);
+  check(backToLoose && same(await selected(), ["No project"]), "Back goes to No project's Kanban", await selected());
+  // Deleted, from their rows' menus.
+  const looseRow = projectRow("No project");
+  for (const title of ["Sketch an idea", "Call the bank"]) {
+    await taskRow(title).click({ button: "right" });
+    await page.getByRole("menu").waitFor();
+    if (title === "Sketch an idea") check(same(await menuEntries(), ["Rename R", "Mark as unread U", "Delete… D"]), "a chat in no project's menu, on its row: Rename, Mark as unread, Delete…", await menuEntries());
+    await page.getByRole("menuitem", { name: "Delete…" }).click();
+    await alert.getByRole("button", { name: "Delete" }).click();
+    await taskRow(title).waitFor({ state: "detached", timeout: 5000 });
+  }
+  const looseGone = await looseRow.waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);
+  const emptied = await page.evaluate(() => ({
+    title: document.querySelector(".kanban .bar-title")?.textContent,
+    tasks: document.querySelectorAll(".kanban .task-row").length,
+    box: document.querySelectorAll(".kanban .new-chat textarea").length,
+    selected: document.querySelectorAll(".sidebar .row.selected").length,
+  }));
+  check(
+    looseGone && same(await projectNames(), ["shop", "blog", "notes"]) && same(emptied, { title: "No project", tasks: 0, box: 1, selected: 0 }),
+    "with no chats left in no project, its row goes; its page stays No project's Kanban, empty, its box to start one; no row selected",
+    { names: await projectNames(), ...emptied },
+  );
+
+  // ---- on the Kanban, a task's line counts sit at its row's right, just left of its ⋯; what's next in the same place
+  await openKanban("shop", { done: true });
+  await longRow.waitFor();
+  const rows = { project: shopRow, task: dbRow, long: longRow };
   check(await longRow.locator(".label").evaluate((el) => el.scrollWidth > el.clientWidth), "a long task name is cut off with an ellipsis");
   const counts = await box(longRow.locator(".line-counts"));
-  const buttonsLeft = (await box(longRow.locator(".row-buttons"))).left;
-  check(buttonsLeft - counts.right >= 0 && buttonsLeft - counts.right <= 4, "line counts sit at the right end, just left of the hover buttons", { counts, buttonsLeft });
-  const merge = await box(rows.worktree.locator(".pr-action"));
-  const afterName = await rows.worktree.locator(".row-main .pr-action").count();
-  check(afterName === 0 && Math.abs(merge.right - counts.right) <= 1, "what's next sits where line counts do, at the right end", { merge, counts, afterName });
+  // Next to each other, as the row's end spaces its details: its gap apart, with the counts' own margin.
+  const beside = await longRow.locator(".line-counts").evaluate((el) => ({
+    next: el.nextElementSibling?.className ?? null,
+    apart: el.nextElementSibling ? el.nextElementSibling.getBoundingClientRect().left - el.getBoundingClientRect().right : null,
+    spaced: parseFloat(getComputedStyle(el.parentElement).columnGap) + parseFloat(getComputedStyle(el).marginRight),
+  }));
+  check(beside.next === "row-buttons" && Math.abs(beside.apart - beside.spaced) < 0.5, "line counts sit at the right end, just left of the hover buttons", beside);
+  const merge = await box(dbRow.locator(".pr-action"));
+  const atEnd = await dbRow.locator(".task-row-end > .pr-action").count();
+  check(atEnd === 1 && Math.abs(merge.right - counts.right) <= 1, "what's next sits where line counts do, at the right end", { merge, counts, atEnd });
   const lastRight = {};
-  for (const [name, row] of Object.entries(rows)) {
+  for (const [name, row] of Object.entries({ task: dbRow, long: longRow, login: loginRow })) {
     lastRight[name] = Math.round((await box(row.locator(".row-buttons > button").last())).right);
   }
+  const taskRight = Math.round((await box(dbRow)).right);
+  check(new Set(Object.values(lastRight)).size === 1 && taskRight - lastRight.task <= 10, "a task's ⋯ is at its row's right end, lined up on every row", { lastRight, taskRight });
+  const projectRights = [];
+  for (const name of ["shop", "blog", "notes"]) projectRights.push(Math.round((await box(projectRow(name).locator(".row-buttons > button").last())).right));
   const rowRight = Math.round((await box(shopRow)).right);
-  check(new Set(Object.values(lastRight)).size === 1 && rowRight - lastRight.project <= 4, "the hover buttons line up at the right edge on every row", { lastRight, rowRight });
+  check(new Set(projectRights).size === 1 && rowRight - projectRights[0] <= 4, "so is a project's, in the sidebar", { projectRights, rowRight });
   check((await page.locator('[aria-label$="purple dot"], .dot').count()) === 0, "no purple dots or their buttons anywhere");
-  await page.mouse.move(700, 400); // off the sidebar
+  await away();
   check((await visibility(longRow.locator(".row-buttons"))) === "hidden", "hover buttons are hidden until hover");
   const before = await box(longRow.locator(".line-counts"));
   await longRow.locator(".label").hover();
   check((await visibility(longRow.locator(".row-buttons"))) === "visible", "and show on hover");
   const after = await box(longRow.locator(".line-counts"));
   check(before.left === after.left && before.top === after.top, "nothing moves when they show", { before, after });
-  // A row with the focus still hides its + once the pointer leaves.
-  const clicked = worktreeRow(/^Refactor the DB$/);
-  await clicked.locator(".row-main").click();
-  await clicked.locator(".row-main").focus();
-  await page.mouse.move(700, 400);
+  // A row with the focus still hides its ⋯ once the pointer leaves: a project's, clicked.
+  await shopRow.locator(".row-main").click();
+  await shopRow.locator(".row-main").focus();
+  await away();
   check(
-    (await clicked.locator(".row-main").evaluate((el) => el === document.activeElement)) &&
-      (await visibility(clicked.locator(".row-buttons"))) === "hidden",
+    (await shopRow.locator(".row-main").evaluate((el) => el === document.activeElement)) && (await visibility(shopRow.locator(".row-buttons"))) === "hidden",
     "a clicked row's buttons hide once the pointer leaves",
   );
+  await dbRow.click();
   check(
-    (await page.locator(".row.depth-1.selected .label").textContent()) === "Refactor the DB" && JSON.stringify(await tabs()) === JSON.stringify(["Refactor the DB *"]),
-    "clicking a worktree opens its chat, selecting its row",
-    await tabs(),
+    (await shows("Refactor the DB")) && same(await selected(), ["shop"]),
+    "clicking a task's row on the Kanban opens its chat, its project's row still the selected one",
+    { title: await page.locator(".page-title .bar-title").textContent().catch(() => null), selected: await selected() },
   );
 
   // ---- a row's line counts and what's next are icons, not buttons: clicking one is clicking the row
-  const indicatorTags = await page.evaluate(() => [...document.querySelectorAll(".tree :is(.line-counts, .pr-action)")].map((el) => el.tagName));
+  await openKanban("shop", { done: true });
+  const indicatorTags = await page.evaluate(() => [...document.querySelectorAll(".kanban :is(.line-counts, .pr-action)")].map((el) => el.tagName));
   check(indicatorTags.length >= 2 && indicatorTags.every((tag) => tag === "SPAN"), "a row's line counts and what's next are icons, not buttons", indicatorTags);
-  for (const indicator of [longRow.locator(".line-counts"), worktreeRow(/^Add login$/).locator(".pr-action")]) {
+  for (const indicator of [longRow.locator(".line-counts"), loginRow.locator(".pr-action")]) {
     await indicator.hover();
     // Longer than tooltips take to show.
     await page.waitForTimeout(700);
     const hovered = { background: await indicator.evaluate((el) => getComputedStyle(el).backgroundColor), tooltips: await page.locator(".tooltip").count() };
     check(hovered.background === "rgba(0, 0, 0, 0)" && hovered.tooltips === 0, "hovered, it gets no button's gray, and no tooltip: it says what it is", hovered);
   }
-  await page.mouse.move(700, 400);
+  await away();
   await longRow.locator(".line-counts").click();
-  await page.waitForFunction((label) => document.querySelector(".row.depth-1.selected .label")?.textContent === label, DOCS_TASK, { timeout: 5000 }).catch(() => {});
+  await titleIs(DOCS_TASK);
   await page.waitForTimeout(300);
   check(
-    (await page.locator(".row.depth-1.selected .label").textContent()) === DOCS_TASK &&
-      JSON.stringify(await tabs()) === JSON.stringify([`${DOCS_TASK} *`]) &&
-      (await page.locator('.side-tabs [data-side-tab="changes"]').count()) === 0,
-    "clicking a worktree's line counts opens it as clicking its row does: its chat, not its changes",
-    { selected: await page.locator(".row.depth-1.selected .label").textContent(), tabs: await tabs(), changes: await page.locator('.side-tabs [data-side-tab="changes"]').count() },
+    (await shows(DOCS_TASK)) && (await page.locator('.side-tabs [data-side-tab="changes"]').count()) === 0,
+    "clicking a task's line counts opens it as clicking its row does: its chat, not its changes",
+    { title: await page.locator(".page-title .bar-title").textContent().catch(() => null), changes: await page.locator('.side-tabs [data-side-tab="changes"]').count() },
   );
 
   // ---- its Changes tab beside its chat: each changed file, and its lines. Its column starts closed: its button opens it, on a
@@ -368,88 +622,22 @@ const savedThreads = () =>
   await page.locator(".side").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   check((await page.locator(".side").count()) === 0, "which, clicked, closes it");
 
-  // ---- a task's row is its first chat; its agents (its other chats) have no rows: they're its page's tabs
-  await worktreeRow(/^Plan the shop$/).locator(".row-main").click();
-  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "Plan the shop");
-  check(JSON.stringify(await tabs()) === JSON.stringify(["Plan the shop *"]), "a task's row opens its first chat, its row alone: no agents' rows under it", await tabs());
+  // ---- a task's row on its Kanban is its first chat's; its agents (its other chats) have no rows: they're its page's tabs
+  await openKanban("shop");
+  const planRows = (await kanbanTasks()).filter((t) => ["Plan the shop", "Pick a theme", "Set up payments"].includes(t));
+  await taskRow("Plan the shop").click();
+  check(
+    same(planRows, ["Plan the shop"]) && (await shows("Plan the shop")) && (await tabsAre(["Spec Manager *", "Agent 1", "Agent 2"])),
+    "a task's row opens its first chat, its other chats with no rows of their own: they're its page's tabs",
+    { planRows, tabs: await chatTabs() },
+  );
   check((await page.locator(".main-header .chat-tab").count()) === 0, "no tabs over the chat");
   await shot("rows.png", { x: 0, y: 0, width: 1200, height: 420 });
 
-  // ---- Claude's shortcuts for chats: ⇧⌘] / ⇧⌘[ and ⌃Tab go through the worktree's chats, its task's tabs; ⌘N opens the
-  // project's Kanban, where the box's Worktree picker starts one in the worktree
-  // Real key presses reach the app's shortcuts (before-input-event); Playwright's don't, so press
-  // them the way Electron does.
-  const shortcut = (keyCode, ...modifiers) =>
-    app.evaluate(
-      ({ BrowserWindow }, [keyCode, modifiers]) => {
-        const wc = BrowserWindow.getAllWindows()[0].webContents;
-        wc.sendInputEvent({ type: "keyDown", keyCode, modifiers });
-        wc.sendInputEvent({ type: "keyUp", keyCode, modifiers });
-      },
-      [keyCode, modifiers],
-    );
+  // ---- Claude's shortcuts for chats: ⇧⌘] / ⇧⌘[ and ⌃Tab go through the worktree's chats, its task's tabs; ⌘N does nothing
+  // (tasks start from a project's Kanban, its row's, where the box's Worktree picker starts one in the worktree)
   // Plan the shop's chats, as its tabs: its own (Spec Manager), then its agents', oldest first (Pick a theme, Set up payments).
   const chatOrder = ["Spec Manager", "Agent 1", "Agent 2"];
-  /** The project's Kanban (New chat's, ⌘N's) shows the worktree's new chat, picked in its box's Worktree picker. */
-  const pickWorktree = async (label) => {
-    await page.locator(".kanban .new-chat").waitFor({ timeout: 5000 });
-    await page.click('.kanban .new-chat button[aria-label="Worktree"]');
-    await page.getByRole("option", { name: label, exact: true }).click();
-    await page.locator(".new-chat:not(.docked)").waitFor({ timeout: 5000 });
-  };
-  /** Closes the storefront's new chat: shown by New chat (the Kanban) and its Worktree picker, then ⌘W. */
-  const closeNewTabs = async () => {
-    await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
-    await pickWorktree("storefront");
-    await shortcut("W", "meta");
-    await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  };
-  /** The chat shown is `title`, a chat with a row of its own (a task's first, or one with no folder): its row is the selected one. */
-  const titleIs = (title) =>
-    page
-      .waitForFunction((t) => document.querySelector(".tree .row.selected")?.dataset.title === t, title, { timeout: 5000 })
-      .then(() => true, () => false);
-  /**
-   * The chat shown is the task's on its tab `label` (its own chat's, Spec Manager; an agent's, Agent 1…), not a new chat: the
-   * page is the task's, and that tab is the one selected over its chat. Its row is the selected one whichever it is.
-   */
-  const shows = (task, label = "Spec Manager") =>
-    page
-      .waitForFunction(
-        ([task, label]) =>
-          document.querySelector(".page-title .bar-title")?.textContent === task &&
-          document.querySelector(".main-header .main-tab-item.selected .label")?.textContent === label &&
-          !document.querySelector(".new-chat"),
-        [task, label],
-        { timeout: 5000 },
-      )
-      .then(() => true, () => false);
-  /** The shown task's chats' tabs over its chat, in order, the shown one starred: its own chat's (Spec Manager), then its agents'. */
-  const chatTabs = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll(".main-header .main-tab-item")]
-        .filter((el) => el.querySelector(".main-tab")?.dataset.view !== "tests")
-        .map((el) => `${el.querySelector(".label").textContent}${el.classList.contains("selected") ? " *" : ""}`),
-    );
-  /** Waits up to 5s for the shown task's chats' tabs to be `want`; whether they were. */
-  const tabsAre = async (want) => {
-    for (const end = Date.now() + 5000; Date.now() < end; await page.waitForTimeout(100)) if (JSON.stringify(await chatTabs()) === JSON.stringify(want)) return true;
-    return false;
-  };
-  /** Picks the shown task's tab `label`, over its chat. */
-  const pickTab = (label) => page.locator(".main-header .main-tab", { hasText: exact(label) }).click();
-  /** Shows the task's tab `label`: its row clicked (its own chat, Spec Manager), then, for an agent's, that tab picked. */
-  const showTab = async (task, label = "Spec Manager") => {
-    await worktreeRow(exact(task)).locator(".row-main").click();
-    await shows(task);
-    if (label !== "Spec Manager") await pickTab(label);
-    await shows(task, label);
-  };
-  /** A new chat is shown, in the place whose row is selected. */
-  const newChatShown = () =>
-    page
-      .waitForFunction(() => !!document.querySelector(".new-chat"), null, { timeout: 5000 })
-      .then(() => true, () => false);
   await showTab("Plan the shop");
   await shortcut("]", "meta", "shift");
   const second = await shows("Plan the shop", chatOrder[1]);
@@ -463,36 +651,37 @@ const savedThreads = () =>
   const wrapped = await shows("Plan the shop", chatOrder.at(-1));
   check(second && third && backOne && backTwo, "⇧⌘] / ⇧⌘[ and ⌃Tab / ⌃⇧Tab go through the worktree's chats in order, its task's tabs", chatOrder);
   check(wrapped, "and wrap around at the ends");
-  const selectedRows = await page.locator(".tree .row.selected .label").allTextContents();
-  check(JSON.stringify(selectedRows) === JSON.stringify(["Plan the shop"]), "its task's row stays the selected one, whichever of its chats shows", selectedRows);
+  check(same(await selected(), ["shop"]), "its project's row stays the selected one, whichever of its chats shows", await selected());
   await shortcut("N", "meta");
-  const kanban = await page
-    .locator(".kanban")
-    .waitFor({ timeout: 5000 })
-    .then(() => true, () => false);
+  await page.waitForTimeout(500);
   check(
-    kanban && (await shopRow.evaluate((el) => el.classList.contains("selected"))) && (await page.textContent('.new-chat button[aria-label="Worktree"]'))?.includes("New worktree"),
-    "⌘N opens the project's Kanban, for a task in a new worktree, the project's row then the selected one",
-    await tabs(),
+    (await shows("Plan the shop", chatOrder.at(-1))) && (await page.locator(".kanban, .new-chat").count()) === 0 && same(await selected(), ["shop"]),
+    "⌘N does nothing: no new chat, no Kanban; the task's page stays as it was",
+    { tabs: await chatTabs(), kanban: await page.locator(".kanban").count(), newChat: await page.locator(".new-chat").count() },
+  );
+  await openKanban("shop");
+  check(
+    same(await selected(), ["shop"]) && (await page.textContent('.kanban .new-chat button[aria-label="Worktree"]'))?.includes("New worktree"),
+    "its project's row opens its Kanban, for a task in a new worktree, the row still the selected one",
+    await selected(),
   );
   await pickWorktree("storefront");
   check(
-    (await newChatShown()) && (await page.locator(".row.depth-1.selected .label").textContent()) === "Plan the shop" && (await page.textContent('.new-chat button[aria-label="Worktree"]'))?.includes("storefront"),
-    "the worktree picked in its box: a new chat in the worktree, whose row is then the selected one",
-    await tabs(),
+    (await page.locator(".kanban").count()) === 1 && same(await selected(), ["shop"]),
+    "the worktree picked in its box: the Kanban stays, its box starting a chat in the worktree, its project's row still the selected one",
+    await selected(),
   );
   const sendIcon = await page.evaluate(() => ({
     send: document.querySelector('.composer button[aria-label="Send"] svg')?.getAttribute("class"),
     enter: document.querySelectorAll(".lucide-corner-down-left").length,
   }));
   check(sendIcon.send?.includes("lucide-circle-arrow-up") && sendIcon.enter === 0, "Send is a circled up arrow, with no enter icons anywhere", sendIcon);
-  await shot("preview-new-chat-header.png", { x: 0, y: 0, width: 1200, height: 160 });
+  await shot("preview-kanban-worktree.png", { x: 0, y: 0, width: 1200, height: 780 });
   await shortcut("Tab", "control");
-  check(await shows("Plan the shop", chatOrder[0]), "and ⌃Tab goes from it to the first chat");
-  await closeNewTabs();
+  check(await shows("Plan the shop", chatOrder[0]), "and ⌃Tab goes from it to the worktree's first chat");
 
-  // ---- each task has its own column beside its chats, closed with no tabs to start: its chats share it; another task's, and
-  // the new chat page's, are their own
+  // ---- each task has its own column beside its chats, closed with no tabs to start: its chats share it; another task's is its
+  // own; a Kanban has none
   // The terminal, and the kinds of tab open beside the chat.
   const openPanes = () =>
     page.evaluate(() =>
@@ -533,11 +722,14 @@ const savedThreads = () =>
     { otherChat, backToFirst, backToSecond },
   );
   check(JSON.stringify(otherTask) === '{"panes":[],"pressed":"false"}', "another task's column is its own: closed, with no tabs, though this one's is open", otherTask);
-  await shortcut("N", "meta");
+  await openKanban("shop");
   await pickWorktree("storefront");
-  await newChatShown();
   await page.waitForTimeout(200);
-  check(JSON.stringify(await sideOf()) === '{"panes":[],"pressed":"false"}', "and a new chat's page has its own, closed with no tabs to start", await sideOf());
+  check(
+    JSON.stringify(await openPanes()) === "[]" && (await page.locator(".panel-toggles").count()) === 0,
+    "and a Kanban has no column beside it, nor its button, its box on a worktree or not",
+    await openPanes(),
+  );
   // Another task's chat, not its first (Add login's agent's, Fix login bug): its terminal opens in that task's column, not yet
   // opened.
   await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.getAllWindows()[0].webContents.send("panel:show", "terminal", id), ids["Fix login bug"]);
@@ -550,26 +742,27 @@ const savedThreads = () =>
     "a chat's agent opening the terminal opens its tab beside that chat (in its task's column), not the one shown",
     { whileElsewhere, then: await openPanes() },
   );
-  // Closed again, for what follows: the new chat, and the columns opened here (⌥⌘B).
-  await closeNewTabs();
+  // Closed again, for what follows: the columns opened here (⌥⌘B).
   for (const [task, label] of [["Add login", "Agent 1"], ["Plan the shop"]]) {
     await showTab(task, label);
     if ((await page.locator("[data-pane]").count()) > 0) await shortcut("B", "meta", "alt");
     await page.waitForFunction(() => document.querySelectorAll("[data-pane]").length === 0, null, { timeout: 5000 });
   }
 
-  // ---- renaming a chat: Rename in its row's menu, the name typed in place. A chat with a row of its own: one with no folder,
-  // in a project without one (a task's agents have no rows)
-  const renameInput = page.locator(".tree .row-input");
-  await tab("Outline a talk").click({ button: "right" });
+  // ---- renaming a task: Rename in its row's menu on the Kanban, the name typed in place. Here a chat in a project with no
+  // folder, each of whose chats is a task of its own
+  const renameInput = page.locator(".kanban .row-input");
+  const outline = taskRow("Outline a talk");
+  await openKanban("notes");
+  await outline.click({ button: "right" });
   await page.getByRole("menu").waitFor();
   check(
-    JSON.stringify(await menuEntries()) === JSON.stringify(["Rename R", "Mark as unread U", "Close C", "Delete… D"]),
-    "a chat's row's menu: Rename, Mark as unread, Close, Delete…, each with its key (no Copy worktree name: it has no worktree)",
+    JSON.stringify(await menuEntries()) === JSON.stringify(["Rename R", "Mark as unread U", "Delete… D"]),
+    "a chat's task's menu: Rename, Mark as unread, Delete…, each with its key (no Copy worktree name: it has no worktree)",
     await menuEntries(),
   );
-  await page.mouse.move(700, 600);
-  const rowLook = await tab("Outline a talk").evaluate((el) => getComputedStyle(el).backgroundColor);
+  await away();
+  const rowLook = await outline.evaluate((el) => getComputedStyle(el).backgroundColor);
   check(rowLook !== "rgba(0, 0, 0, 0)", "the row keeps its hover look while its menu is open", rowLook);
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await renameInput.waitFor();
@@ -577,95 +770,93 @@ const savedThreads = () =>
   check(await renameInput.evaluate((el) => el === document.activeElement && el.value === "Outline a talk"), "Rename puts its name in place of the row's, with the focus");
   await renameInput.fill("Something else");
   await renameInput.press("Escape");
-  await tab("Outline a talk").waitFor();
+  await outline.waitFor();
   check(JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).title === "Outline a talk", "Escape leaves the name as it was");
-  await tab("Outline a talk").click({ button: "right" });
+  await outline.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await renameInput.fill("Outline the talk");
   await renameInput.press("Enter");
-  await tab("Outline the talk").waitFor();
+  await taskRow("Outline the talk").waitFor();
   check(JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).title === "Outline the talk", "Enter saves the new name");
-  // A double-click on its row renames it too.
-  await tab("Outline the talk").locator(".row-main").dblclick();
-  await renameInput.waitFor({ timeout: 3000 });
-  check(await renameInput.evaluate((el) => el === document.activeElement && el.value === "Outline the talk"), "a double-click on a chat's row puts its name in place of the row's, with the focus");
+  await taskRow("Outline the talk").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename" }).click();
   await renameInput.fill("Outline a talk");
   await renameInput.press("Enter");
-  await tab("Outline a talk").waitFor();
+  await outline.waitFor();
 
-  // ---- closing a chat puts it in its place's history (its project's, here, with no folder); choosing it there brings it back
-  await tab("Draft a post").locator(".row-main").click();
-  await titleIs("Draft a post");
-  await tab("Outline a talk").locator(".row-main").click();
-  await titleIs("Outline a talk");
-  await tab("Outline a talk").hover();
-  await tab("Outline a talk").getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Close" }).click();
-  const back = await titleIs("Draft a post");
-  check(back && JSON.stringify(await tabs()) === JSON.stringify(["Jot down ideas", "Draft a post *"]), "Close in its ⋯ closes it, going back to the one shown before it", await tabs());
-  check(typeof JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).archivedAt === "number", "the chat is kept, closed");
+  // ---- ⌘W on a chat's page goes Back to its Kanban, closing nothing; a chat closed (as nothing in the window closes one now, through
+  // the app's API) is in its place's history (its project's, here, with no folder); choosing it there brings it back
+  await openTask("Outline a talk", "notes");
+  await shortcut("W", "meta");
+  const wentBack = await page
+    .waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project notes", null, { timeout: 5000 })
+    .then(() => true, () => false);
+  await page.waitForTimeout(300);
+  check(
+    wentBack && JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).archivedAt === undefined && (await kanbanTasks()).includes("Outline a talk"),
+    "⌘W on a chat's page goes Back to its project's Kanban, as Back does; the chat isn't closed: its row's still there",
+    await kanbanTasks(),
+  );
+  await shortcut("W", "meta");
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator(".kanban .bar-title").textContent().catch(() => null)) === "Project notes" && (await kanbanTasks()).length === 3,
+    "⌘W on a Kanban does nothing",
+    await kanbanTasks(),
+  );
+  await closeChat("Outline a talk");
+  await taskRow("Outline a talk").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+  check(same(await kanbanTasks(), ["Draft a post", "Jot down ideas"]), "closed, its row's gone from its project's Kanban", await kanbanTasks());
+  await openTask("Draft a post", "notes");
   await page.click('button[aria-label="Past chats"]');
   await page.locator(".chat-history").waitFor();
   check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Outline a talk"]), "its place's history lists it", await page.locator(".chat-history .menu-item").allTextContents());
   await shot("history.png", { x: 0, y: 0, width: 1200, height: 160 });
   await page.locator(".chat-history .menu-item", { hasText: "Outline a talk" }).click();
-  check(
-    (await titleIs("Outline a talk")) && JSON.stringify(await tabs()) === JSON.stringify(["Jot down ideas", "Outline a talk *", "Draft a post"]),
-    "choosing it there gives it its row again, in its place, and shows it",
-    await tabs(),
-  );
-  check(JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).archivedAt === undefined, "and it's no longer closed");
+  const reopened = await titleIs("Outline a talk");
+  check(JSON.parse(fs.readFileSync(threadFile("Outline a talk"), "utf8")).archivedAt === undefined, "choosing it there shows it, no longer closed");
   check((await page.locator('button[aria-label="Past chats"]').count()) === 0, "with none left, the Past chats button goes");
+  await openKanban("notes");
+  check(reopened && (await kanbanTasks()).includes("Outline a talk") && (await kanbanTasks()).length === 3, "and gives it its row on the Kanban again", await kanbanTasks());
 
-  // ---- ⌘W closes the shown chat, not the window: here, a task's agent's (Pick a theme, Agent 1), into its worktree's history
+  // ---- ⌘W, not the window: on a task's agent's tab (Pick a theme, Agent 1), Back to the project's Kanban too, its chats as they
+  // were; the window stays
   await showTab("Plan the shop", "Agent 2");
   await pickTab("Agent 1");
   await shows("Plan the shop", "Agent 1");
   await shortcut("W", "meta");
-  // Set up payments, its other agent, shown before it: its first agent now.
-  const closedByKey = await tabsAre(["Spec Manager", "Agent 1 *"]);
+  const agentBack = await page
+    .waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project shop", null, { timeout: 5000 })
+    .then(() => true, () => false);
+  await page.waitForTimeout(300);
   check(
-    closedByKey &&
-      (await savedSoon(() => typeof JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === "number")) &&
+    agentBack &&
+      JSON.parse(fs.readFileSync(threadFile("Pick a theme"), "utf8")).archivedAt === undefined &&
       (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1,
-    "⌘W closes the shown chat, going back to the one before; the window stays",
-    await chatTabs(),
+    "⌘W on an agent's tab goes Back to its project's Kanban, the agent's chat not closed; the window stays",
+    { agentBack, tasks: await kanbanTasks() },
   );
-
-  // ---- a new chat: ⌘W goes back to another of the worktree's chats; with none, the new chat
-  // becomes one for a new worktree
-  const newWorktreeMode = () =>
-    page
-      .waitForFunction(() => document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent.includes("New worktree"), null, { timeout: 5000 })
-      .then(() => true, () => false);
-  const backToChats = JSON.stringify(["Spec Manager", "Agent 1 *"]);
-  await shortcut("N", "meta");
-  await pickWorktree("storefront");
-  await newChatShown();
-  await shortcut("W", "meta");
-  check((await shows("Plan the shop", "Agent 1")) && JSON.stringify(await chatTabs()) === backToChats, "⌘W on a new chat goes back to the chat shown before", await chatTabs());
-  await worktreeRow(/^done-work$/).locator(".row-main").click();
-  await newChatShown();
-  await shortcut("W", "meta");
-  check((await newWorktreeMode()) && (await page.locator(".kanban").count()) === 1, "in a worktree with no chats, it makes the new chat one for a new worktree: the project's Kanban");
-  await showTab("Plan the shop");
   const closeWindow = await app.evaluate(({ Menu }) => {
     const items = Menu.getApplicationMenu().items.flatMap((menu) => menu.submenu?.items ?? []);
     return items.find((item) => item.role === "close")?.accelerator;
   });
   check(closeWindow === "CmdOrCtrl+Shift+W", "the window closes with ⇧⌘W instead", closeWindow);
-  // The agent's chat closed by ⌘W, chosen in its worktree's history: its tab again, in its place (the older, Agent 1), shown.
+  // The agent's chat, closed, chosen in its worktree's history: its tab again, in its place (the older, Agent 1), shown.
+  await showTab("Plan the shop");
+  await closeChat("Pick a theme");
+  check(await tabsAre(["Spec Manager *", "Agent 1"]), "closed, an agent's chat is no tab of its task's: its other agent's is Agent 1 now", await chatTabs());
   await page.click('button[aria-label="Past chats"]');
-  check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Pick a theme"]), "the agent's chat ⌘W closed is in its worktree's history", await page.locator(".chat-history .menu-item").allTextContents());
+  check(JSON.stringify(await page.locator(".chat-history .menu-item").allTextContents()) === JSON.stringify(["Pick a theme"]), "the agent's chat closed is in its worktree's history", await page.locator(".chat-history .menu-item").allTextContents());
   await page.locator(".chat-history .menu-item", { hasText: "Pick a theme" }).click();
   check(await tabsAre(["Spec Manager", "Agent 1 *", "Agent 2"]), "choosing it there gives it its tab again, in its place, and shows it", await chatTabs());
   await page.hover('.panel-toggles button[aria-label="Side panel"]');
   const keysTip = page.getByRole("tooltip").filter({ hasText: "Side panel" });
   await keysTip.waitFor({ timeout: 5000 });
   check((await keysTip.textContent()) === "Side panel⌥⌘B", "the side panel button's tooltip shows its shortcut", await keysTip.textContent());
-  await page.mouse.move(700, 400);
+  await away();
 
   // ---- once nothing is uncommitted, the line counts go; its branch being merged, nothing shows
+  await openKanban("shop", { done: true });
   git(docs, "checkout", "--", "docs.txt");
   fs.rmSync(path.join(docs, "notes.txt"));
   const cleared = await longRow
@@ -675,8 +866,8 @@ const savedThreads = () =>
   check(cleared && (await longRow.locator(".pr-action").count()) === 0, "once nothing is uncommitted, the line counts go; merged, nothing takes their place");
 
   // ---- a clean worktree's Changes pane says so
-  await longRow.locator(".row-main").click();
-  await page.waitForFunction((label) => document.querySelector(".row.depth-1.selected .label")?.textContent === label, DOCS_TASK, { timeout: 5000 });
+  await longRow.click();
+  await titleIs(DOCS_TASK);
   await shortcut("B", "meta", "alt");
   // The column comes back on a new tab: Changes, from it.
   await page.locator(".side-new-option", { hasText: "Changes" }).click();
@@ -691,10 +882,9 @@ const savedThreads = () =>
   // ---- clicking what's next is clicking the row: the worktree, where the suggestion over the input box does it
   // (not its changes: it has none, or it wouldn't be Create PR)
   const loginBefore = JSON.stringify(savedThreads().filter((t) => t.worktreeLabel === "login-feature").map((t) => t.messages.length));
-  await worktreeRow(/^Add login$/).locator(".pr-action").click();
-  const openedByAction = await page
-    .waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "Add login", null, { timeout: 5000 })
-    .then(() => true, () => false);
+  await openKanban("shop");
+  await loginRow.locator(".pr-action").click();
+  const openedByAction = await titleIs("Add login");
   const suggested = await page.locator(".composer-suggestion .pr-suggestion").waitFor({ timeout: 10000 }).then(() => true, () => false);
   await page.waitForTimeout(500);
   check(
@@ -706,25 +896,21 @@ const savedThreads = () =>
     "clicking a row's Create PR icon opens that worktree, as clicking the row does, with Create PR suggested over the input box and no Changes beside it; it sends nothing",
     { openedByAction, suggested, side: await page.locator(".side-tab.selected .label").textContent().catch(() => null) },
   );
-  await worktreeRow(/^done-work$/).locator(".row-main").click();
-  const openedEmpty = await page
-    .waitForFunction(() => document.querySelector(".row.depth-1.selected .label")?.textContent === "done-work", null, { timeout: 5000 })
-    .then(() => true, () => false);
-  check(openedEmpty && (await page.locator(".new-chat").count()) === 1, "one with no chats opens a new chat in it", await tabs());
 
-  // ---- every icon centered in its box, and on its row's center line (a place's first line: its name's)
+  // ---- every icon centered in its box, and on its row's center line (its name's line)
+  await openKanban("shop", { done: true });
   for (const [name, row] of Object.entries(rows)) {
     await row.hover();
     const off = await row.evaluate((el) => {
       const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-      const rowY = mid(el.querySelector(".row-main").getBoundingClientRect()).y;
+      const rowY = mid((el.querySelector(".row-main") ?? el).getBoundingClientRect()).y;
       const out = [];
       for (const b of el.querySelectorAll(".row-buttons > button")) {
         const bm = mid(b.getBoundingClientRect());
         const im = mid(b.querySelector("svg").getBoundingClientRect());
         out.push({ what: b.getAttribute("aria-label"), dx: im.x - bm.x, dy: im.y - bm.y, boxDy: bm.y - rowY });
       }
-      for (const svg of el.querySelectorAll(".row-main svg")) {
+      for (const svg of el.querySelectorAll(":is(.row-main, .task-place) svg")) {
         out.push({ what: svg.getAttribute("class"), dx: 0, dy: mid(svg.getBoundingClientRect()).y - rowY, boxDy: 0 });
       }
       return out;
@@ -741,51 +927,32 @@ const savedThreads = () =>
   // ---- no row looks hovered unless it is (or its menu is open)
   const highlighted = () =>
     page.evaluate(() =>
-      [...document.querySelectorAll(".tree .row")]
-        .filter((row) => !row.classList.contains("selected") && getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)")
+      [...document.querySelectorAll(".tree .row, .kanban .task-row")]
+        // A sidebar row's background is its ::before's, 3 in from its top and bottom.
+        .filter((row) => !row.classList.contains("selected") && getComputedStyle(row, row.matches(".row") ? "::before" : null).backgroundColor !== "rgba(0, 0, 0, 0)")
         .map((row) => row.querySelector(".label")?.textContent),
     );
-  await page.mouse.move(700, 400);
+  await away();
   await page.waitForTimeout(200);
-  check((await highlighted()).length === 0, "with the pointer away, no row looks hovered (expanded groups included)", await highlighted());
+  check((await highlighted()).length === 0, "with the pointer away, no row looks hovered, in the sidebar or on the Kanban", await highlighted());
 
   // ---- right-click menus
   const menuItems = menuEntries;
-  const closeMenu = async () => {
-    await page.keyboard.press("Escape");
-    await page.getByRole("menu").waitFor({ state: "detached" });
-  };
-  // Warnings are the app's own dialogs; count any native message box, which should never show.
-  await app.evaluate(({ dialog }) => {
-    globalThis.nativeBoxes = 0;
-    dialog.showMessageBox = async () => {
-      globalThis.nativeBoxes++;
-      return { response: 1, checkboxChecked: false };
-    };
-  });
-  const alert = page.getByRole("alertdialog");
-  const alertText = async () => ({
-    title: await alert.locator(".alert-title").textContent(),
-    detail: await alert.locator(".alert-description").textContent(),
-    buttons: await alert.getByRole("button").allTextContents(),
-  });
-
   // What's copied is noted, not put on the clipboard.
   await page.evaluate(() => {
     window.copied = [];
     navigator.clipboard.writeText = async (text) => void window.copied.push(text);
   });
-  const dbRow = worktreeRow(/^Refactor the DB$/);
   await dbRow.click({ button: "right" });
   await page.getByRole("menu").waitFor();
   check(
     JSON.stringify(await menuItems()) === JSON.stringify(["Open in", "Copy worktree name W", "Rename R", "Mark as unread U", "Archive A", "Delete… D"]),
-    "a task's menu: Open in, Copy worktree name, Rename, Mark as unread, Archive, Delete…",
+    "a task's menu, on its row: Open in, Copy worktree name, Rename, Mark as unread, Archive, Delete…",
     await menuItems(),
   );
   const worktreeLook = await dbRow.evaluate((el) => ({ background: getComputedStyle(el).backgroundColor, buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility }));
   check(worktreeLook.background !== "rgba(0, 0, 0, 0)" && worktreeLook.buttons === "visible", "the task keeps its hover look while its menu is open", worktreeLook);
-  check(JSON.stringify(await highlighted()) === JSON.stringify(["Refactor the DB"]), "and it's the only row that does", await highlighted());
+  check((await highlighted()).every((label) => label === "Refactor the DB"), "and no other row has it", await highlighted());
   await page.getByRole("menuitem", { name: "Copy worktree name" }).click();
   await page.getByRole("menu").waitFor({ state: "detached" });
   check(JSON.stringify(await page.evaluate(() => window.copied)) === '["db-refactor"]', "Copy worktree name copies its worktree's name, not its chat's", await page.evaluate(() => window.copied));
@@ -840,8 +1007,8 @@ const savedThreads = () =>
   await blogRow.click({ button: "right" });
   await page.getByRole("menu").waitFor();
   check(
-    JSON.stringify(await menuItems()) === JSON.stringify(["Rename R", "Settings… S", "Remove…"]),
-    "a project's menu: Rename, Settings…, Remove (clicked, it opens its Kanban)",
+    JSON.stringify(await menuItems()) === JSON.stringify(["Rename R", "View in Settings S", "Remove…"]),
+    "a project's menu: Rename, View in Settings, Remove (clicked, it opens its Kanban)",
     await menuItems(),
   );
   await page.getByRole("menuitem", { name: "Remove…" }).click();
@@ -870,9 +1037,9 @@ const savedThreads = () =>
   await page.evaluate((dir) => window.api.addProject(dir), blog);
   await page.reload();
   await blogRow.waitFor({ timeout: 15000 });
-  check((await page.locator(".tree > .group").last().locator(".row.depth-0 .label").textContent()) === "blog", "adding it again puts it back, under the others");
-  await worktreeRow(/^Blog chat$/).locator(".row-main").click();
-  check((await titleIs("Blog chat")) && (await tab("Blog chat").count()) === 1, "with its chats", await tabs());
+  check((await projectNames()).at(-1) === "blog", "adding it again puts it back, under the others", await projectNames());
+  await openTask("Blog chat", "blog");
+  check((await titleIs("Blog chat")) && same(await selected(), ["blog"]), "with its chats, on its Kanban", await selected());
 
   // ---- a project, clicked, opens its Kanban, its new-chat page, with no placeholder rows in the sidebar
   const placeholders = () => page.locator(".tree .row .label", { hasText: /^New (worktree|chat)$/ }).count();
@@ -881,17 +1048,16 @@ const savedThreads = () =>
   await page.waitForSelector(".kanban .new-chat");
   check((await placeholders()) === 0, "a project, clicked, opens its Kanban, with no placeholder row");
   check(((await page.textContent('.new-chat button[aria-label="Worktree"]')) ?? "").includes("New worktree"), "set to a new worktree");
-  // The project it will be in is what's selected, not the New chat item.
+  // The project it will be in is what's selected, not Plugins.
   check(
     (await shopRow.evaluate((el) => el.classList.contains("selected"))) && (await page.locator(".sidebar-top .row-main[aria-current]").count()) === 0,
-    "and its project is highlighted instead, not New chat",
+    "and its project's row is the one selected, not Plugins'",
   );
 
-  // ---- archiving a worktree takes it out of the sidebar, its folder moved into .archived beside it; Settings puts it back
-  const loginRow = worktreeRow(/^Add login$/);
+  // ---- archiving a worktree takes its task off the Kanban, its folder moved into .archived beside it; Settings puts it back
   const loginAway = path.join(WORK, ".archived", "shop-login");
   const listedAt = () => git(shop, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice("worktree ".length));
-  const orderBefore = await page.locator(".tree .row.depth-1 .label").allTextContents();
+  const orderBefore = await kanbanTasks();
   await archive(loginRow);
   await loginRow.waitFor({ state: "detached", timeout: 5000 });
   check(
@@ -900,10 +1066,10 @@ const savedThreads = () =>
       worktreeBranches(shop).includes("login-feature") &&
       fs.existsSync(threadFile("Add login")) &&
       (await alert.count()) === 0,
-    "Archive takes a worktree with nothing uncommitted out of the sidebar at once, its folder moved into .archived beside it (as git has it); its branch and chats stay",
+    "Archive takes a worktree with nothing uncommitted off the Kanban at once, its folder moved into .archived beside it (as git has it); its branch and chats stay",
     { listed: listedAt(), there: fs.existsSync(login) },
   );
-  await page.locator(".sidebar-bottom .row-main").click();
+  await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
   await page.locator(".settings-nav").getByRole("button", { name: "Archived worktrees", exact: true }).click();
   const archivedRow = page.locator('.settings-section[data-section="worktrees"] .archived li', { hasText: "login-feature" });
   await archivedRow.waitFor({ timeout: 5000 });
@@ -912,11 +1078,7 @@ const savedThreads = () =>
   await page.getByText("No archived worktrees").waitFor({ timeout: 5000 });
   await page.keyboard.press("Escape");
   await loginRow.waitFor({ timeout: 5000 });
-  check(
-    JSON.stringify(await page.locator(".tree .row.depth-1 .label").allTextContents()) === JSON.stringify(orderBefore),
-    "Restore puts it back in the sidebar, in its place",
-    await page.locator(".tree .row.depth-1 .label").allTextContents(),
-  );
+  check(same(await kanbanTasks(), orderBefore), "Restore puts its task back on the Kanban, in its place", await kanbanTasks());
   check(
     fs.existsSync(path.join(login, "login.txt")) && listedAt().includes(login) && !fs.existsSync(path.join(WORK, ".archived")),
     "and its folder back where it was, the emptied .archived gone",
@@ -945,7 +1107,7 @@ const savedThreads = () =>
   check(await savedSoon(() => fs.existsSync(path.join(loginAway, "wip.txt"))), "Archive archives it, its changes moved with its folder");
 
   // ---- an archived worktree deleted from Settings, once the user's sure
-  await page.locator(".sidebar-bottom .row-main").click();
+  await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
   await page.locator(".settings-nav").getByRole("button", { name: "Archived worktrees", exact: true }).click();
   await archivedRow.waitFor({ timeout: 5000 });
   await archivedRow.hover();
@@ -980,8 +1142,6 @@ const savedThreads = () =>
   await page.locator(".page.settings").waitFor({ state: "detached" });
 
   // ---- right-clicking empty space: New project (Local, here), named in place, made with a folder of its own
-  await projectRow("shop").locator(".row-caret").click(); // collapse both, so there's empty space to click
-  await projectRow("blog").locator(".row-caret").click();
   const rightClickEmpty = async () => {
     const tree = await page.locator(".tree").boundingBox();
     await page.mouse.click(tree.x + 60, tree.y + tree.height - 12, { button: "right" });
@@ -1003,30 +1163,36 @@ const savedThreads = () =>
   await projectRow("newproj").waitFor({ timeout: 15000 });
   // Its row and page are there at once; then it's made, its Kanban shown.
   await page.waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project newproj", null, { timeout: 15000 });
-  check((await page.locator(".tree > .group").last().locator(".row.depth-0 .label").textContent()) === "newproj", "it's named in place, and shows under the other projects");
+  check((await projectNames()).at(-1) === "newproj", "it's named in place, and shows under the other projects", await projectNames());
   const made = JSON.parse(fs.readFileSync(path.join(DATA, "projects.json"), "utf8")).find((p) => p.name === "newproj");
   check(
     made?.path === path.join(DATA, "projects", "newproj") && fs.existsSync(path.join(made.path, ".git")) && (await page.locator(".page.settings").count()) === 0,
     "made with a folder of its own where new projects go, a git repository, with nothing more to set",
     made,
   );
-  check(((await page.textContent('.new-chat button[aria-label="Project"]')) ?? "").includes("newproj"), "and the new-chat page opens on it");
-  // Choose folder… in the project picker makes a project of a plain folder too, not only a repository's: its chats work in it.
+  check(
+    (await page.locator(".kanban .new-chat").count()) === 1 && (await page.locator('.kanban .new-chat button[aria-label="Project"]').count()) === 0,
+    "its Kanban's input box starts a task in it, with no project to pick: it's the project's own",
+  );
+  // New project's Existing GitHub Repo, with no repositories to suggest (the app's home is the test's, empty), asks for a
+  // folder at once; a plain folder makes a project too, not only a repository's: its chats work in it.
   await pickFolder(plain);
-  await page.click('.new-chat button[aria-label="Project"]');
-  await page.getByRole("option", { name: "Choose folder…" }).click();
+  await page.locator(".sidebar-bottom .row-main", { hasText: "New project" }).click();
+  await page.getByRole("menuitem", { name: "Existing GitHub Repo" }).click();
   await projectRow("plain").waitFor({ timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project plain", null, { timeout: 5000 }).catch(() => {});
   await shot("plain-folder.png", { x: 0, y: 0, width: 1200, height: 780 });
   const plainPage = {
-    project: (await page.textContent('.new-chat button[aria-label="Project"]')) ?? "",
+    title: await page.locator(".kanban .bar-title").textContent().catch(() => null),
     worktreePicker: await page.locator('.new-chat button[aria-label="Worktree"]').count(),
     alerts: await alert.count(),
+    errors: await page.locator('.error-popup[data-state="open"]').count(),
   };
   await projectRow("plain").locator(".row-main").click();
   const plainKanban = await page.locator(".kanban .bar-title").innerText({ timeout: 5000 }).catch(() => null);
   check(
-    plainPage.project.includes("plain") && plainPage.worktreePicker === 0 && plainPage.alerts === 0 && plainKanban === "Project plain",
-    "a plain folder, not a git repository, is a project too: no worktrees to pick for a new chat there, and clicked, its Kanban, as every project",
+    plainPage.title === "Project plain" && plainPage.worktreePicker === 0 && plainPage.alerts === 0 && plainPage.errors === 0 && plainKanban === "Project plain",
+    "a plain folder, not a git repository, is a project too: added, its Kanban shows, with no worktrees to pick for a task there; clicked, its Kanban, as every project",
     { ...plainPage, plainKanban },
   );
   const beforePlain = new Set(savedThreads().map((t) => t.id));

@@ -1,6 +1,7 @@
 // The agent's tools for the user: ask_user_options (questions with options, and an answer of one's own),
 // ask_user_env_var (a secret typed into a hidden field, set for commands and hidden from the agent),
-// and ask_user_text; and the orange line under a worktree saying what its chats wait on.
+// and ask_user_text; and while a chat waits on the user, the orange dot on its task's row on the project's Kanban (the task
+// under Needs you), and a notification saying for what.
 // The mock model calls a tool for "/tool <name> <json>".
 // Usage: node e2e/asks.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
@@ -69,10 +70,18 @@ const saved = (t) => JSON.parse(threadFile(t));
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_NOTIFICATIONS: "1" },
   });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
+  // Notifications are kept here, not shown, as if the app weren't in front (its window stays hidden).
+  await app.evaluate(({ BrowserWindow, Notification }) => {
+    globalThis.notes = [];
+    Notification.prototype.show = function () {
+      globalThis.notes.push(this);
+    };
+    BrowserWindow.getAllWindows()[0].isFocused = () => false;
+  });
   const logs = [];
   page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
   page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
@@ -95,22 +104,19 @@ const saved = (t) => JSON.parse(threadFile(t));
     }
     return got;
   };
-  // A worktree's group, by its row's name: its first chat's.
-  const NAMES = { feature: "Plan the API", other: "Other work" };
-  const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${NAMES[label]}")`) });
-  // A worktree's row: an orange dot while a chat of it waits on the user; its tooltip says for what, a line per chat ("what · chat").
-  const waitingIn = (label) => worktree(label).locator(".row-main").first().locator(".activity.waiting");
-  const waitingText = async (label) => ((await waitingIn(label).count()) ? tooltip(waitingIn(label)) : null);
-  /** The sidebar row that opens the chat titled `title`: a task's, its first chat's. */
-  const chatRow = (title) => page.locator(`.tree .row[data-title="${title}"]`);
+  // The project's row in the sidebar: its name alone; clicked, its Kanban.
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
+  /** A task's row on the project's Kanban, by its first chat's title; clicked, it opens that chat. */
+  const taskRow = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
   /** The shown task's tab over its chat: its own chat's (Spec Manager), or an agent's (Agent 1…). */
   const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText({ timeout: 2000 }).catch(() => null);
   // Its other chats, its agents, have no rows: they're its tabs (Fix the tests, Plan the API's agent).
   const AGENTS = { "Fix the tests": ["Plan the API", "Agent 1"] };
   const open = async (title) => {
     const [task, tab] = AGENTS[title] ?? [title, "Spec Manager"];
-    await chatRow(task).locator(".row-main").click();
-    await page.locator(`.tree .row.selected[data-title="${task}"]`).waitFor();
+    await projectRow.locator(".row-main").click();
+    await taskRow(task).click();
+    await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, task);
     if (tab !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
     await until(async () => (await shownTab()) === tab);
   };
@@ -119,17 +125,27 @@ const saved = (t) => JSON.parse(threadFile(t));
     await page.press(".thread-composer textarea", "Enter");
   };
   const replyDone = (t) => until(async () => !(await page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), t.id)) && saved(t).messages.at(-1)?.role === "assistant", 15000);
-  const tooltip = async (locator) => {
-    // From elsewhere: a tooltip opens as the pointer comes onto what it's for, not if it's there already.
-    await page.mouse.move(700, 800);
-    await locator.hover();
-    const text = await until(async () => (await page.locator(".tooltip").count()) > 0 && (await page.locator(".tooltip").first().innerText()));
-    await page.mouse.move(700, 800);
-    await until(async () => (await page.locator(".tooltip").count()) === 0, 2000);
-    return text;
+  // While a chat waits on the user, its task's row on the project's Kanban has an orange dot, the task under Needs you; and, the
+  // app not in front, a notification says for what ("what · chat").
+  /** `task`'s row on the project's Kanban, from the project's row: its dot ("kind: label") and color, its group; then `back` shown. */
+  const onKanban = async (task, back) => {
+    await projectRow.locator(".row-main").click();
+    await taskRow(task).waitFor({ timeout: 5000 });
+    const got = await taskRow(task).evaluate((el) => {
+      const dot = el.querySelector(".row-dot > .activity");
+      return { group: el.closest(".kanban-group")?.dataset.group, dot: dot && `${dot.className.replace("activity ", "")}: ${dot.getAttribute("aria-label")}`, color: dot && getComputedStyle(dot).backgroundColor };
+    });
+    if (back) await open(back);
+    return got;
+  };
+  const clearNotes = () => app.evaluate(() => (globalThis.notes = []));
+  /** What's notified since they were cleared, "what · chat" a line each: waited for until there's one (up to 8s), then cleared. */
+  const notified = async () => {
+    const got = await until(() => app.evaluate(() => globalThis.notes.map((n) => `${n.body} · ${n.title}`).join("\n")));
+    await clearNotes();
+    return got;
   };
 
-  await worktree("feature").locator(".row-main").first().click();
   await open("Plan the API");
 
   // ---- ask_user_options: each question with its options, and a box for an answer of one's own
@@ -178,12 +194,18 @@ const saved = (t) => JSON.parse(threadFile(t));
   );
   const submit = page.locator('.questions button:has-text("Submit")');
   check(await submit.isDisabled(), "Submit waits until every question has an answer");
-  await waitingIn("feature").waitFor({ timeout: 5000 }).catch(() => {});
-  check((await waitingIn("feature").getAttribute("aria-label").catch(() => null)) === "1 chat waiting for you", "the worktree's row has a dot: a chat of it waits on the user", await waitingIn("feature").count());
-  check((await waitingIn("feature").evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(234, 122, 12)", "an orange one");
-  check((await worktree("feature").locator(".row-main").first().innerText()).trim() === "Plan the API", "the row stays one line: no words for it under the name", await worktree("feature").locator(".row-main").first().innerText());
-  check((await waitingText("feature")) === "Answer questions · Plan the API", "its tooltip says for what, and which chat", await waitingText("feature"));
+  const asking = await notified();
+  check(asking === "Answer questions · Plan the API", "a notification says it waits on the user: for what, and which chat", asking);
   await shot("light-questions");
+  const askedRow = await onKanban("Plan the API", "Plan the API");
+  check(askedRow.dot === "waiting: Waiting for you" && askedRow.group === "needs_you", "its task's row on the project's Kanban has a dot, waiting for you, the task under Needs you", askedRow);
+  check(askedRow.color === "rgb(234, 122, 12)", "an orange one", askedRow.color);
+  check(
+    (await projectRow.locator(".row-main").innerText()).trim() === "demo" && (await projectRow.locator(".activity").count()) === 0,
+    "the project's row in the sidebar is its name alone: no dot, no words under it",
+    await projectRow.locator(".row-main").innerText(),
+  );
+  await page.locator(".questions").waitFor({ timeout: 5000 });
 
   const db = page.locator(".question", { hasText: "Which database" });
   await db.locator(".question-option", { hasText: "Postgres" }).click();
@@ -205,7 +227,8 @@ const saved = (t) => JSON.parse(threadFile(t));
     "the agent gets each answer by its question: the option, or the options and the typed answer together",
     answered,
   );
-  check((await waitingIn("feature").count()) === 0, "and the worktree no longer waits");
+  const answeredRow = await onKanban("Plan the API", "Plan the API");
+  check(answeredRow.group !== "needs_you" && !answeredRow.dot?.startsWith("waiting"), "and its task no longer waits", answeredRow);
   const call = page.locator(".tool-call", { hasText: "Which database should we use? (+1 more)" });
   check((await call.count()) === 1, "the call reads as its first question, and how many more");
   await call.locator(".tool-call-head").click();
@@ -215,7 +238,8 @@ const saved = (t) => JSON.parse(threadFile(t));
   // Skipping tells the agent.
   await send(`/tool ask_user_options ${JSON.stringify({ questions: [questions.questions[0]] })}`);
   await page.locator(".questions").waitFor();
-  check((await until(() => waitingText("feature"))) === "Answer a question · Plan the API", "one question: Answer a question", await waitingText("feature"));
+  const one = await notified();
+  check(one === "Answer a question · Plan the API", "one question: Answer a question", one);
   await page.click('.questions button:has-text("Skip")');
   await replyDone(A);
   check(saved(A).messages.at(-1).text.includes("The user skipped these questions."), "Skip tells the agent they were skipped", saved(A).messages.at(-1).text);
@@ -226,7 +250,8 @@ const saved = (t) => JSON.parse(threadFile(t));
   check((await page.locator(".secret-reason").innerText()) === "The tests call the demo API with it.", "the agent's reason shows");
   check((await page.locator(".secret-input").getAttribute("type")) === "password" && (await page.locator(".secret-input").getAttribute("placeholder")) === "DEMO_TOKEN", "in a hidden field named for the variable");
   check((await page.locator(".tool-call.asking .tool-call-title").innerText()) === "Asked for DEMO_TOKEN", "the call says what it asked for");
-  check((await until(() => waitingText("feature"))) === "Enter DEMO_TOKEN · Plan the API", "the worktree's dot says it waits for DEMO_TOKEN", await waitingText("feature"));
+  const token = await notified();
+  check(token === "Enter DEMO_TOKEN · Plan the API", "a notification says it waits for DEMO_TOKEN", token);
   check(await page.locator('.secret button:has-text("Save")').isDisabled(), "Save waits for a value");
   const card = await page.locator(".secret").evaluate((el) => ({
     buttons: [...el.querySelectorAll("button")].map((b) => b.textContent),
@@ -249,7 +274,8 @@ const saved = (t) => JSON.parse(threadFile(t));
 
   await send('/tool bash {"command":"echo token=$DEMO_TOKEN"}');
   await page.locator(".approval").waitFor({ timeout: 8000 });
-  check((await until(() => waitingText("feature"))) === "Allow a command · Plan the API", "a command waiting to be allowed shows too", await waitingText("feature"));
+  const command = await notified();
+  check(command === "Allow a command: echo token=$DEMO_TOKEN · Plan the API", "so does a command waiting to be allowed", command);
   await page.click('.approval button:has-text("Allow")');
   await replyDone(A);
   const ran = saved(A).messages.at(-1).text;
@@ -277,10 +303,9 @@ const saved = (t) => JSON.parse(threadFile(t));
   check(replied.at(-1).role === "assistant" && replied.at(-1).text.includes("go on without it"), "the agent goes on with the reply", replied.at(-1).text);
   check((await page.locator(".secret").count()) === 0 && !JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"))["p-demo"]?.OTHER_TOKEN, "the card's gone, and nothing's kept");
 
-  const projectRow = page.locator(".tree .row.depth-0").first();
   await projectRow.hover();
   await projectRow.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: /^Settings…/ }).click();
+  await page.getByRole("menuitem", { name: /^View in Settings/ }).click();
   await page.locator(".env-vars").waitFor();
   check((await page.locator(".env-vars li").allInnerTexts()).map((t) => t.trim()).join() === "DEMO_TOKEN", "the project's settings list it by name");
   await shot("light-env-settings");
@@ -290,64 +315,85 @@ const saved = (t) => JSON.parse(threadFile(t));
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".page.settings").count()) === 0);
 
-  // ---- ask_user_text: the reply ends, and the worktree says what the chat waits for
+  // ---- ask_user_text: the reply ends, and a notification says what the chat waits for
+  await clearNotes();
   await send('/tool ask_user_text {"awaiting":"Review the plan"}');
   await replyDone(A);
   const last = saved(A).messages.at(-1);
   check(last.parts.some((p) => p.type === "tool-ask_user_text") && !last.parts.some((p) => p.type === "text"), "the reply ends with it: nothing comes after", last.parts.map((p) => p.type));
   check((await page.locator(".tool-call-title", { hasText: "Waiting for you: Review the plan" }).count()) === 1, "the chat shows what it waits for");
-  check((await until(() => waitingText("feature"))) === "Review the plan · Plan the API", "and so does the worktree's dot", await waitingText("feature"));
+  const review = await notified();
+  check(review === "Review the plan · Plan the API", "and so does a notification", review);
 
   await open("Fix the tests");
   await send('/tool ask_user_text {"awaiting":"Pick a test runner"}');
   await replyDone(B);
-  await until(async () => (await waitingIn("feature").getAttribute("aria-label", { timeout: 500 }).catch(() => null)) === "2 chats waiting for you");
-  check((await waitingIn("feature").getAttribute("aria-label")) === "2 chats waiting for you", "with two waiting, one dot for both", await waitingIn("feature").getAttribute("aria-label"));
-  check((await waitingText("feature")) === "Review the plan · Plan the API\nPick a test runner · Fix the tests", "its tooltip lists each, with its chat", await waitingText("feature"));
+  const runner = await notified();
+  check(runner === "Pick a test runner · Fix the tests", "another of the task's chats waiting: a notification for it, with its chat", runner);
+  // The project's row opens its Kanban: their task under Needs you, one dot on its row for both.
+  const needsYou = await onKanban("Plan the API");
+  check(needsYou.group === "needs_you" && needsYou.dot === "waiting: Waiting for you", "with two waiting, the project's Kanban has their task under Needs you, one orange dot on its row for both", needsYou);
   await shot("light-waiting-two");
-  await waitingIn("feature").click();
+  await taskRow("Plan the API").click();
   await until(async () => (await shownTab()) === "Spec Manager", 3000);
   check(
-    (await page.locator('.tree .row.selected[data-title="Plan the API"]').count()) === 1 && (await shownTab()) === "Spec Manager",
-    "clicking it opens the worktree's own chat",
+    (await page.locator(".page-title .bar-title").textContent()) === "Plan the API" && (await shownTab()) === "Spec Manager",
+    "whose row opens the task's own chat",
     await shownTab(),
   );
 
   await send("Looks good");
   await replyDone(A);
-  await until(async () => (await waitingIn("feature").getAttribute("aria-label", { timeout: 500 }).catch(() => null)) === "1 chat waiting for you");
-  const left = await waitingText("feature");
-  check(left === "Pick a test runner · Fix the tests", "replying to a chat ends its wait", left);
-  // The worktree's row is its own chat, always: not the one of its chats that waits.
+  const left = await onKanban("Plan the API");
+  check(left.group === "needs_you" && left.dot === "waiting: Waiting for you", "replying to one of them, the task still waits on the other", left);
+  // The task's row on the Kanban is its own chat, always: not the one of its chats that waits.
   await open("Other work");
-  await worktree("feature").locator(".row-main").first().click();
-  await page.locator('.tree .row.selected[data-title="Plan the API"]').waitFor({ timeout: 3000 }).catch(() => {});
+  await projectRow.locator(".row-main").click();
+  await taskRow("Plan the API").click();
   await until(async () => (await shownTab()) === "Spec Manager", 3000);
   check(
-    (await page.locator('.tree .row.selected[data-title="Plan the API"]').count()) === 1 && (await shownTab()) === "Spec Manager",
-    "with another of its chats waiting, its row still opens its own chat",
+    (await page.locator(".page-title .bar-title").textContent()) === "Plan the API" && (await shownTab()) === "Spec Manager",
+    "with another of its chats waiting, its task's row still opens its own chat",
     await shownTab(),
   );
 
-  // Too many words: the agent's told to say it shorter, and nothing waits.
-  await worktree("other").locator(".row-main").first().click();
-  await page.locator('.tree .row.selected[data-title="Other work"]').waitFor();
+  // Too many words: the agent's told to say it shorter, and nothing waits (no notification; no dot on its task's row).
+  await open("Other work");
+  await clearNotes();
   await send('/tool ask_user_text {"awaiting":"Please review the whole plan now"}');
   await replyDone(C);
-  check(saved(C).messages.at(-1).text.includes("1 to 4 words") && (await waitingIn("other").count()) === 0, "more than 4 words is sent back to the agent, and nothing waits", saved(C).messages.at(-1).text);
+  const notes = await app.evaluate(() => globalThis.notes.length);
+  const other = await onKanban("Other work");
+  check(
+    saved(C).messages.at(-1).text.includes("1 to 4 words") && notes === 0 && other.group !== "needs_you" && !other.dot?.startsWith("waiting"),
+    "more than 4 words is sent back to the agent, and nothing waits",
+    { reply: saved(C).messages.at(-1).text, notes, other },
+  );
 
-  // A closed chat's wait doesn't count: the agent's, shown, closed with ⌘W (it has no row, nor its menu). Real key presses reach
-  // the app's shortcuts (before-input-event); Playwright's don't, so it's pressed the way Electron does.
-  await worktree("feature").locator(".row-main").first().click();
+  // ⌘W closes no chat: on the agent's tab, it goes back to the project's Kanban, as Back does, the chat still waiting. Real key
+  // presses reach the app's shortcuts (before-input-event); Playwright's don't, so it's pressed the way Electron does.
   await open("Fix the tests");
   await app.evaluate(({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents;
     wc.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["meta"] });
     wc.sendInputEvent({ type: "keyUp", keyCode: "W", modifiers: ["meta"] });
   });
+  const kanbanBack = await page.waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project demo", null, { timeout: 5000 }).then(() => true, () => false);
+  await sleep(300);
+  const back = await taskRow("Plan the API").evaluate((el) => el.querySelector(".row-dot > .activity")?.className ?? null).catch(() => null);
+  check(
+    kanbanBack && !saved(B).archivedAt && back === "activity waiting",
+    "⌘W on an agent's tab goes back to the project's Kanban, as Back does; it closes no chat: its wait still counts, its task's dot",
+    { kanbanBack, archived: saved(B).archivedAt, back },
+  );
+  // A closed chat's wait doesn't count: the agent's, closed (with no row on the Kanban, nor its menu, it's closed from here; the
+  // window, reloaded, reads it).
+  await page.evaluate((id) => window.api.archiveThread(id, true), B.id);
   await until(() => !!saved(B).archivedAt);
-  await until(async () => (await waitingIn("feature").count()) === 0);
-  check((await waitingIn("feature").count()) === 0, "closing the chat that waits takes it off the worktree's line");
+  await page.reload();
+  await page.waitForSelector(".sidebar .row");
+  const closed = await onKanban("Plan the API");
+  check(closed.group !== "needs_you" && !closed.dot?.startsWith("waiting"), "closing the chat that waits takes the dot off its task's row (the other's wait ended as it was replied to)", closed);
 
   check(logs.length === 0, "no errors or warnings in the console", logs);
   await app.close();

@@ -305,8 +305,11 @@ async function launch(providerEnv) {
   await custom.locator('input[aria-label="Other (OpenAI-compatible) Base URL"]').fill("localhost:9/v1");
   await custom.locator('input[aria-label="Other (OpenAI-compatible) Model IDs"]').fill("m1, m2");
   await custom.locator('button[aria-label="Connect Other (OpenAI-compatible)"]').click();
-  await custom.locator(".error").waitFor({ timeout: 3000 }).catch(() => {});
-  check((await custom.locator(".error").innerText().catch(() => "")) === "The base URL should start with http:// or https://.", "an address without http:// is turned away", await custom.locator(".error").innerText().catch(() => ""));
+  // Said in a popup (docs/design.md, Error popup): what failed, and why.
+  const turnedAway = page.locator('.error-popup[data-state="open"]', { has: page.locator(".error-popup-title", { hasText: "Couldn’t connect Other (OpenAI-compatible)" }) });
+  await turnedAway.waitFor({ timeout: 3000 }).catch(() => {});
+  const why = await turnedAway.locator(".error-popup-message").innerText({ timeout: 1000 }).catch(() => "");
+  check(why === "The base URL should start with http:// or https://.", "an address without http:// is turned away, said in a popup", why);
   await custom.locator('input[aria-label="Other (OpenAI-compatible) Base URL"]').fill("http://127.0.0.1:9/v1");
   await custom.locator('button[aria-label="Connect Other (OpenAI-compatible)"]').click();
   await until(async () => (await connected()).some(([n]) => n === "Box"), 5000);

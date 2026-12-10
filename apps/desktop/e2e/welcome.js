@@ -3,8 +3,8 @@
 // of the app, in the dark theme whatever the one chosen: "Welcome to Dispatch", its words, the cube in dots (none of it near
 // the words), then logging in: Continue with Google, "or", an email and a password with Continue, Forgot password? in the
 // middle under them, and Don't have an account? Sign up under the form; Continue with Google primary, and only the strip along
-// the top moving the window. A wrong password says so, in the error note's own
-// words. Sign up: a new account's email is confirmed with the code emailed (its Back, back to signing up; a wrong code says
+// the top moving the window. A wrong password says so, in an error popup: what failed, and
+// why. Sign up: a new account's email is confirmed with the code emailed (its Back, back to signing up; a wrong code says
 // so), then, GitHub signed in already, the app opens, in its own theme again, getting started kept as done, the account
 // keeping this computer and that it shares anonymous analytics (on unless turned off). Opened again, straight in. Settings › Account signs out, back to it;
 // signing up with that email again says to log in; Google signs in at once. Google, waiting in the browser: Cancel goes
@@ -86,8 +86,14 @@ const worded = (page, text) => until(async () => (await words(page)) === text);
 // Signing up instead, or logging in: the line under the form.
 const switchLine = (page) => page.evaluate(() => document.querySelector(".welcome-switch")?.innerText.replace(/\s+/g, " ") ?? null);
 const buttons = (page) => page.evaluate(() => [...document.querySelectorAll(".welcome button")].map((b) => b.innerText.trim()));
-const error = (page) => until(() => page.evaluate(() => document.querySelector(".welcome .error-note")?.innerText ?? null), 5000);
-const noted = (page) => page.locator(".welcome .error-note").count();
+// What went wrong: the newest error popup (docs/design.md, Error popup), what failed and why; its why, once it shows; how many show.
+const popupOf = (page) =>
+  page.evaluate(() => {
+    const popup = [...document.querySelectorAll('.error-popup[data-state="open"]')].at(-1);
+    return popup ? { title: popup.querySelector(".error-popup-title")?.innerText, message: popup.querySelector(".error-popup-message")?.innerText } : null;
+  });
+const error = (page) => until(async () => (await popupOf(page))?.message ?? null, 5000);
+const noted = (page) => page.locator('.error-popup[data-state="open"]').count();
 const fake = (dir) => JSON.parse(fs.readFileSync(path.join(dir, "fake-account.json"), "utf8"));
 const saved = (dir) => JSON.parse(fs.readFileSync(path.join(dir, "analytics.json"), "utf8"));
 const button = (page, name) => page.locator(".welcome").getByRole("button", { name, exact: true });
@@ -180,19 +186,12 @@ const pastConnections = async (page) => {
     await field(page, "Password").fill("wrong");
     await button(page, "Continue").click();
     check((await error(page)) === "Wrong email or password.", "a wrong password says so", await error(page));
-    // The note's words as the note has them (its size, the danger color), not as a step's words are.
-    const note = await page.evaluate(() => {
-      const box = document.querySelector(".welcome .error-note");
-      const probe = document.querySelector(".welcome-copy").appendChild(document.createElement("p"));
-      const style = (el) => ({ size: getComputedStyle(el).fontSize, color: getComputedStyle(el).color });
-      const got = { words: style(box.querySelector(".error")), note: style(box), steps: style(probe) };
-      probe.remove();
-      return got;
-    });
+    // In a popup, what failed, then why; nothing of it in the form.
+    const popup = await popupOf(page);
     check(
-      JSON.stringify(note.words) === JSON.stringify(note.note) && note.words.size !== note.steps.size && note.words.color !== note.steps.color,
-      "the note's words in the note's size and color, not a step's words'",
-      note,
+      popup?.title === "Couldn’t log in" && popup.message === "Wrong email or password." && !(await page.locator(".welcome").innerText()).includes("Wrong email or password."),
+      "in a popup: what failed (Couldn’t log in), and why; not in the form",
+      popup,
     );
     await shot(app, "log-in-wrong");
 
@@ -243,7 +242,7 @@ const pastConnections = async (page) => {
   {
     const { app, page, logs } = await launch(FRESH);
     check((await shown(page)) === "app", "opened again, it goes straight to the app", await shown(page));
-    await page.locator(".sidebar-bottom .row-main").click();
+    await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
     const row = page.locator('.page.settings [data-section="account"] .setting', { has: page.locator('.setting-label:text-is("Email")') });
     await row.waitFor();
     check((await row.locator(".setting-value").innerText()) === EMAIL, "Settings › Account: the account's email", await row.innerText());

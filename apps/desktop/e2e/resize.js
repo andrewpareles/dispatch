@@ -1,6 +1,6 @@
 // A box that's as tall as its text is so however wide it's made: typed in, then the window made
 // narrower and wider, the side panel hidden and shown and its edge dragged, the sidebar's edge
-// dragged. The chat's input box, the new chat page's, a spec item's reply bar, and Settings' skill
+// dragged. The chat's input box, the Kanban's, a spec item's reply bar, and Settings' skill
 // editor: each as tall as its text needs (between its least and most), measured against its text
 // laid out at its width; at its most, it scrolls; emptied, it's one line again. And the chat's, in
 // every frame while the window's resized and the panels' edges dragged a step a frame: never a
@@ -91,7 +91,12 @@ const fits = (m) => Math.abs(m.has - m.wants) <= 1 && (m.capped || m.hidden <= 1
   };
   await resize(1400);
   await page.waitForSelector(".sidebar .row");
-  const row = (title) => page.locator(`.tree .row[data-title="${title}"] .row-main`);
+  const projectRow = page.locator(".tree .row-main", { has: page.locator('.label:text-is("demo")') });
+  /** Opens a task, from the project's Kanban (its row in the sidebar): the task's row, named for its first chat. */
+  const openTask = async (title) => {
+    await projectRow.click();
+    await page.locator(`.kanban .task-row[data-title="${title}"]`).click();
+  };
   const measured = (selector) => page.evaluate(measure, selector);
   /** Drags a panel's edge (`handle`, the nth `.split-handle`) by `dx`. */
   const drag = async (handle, dx) => {
@@ -123,7 +128,7 @@ const fits = (m) => Math.abs(m.has - m.wants) <= 1 && (m.capped || m.hidden <= 1
   ];
 
   // ---- the chat's input box
-  await row("Talk").click();
+  await openTask("Talk");
   const box = ".thread-composer .composer textarea";
   await page.locator(box).waitFor();
   const empty = await measured(box);
@@ -187,16 +192,16 @@ const fits = (m) => Math.abs(m.has - m.wants) <= 1 && (m.capped || m.hidden <= 1
   const emptied = await measured(box);
   check(fits(emptied) && emptied.has === empty.has, "emptied, one line again", { emptied, empty });
 
-  // ---- the new chat page's
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
-  const fresh = ".new-chat .composer textarea";
+  // ---- the Kanban's: the project's, its row clicked
+  await projectRow.click();
+  const fresh = ".kanban .new-chat .composer textarea";
   await page.locator(fresh).waitFor();
   await page.fill(fresh, LONG);
-  await through("the new chat page's input box, the window made narrower and wider", fresh, windows);
+  await through("the Kanban's input box, the window made narrower and wider", fresh, windows);
   await page.fill(fresh, "");
 
   // ---- a spec item's reply bar: in Plan, Talk's task's agent, on its tab
-  await row("Talk").click();
+  await openTask("Talk");
   await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
   const item = page.locator(".messages:not([hidden]) .spec .spec-item").first();
   await item.locator(".spec-line").hover();

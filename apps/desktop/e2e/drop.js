@@ -114,7 +114,12 @@ const partsOf = (message) =>
     return page.locator(`${scope} .composer-files .file-chip-name`).allTextContents();
   };
   const dropping = (scope) => page.locator(`${scope} .composer-box.dropping`).count();
-  const errorText = (scope) => page.locator(`${scope} .error`).allTextContents();
+  /** What the input box says went wrong, in its popup ("That didn’t work"; docs/design.md, Error popup): once there are `n`, their words. */
+  const errorText = async (n) => {
+    const words = page.locator('.error-popup[data-state="open"]', { has: page.locator(".error-popup-title", { hasText: "That didn’t work" }) }).locator(".error-popup-message");
+    for (let i = 0; i < 30 && (await words.count()) !== n; i++) await sleep(100);
+    return words.allTextContents();
+  };
   const TURNED_AWAY = "Only text files, images and PDFs can be attached.";
   /** Waits for the chat's reply to end, and returns its last reply's text. */
   const replied = async (count) => {
@@ -124,7 +129,7 @@ const partsOf = (message) =>
     return page.locator(".thread .reply").last().innerText();
   };
 
-  // The new-chat page the app opens on, before anything's picked.
+  // The box of the project's Kanban the app opens on, before anything's picked (its new chat's: the Kanban's box is it).
   await page.locator(".new-chat .composer textarea").waitFor();
   await page.locator(".new-chat .composer textarea").fill("Plan the store");
   await drag(".new-chat", [PLAN], ["dragenter"]);
@@ -177,14 +182,14 @@ const partsOf = (message) =>
     "chat: an attached image shows a tiny preview above its name and ×; a text file doesn't",
     previews,
   );
-  check(same(await errorText(".thread"), [TURNED_AWAY]), "chat: it says what can be attached", await errorText(".thread"));
+  check(same(await errorText(1), [TURNED_AWAY]), "chat: a popup says what can be attached", await errorText(1));
   check((await dropping(".thread")) === 0, "chat: the mark goes after the drop");
   await shot("chat-attached");
   await page.locator(".thread .composer-files .file-chip", { hasText: "dot.png" }).locator(".file-chip-remove").click();
   check(same(await chips(".thread", 1), ["total.ts"]), "chat: × takes a file off", await chips(".thread", 1));
   await drop(".thread .composer", [DOT]);
   check(same(await chips(".thread", 2), ["total.ts", "dot.png"]), "chat: dropping on the reply box itself attaches too", await chips(".thread", 2));
-  check(same(await errorText(".thread"), []), "chat: a drop that's all attached clears the message", await errorText(".thread"));
+  check(same(await errorText(0), []), "chat: a drop that's all attached clears it: the popup goes", await errorText(0));
 
   await page.locator(".thread .composer textarea").fill("look at these");
   await page.locator(".thread .composer textarea").press("Enter");
@@ -254,7 +259,7 @@ const partsOf = (message) =>
   await page.locator(".thread .composer textarea").press("Enter");
   const noImages = await replied(4);
   check(
-    noImages.includes("No images here: 1 left out.") && (await page.locator(".thread .reply-failed").count()) === 0,
+    noImages.includes("No images here: 1 left out.") && (await page.locator('.error-popup[data-state="open"]').count()) === 0,
     "chat: a model that refuses images gets the request again with a line in the image's place, and replies",
     noImages.slice(0, 200),
   );

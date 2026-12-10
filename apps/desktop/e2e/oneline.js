@@ -1,6 +1,6 @@
 // Long names stay on one line, cut with an ellipsis: in Settings' sidebar and rows, menus, the
-// sidebar and its tooltips. And the new chat's place is what the sidebar selects: its project
-// for a chat that will make a worktree, New chat only when there's no row for where it goes.
+// sidebar, the Kanban and its box's worktree picker. And what the sidebar selects is the project of
+// what's shown: its Kanban (its box set to one of its worktrees too), a task's page.
 // Usage: node e2e/oneline.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -56,7 +56,7 @@ fs.writeFileSync(
 // A long name, saved as the fake encryptor (--mock-ai) keeps it.
 const VAR = "A_VERY_LONG_ENVIRONMENT_VARIABLE_NAME_FOR_THE_DEMO_API_TOKEN_THAT_IS_CUT_SHORT_EVEN_IN_THE_WIDEST_COLUMN";
 fs.writeFileSync(path.join(DATA, "env-vars.json"), JSON.stringify({ "p-long": { [VAR]: Buffer.from("secret").toString("base64") } }));
-// A chat whose last reply says it waits on the user, so the worktree's line has a tooltip.
+// A chat with a long title, its task's name on the Kanban (its last reply waits on the user: its row has an orange dot).
 const TITLE = "A chat with a title long enough that its line in the tooltip has to be cut short";
 const at = Date.now() - 60_000;
 fs.writeFileSync(
@@ -123,53 +123,47 @@ fs.writeFileSync(
     });
   const selectedRows = () => page.locator(".sidebar .row.selected .label").allInnerTexts();
 
-  // ---- the new chat's place is what's selected: here, a new worktree in the first project
+  const projectRow = page.locator(".tree .row", { has: page.locator(`.row-main .label:text-is("${PROJECT}")`) });
+  const taskRow = page.locator(`.kanban .task-row[data-title="${TITLE}"]`);
+
+  // ---- what's selected is the project of what's shown: here, the first project's Kanban, where a task starts in a new worktree
   await until(async () => (await selectedRows()).length > 0);
-  check(JSON.stringify(await selectedRows()) === JSON.stringify([PROJECT]), "a new chat that will make a worktree selects its project, not New chat", await selectedRows());
+  check(JSON.stringify(await selectedRows()) === JSON.stringify([PROJECT]), "the project's Kanban selects its project's row", await selectedRows());
   await shot("light-new-chat-project");
-  const projectRow = page.locator(".tree .row", { has: page.locator(`.label.heading:text-is("${PROJECT}")`) });
   const projectLabel = await line(projectRow.locator(".label"));
   check(projectLabel.oneLine && projectLabel.cut && projectLabel.ellipsis, "a long project name is one line in the sidebar, cut with an ellipsis", projectLabel);
-  // A task's row is named for its chat.
-  const taskLabel = await line(page.locator(".row.depth-1 .label", { hasText: TITLE.slice(0, 20) }));
-  check(taskLabel.oneLine && taskLabel.cut && taskLabel.ellipsis, "so is a long task name, its chat's", taskLabel);
+  // A task's row, on the Kanban, is named for its chat.
+  const taskLabel = await line(taskRow.locator(".label"));
+  check(taskLabel.oneLine && taskLabel.cut && taskLabel.ellipsis, "so is a long task name on the Kanban, its chat's", taskLabel);
 
-  // In no project, with no Chats row for it, New chat is what's selected.
-  await page.click('.composer button[aria-label="Project"]');
-  await page.locator(".select-menu").waitFor();
-  const item = await line(page.locator(".select-menu .menu-item .label", { hasText: PROJECT }));
-  const itemHeight = await page.locator(".select-menu .menu-item", { hasText: PROJECT }).evaluate((el) => el.getBoundingClientRect().height);
-  const menuWidth = await page.locator(".select-menu").evaluate((el) => el.getBoundingClientRect().width);
-  check(item.cut && item.ellipsis && itemHeight === 28 && menuWidth <= 360, "in the project picker, a long name is one line with an ellipsis, in a menu no wider than 360px", { item, itemHeight, menuWidth });
-  await shot("light-picker");
-  await page.locator(".select-menu .menu-item", { hasText: "Don’t work in a project" }).click();
-  await until(async () => JSON.stringify(await selectedRows()) === '["New chat"]');
-  check(JSON.stringify(await selectedRows()) === '["New chat"]', "a new chat in no project, with no Chats row, selects New chat", await selectedRows());
-
-  // A worktree's first chat: its row; New chat from there, the project's Kanban: the project's; a new chat in the worktree
-  // (picked in the Kanban's box) keeps the worktree's.
-  await page.locator(".row.depth-1 .row-main", { hasText: TITLE.slice(0, 20) }).click();
-  await page.locator(`.tree .row.selected[data-title^="${TITLE.slice(0, 20)}"]`).waitFor();
-  check(JSON.stringify(await selectedRows()) === JSON.stringify([TITLE]), "a worktree's first chat selects the worktree's row", await selectedRows());
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  // A task's page, opened from its project's Kanban: the project's row; Back, its Kanban: the project's; a worktree picked in
+  // the Kanban's box (the Kanban stays, its box set to start a chat there) keeps the project's.
+  await projectRow.locator(".row-main").click();
+  await taskRow.click();
+  await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, TITLE);
+  check(JSON.stringify(await selectedRows()) === JSON.stringify([PROJECT]), "a task's page selects its project's row", await selectedRows());
+  await page.locator(".bar-back").click();
   await page.locator(".kanban").waitFor();
-  check(JSON.stringify(await selectedRows()) === JSON.stringify([PROJECT]), "New chat from there, the project's Kanban, selects the project", await selectedRows());
+  check(JSON.stringify(await selectedRows()) === JSON.stringify([PROJECT]), "Back from there, the project's Kanban, selects the project", await selectedRows());
+  // Its box's worktree picker: a long name is one line, cut with an ellipsis.
   await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+  await page.locator(".select-menu").waitFor();
+  const item = await line(page.locator(".select-menu .menu-item .label", { hasText: BRANCH }));
+  const itemHeight = await page.locator(".select-menu .menu-item", { hasText: BRANCH }).evaluate((el) => el.getBoundingClientRect().height);
+  const menuWidth = await page.locator(".select-menu").evaluate((el) => el.getBoundingClientRect().width);
+  check(item.cut && item.ellipsis && itemHeight === 28 && menuWidth <= 360, "in the worktree picker, a long name is one line with an ellipsis, in a menu no wider than 360px", { item, itemHeight, menuWidth });
+  await shot("light-picker");
   await page.getByRole("option", { name: BRANCH, exact: true }).click();
-  await page.locator(".new-chat:not(.docked)").waitFor();
-  check(JSON.stringify(await selectedRows()) === JSON.stringify([TITLE]), "and a new chat in that worktree keeps it selected", await selectedRows());
+  await page.waitForFunction((b) => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent === b, BRANCH);
+  check(
+    JSON.stringify(await selectedRows()) === JSON.stringify([PROJECT]) && (await page.locator(".kanban").count()) === 1,
+    "and a worktree picked in its box keeps it selected: the Kanban stays, its box set to start a chat there",
+    await selectedRows(),
+  );
 
-  // ---- the worktree's orange dot: its tooltip's lines stay one line each
-  const waiting = page.locator(".row.depth-1 .row-main .activity.waiting").first();
-  await waiting.hover();
-  await page.locator(".tooltip .tip-list").waitFor();
-  const tipLine = await line(page.locator(".tooltip .tip-list > *").first());
-  const tipWidth = await page.locator(".tooltip .tip-list").evaluate((el) => el.getBoundingClientRect().width);
-  check(tipLine.oneLine && tipLine.cut && tipLine.ellipsis && tipWidth <= 320, "a waiting chat's long title is one line in the tooltip, cut with an ellipsis", { tipLine, tipWidth });
-  await page.mouse.move(700, 700);
-
-  // ---- a row's right-click menu: one line per entry
-  await page.locator(".row.depth-1 .row-main", { hasText: TITLE.slice(0, 20) }).click({ button: "right" });
+  // ---- a task's right-click menu, on the Kanban: one line per entry
+  await projectRow.locator(".row-main").click();
+  await taskRow.click({ button: "right" });
   await page.locator(".menu .menu-item").first().waitFor();
   const entries = await page.locator(".menu .menu-item").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
   const entryLabel = await line(page.locator(".menu .menu-item .label").first());

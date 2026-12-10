@@ -99,17 +99,26 @@ const server = http.createServer((req, res) => {
     return { app, page };
   };
   let { app, page } = await launch();
-  /** Shows the "work" worktree's chats. */
-  /** Shows the "work" worktree's chats: its row, named for its first. */
-  const openWork = () => page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Earlier work on the login page")') }).click();
-  // A new chat there, beside the earlier one: New chat opens the project's Kanban, whose Worktree picker puts it in work.
+  /** The project's Kanban: its row in the sidebar, clicked. */
+  const showKanban = async () => {
+    await page.locator(".tree .row-main", { has: page.locator('.label:text-is("demo")') }).click();
+    await page.locator(".kanban").waitFor();
+  };
+  /** The "work" worktree's task's row on the Kanban, named for its first chat. */
+  const workRow = () => page.locator('.kanban .task-row[data-title="Earlier work on the login page"]');
+  /** Shows the "work" worktree's chats: its task's row, clicked, on the Kanban. */
+  const openWork = async () => {
+    await showKanban();
+    await workRow().click();
+    await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "Earlier work on the login page");
+  };
+  // A new chat there, beside the earlier one: the project's row opens its Kanban, whose Worktree picker puts it in work.
   await openWork();
-  await page.locator('.tree .row[data-title^="Earlier work"]').waitFor();
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  await showKanban();
   await page.waitForSelector(".kanban .new-chat");
   await page.click('.kanban .new-chat button[aria-label="Worktree"]');
   await page.getByRole("option", { name: "work", exact: true }).click();
-  await page.waitForSelector(".new-chat:not(.docked)");
+  await page.waitForFunction(() => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent.includes("work"));
   let threadId = null;
 
   /** Sends `text` in the open composer and waits for the whole reply to be saved and shown. */
@@ -174,23 +183,31 @@ const server = http.createServer((req, res) => {
   check(looks.border === "0px" && looks.background === "rgba(0, 0, 0, 0)", "a plain line: no box around it", looks);
 
   // ---- approvals
-  // What it changes counts in the sidebar at once, not at the next look (every 5 s).
-  const workCounts = () => page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("Earlier work on the login page")') }).locator(".line-counts").textContent().catch(() => null);
-  const countsBefore = await workCounts();
+  // What it changes counts on its task's row on the Kanban at once, not at the next look (every 5 s): the command waits a
+  // moment before it changes anything, so the Kanban's there first, its counts read before the change.
+  const workCounts = async () => ((await workRow().locator(".line-counts").count()) ? workRow().locator(".line-counts").textContent() : null);
+  let countsBefore;
   let countLag = null;
   let asked;
-  ({ reply, asked } = await ask(tool("bash", { command: "echo approved > approved.txt && echo ran-it" }), {
+  ({ reply, asked } = await ask(tool("bash", { command: "sleep 2 && echo approved > approved.txt && echo ran-it" }), {
     answer: "Allow",
     during: async () => {
+      await showKanban();
+      await workRow().waitFor();
+      await sleep(300);
+      countsBefore = await workCounts();
       const ranAt = await until(() => fs.existsSync(path.join(REPO, "approved.txt")) && Date.now(), "approved.txt", 15000);
-      await until(async () => (await workCounts()) === "+1−0", "the sidebar's line counts", 8000);
+      await until(async () => (await workCounts()) === "+1−0", "the task's line counts", 8000);
       countLag = Date.now() - ranAt;
+      // Back on the chat, the task's agent's.
+      await workRow().click();
+      await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
     },
   }));
   check(fs.readFileSync(path.join(REPO, "approved.txt"), "utf8") === "approved\n", "bash runs once allowed");
-  check(countsBefore === null && countLag !== null && countLag < 1500, "and what it changed counts in the sidebar at once", { countsBefore, countLag });
+  check(countsBefore === null && countLag !== null && countLag < 1500, "and what it changed counts on its task's row on the Kanban at once", { countsBefore, countLag });
   check((await replyText(reply)).includes("ran-it"), "and its output comes back", await replyText(reply));
-  check(asked === "Run echo approved > approved.txt && echo ran-it" && (await toolTitle(reply)) === "Ran echo", "asking, it shows all of the command; once run, just its program", { asked, done: await toolTitle(reply) });
+  check(asked === "Run sleep 2 && echo approved > approved.txt && echo ran-it" && (await toolTitle(reply)) === "Ran sleep", "asking, it shows all of the command; once run, just its program", { asked, done: await toolTitle(reply) });
   ({ reply } = await ask(tool("str_replace_based_edit_tool", { command: "create", path: "denied.txt", file_text: "no" }), { answer: "Deny" }));
   check(!fs.existsSync(path.join(REPO, "denied.txt")), "a denied write doesn't happen");
   check((await reply.locator(".tool-call.failed").count()) === 1 && (await replyText(reply)).includes("declined"), "the model hears it was declined", await replyText(reply));
@@ -344,12 +361,12 @@ const server = http.createServer((req, res) => {
   // The chat's beside the worktree's earlier one, so it's that task's agent: no row of its own, but its tab over the chat.
   const placed = {
     name: threads().find((t) => t.id === threadId)?.title,
-    row: await page.locator(".tree .row.selected .label").textContent(),
+    page: await page.locator(".page-title .bar-title").textContent(),
     tab: await page.locator(".main-header .main-tab-item.selected .label").textContent(),
   };
   check(
-    placed.name === view("README.md") && placed.row === "Earlier work on the login page" && placed.tab === "Agent 1",
-    "the chat's named for its first message; the worktree's earlier chat's task's agent, it has no row: the one selected is the task's, and the chat's its tab, Agent 1",
+    placed.name === view("README.md") && placed.page === "Earlier work on the login page" && placed.tab === "Agent 1",
+    "the chat's named for its first message; the worktree's earlier chat's task's agent, it has no row: its page is the task's, and the chat's its tab, Agent 1",
     placed,
   );
   // Snapped to whole device pixels, so not always exactly 1px.
@@ -429,7 +446,8 @@ const server = http.createServer((req, res) => {
   await page.fill(".browser-address", `${site}/second`);
   await page.press(".browser-address", "Enter");
   await until(async () => (await shownSide()) === "Second", "the page's name");
-  const chatTabs = () => page.locator(".tree .row[data-chat]").count();
+  // The task's chats' tabs over the chat: closing the chat would take its own, Agent 1.
+  const chatTabs = () => page.locator(".main-header .main-tab-item").count();
   const chatsBefore = await chatTabs();
   await shortcut("W", "meta");
   const closedByW = await tab("browser").waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);

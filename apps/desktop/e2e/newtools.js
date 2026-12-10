@@ -188,17 +188,20 @@ const server = http.createServer((req, res) => {
     }
     return got;
   };
-  // A worktree's group, by its row's name: its first chat's. Its other chats, its agents, have no rows: they're its tabs over
-  // the chat, Agent 1 and on, oldest first.
+  // A worktree's task, on the project's Kanban, by its row's name: its first chat's. Its other chats, its agents, have no rows:
+  // they're its tabs over the chat, Agent 1 and on, oldest first.
   const NAMES = { feature: "Read the docs", other: "Searched before" };
   const AGENTS = { "GPT chat": "Agent 1", "Other work": "Agent 1" };
-  const worktree = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${NAMES[label]}")`) });
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
+  /** The title of the task whose page shows (its first chat's). */
+  const taskShown = () => page.evaluate(() => document.querySelector(".page-title .bar-title")?.textContent ?? null);
   /** The shown task's tab over its chat: its own chat's (Spec Manager), or an agent's. */
   const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText({ timeout: 2000 }).catch(() => null);
   const open = async (label, title) => {
     const tab = AGENTS[title] ?? "Spec Manager";
-    await worktree(label).locator(".row-main").first().click();
-    await page.locator(`.tree .row.selected[data-title="${NAMES[label]}"]`).waitFor();
+    await projectRow.locator(".row-main").click();
+    await page.locator(`.kanban .task-row[data-title="${NAMES[label]}"]`).click();
+    await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, NAMES[label]);
     if (tab !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
     await until(async () => (await shownTab()) === tab);
   };
@@ -427,9 +430,9 @@ const server = http.createServer((req, res) => {
   await open("other", "Other work");
   await app.evaluate(() => globalThis.notes[0].emit("click"));
   check(
-    !!(await until(async () => (await page.locator('.tree .row.selected[data-title="Read the docs"]').count()) && (await shownTab()) === "Spec Manager")),
+    !!(await until(async () => (await taskShown()) === "Read the docs" && (await shownTab()) === "Spec Manager")),
     "clicking one opens its chat",
-    { row: await page.locator(".tree .row.selected").getAttribute("data-title"), tab: await shownTab() },
+    { task: await taskShown(), tab: await shownTab() },
   );
   check((await app.evaluate(() => globalThis.shows)) === 1, "and shows the window");
   // Not while the user is in the app.

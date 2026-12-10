@@ -87,7 +87,8 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
     app.evaluate(({ dialog }, dir) => {
       dialog.showOpenDialog = async () => (dir ? { canceled: false, filePaths: [dir] } : { canceled: true, filePaths: [] });
     }, dir);
-  const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
+  /** The project's row in the sidebar, which opens its Kanban. */
+  const project = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
   const settings = page.locator(".page.settings");
   // Its row in Settings › New projects (New project folder has a folder to choose too).
   const section = settings.locator(".setting", { has: page.locator('.setting-label:text-is("New worktree folder")') });
@@ -95,7 +96,7 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   const choose = section.getByRole("button", { name: "Choose folder…" });
   const reset = section.getByRole("button", { name: "Reset" });
   const openSettings = async () => {
-    await page.locator(".sidebar-bottom .row-main").click();
+    await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
     await settings.waitFor();
     await page.locator(".settings-nav").getByRole("button", { name: "New projects", exact: true }).click();
     await folder.waitFor();
@@ -106,18 +107,18 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   };
   /** Settings › Worktrees' row: the folder's name and path, and whether it has Reset. */
   const shown = async () => ({ name: await folder.locator(".folder-name").textContent(), path: await folder.locator(".folder-path").textContent(), reset: await reset.count() });
-  /** Sends `text` from the project's New worktree page. */
+  /** Sends `text` from the project's Kanban, for a task in a new worktree. */
   const startChat = async (text) => {
     await project.hover();
     await project.locator(".row-main").click();
-    await page.waitForFunction(() => document.querySelector(".new-chat"));
+    await page.waitForFunction(() => document.querySelector(".kanban .new-chat"));
     await page.fill(".composer textarea", text);
     await page.press(".composer textarea", "Enter");
   };
   /** A new chat in a new worktree, once its reply is in: as saved. */
   const newChat = async (text) => {
     await startChat(text);
-    await page.waitForFunction((t) => document.querySelector(".tree .row.selected")?.dataset.title === t, text, { timeout: 15000 });
+    await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, text, { timeout: 15000 });
     await page.waitForFunction(() => [...document.querySelectorAll(".messages-inner > .reply")].at(-1)?.textContent.includes("Provider"), null, { timeout: 20000 });
     await page.waitForSelector('.composer button[aria-label="Send"]', { timeout: 15000 });
     return threads().find((t) => t.title === text);
@@ -164,8 +165,10 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   check(second?.worktreePath === secondAt && worktrees().includes(secondAt), "the next new chat's worktree goes in <the folder chosen>/<repository>/<branch>", where(second));
   check(fs.existsSync(path.join(secondAt, "deps", "lib.js")), "with the ignored files too");
   check(worktrees().includes(firstAt) && threads().find((t) => t.id === first?.id)?.worktreePath === firstAt, "the one made before stays where it is", worktrees());
-  const rows = await page.locator(".tree .row.depth-1 .label").allTextContents();
-  check([first?.title, second?.title].every((t) => rows.includes(t)), "both are in the sidebar, each named for its chat", rows);
+  await project.locator(".row-main").click();
+  await page.locator(".kanban").waitFor();
+  const rows = await page.locator(".kanban .task-row").evaluateAll((els) => els.map((el) => el.dataset.title));
+  check([first?.title, second?.title].every((t) => rows.includes(t)), "both are tasks on the project's Kanban, each named for its chat", rows);
 
   // ---- Reset: the default folder again
   await openSettings();
@@ -179,7 +182,7 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   check(worktrees().includes(secondAt), "the one in the folder chosen stays there", worktrees());
   check(mainErrors.length === 0, "nothing failed in the app", mainErrors);
 
-  // ---- a folder chosen that's gone: New chat says so, and doesn't make it again
+  // ---- a folder chosen that's gone: a new task says so, and doesn't make it again
   await openSettings();
   await pickFolder(GONE);
   await choose.click();
@@ -188,12 +191,12 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
   fs.rmSync(GONE, { recursive: true, force: true });
   const logged = logs.length;
   await startChat("fourth chat");
-  // Its page shows at once; then it's back where it was started, saying why.
-  const said = page.getByRole("alertdialog");
-  const gone = await said.locator(".alert-description").textContent({ timeout: 10000 }).catch(() => null);
-  check(gone === `${GONE} isn’t there any more.`, "a new chat when the folder chosen is gone says so", gone);
+  // Its page shows at once; then it's back where it was started, saying why, in a popup (docs/design.md, Error popup).
+  const said = page.locator('.error-popup[data-state="open"]', { has: page.locator(".error-popup-title", { hasText: "That didn’t work" }) });
+  const gone = await said.locator(".error-popup-message").textContent({ timeout: 10000 }).catch(() => null);
+  check(gone === `${GONE} isn’t there any more.`, "a new chat when the folder chosen is gone says so, in a popup", gone);
   await shot("gone");
-  if (gone !== null) await said.getByRole("button").first().click();
+  if (gone !== null) await said.locator(".error-popup-close").click();
   check(!fs.existsSync(GONE) && !threads().some((t) => t.title === "fourth chat"), "and makes neither the folder nor the chat");
   // What was typed is still there, back in the box it was sent from, across it.
   const left = await page.evaluate(() => {

@@ -1,9 +1,10 @@
 // No frame shows a passing state: around the interactions that once did, each frame and each change to
-// the page is recorded, and anything between the state before and the state after fails. A row dropped
-// in the sidebar goes straight to its place; a renamed row never shows its old name again; a new
-// project's name stays until its row takes its place; a closed chat's row goes with its menu (a chat in no project's: a
-// task's other chats are its agents, with no rows); a chat
-// sent from the new chat page shows its page at once, then the chat, its reply started, nothing between; a
+// the page is recorded, and anything between the state before and the state after fails. A project's row
+// dropped in the sidebar goes straight to its place; a renamed row (a project's in the sidebar, a task's on its
+// project's Kanban, a chat in no project's on theirs) never shows its old name again; a new
+// project's name stays until its row takes its place; a task archived from its row's menu on the Kanban goes with
+// the menu; a chat
+// sent from the Kanban's box shows its page at once, then the chat, its reply started, nothing between; a
 // reply streaming in keeps the chat at its bottom in every frame; an answered question goes straight to
 // its line; the changes and a file open colored, the files' tree drawn, from their first frame, each tab
 // straight from the one before; a file opened replaces the last one at once.
@@ -30,8 +31,10 @@ function check(ok, what, got) {
   if (!ok) failures++;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** What the chats in no project go by: their row in the sidebar, their Kanban's title. */
+const NONE = "No project";
 
-// ---- scratch repos: "demo" with four tasks, and two more projects
+// ---- scratch repos: "demo" with two tasks, and two more projects
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [DATA, BIN, HOME, REPO, path.join(DATA, "threads")]) fs.mkdirSync(dir, { recursive: true });
 // Its chats show as conversations (Chat), not specs.
@@ -53,11 +56,12 @@ const repo = (dir) => {
   git(dir, "commit", "-qm", "init");
 };
 repo(REPO);
-const worktrees = {};
-for (const name of ["feature", "other", "third", "fourth"]) {
-  worktrees[name] = path.join(WORK, `demo-${name}`);
-  git(REPO, "worktree", "add", "-qb", name, worktrees[name]);
-}
+const worktrees = {
+  feature: path.join(WORK, "demo-feature"),
+  // Where Dispatch makes worktrees (in HOME's .void/worktrees): its own, so it can be archived.
+  other: path.join(HOME, ".void", "worktrees", "demo", "demo-other"),
+};
+for (const [name, dir] of Object.entries(worktrees)) git(REPO, "worktree", "add", "-qb", name, dir);
 // Changes to show: a file of code and a Markdown one.
 fs.writeFileSync(path.join(worktrees.feature, "README.md"), "# Demo\nhello there\n");
 fs.writeFileSync(path.join(worktrees.feature, "src", "file0.ts"), "export const x0 = 10;\n".repeat(3));
@@ -80,7 +84,7 @@ const said = (text, reply) => [
 chat("Plan the API", worktrees.feature, 30, said("Plan the API", "Here's the plan."));
 chat("Fix the tests", worktrees.feature, 20, said("Fix the tests", "Done: the tests pass."));
 chat("Other work", worktrees.other, 10, said("Other work", "Here it is."));
-// A chat in no project: a row of its own, under No Project (Fix the tests, Plan the API's agent, has none).
+// A chat in no project: a task on their Kanban, which their row in the sidebar (NONE) opens.
 chat("A loose idea", null, 5, said("A loose idea", "Noted."), null);
 
 // In the page from its start: each frame (after the app's own rAF callbacks), and each change to the
@@ -141,12 +145,20 @@ const RECORDER = `(() => {
     return page.evaluate(() => window.__watch.stop());
   };
   const values = (log) => log.map((s) => s.v);
+  /** A row in the sidebar by its name: a project's (the chats in no project's too, NONE). */
   const row = (label) => page.locator(".sidebar .row", { has: page.locator(`.label:text-is("${label}")`) }).first();
-  const chatRow = (title) => page.locator(`.tree .row[data-title="${title}"]`).first();
+  /** A task's row on the Kanban shown, by its title (its first chat's). */
+  const taskRow = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
   const menuItem = (text) => page.locator(`[role=menu] [role=menuitem]:has-text("${text}")`).first();
-  const more = async (label) => {
-    await row(label).hover();
-    await row(label).locator(".row-buttons button[aria-label=More]").click();
+  /** The ⋯ menu of a row: a project's in the sidebar, or a task's on the Kanban. */
+  const more = async (target) => {
+    await target.hover();
+    await target.locator(".row-buttons button[aria-label=More]").click();
+  };
+  /** A project's Kanban (the chats in no project's too, NONE's), from its row in the sidebar. */
+  const kanban = async (name) => {
+    await row(name).locator(".row-main").click();
+    await page.waitForFunction((title) => document.querySelector(".kanban .bar-title")?.textContent === title, name === NONE ? name : `Project ${name}`);
   };
   /** Once the reply going in the chat shown has ended, here and in the main process. */
   const replied = async () => {
@@ -159,8 +171,8 @@ const RECORDER = `(() => {
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   };
 
-  // ---- dropping a row: it goes straight to its new place, nothing moving back toward where it was
-  /** The sortable rows (projects and their tasks), as label@top, in the order shown. */
+  // ---- dropping a project's row: it goes straight to its new place, nothing moving back toward where it was
+  /** The sidebar's rows under Plugins (the projects, then the chats in no project's), as label@top, in the order shown. */
   const rows = () =>
     [...document.querySelectorAll(".tree .group")].flatMap((g) => {
       const r = g.querySelector(":scope > .row");
@@ -190,93 +202,91 @@ const RECORDER = `(() => {
     // While dragged, then dropped: two states, the second in the new order.
     check(seen.length === 2 && JSON.stringify(labels(seen[1])) === JSON.stringify(expected), `${what}: dropped straight into its place`, { expected, seen });
   };
-  // A task's row is named for its chat (feature's, other's); with none yet, for its branch.
-  await drop("a task dropped down", row("Plan the API"), row("third"));
-  await drop("a task dropped up", row("fourth"), row("Other work"));
   await drop("a project dropped down", row("alpha"), row("beta"));
   await drop("a project dropped up", row("beta"), row("demo"));
 
-  // ---- renaming rows: once the name's typed, the row shows the new one, never the old one again
+  // ---- renaming rows: once the name's typed, the row shows the new one, never the old one again: a project's in the sidebar, a
+  // task's on its project's Kanban, a chat in no project's on theirs
   /** Once a name's input has the focus (a frame after it shows), its text selected. */
   const typing = () => page.waitForFunction(() => document.activeElement?.matches(".row-input") && document.activeElement.selectionEnd === document.activeElement.value.length);
-  const renamed = async (what, label, open, name, shown = name) => {
+  const renamed = async (what, label, open, name) => {
     await open();
     await typing();
     await page.keyboard.type(name);
     const log = await watch(
-      () => ({ input: !!document.querySelector(".tree .row-input"), labels: [...document.querySelectorAll(".tree .row .label")].map((l) => l.textContent) }),
+      () => ({
+        input: !!document.querySelector(".tree .row-input, .kanban .row-input"),
+        labels: [...document.querySelectorAll(".tree .row .label, .kanban .task-row .label")].map((l) => l.textContent),
+      }),
       async () => {
         await page.keyboard.press("Enter");
-        await page.locator(".tree .row-input").waitFor({ state: "detached", timeout: 15000 });
+        await page.locator(".tree .row-input, .kanban .row-input").waitFor({ state: "detached", timeout: 15000 });
       },
     );
     const after = values(log).filter((v) => !v.input);
-    check(after.length > 0 && after.every((v) => v.labels.includes(shown) && !v.labels.includes(label)), `${what}: the row's old name doesn't show again`, values(log));
+    check(after.length > 0 && after.every((v) => v.labels.includes(name) && !v.labels.includes(label)), `${what}: the row's old name doesn't show again`, values(log));
   };
   await renamed("a project renamed", "demo", async () => {
-    await more("demo");
+    await more(row("demo"));
     await menuItem("Rename").click();
   }, "demo2");
-  await renamed("a task renamed: its chat, as its row's named", "Other work", async () => {
-    await more("Other work");
+  await kanban("demo2");
+  await renamed("a task renamed, on its project's Kanban: its chat, as its row's named", "Other work", async () => {
+    await more(taskRow("Other work"));
     await menuItem("Rename").click();
   }, "Other things");
-  await renamed("a task's branch renamed, with no chat there", "third", async () => {
-    await more("third");
-    await menuItem("Rename").click();
-  }, "third two", "third-two");
-  await renamed("a chat renamed", "A loose idea", async () => {
-    await chatRow("A loose idea").click({ button: "right" });
+  await kanban(NONE);
+  await renamed(`a chat in no project renamed, on the ${NONE} Kanban`, "A loose idea", async () => {
+    await taskRow("A loose idea").click({ button: "right" });
     await menuItem("Rename").click();
   }, "A looser idea");
 
-  // ---- a new project: its name stays until its row takes its place
-  await more("New chat");
-  await menuItem("New project").click();
+  // ---- a new project (New project, at the sidebar's top): its name stays until its row takes its place
+  await page.locator(".sidebar-bottom .row-main", { hasText: "New project" }).click();
   await menuItem("Local").click();
   await typing();
   await page.keyboard.type("fresh");
   {
     const log = await watch(
-      () => ({ input: !!document.querySelector(".tree .row-input"), row: [...document.querySelectorAll(".tree .label.heading")].some((l) => l.textContent === "fresh") }),
+      () => ({ input: !!document.querySelector(".tree .row-input"), row: [...document.querySelectorAll(".tree .row .label")].some((l) => l.textContent === "fresh") }),
       async () => {
         await page.keyboard.press("Enter");
-        await page.locator('.tree .label.heading:text-is("fresh")').waitFor({ timeout: 15000 });
+        await page.locator('.tree .row .label:text-is("fresh")').waitFor({ timeout: 15000 });
       },
     );
     check(values(log).every((v) => v.input || v.row) && values(log).at(-1).row, "a new project's name stays until its row takes its place", values(log));
   }
-  // Removing the project shown: the new chat page goes to the first project's at once, not through none.
-  await more("fresh");
+  // Removing the project shown: the Kanban goes to the first project's at once, not through none.
+  await more(row("fresh"));
   await menuItem("Remove").click();
   {
-    const first = await page.locator(".tree .label.heading").first().textContent();
+    const first = await page.locator(".tree .row .label").first().textContent();
     const log = await watch(
-      () => document.querySelector(".composer-footer .pill[aria-label=Project] .pill-label")?.textContent ?? null,
+      // The Kanban shown, by its title ("Project …"), its project's name.
+      () => document.querySelector(".kanban .bar-title")?.textContent.replace(/^Project /, "") ?? null,
       async () => {
         await page.click('.alert button:has-text("Remove")');
-        await page.locator('.tree .label.heading:text-is("fresh")').waitFor({ state: "detached", timeout: 15000 });
+        await page.locator('.tree .row .label:text-is("fresh")').waitFor({ state: "detached", timeout: 15000 });
       },
     );
-    check(JSON.stringify(values(log)) === JSON.stringify(["fresh", first]), "removing the project shown goes straight to the first project's new chat", values(log));
+    check(JSON.stringify(values(log)) === JSON.stringify(["fresh", first]), "removing the project shown goes straight to the first project's Kanban", values(log));
   }
 
-  // ---- closing a chat that isn't shown: its row goes with its menu
-  await chatRow("Plan the API").locator(".row-main").click();
-  await page.locator(".thread .message").first().waitFor();
+  // ---- archiving a task, from its row's menu on its project's Kanban: its row goes with its menu
+  await kanban("demo2");
   await sleep(500);
-  await chatRow("A looser idea").click({ button: "right" });
+  await taskRow("Other things").click({ button: "right" });
   {
     const log = await watch(
-      () => ({ menu: !!document.querySelector("[role=menu]"), row: !!document.querySelector('.tree .row[data-title="A looser idea"]') }),
-      () => menuItem("Close").click(),
+      () => ({ menu: !!document.querySelector("[role=menu]"), row: !!document.querySelector('.kanban .task-row[data-title="Other things"]') }),
+      () => menuItem("Archive").click(),
     );
-    check(values(log).every((v) => v.menu || !v.row), "a closed chat's row goes with its menu", values(log));
+    check(values(log).every((v) => v.menu || !v.row) && !values(log).at(-1).row, "an archived task's row goes with its menu", values(log));
   }
 
-  // ---- sending from the new chat page: the chat shows with its reply started, its spinner staying put
-  await row("New chat").locator(".row-main").click();
-  await page.click(".composer-footer .pill[aria-label=Worktree]");
+  // ---- sending from the Kanban's box, a worktree picked in it (the Kanban staying): the chat shows with its reply started, its
+  // spinner staying put
+  await page.click(".kanban .composer-footer .pill[aria-label=Worktree]");
   await page.locator('[role=option]:has-text("feature")').click();
   await page.fill(".new-chat .composer textarea", "Make the first page");
   {
@@ -307,10 +317,10 @@ const RECORDER = `(() => {
     const order = which.filter((w, i) => w !== which[i - 1]).join(" ");
     check(
       values(log).every(one) && ["page pending chat", "page chat"].includes(order),
-      "a chat sent from the new chat page shows its page at once, then the chat, nothing between",
+      "a chat sent from the Kanban's box shows its page at once, then the chat, nothing between",
       values(log).map((v) => ({ page: v.page, pending: v.pending, thread: v.thread })),
     );
-    check(shown.length > 0 && shown[0].stop && shown[0].spinner !== null, "a chat sent from the new chat page shows with its reply started", shown.slice(0, 3));
+    check(shown.length > 0 && shown[0].stop && shown[0].spinner !== null, "a chat sent from the Kanban's box shows with its reply started", shown.slice(0, 3));
     check(spinners.length === 1 && shown.some((v) => v.text), "its spinner stays put until the reply's text takes its place", values(log));
   }
   await replied();

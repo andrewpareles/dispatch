@@ -97,11 +97,15 @@ const compactions = (id) => saved(id).messages.flatMap((m) => (m.parts ?? []).fi
   page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && logs.push(`[${m.type()}] ${m.text()}`));
   page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
   await page.waitForSelector(".sidebar .row");
-  /** Opens a chat: Long by its task's row, its own; an agent (Mid, Unknown) by that row, then its tab over the chat. */
+  /**
+   * Opens a chat: Long by its task's row on the project's Kanban (the project's row in the sidebar opens it), its own; an
+   * agent (Mid, Unknown) by that row, then its tab over the chat.
+   */
   const open = async (title) => {
     const tab = { Long: "Spec Manager", Mid: "Agent 1", Unknown: "Agent 2" }[title];
-    await page.locator('.tree .row[data-title="Long"] .row-main').click();
-    await page.locator('.tree .row.selected[data-title="Long"]').waitFor();
+    await page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') }).locator(".row-main").click();
+    await page.locator('.kanban .task-row[data-title="Long"]').click();
+    await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "Long");
     if (tab !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
     await page.locator(".main-header .main-tab-item.selected", { hasText: tab }).waitFor();
     await page.locator(".thread-composer textarea").waitFor();
@@ -194,7 +198,7 @@ const compactions = (id) => saved(id).messages.flatMap((m) => (m.parts ?? []).fi
     "its window unknown, rejected as too long: compacted (the chat sent as text), and the call made again, which goes",
     { made: made.map((c) => c.summary), reply: textOf(reply).slice(0, 120) },
   );
-  check((await page.locator(".messages:not([hidden]) .reply-failed, .messages:not([hidden]) .error-note").count()) === 0, "no error shows");
+  check((await page.locator('.error-popup[data-state="open"]').count()) === 0, "no error shows: no popup");
 
   check(logs.length === 0, "no errors or warnings in the page", logs);
   await app.close();

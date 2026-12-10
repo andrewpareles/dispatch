@@ -304,15 +304,6 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   await page.waitForSelector(".sidebar");
   await page.emulateMedia({ colorScheme: null });
 
-  /** The shown worktree's chats' rows, in order: "agent: title", or just the title for the app's own; the shown one starred. */
-  const tabs = () =>
-    page.evaluate(() =>
-      [...(document.querySelector(".tree .row.selected")?.closest(".group")?.querySelectorAll(".row[data-chat]") ?? [])].map((row) => {
-        const key = row.dataset.chat ?? "";
-        const agent = key.includes(":") ? `${key.split(":")[0]}: ` : "";
-        return `${agent}${row.dataset.title}${row.classList.contains("selected") ? " *" : ""}`;
-      }),
-    );
   /** The worktree's chat history, in order. */
   const history = async () => {
     await page.click('button[aria-label="Past chats"]');
@@ -324,9 +315,25 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     await page.locator(".chat-history").waitFor({ state: "detached" });
     return items;
   };
-  /** A task's row (its worktree's), by its name: its chat's, or with none of the app's yet, its branch's. */
-  const worktree = (label) => page.locator(".row.depth-1 .row-main", { has: page.locator(`.label:text-is("${label}")`) });
-  const tab = (title) => page.locator(`.tree .row[data-title="${title}"]`);
+  /** The project's row in the sidebar, which opens its Kanban; the sidebar's only row here. */
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
+  /** The tasks on the project's Kanban, by name: their first chats'. */
+  const tasks = () => page.locator(".kanban .task-row").evaluateAll((els) => els.map((el) => el.dataset.title));
+  /** Opens the task titled `title` from the project's Kanban: its row there. */
+  const openTask = async (title) => {
+    await projectRow.locator(".row-main").click();
+    await page.locator(`.kanban .task-row[data-title="${title}"]`).click();
+    await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, title);
+  };
+  /** The Kanban's box's Worktree picker, set to the worktree `label`: the box starts a chat there (the Kanban still shown). */
+  const newChatIn = async (label) => {
+    await projectRow.locator(".row-main").click();
+    await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await page.waitForFunction((label) => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent.includes(label), label, { timeout: 5000 });
+  };
+  /** The sidebar's rows selected, by name. */
+  const selectedRows = () => page.locator(".tree .row.selected .label").allTextContents();
   const shot = async (name, clip) => {
     if (!PREFIX) return;
     await sleep(300);
@@ -334,22 +341,17 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
   };
 
-  // ---- other agents' chats aren't rows: a worktree's row is its own chat; theirs are in its history
+  // ---- other agents' chats aren't rows: the Kanban's tasks are the app's chats' worktrees; theirs are in its history
+  await page.locator(".kanban .task-row").first().waitFor({ timeout: 10000 });
   check(
-    JSON.stringify(await page.locator(".sidebar .row.depth-1 .label").allTextContents()) === JSON.stringify(["feature", "long", "App chat"]),
-    "the sidebar lists the worktrees, not the repository's own checkout: each by its chat's name, or with none of the app's, its branch's",
-    await page.locator(".sidebar .row.depth-1 .label").allTextContents(),
+    JSON.stringify(await tasks()) === JSON.stringify(["App chat"]) && JSON.stringify(await page.locator(".tree .row .label").allTextContents()) === JSON.stringify(["demo"]),
+    "other agents' chats have no rows: the project's Kanban lists the worktree with a chat of the app's, by its chat's name (not the repository's own checkout, nor worktrees with only theirs); the sidebar, just the project",
+    { tasks: await tasks(), sidebar: await page.locator(".tree .row .label").allTextContents() },
   );
-  await worktree("App chat").click();
-  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "App chat");
+  await openTask("App chat");
   // The column beside the chat starts closed, as each task's does: these checks are about the chat at full width.
   check((await page.locator(".side").count()) === 0, "the chat's column starts closed");
-  check(
-    JSON.stringify(await tabs()) === JSON.stringify(["App chat *"]) && (await page.locator('.tree .row[data-chat*=":"]').count()) === 0,
-    "other agents' chats have no rows: the worktree's row is its own chat",
-    await tabs(),
-  );
-  check((await page.locator(".row.depth-1.selected .label").textContent()) === "App chat", "the worktree's row is the one selected");
+  check(JSON.stringify(await selectedRows()) === JSON.stringify(["demo"]), "its project's row is the one selected", await selectedRows());
   const mainHistory = await history();
   check(
     JSON.stringify(mainHistory) ===
@@ -392,14 +394,13 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
 
   // ---- a new chat there suggests going on with the newest of them, each with its logo; one picked is attached
   const suggested = () => page.locator(".new-chat-agents .new-chat-agent .label").allTextContents();
-  await worktree("feature").click();
-  await page.locator(".new-chat").waitFor({ timeout: 5000 });
+  await newChatIn("feature");
   await until(async () => (await suggested()).length === 4);
   check(
     JSON.stringify(await suggested()) === JSON.stringify(["Add the feature flag", "Feature work in Codex", "untitled but asked", "Cursor in feature"]) &&
-      (await page.locator(".row.depth-1.selected .label").textContent()) === "feature" &&
+      JSON.stringify(await selectedRows()) === JSON.stringify(["demo"]) &&
       ((await page.textContent('.new-chat button[aria-label="Worktree"]')) ?? "").includes("feature"),
-    "a worktree with no chat of the app's: its row starts one there, which suggests going on with its other agents' chats, newest first; an untitled OpenCode session is named by its first message",
+    "a worktree with no chat of the app's (no task on the Kanban): picked in the Kanban's box, a new chat there suggests going on with its other agents' chats, newest first; an untitled OpenCode session is named by its first message",
     await suggested(),
   );
   const logos = { claude: "Claude", codex: "Codex", opencode: "opencode", cursor: "Cursor", copilot: "GithubCopilot" };
@@ -423,16 +424,20 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     suggestionLogos,
   );
   await shot("light-suggestions", undefined);
-  // Its input box ends halfway down the page, whatever's attached or listed under it; the list's as tall as five of them.
+  // The Kanban's box, at its bottom, the list under it as tall as five of them, whatever's attached.
   const placed = () =>
     page.evaluate(() => {
-      const shown = document.querySelector(".new-chat").getBoundingClientRect();
-      const box = document.querySelector(".new-chat .composer").getBoundingClientRect();
-      const list = document.querySelector(".new-chat-agents-list").getBoundingClientRect();
-      return { bottom: Math.round(box.bottom - shown.top), half: Math.round(shown.height / 2), top: Math.round(box.top), listTop: Math.round(list.top), listHeight: Math.round(list.height) };
+      const kanban = document.querySelector(".kanban").getBoundingClientRect();
+      const box = document.querySelector(".kanban .new-chat .composer").getBoundingClientRect();
+      const list = document.querySelector(".kanban .new-chat-agents-list").getBoundingClientRect();
+      return { bottom: Math.round(box.bottom), top: Math.round(box.top), listTop: Math.round(list.top), listHeight: Math.round(list.height), under: Math.round(kanban.bottom - list.bottom) };
     });
   const unattached = await placed();
-  check(Math.abs(unattached.bottom - unattached.half) <= 1 && unattached.listHeight === 148, "the new chat's input box ends halfway down the page; the list under it is as tall as five, with four in it", unattached);
+  check(
+    unattached.listHeight === 148 && unattached.listTop > unattached.bottom && unattached.under >= 0 && unattached.under <= 24,
+    "the Kanban's box, at its bottom: the list under it is as tall as five, with four in it",
+    unattached,
+  );
   await page.locator(".new-chat-agent", { hasText: "Add the feature flag" }).click();
   await page.locator(".composer .file-chip").waitFor({ timeout: 10000 });
   const attached = await placed();
@@ -454,8 +459,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     await page.locator(`.thread[data-title="${title}"]`).waitFor({ timeout: 10000 });
     if (!bare) await page.locator(".reply").first().waitFor({ timeout: 10000 });
   };
-  await worktree("App chat").click();
-  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "App chat");
+  await openTask("App chat");
   await openFromHistory("Fix login bug");
   const claudeView = await page.evaluate(() => ({
     users: [...document.querySelectorAll(".message")].map((m) => m.textContent),
@@ -464,7 +468,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     bold: document.querySelector(".reply strong")?.textContent,
     composer: document.querySelectorAll(".composer").length,
   }));
-  check((await page.locator(".row.depth-1.selected .label").textContent()) === "App chat" && (await page.locator('.tree .row[data-chat*=":"]').count()) === 0, "with no row of its own: its worktree's is the one selected");
+  check(JSON.stringify(await selectedRows()) === JSON.stringify(["demo"]) && (await page.locator(".tree .row").count()) === 1, "with no row of its own: its project's is the one selected", await selectedRows());
   check(JSON.stringify(claudeView.users) === JSON.stringify(["Fix the login bug"]), "what the user typed (not subagents’ prompts)", claudeView.users);
   check(
     JSON.stringify(claudeView.tools) === JSON.stringify(["Ran npm"]) && claudeView.replies.length === 1 && claudeView.replies[0].includes("I'll look.") && claudeView.bold === "Fixed",
@@ -607,7 +611,13 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   );
   chat = await readChat("OpenCode older messages");
   check(same(chat.users, ["older question"]) && same(chat.tools, ["Ran ls"]) && same(chat.text, ["Older answer."]), "and sessions whose messages are in its older layout (not what it attached)", chat);
-  check((await page.locator('.tree .row[data-chat*=":"]').count()) === 0, "read from the history, they still have no rows");
+  await projectRow.locator(".row-main").click();
+  await page.locator(".kanban .task-row").first().waitFor({ timeout: 5000 });
+  check(
+    JSON.stringify(await tasks()) === JSON.stringify(["App chat"]) && (await page.locator(".tree .row").count()) === 1,
+    "read from the history, they still have no rows: on the Kanban, nor in the sidebar",
+    await tasks(),
+  );
   await shot("light-many-rows", { x: 0, y: 0, width: 1300, height: 600 });
 
   {
@@ -636,10 +646,10 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     );
   }
 
-  // ---- the terminal and new chats go to the agent chat’s worktree
-  await worktree("feature").click();
-  await page.locator(".new-chat").waitFor({ timeout: 5000 });
-  await openFromHistory("Feature work in Codex", true);
+  // ---- the terminal and new chats go to the agent chat’s worktree: a Codex chat in the first worktree's history (one in a
+  // worktree with no chat of the app's has no task, so no page or history to open it from: the Kanban's box only lists it)
+  await openTask("App chat");
+  await openFromHistory("Speed up the build", true);
   // The column's terminal tab, there: its shell is in the agent chat's worktree.
   if ((await page.locator(".side").count()) === 0) await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor();
@@ -647,23 +657,26 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   await page.click('.side-new-option:has-text("Terminal")');
   await page.locator(".side-body .terminal-view .xterm").waitFor({ timeout: 10000 });
   await page.locator(".side-body .terminal-view").click();
-  await page.keyboard.type("pwd\n");
+  // Its folder between brackets: the terminal wraps a long one over its rows.
+  await page.keyboard.type('echo "[$(pwd)]"\n');
   let where = "";
-  for (let i = 0; i < 100 && !where.includes("demo-feature"); i++) {
+  const inRepo = (text) => text.replace(/\n/g, "").includes(`[${REPO}]`);
+  for (let i = 0; i < 100 && !inRepo(where); i++) {
     await sleep(100);
     where = await page.locator(".terminal-view .xterm-rows").innerText();
   }
-  check(where.includes("demo-feature"), "the terminal is the agent chat’s worktree’s", where.slice(-200));
-  // New chat opens the project's Kanban; a new chat in the worktree is its Worktree picker away.
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  check(inRepo(where), "the terminal is the agent chat’s worktree’s", where.slice(-200));
+  // The project's row opens its Kanban; a new chat in the worktree is its Worktree picker away.
+  check(JSON.stringify(await selectedRows()) === JSON.stringify(["demo"]), "the agent chat's project's row is the one selected", await selectedRows());
+  await projectRow.locator(".row-main").click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
-  check((await page.locator(".kanban .bar-title").textContent()) === "Project demo", "New chat, from the agent chat, opens its project's Kanban", await page.locator(".kanban .bar-title").textContent());
+  check((await page.locator(".kanban .bar-title").textContent()) === "Project demo", "the project's row, from the agent chat, opens its Kanban", await page.locator(".kanban .bar-title").textContent());
   await page.click('.kanban .new-chat button[aria-label="Worktree"]');
-  await page.getByRole("option", { name: "feature", exact: true }).click();
-  await page.locator(".new-chat:not(.docked)").waitFor({ timeout: 5000 });
+  await page.getByRole("option", { name: "work", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent.includes("work"), null, { timeout: 5000 });
   const target = await page.getByRole("combobox", { name: "Worktree" }).textContent();
-  check(target.includes("feature"), "and a new chat starts in its worktree, picked in its box", target);
-  check((await page.locator(".row.depth-1.selected .label").textContent()) === "feature", "with its row selected");
+  check(target.includes("work") && (await page.locator(".kanban").count()) === 1, "and a new chat starts in its worktree, picked in its box, the Kanban still shown", target);
+  check(JSON.stringify(await selectedRows()) === JSON.stringify(["demo"]), "with its project's row still selected", await selectedRows());
 
   check(logs.length === 0, "no errors or warnings in the console", logs);
   await app.close();

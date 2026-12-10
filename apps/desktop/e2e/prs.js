@@ -1,4 +1,4 @@
-// Pull requests: a branch's in its Changes tab's Past PRs (not the sidebar), the PR tab (conversation, files, each drawn
+// Pull requests: a branch's in its Changes tab's Past PRs (not the sidebar or the Kanban), the PR tab (conversation, files, each drawn
 // whole in the frame its tab shows, line comments kept pending and submitted as one review), the
 // suggestion floating over the input box (Create PR, Submit review, Merge PR), the side column's
 // tabs and +, and the CI tab.
@@ -222,8 +222,20 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
     }
     return got;
   };
-  // A worktree's own group: the innermost one with its name (its project's has it too).
-  const worktreeRow = (label) => page.locator(".group:not(:has(.group))", { has: page.locator(`.row-main .label:text-is("${label}")`) });
+  // The project's row in the sidebar; a task's row on its Kanban, by its name (its chat's).
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
+  const taskRow = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
+  const showKanban = async () => {
+    await projectRow.locator(".row-main").click();
+    await page.locator(".kanban").waitFor();
+  };
+  /** A worktree with no chat of its own yet: picked in the Kanban's input box's Worktree picker, the box set to start one there. */
+  const openWorktree = async (label) => {
+    await showKanban();
+    await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await page.waitForFunction((label) => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent === label, label, { timeout: 5000 });
+  };
   const bg = (locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
   const tooltip = async (locator) => {
     await locator.hover();
@@ -262,12 +274,14 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   };
   const shownSideTab = () => page.locator(".side-tabs .side-tab.selected .label").innerText();
 
-  // ---- a branch's pull requests: in the side panel's Changes tab, under Past PRs; not in the sidebar
-  // Each worktree's row is named for its chat; one with none yet, for its branch.
-  const feature = worktreeRow("Port from env");
-  const fresh = worktreeRow("fresh");
-  await until(async () => (await feature.locator(".row").count()) === 1 && (await fresh.locator(".row").count()) === 1);
-  check((await page.locator('.tree .row-extra, .tree button[aria-label="Pull requests"]').count()) === 0, "the sidebar's rows have no pull requests button: a branch's are in its Changes tab");
+  // ---- a branch's pull requests: in the side panel's Changes tab, under Past PRs; not in the sidebar or on the Kanban
+  // Each task's row is named for its chat; a worktree with none yet has no row.
+  const feature = taskRow("Port from env");
+  await feature.waitFor({ timeout: 10000 });
+  check(
+    (await page.locator('.tree .row-extra, .tree button[aria-label="Pull requests"], .kanban button[aria-label="Pull requests"]').count()) === 0,
+    "the sidebar's and the Kanban's rows have no pull requests button: a branch's are in its Changes tab",
+  );
   /** The side panel, closed as each task's starts, opened on a new tab, chosen as Changes, on its Past PRs tab. */
   const pastPrs = async () => {
     await page.click('.panel-toggles button[aria-label="Side panel"]');
@@ -276,23 +290,12 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
     await page.locator(".review-history-tab", { hasText: "Past PRs" }).click();
   };
   const pastCount = () => page.locator(".review-history-tab", { hasText: "Past PRs" }).locator(".review-history-count").innerText();
-  // A branch with none: no chat of its own yet, so its new chat's page, whose tabs are put back after.
-  await fresh.locator(".row-main").click();
-  await page.locator(".new-chat").waitFor({ timeout: 5000 });
-  await pastPrs();
-  await until(async () => (await page.locator(".review-history-list .empty").count()) === 1);
-  check(
-    (await page.locator(".review-history-list .empty").innerText()) === "No pull requests" && (await pastCount()) === "0",
-    "a branch without pull requests: Past PRs says so, its count 0",
-    { empty: await page.locator(".review-history-list .empty").innerText().catch(() => null), count: await pastCount().catch(() => null) },
-  );
-  const freshChanges = page.locator(".side-tabs .side-tab", { hasText: "Changes" });
-  await freshChanges.hover();
-  await freshChanges.locator(".side-tab-close").click();
-  await until(async () => JSON.stringify(await sideTabs()) === '["New tab"]');
-  await feature.locator(".row-main").click();
-  await page.locator(".tree .row.selected[data-title=\"Port from env\"]").waitFor({ timeout: 5000 });
-  check((await feature.locator(".row.selected").count()) === 1, "the worktree's row opens its chat");
+  await showKanban();
+  await feature.click();
+  const featureShown = await page
+    .waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "Port from env" && !document.querySelector(".new-chat"), null, { timeout: 5000 })
+    .then(() => true, () => false);
+  check(featureShown, "the task's row on the Kanban opens its chat");
   await pastPrs();
   const pastRows = page.locator(".review-history-list .review-pr");
   await until(async () => (await pastRows.count()) > 0);
@@ -346,16 +349,24 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await suggestion.waitFor();
   check((await suggestion.innerText()) === "Merge PR #7", "over the input box, a suggestion offers to merge the pull request", await suggestion.innerText());
   check((await bg(suggestion)) === "rgb(130, 80, 223)", "on purple", await bg(suggestion));
-  const rowAction = () =>
-    worktreeRow("Port from env")
+  /**
+   * What the task's row on the Kanban shows it needs next, once it's `kind`: from the Kanban; then the task again, its pull
+   * request's files shown beside it as they were.
+   */
+  const rowAction = async (kind) => {
+    await showKanban();
+    const action = feature.locator(`.pr-action[data-kind="${kind}"]`);
+    await action.waitFor({ timeout: 10000 }).catch(() => {});
+    const got = await feature
       .locator(".pr-action")
-      .evaluate((el) => ({ kind: el.dataset.kind, icon: el.querySelector("svg").getAttribute("class"), color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, label: el.getAttribute("aria-label") }));
-  let next = await rowAction();
-  check(
-    next.kind === "merge" && next.icon.includes("lucide-git-merge") && next.color === "rgb(130, 80, 223)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Merge PR #7",
-    "the worktree's row shows the same next step: Merge PR's icon, in purple",
-    next,
-  );
+      .evaluate((el) => ({ kind: el.dataset.kind, icon: el.querySelector("svg").getAttribute("class"), color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, label: el.getAttribute("aria-label") }))
+      .catch(() => null);
+    await feature.click();
+    await page.locator(".pr-title").waitFor({ timeout: 10000 });
+    if ((await page.locator(".pr-tab[data-state=active]", { hasText: "Files changed" }).count()) === 0) await page.locator(".pr-tab", { hasText: "Files changed" }).click();
+    await page.locator(".pr-files tr.diff-line").first().waitFor({ timeout: 10000 });
+    return got;
+  };
   const [pillBox, inputBox] = [await suggestion.boundingBox(), await page.locator(".thread-composer .composer-box").boundingBox()];
   check(
     Math.round(pillBox.y + pillBox.height) === Math.round(inputBox.y - 8) &&
@@ -369,6 +380,12 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check(besidePill, "only the pill takes clicks, not the row it's centered in");
   const room = await page.locator(".messages").evaluate((el) => getComputedStyle(el).paddingBottom);
   check(room === "60px", "with room under the last message, so it covers none of it", room);
+  let next = await rowAction("merge");
+  check(
+    next?.kind === "merge" && next.icon.includes("lucide-git-merge") && next.color === "rgb(130, 80, 223)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Merge PR #7",
+    "the task's row on the Kanban shows the same next step: Merge PR's icon, in purple",
+    next,
+  );
 
   // ---- a comment on a line stays pending, as the suggestion then says
   await rowOf('const host = "localhost"').locator("td.diff-gutter").nth(1).click();
@@ -409,13 +426,6 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check((await page.locator(".pr-review-bar").innerText()).includes("1 pending comment"), "the files say one comment is pending, with Submit review");
   await until(async () => (await suggestion.innerText()).startsWith("Submit review"));
   check((await suggestion.innerText()) === "Submit review · 1 comment", "the suggestion asks to submit the review first", await suggestion.innerText());
-  await until(async () => (await rowAction()).kind === "review");
-  next = await rowAction();
-  check(
-    next.kind === "review" && next.icon.includes("lucide-message-square") && next.color === "rgb(154, 103, 0)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Submit review · 1 comment",
-    "and so does its row: Submit review's icon, in amber",
-    next,
-  );
   check((await bg(suggestion)) === "rgb(154, 103, 0)", "on amber", await bg(suggestion));
   await shot("light-pr-pending");
 
@@ -436,8 +446,17 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".pr-comment-editor").count()) === 0);
   check((await page.locator(".pr-comment.pending").count()) === 1 && (await suggestion.innerText()) === "Submit review · 1 comment", "deleting one and cancelling another leaves one pending", await suggestion.innerText());
+  next = await rowAction("review");
+  check(
+    next?.kind === "review" && next.icon.includes("lucide-message-square") && next.color === "rgb(154, 103, 0)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Submit review · 1 comment",
+    "and so does the task's row on the Kanban: Submit review's icon, in amber",
+    next,
+  );
+  check((await page.locator(".pr-comment.pending").count()) === 1 && (await suggestion.innerText()) === "Submit review · 1 comment", "back on the task, its comment's still pending", await suggestion.innerText());
 
   // ---- submitting posts them as one review, and the suggestion moves on to merging
+  const viewed = () => ghCalls().filter((c) => c.args[0] === "pr" && c.args[1] === "view").length;
+  const viewedBefore = viewed();
   await suggestion.click();
   await until(async () => fs.existsSync(GH_POSTED));
   const posted = fs.existsSync(GH_POSTED) ? JSON.parse(fs.readFileSync(GH_POSTED, "utf8")) : null;
@@ -451,8 +470,8 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await until(async () => (await suggestion.innerText()) === "Merge PR #7");
   check((await suggestion.innerText()) === "Merge PR #7", "then the suggestion offers to merge", await suggestion.innerText());
   check((await page.locator(".pr-comment.pending").count()) === 0 && !fs.readFileSync(path.join(DATA, "pending-reviews.json"), "utf8").includes("HOST"), "and nothing's pending any more");
-  await until(() => ghCalls().filter((c) => c.args[0] === "pr" && c.args[1] === "view").length >= 2);
-  check(ghCalls().filter((c) => c.args[0] === "pr" && c.args[1] === "view").length >= 2, "the pull request is fetched again, to show the review");
+  await until(() => viewed() > viewedBefore);
+  check(viewed() > viewedBefore, "the pull request is fetched again, to show the review", { viewedBefore, viewed: viewed() });
 
   // ---- Merge PR asks the worktree's agent, an item of the shown chat's spec, which shows (a conversation, it's a spec from then on)
   await suggestion.click();
@@ -558,8 +577,11 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check(listed.length === 3 && listed[0].includes("Read the port") && !listed.some((t) => t.includes("From a fork")), "it lists the project's newest pull requests, not forks'", listed);
   await page.fill(".pr-choose-input", "nope");
   await page.press(".pr-choose-input", "Enter");
-  await page.locator(".pr-choose .error").waitFor();
-  check((await page.locator(".pr-choose .error").innerText()) === "That isn’t a pull request: give its number or its URL.", "something that isn't one says so");
+  // Said in a popup (docs/design.md, Error popup): what failed, and why.
+  const notOne = page.locator('.error-popup[data-state="open"]', { has: page.locator(".error-popup-title", { hasText: "Couldn’t open that pull request" }) });
+  await notOne.waitFor({ timeout: 5000 }).catch(() => {});
+  const why = await notOne.locator(".error-popup-message").innerText({ timeout: 1000 }).catch(() => null);
+  check(why === "That isn’t a pull request: give its number or its URL.", "something that isn't one says so, in a popup", why);
   await page.fill(".pr-choose-input", "#5");
   await page.press(".pr-choose-input", "Enter");
   await page.locator(".pr-title", { hasText: "Other work" }).waitFor();
@@ -615,12 +637,12 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await page.keyboard.press("Escape");
   await page.locator(".page.settings").waitFor({ state: "detached" });
 
-  // ---- Create PR: a branch with work of its own, nothing uncommitted and no pull request
-  await fresh.locator(".row-main").click();
-  await page.locator(".new-chat").waitFor({ timeout: 5000 });
+  // ---- Create PR: a branch with work of its own, nothing uncommitted and no pull request (and no chat yet: picked in the
+  // Kanban's box)
+  await openWorktree("fresh");
   await suggestion.waitFor();
-  check((await suggestion.innerText()) === "Create PR", "for it, a suggestion over its new chat's input box offers to create a pull request", await suggestion.innerText());
-  check((await page.locator(".new-chat .composer-suggestion .pr-suggestion").count()) === 1, "floating over that input box", await page.locator(".pr-suggestion").count());
+  check((await suggestion.innerText()) === "Create PR", "for it, picked in the Kanban's box, a suggestion over that box offers to create a pull request", await suggestion.innerText());
+  check((await page.locator(".kanban .new-chat .composer-suggestion .pr-suggestion").count()) === 1, "floating over that input box", await page.locator(".pr-suggestion").count());
   check((await bg(suggestion)) === "rgb(31, 136, 61)", "on green", await bg(suggestion));
   await shot("light-create-pr");
   await page.evaluate(() => window.api.setTheme("dark"));
@@ -633,7 +655,15 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check(said(created?.messages[0]) === "Create a PR", "with no chat of its own to ask in, a new chat there asks its agent", created?.messages[0]);
   check(attached(created?.messages[0], "create-pr.md") === "Open a draft pull request for this branch with gh.\n", "with the Create PR skill as a file, as changed in Settings", created?.messages[0]?.parts);
   await page.locator(".message", { hasText: "Create a PR" }).waitFor();
-  check((await page.locator(".side").count()) === 1 && (await shownSideTab()) === "New tab", "the new chat keeps the tabs that were beside it", await sideTabs());
+  check((await page.locator(".kanban").count()) === 0 && (await page.locator(".page-title .bar-title").textContent()) === created?.title, "and it shows, the worktree's task's page", await page.locator(".page-title .bar-title").textContent());
+  // Its branch has no pull request yet: Past PRs, in its column's Changes tab, says so.
+  await pastPrs();
+  await until(async () => (await page.locator(".review-history-list .empty").count()) === 1);
+  check(
+    (await page.locator(".review-history-list .empty").innerText()) === "No pull requests" && (await pastCount()) === "0",
+    "a branch without pull requests: Past PRs says so, its count 0",
+    { empty: await page.locator(".review-history-list .empty").innerText().catch(() => null), count: await pastCount().catch(() => null) },
+  );
 
   // Reset in Settings: the built-in one again.
   await page.locator(".sidebar .row-main", { hasText: "Settings" }).click();

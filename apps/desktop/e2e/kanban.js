@@ -1,8 +1,10 @@
 // The Kanban (docs/design.md, The Kanban): a project's home, its tasks in groups and the new chat's input box kept at the
 // bottom, no tabs and no column beside it. Enter starts a task and opens it; ⌘Enter adds it to Unassigned, whose rows have
-// Start. The eye by Send says whether a task's shared, new ones starting as the project's last (at first, shared). A task
-// (docs/design.md, A task): Back, then Spec Manager, its agents' tabs (each a branch of its own; + adds one, × deletes
-// it after asking), and Tests last. New project sits over Settings at the sidebar's bottom.
+// Start. The place by Send (a cloud, shared with the org; a laptop, kept on this Mac) says where a task goes, new ones
+// starting as the project's last (at first, shared), and each row shows its own. A task (docs/design.md, A task): Back,
+// then Spec Manager, its agents' tabs (each a branch of its own; + adds one, × deletes it after asking), and Tests last.
+// The sidebar has a row per project, nothing under it: clicked, its Kanban. Plugins is at the sidebar's top, New project
+// and Settings at its bottom.
 // Usage: node e2e/kanban.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -98,7 +100,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText().catch(() => null);
   const mod = process.platform === "darwin" ? "Meta" : "Control";
 
-  // ---- the Kanban, the project's home: its bar's title, no tabs, no column, the box at the bottom with the eye open
+  // ---- the Kanban, the project's home: its bar's title, no tabs, no column, the box at the bottom, shared (a cloud)
   await page.locator(".kanban").waitFor({ timeout: 15000 });
   const home = await page.evaluate(() => {
     const kanban = document.querySelector(".kanban");
@@ -109,15 +111,20 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
       toggles: document.querySelectorAll(".panel-toggles").length,
       boxAtBottom: !!composer && window.innerHeight - composer.bottom < 80,
       eye: kanban?.querySelector(".composer-eye")?.getAttribute("aria-label"),
+      icon: kanban?.querySelector(".composer-eye svg")?.getAttribute("class").split(" ").find((c) => c.startsWith("lucide-")),
     };
   });
-  check(home.title === "Project demo" && home.tabs === 0 && home.toggles === 0 && home.boxAtBottom && home.eye === "Shared with your org", "the Kanban: Project and the project's name, no tabs or column, the box at the bottom, the eye open", home);
+  check(
+    home.title === "Project demo" && home.tabs === 0 && home.toggles === 0 && home.boxAtBottom && home.eye === "Shared with your org" && home.icon === "lucide-cloud",
+    "the Kanban: Project and the project's name, no tabs or column, the box at the bottom, a cloud by Send: shared with the org",
+    home,
+  );
   check((await groupOf("Plan the work")) === "ready", "the task already there is Ready", await groupOf("Plan the work"));
-  const bottom = await page.locator(".sidebar .row-main .label").allInnerTexts();
-  check(bottom.at(-2) === "New project" && bottom.at(-1) === "Settings", "New project sits over Settings at the sidebar's bottom", bottom.slice(-3));
+  const ends = { top: await page.locator(".sidebar-top .row-main .label").allInnerTexts(), bottom: await page.locator(".sidebar-bottom .row-main .label").allInnerTexts() };
+  check(JSON.stringify(ends) === JSON.stringify({ top: ["Plugins"], bottom: ["New project", "Settings"] }), "Plugins is at the sidebar's top, New project and Settings at its bottom", ends);
   await shot("kanban");
 
-  // ---- ⌘Enter: to Unassigned, shared as the eye says, the Kanban still shown; who made it and where, kept on it
+  // ---- ⌘Enter: to Unassigned, shared as the place by Send says, the Kanban still shown; who made it and where, kept on it
   await page.fill(box, "Write the docs");
   await page.press(box, `${mod}+Enter`);
   const docs = await until(() => savedTitled("Write the docs"));
@@ -131,7 +138,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   check((await row("Write the docs").locator('button[aria-label="Start"]').count()) === 1, "its row has Start");
   check(!(await page.evaluate(() => window.api.getState())).replying.includes(docs?.id), "and nothing's working on it yet");
 
-  // ---- the eye, crossed: the next task's kept on this Mac, and the project remembers it
+  // ---- the place, switched to a laptop: the next task's kept on this Mac, and the project remembers it
   /** The Kanban's rows: what's at each one's very left, where its title starts, its size. */
   const taskRows = () =>
     page.evaluate(() =>
@@ -141,21 +148,57 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
       }),
     );
   await page.locator(".kanban .composer-eye").click();
-  check((await page.locator(".kanban .composer-eye").getAttribute("aria-label")) === "Only on this Mac", "clicked, the eye's crossed: Only on this Mac");
+  const shut = await page.locator(".kanban .composer-eye").evaluate((el) => ({ label: el.getAttribute("aria-label"), icon: el.querySelector("svg").getAttribute("class").split(" ").find((c) => c.startsWith("lucide-")) }));
+  check(shut.label === "Only on this Mac" && shut.icon === "lucide-laptop", "clicked, it's a laptop: Only on this Mac", shut);
   await page.fill(box, "Private chore");
   await page.press(box, `${mod}+Enter`);
   const chore = await until(() => savedTitled("Private chore"));
   check(chore?.visibility === "private", "so the next task's kept on this Mac", chore?.visibility);
   await row("Private chore").waitFor({ timeout: 5000 }).catch(() => {});
-  check((await row("Private chore").locator(".task-private").count()) === 1 && (await row("Write the docs").locator(".task-private").count()) === 0, "its row shows the crossed eye; the shared one's doesn't");
+  /** Where a task's row says it is: its tooltip's words and its icon. */
+  const place = (title) => row(title).locator(".task-place").evaluate((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").getAttribute("class").split(" ").find((c) => c.startsWith("lucide-"))}`);
+  const placed = { chore: await place("Private chore"), docs: await place("Write the docs") };
+  check(placed.chore === "Only on this Mac lucide-laptop" && placed.docs === "Shared with your org lucide-cloud", "its row shows a laptop (Only on this Mac); the shared one's, a cloud (Shared with your org)", placed);
   // (The task already there, from before tasks were shared, is kept on this Mac too.)
   const kept = await taskRows();
   const mine = ["Plan the work", "Private chore"];
+  const places = await page.evaluate(() => {
+    const probe = document.body.appendChild(Object.assign(document.createElement("span"), { style: "color: var(--muted)" }));
+    const muted = getComputedStyle(probe).color;
+    probe.remove();
+    return [...document.querySelectorAll(".kanban .task-row")].map((r) => {
+      const place = r.querySelector(":scope > .task-place");
+      const icon = place?.querySelector("svg");
+      return {
+        title: r.dataset.title,
+        // What's at its start, in order: its state's place, where it is, then its title.
+        start: [...r.children].slice(0, 3).map((el) => el.className),
+        icon: icon?.getAttribute("class").split(" ").find((c) => c.startsWith("lucide-")) ?? null,
+        size: icon ? icon.getBoundingClientRect().width : null,
+        muted: !!place && getComputedStyle(place).color === muted,
+        // From the icon's right to the title's left, as a list item's icon is.
+        apart: place ? Math.round(r.querySelector(":scope > .label").getBoundingClientRect().left - place.getBoundingClientRect().right) : null,
+      };
+    });
+  });
   check(
-    kept.every((r) => r.first === (mine.includes(r.title) ? "task-private" : "task-private-slot")) && kept.some((r) => !mine.includes(r.title)) && kept.every((r) => Math.abs(r.label - kept[0].label) < 0.01),
-    "the crossed eye at its row's very left, before its state; the shared rows leave its space, their titles in line",
-    kept,
+    places.every(
+      (p) =>
+        p.icon === (mine.includes(p.title) ? "lucide-laptop" : "lucide-cloud") && JSON.stringify(p.start) === JSON.stringify(["row-dot", "task-place", "label"]) && p.size === 14 && p.muted && p.apart === 8,
+    ) &&
+      kept.some((r) => !mine.includes(r.title)) &&
+      kept.every((r) => r.first === "row-dot" && Math.abs(r.label - kept[0].label) < 0.01),
+    "after its state's place, where it is, as a list item's icon (14, muted, 8 before its title): a laptop, kept on this Mac; a cloud, shared; so every row's title is in line",
+    { kept, places },
   );
+  // Its ⋯, shown on hover, 2 in from its end, as a sidebar row's is from its.
+  await row("Private chore").hover();
+  const moreAt = await row("Private chore").evaluate((r) => {
+    const more = r.querySelector('.task-row-end > .row-buttons button[aria-label="More"]');
+    return more ? r.getBoundingClientRect().right - more.getBoundingClientRect().right : null;
+  });
+  check(moreAt !== null && Math.abs(moreAt - 2) < 0.01, "its ⋯, shown on hover, 2 in from its end, as a sidebar row's", moreAt);
+  await page.mouse.move(330, 400);
   const inputBox = await page.locator(".kanban .new-chat-box").evaluate((el) => el.getBoundingClientRect().width);
   check(
     kept.every((r) => r.h === 28 && r.w === inputBox) && inputBox === 480 && (await page.locator(".kanban :is(.task-pr, .task-age)").count()) === 0,
@@ -166,7 +209,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
       scroll: await page.locator(".kanban-scroll").evaluate((el) => ({ width: el.getBoundingClientRect().width, padding: [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight] })),
     },
   );
-  check((await page.evaluate(() => localStorage.getItem("task-visibility:p-demo"))) === "private", "the project remembers the crossed eye");
+  check((await page.evaluate(() => localStorage.getItem("task-visibility:p-demo"))) === "private", "the project remembers it: kept on this Mac");
   await page.locator(".kanban .composer-eye").click();
 
   // ---- Start: its worktree's made and its agent starts; it leaves Unassigned
@@ -194,7 +237,11 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     "and opens it: Back, Spec Manager (shown), +, Tests",
     { tabs: await tabs(), shown: await shownTab() },
   );
-  check((await page.locator(".thread-composer .composer-eye").getAttribute("aria-label")) === "Shared with your org", "its box has the eye, open");
+  const taskPlace = await page
+    .locator(".thread-composer .composer-eye")
+    .evaluate((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").getAttribute("class").split(" ").find((c) => c.startsWith("lucide-"))}`, null, { timeout: 5000 })
+    .catch(() => null);
+  check(taskPlace === "Shared with your org lucide-cloud", "its box has the place too: shared, a cloud", taskPlace);
   await shot("task");
 
   // ---- the column beside it: the task's own, closed with no tabs to start; opened, a new tab's there to choose in
@@ -251,7 +298,8 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   const here = await until(() => savedThreads().find((t) => t.title === "Agent 1" && t.worktreePath === TASK), 10000);
   await until(async () => (await shownTab()) === "Agent 1");
   check(!!here && (await shownTab()) === "Agent 1" && Object.keys(layout().branches).length === 0, "Work here makes Agent 1 in the task's worktree, no branch, its tab shown", here && { worktreePath: here.worktreePath, tabs: await tabs() });
-  check((await page.locator(`.sidebar .row[data-chat="${here?.id}"]`).count()) === 0, "the sidebar has no row for it: its task's row stands for its agents");
+  const sidebarRows = await page.locator(".sidebar .tree .row .label").allInnerTexts();
+  check(JSON.stringify(sidebarRows) === JSON.stringify(["demo"]), "the sidebar has no row for it, nor for its task: only the project's", sidebarRows);
   await page.locator('.main-header button[aria-label="Close Agent 1"]').click();
   await page.locator(".alert").waitFor();
   await page.locator(".alert").getByRole("button", { name: "Delete" }).click();
@@ -274,40 +322,54 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   await until(async () => (await chatView()) === "spec");
   check(JSON.stringify(await tabs()) === JSON.stringify(["Spec Manager", "Tests"]) && (await chatView()) === "spec", "and Spec mode, back: the spec, its name the same", { tabs: await tabs(), view: await chatView() });
 
-  // ---- the eye in a task's box: the task kept on this Mac, and its row says so
-  await page.locator(".thread-composer .composer-eye").click();
+  // ---- the place in a task's box: the task (kept on this Mac, from before tasks were shared), clicked, shared; its row says so
+  await page.locator(".thread-composer .composer-eye").click({ timeout: 5000 }).catch(() => {});
   await until(() => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${T.id}.json`), "utf8")).visibility === "shared");
-  check(JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${T.id}.json`), "utf8")).visibility === "shared", "the task's eye, clicked, shares it (from before tasks were shared, it was kept here)");
+  check(JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${T.id}.json`), "utf8")).visibility === "shared", "the task's place, clicked, shares it (from before tasks were shared, it was kept here)");
 
   // ---- back on the first task: its column as it was left there, open
   await page.locator(".bar-back").click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
+  check((await place(T.title)) === "Shared with your org lucide-cloud", "back on the Kanban, the shared task's row shows a cloud", await place(T.title));
   await row("Add a footer").click();
   await page.locator(".bar-back").waitFor();
   await until(async () => (await side()).shown);
   check((await side()).shown, "back on the first task, its column's open, as it was left", await side());
 
-  // ---- New chat, from a task: the Kanban
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  // ---- the project's row in the sidebar, from a task: its Kanban
+  await page.locator(".sidebar .tree .row-main", { has: page.locator('.label:text-is("demo")') }).click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
-  check((await page.locator(".kanban .bar-title").innerText()) === "Project demo", "New chat, from a task, opens its project's Kanban");
+  check((await page.locator(".kanban .bar-title").innerText()) === "Project demo", "the project's row, clicked from a task, opens its Kanban");
 
-  // ---- Review Bots: at the bottom, apart from the tasks, which are few here: in the middle of the space over it
+  // ---- PR Reviewers: at the bottom, apart from the tasks, which are few here: in the middle of the space over it
   const bots = page.locator(".kanban .kanban-bots");
   check(
-    (await bots.locator("h2.divider").innerText()) === "Review Bots" && (await bots.locator('button[aria-label="New review bot"]').count()) === 1 && (await bots.locator(".bot-row").count()) === 0,
-    "Review Bots: its divider, + at its right, no bots yet",
+    (await bots.locator("h2.divider").innerText()) === "PR Reviewers" && (await bots.locator('button[aria-label="New PR Reviewer"]').count()) === 1 && (await bots.locator(".bot-row").count()) === 0,
+    "PR Reviewers: its divider, + at its right, no bots yet",
   );
+  // Until GitHub's linked (PR reviewers go by it): Connect GitHub, a small primary button, left of its +; it links it (the
+  // checks' stand-in at once, so its Waiting for GitHub… doesn't show), and goes.
+  const head = () => bots.locator(".kanban-bots-head").evaluate((el) => [...el.children].map((c) => (c.matches("h2") ? "divider" : (c.getAttribute("aria-label") ?? c.textContent))));
+  const connect = bots.locator(".kanban-bots-head .kanban-bots-github");
+  const unlinked = { head: await head(), look: await connect.evaluate((el) => el.className) };
+  check(
+    JSON.stringify(unlinked.head) === JSON.stringify(["divider", "Connect GitHub", "New PR Reviewer"]) && unlinked.look.split(" ").includes("primary") && unlinked.look.split(" ").includes("small"),
+    "until GitHub's linked, Connect GitHub, a small primary button, left of its +",
+    unlinked,
+  );
+  await connect.click();
+  const linked = await connect.waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);
+  check(linked && JSON.stringify(await head()) === JSON.stringify(["divider", "New PR Reviewer"]), "Connect GitHub links it, and goes: the divider and its + alone", await head());
   const apart = await page.evaluate(() => {
     const box = (q) => document.querySelector(q).getBoundingClientRect();
     const scroll = box(".kanban-scroll");
     const tasks = box(".kanban-tasks");
     const bots = box(".kanban-bots");
-    // Over the tasks, under them (less Review Bots' 32), and under Review Bots, inside the column's padding (4 over, 12 under).
+    // Over the tasks, under them (less PR Reviewers' 32), and under PR Reviewers, inside the column's padding (4 over, 12 under).
     return { over: tasks.top - scroll.top - 4, under: bots.top - tasks.bottom - 32, bottom: scroll.bottom - 12 - bots.bottom };
   });
-  check(apart.over > 20 && Math.abs(apart.over - apart.under) < 1 && Math.abs(apart.bottom) < 1, "few, the tasks are in the middle of the space over Review Bots, which is at the bottom", apart);
-  await bots.locator('button[aria-label="New review bot"]').click();
+  check(apart.over > 20 && Math.abs(apart.over - apart.under) < 1 && Math.abs(apart.bottom) < 1, "few, the tasks are in the middle of the space over PR Reviewers, which is at the bottom", apart);
+  await bots.locator('button[aria-label="New PR Reviewer"]').click();
   await page.locator(".bot-page").waitFor({ timeout: 5000 });
   const botPage = await page.evaluate(() => ({
     kanban: !!document.querySelector(".kanban"),
@@ -320,8 +382,8 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     save: document.querySelector(".bot-page .bot-save button")?.disabled,
   }));
   check(
-    !botPage.kanban && botPage.back === "Back to demo" && botPage.title === "New review bot" && botPage.bars.join() === "title,Back" && botPage.colors.join() === "red,orange,yellow,green,teal,blue,purple,pink" && botPage.picked === "red" && botPage.save === true,
-    "+ opens a new bot's page in the Kanban's place: its title bar, New review bot, then a bar with Back; the eight colors (the first picked), Save waiting for a prompt",
+    !botPage.kanban && botPage.back === "Back to demo" && botPage.title === "New PR Reviewer" && botPage.bars.join() === "title,Back" && botPage.colors.join() === "red,orange,yellow,green,teal,blue,purple,pink" && botPage.picked === "red" && botPage.save === true,
+    "+ opens a new bot's page in the Kanban's place: its title bar, New PR Reviewer, then a bar with Back; the eight colors (the first picked), Save waiting for a prompt",
     botPage,
   );
   await page.fill(".bot-page .bot-name", "Security");
@@ -333,24 +395,26 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
       !(await page.locator(".bot-page .bot-save button").isDisabled()),
     "its name shows in the bar as it's typed, its color as it's picked; with a prompt, Save can be pressed",
   );
-  // The checks' account is a stand-in, with no cloud: Save says why it can't be saved.
+  // The checks' account is a stand-in, with no cloud: Save says why it can't be saved, in a popup (docs/design.md, Error popup).
   await page.locator(".bot-page .bot-save button").click();
-  await page.locator(".bot-page .error-note").waitFor({ timeout: 5000 });
-  check((await page.locator(".bot-page .error-note").innerText()).includes("Can’t reach Dispatch’s servers"), "with no cloud (the checks' stand-in account), Save says the servers can’t be reached", await page.locator(".bot-page .error-note").innerText());
+  const unsaved = page.locator('.error-popup[data-state="open"]', { has: page.locator(".error-popup-title", { hasText: "Couldn’t save the reviewer" }) });
+  await unsaved.waitFor({ timeout: 5000 }).catch(() => {});
+  const why = await unsaved.locator(".error-popup-message").innerText({ timeout: 1000 }).catch(() => null);
+  check(why?.includes("Can’t reach Dispatch’s servers"), "with no cloud (the checks' stand-in account), Save says, in a popup, that the servers can’t be reached", why);
   await page.locator(".bot-page .bar-back").click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
   check((await page.locator(".bot-page").count()) === 0 && (await page.locator(".kanban .kanban-bots .bot-row").count()) === 0, "Back goes to the Kanban, no bot made");
 
   // ---- New project: how it's made first; Local, named, there at once (its row, its page), then made, with no GitHub remote
-  await page.locator(".sidebar-new-project .row-main").click();
+  await page.locator(".sidebar-bottom .row-main", { hasText: "New project" }).click();
   const how = await page.locator(".menu .menu-item .label").allInnerTexts();
-  check(JSON.stringify(how) === JSON.stringify(["Create GitHub repo", "Existing repo", "Local"]), "New project asks how first: Create GitHub repo, Existing repo, Local", how);
+  check(JSON.stringify(how) === JSON.stringify(["Existing GitHub Repo", "New GitHub Repo", "Local"]), "New project asks how first: Existing GitHub Repo, New GitHub Repo, Local", how);
   await page.locator(".menu .menu-item", { hasText: "Local" }).click();
   await page.locator('.sidebar input[placeholder="Project name"]').fill("Notes");
   await page.locator('.sidebar input[placeholder="Project name"]').press("Enter");
   const at = await page.evaluate(() => ({
-    row: [...document.querySelectorAll(".sidebar .row .label.heading")].some((l) => l.textContent === "Notes"),
-    spinning: document.querySelectorAll(".sidebar .row-busy").length,
+    row: [...document.querySelectorAll(".sidebar .tree .row .label")].some((l) => l.textContent === "Notes"),
+    spinning: document.querySelectorAll(".sidebar .tree .spin").length,
     title: document.querySelector("main .bar-title")?.textContent,
   }));
   check(at.row && at.spinning === 0 && at.title === "Project Notes", "named, its row and its page are there at once, no spinner in the sidebar", at);

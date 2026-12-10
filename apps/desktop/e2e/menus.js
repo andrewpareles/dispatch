@@ -1,6 +1,7 @@
-// Rows' ⋯ menus match their right-click menus, with every action and its key; keys choose
-// entries; renaming in place a project, a task's chat (as its row's named) and a branch with no chat; the project gear;
-// Continue in Dispatch from a Claude Code tab; icons in the new chat's pickers. Replies come from the mock model.
+// Rows' ⋯ menus match their right-click menus, with every action and its key: a project's in the sidebar, a task's on its
+// Kanban; keys choose entries; renaming in place a project and a task's chat (as its row's named); a project's View in
+// Settings; Continue in Dispatch from a Claude Code tab; icons in the Kanban box's worktree picker. Replies come from the
+// mock model.
 // Usage: node e2e/menus.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -18,7 +19,7 @@ const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "shop-repo");
 const FRONT = path.join(WORK, "shop-front"); // branch storefront, with a commit of its own
-const LOOSE = path.join(WORK, "shop-loose"); // a detached HEAD
+const LOOSE = path.join(WORK, "shop-loose"); // a detached HEAD, with a chat
 const SPARE = path.join(WORK, "shop-spare"); // branch spare, its one chat closed
 const HOME = path.join(WORK, "home");
 const OUT = path.join(TMP, "shots");
@@ -56,11 +57,22 @@ fs.writeFileSync(
   chatFile,
   JSON.stringify({ id: chatId, projectId: "p-shop", worktreePath: FRONT, worktreeLabel: "storefront", title: "Plan the store", createdAt: 1, updatedAt: 1, messages: [{ id: randomUUID(), role: "user", text: "hi", createdAt: 1 }] }),
 );
-// The spare worktree's chat, closed: no chat of the app's open there, its row is its branch's.
+// The spare worktree's chat, closed: no chat of the app's open there, so it's no task on the Kanban.
 const spareChatFile = path.join(DATA, "threads", `${randomUUID()}.json`);
 fs.writeFileSync(
   spareChatFile,
   JSON.stringify({ id: path.basename(spareChatFile, ".json"), projectId: "p-shop", worktreePath: SPARE, worktreeLabel: "spare", title: "Spare parts", createdAt: 2, updatedAt: 2, archivedAt: 3, messages: [{ id: randomUUID(), role: "user", text: "hi", createdAt: 2 }] }),
+);
+// The detached HEAD's chat, a task with no branch; and a chat in the project with no worktree, a task of its own.
+const looseChatFile = path.join(DATA, "threads", `${randomUUID()}.json`);
+fs.writeFileSync(
+  looseChatFile,
+  JSON.stringify({ id: path.basename(looseChatFile, ".json"), projectId: "p-shop", worktreePath: LOOSE, worktreeLabel: "shop-loose", title: "Loose ends", createdAt: 4, updatedAt: 4, messages: [{ id: randomUUID(), role: "user", text: "hi", createdAt: 4 }] }),
+);
+const noteId = randomUUID();
+fs.writeFileSync(
+  path.join(DATA, "threads", `${noteId}.json`),
+  JSON.stringify({ id: noteId, projectId: "p-shop", worktreePath: null, worktreeLabel: "", title: "Jot it down", createdAt: 5, updatedAt: 5, messages: [{ id: randomUUID(), role: "user", text: "hi", createdAt: 5 }] }),
 );
 // A Claude Code chat in the same worktree as the first.
 const claudeDir = path.join(HOME, ".claude", "projects", FRONT.replace(/[^a-zA-Z0-9]/g, "-"));
@@ -132,19 +144,22 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     await menu.waitFor();
     return entries();
   };
-  const project = (name) => page.locator(".tree .row.depth-0", { has: page.locator(`.label:text-is("${name}")`) });
-  const worktree = (label) => page.locator(".tree .row.depth-1", { has: page.locator(`.label:text-is("${label}")`) });
+  /** A project's row in the sidebar, by its name. */
+  const project = (name) => page.locator(".tree .row", { has: page.locator(`.row-main .label:text-is("${name}")`) });
+  /** A task's row on the project's Kanban, named for its first chat. */
+  const task = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
   const buttons = (row) => row.locator(".row-buttons button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   const alert = page.getByRole("alertdialog");
-  /** The sidebar row that opens the chat titled `title` (a worktree's row opens its first). */
-  const chatRow = (title) => page.locator(`.tree .row[data-title="${title}"]`);
+  /** The page shown is the task titled `title`'s (its title bar's). */
+  const taskShown = (title) => page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, title, { timeout: 10000 });
 
-  // ---- tasks (worktrees, each row named for its chat): ⋯ instead of an archive button, the same menu as right-clicking
-  await worktree("Plan the store").waitFor();
-  check(same(await buttons(worktree("Plan the store")), ["More"]), "a task's hover buttons: just ⋯, no archive button", await buttons(worktree("Plan the store")));
-  const frontRight = await rightClickMenu(worktree("Plan the store"));
+  // ---- tasks, on the project's Kanban (the app opens on it), each row named for its chat: ⋯ instead of an archive button,
+  // the same menu as right-clicking
+  await task("Plan the store").waitFor({ timeout: 15000 });
+  check(same(await buttons(task("Plan the store")), ["More"]), "a task's hover buttons: just ⋯, no archive button", await buttons(task("Plan the store")));
+  const frontRight = await rightClickMenu(task("Plan the store"));
   await closeMenu();
-  const frontMore = await moreMenu(worktree("Plan the store"));
+  const frontMore = await moreMenu(task("Plan the store"));
   check(
     same(frontMore, ["Open in", "Copy worktree name W", "Rename R", "Mark as unread U", "Archive A", "Delete… D"]) && same(frontMore, frontRight),
     "⋯ and right-click give the same menu: Open in, Copy worktree name, Rename, Mark as unread, Archive, Delete…, each with its key",
@@ -158,15 +173,18 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   );
   await page.mouse.move(700, 400);
   await sleep(200);
-  const kept = await worktree("Plan the store").evaluate((el) => ({ buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility, background: getComputedStyle(el).backgroundColor }));
+  const kept = await task("Plan the store").evaluate((el) => ({ buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility, background: getComputedStyle(el).backgroundColor }));
   check(kept.buttons === "visible" && kept.background !== "rgba(0, 0, 0, 0)", "while it's open, the row keeps its ⋯ and hover look", kept);
   await shot("worktree-menu");
   await closeMenu();
-  check(same(await rightClickMenu(worktree("shop-loose")), ["Open in", "Copy worktree name W", "Archive A", "Delete… D"]), "a detached HEAD with no chat has no branch, nor chat, to rename", await entries());
-  check((await menu.locator(".menu-separator").count()) === 1, "nor a line above Archive: only the one after Copy worktree name");
+  check(same(await rightClickMenu(task("Jot it down")), ["Rename R", "Mark as unread U", "Delete… D"]), "a chat with no worktree has no folder to open, nor worktree to copy or archive: Rename, Mark as unread, Delete…", await entries());
+  check((await menu.locator(".menu-separator").count()) === 1, "with a line only above Delete…");
   await closeMenu();
+  check((await task("Spare parts").count()) === 0, "a worktree whose chats are all closed is no task: it has no row");
 
-  // ---- projects: ⋯ (everything, as right-clicking, its settings too), then +
+  // ---- projects: ⋯ (everything, as right-clicking, its settings too). Over a task's page, so a click on the project would show.
+  await task("Plan the store").click();
+  await taskShown("Plan the store");
   await project("shop").hover();
   await project("shop").getByRole("button", { name: "More" }).waitFor({ timeout: 15000 });
   await rows("hovered project");
@@ -178,23 +196,23 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   const shopMore = await moreMenu(project("shop"));
   await rows("opened project ⋯");
   check(
-    same(shopMore, ["Rename R", "Settings… S", "Remove…"]) && same(shopMore, shopRight),
-    "its ⋯ and right-click menus: everything its buttons do, plus Rename, Settings… and Remove…",
+    same(shopMore, ["Rename R", "View in Settings S", "Remove…"]) && same(shopMore, shopRight),
+    "its ⋯ and right-click menus: everything its buttons do, plus Rename, View in Settings and Remove…",
     { shopMore, shopRight },
   );
   await shot("project-menu");
   await page.keyboard.press("s");
   await page.locator(".page.settings").waitFor();
   await rows("after s");
-  check(
-    (await worktree("Plan the store").count()) === 1,
-    "choosing from a project's ⋯ doesn't also click the project (which would fold it)",
-  );
-  check((await page.locator('.settings-nav-item[data-state="active"]').textContent()) === "shop", "S chooses Settings…");
+  check((await page.locator('.settings-nav-item[data-state="active"]').textContent()) === "shop", "S chooses View in Settings");
   await page.keyboard.press("Escape");
   await page.locator(".page.settings").waitFor({ state: "detached" });
+  check(
+    (await page.locator(".kanban").count()) === 0 && (await page.locator(".page-title .bar-title").textContent()) === "Plan the store",
+    "choosing from a project's ⋯ doesn't also click the project (which would open its Kanban): the task's page is still shown",
+  );
 
-  // ---- R renames in place: a project; a task's chat, as its row's named; a branch with no chat of the app's open
+  // ---- R renames in place: a project in the sidebar; a task's chat, as its row's named, on the Kanban
   await rightClickMenu(project("shop"));
   await rows("after right-click");
   await page.keyboard.press("r");
@@ -221,65 +239,36 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
       const el = document.activeElement;
       return el?.matches(".row-input") && el.selectionStart === 0 && el.selectionEnd === el.value.length;
     });
-  await moreMenu(worktree("Plan the store"));
+  // The project's Kanban: its row, clicked.
+  await project("Shop").locator(".row-main").click();
+  await task("Plan the store").waitFor({ timeout: 5000 });
+  const taskInput = page.locator(".kanban .task-row .row-input");
+  await moreMenu(task("Plan the store"));
   await page.keyboard.press("r");
-  await input.waitFor();
+  await taskInput.waitFor();
   await selected();
-  check((await input.inputValue()) === "Plan the store", "on a task, R renames its chat in place, as its row's named, its name selected");
+  check((await taskInput.inputValue()) === "Plan the store", "on a task, R renames its chat in place, as its row's named, its name selected");
+  await shot("renaming-task");
   await page.keyboard.type("Plan the shop front");
   await page.keyboard.press("Enter");
-  await worktree("Plan the shop front").waitFor({ timeout: 10000 });
+  await task("Plan the shop front").waitFor({ timeout: 10000 });
   check(
     readJson(chatFile).title === "Plan the shop front" && git(FRONT, "branch", "--show-current") === "storefront" && readJson(chatFile).worktreeLabel === "storefront",
     "Enter saves the chat's new name, its row named so; its branch stays as it was",
     { title: readJson(chatFile).title, branch: git(FRONT, "branch", "--show-current") },
   );
-  await moreMenu(worktree("spare"));
-  await page.keyboard.press("r");
-  await input.waitFor();
-  await selected();
-  check((await input.inputValue()) === "spare", "with no chat of the app's open there, R renames its branch in place");
-  await shot("renaming-branch");
-  await page.keyboard.type("spare parts");
-  await page.keyboard.press("Enter");
-  await worktree("spare-parts").waitFor({ timeout: 10000 });
-  check(
-    git(SPARE, "branch", "--show-current") === "spare-parts" && git(MAIN, "branch", "--list", "spare") === "" && readJson(spareChatFile).worktreeLabel === "spare-parts",
-    "the branch is renamed (spaces as -), and its chats (a closed one too) know the new name",
-    { branch: git(SPARE, "branch", "--show-current"), label: readJson(spareChatFile).worktreeLabel },
-  );
-  await moreMenu(worktree("spare-parts"));
+  await moreMenu(task("Plan the shop front"));
   await page.keyboard.press("r");
   await page.waitForFunction(() => document.activeElement?.matches(".row-input"));
+  await page.keyboard.type("Something else");
   await page.keyboard.press("Escape");
-  await input.waitFor({ state: "detached" });
-  check(git(SPARE, "branch", "--show-current") === "spare-parts", "Escape leaves it as it was");
-  await moreMenu(worktree("spare-parts"));
-  await page.keyboard.press("r");
-  await page.waitForFunction(() => document.activeElement?.matches(".row-input"));
-  await page.keyboard.type("bad..name");
-  await page.keyboard.press("Enter");
-  await alert.waitFor({ timeout: 5000 });
-  const refused = await alert.textContent();
-  check(
-    /Couldn’t rename the branch/.test(refused) && /'bad\.\.name' is not a valid branch name/.test(refused) && !/hint|fatal/.test(refused),
-    "a name git won't take says why, in git's words without its hints",
-    refused,
-  );
-  await alert.getByRole("button").first().click();
-  await alert.waitFor({ state: "detached" });
-  check(git(SPARE, "branch", "--show-current") === "spare-parts", "and leaves the branch");
+  await taskInput.waitFor({ state: "detached" });
+  check(readJson(chatFile).title === "Plan the shop front" && (await task("Plan the shop front").count()) === 1, "Escape leaves it as it was");
 
-  // ---- the worktree's row stands for its chat of the app's; Claude Code's isn't a row: a new chat there suggests going on with it
-  await worktree("Plan the shop front").locator(".row-main").click();
-  await chatRow("Plan the shop front").waitFor({ timeout: 10000 });
-  check(
-    (await chatRow("Plan the shop front").evaluate((el) => el.classList.contains("depth-1"))) && (await page.locator('.tree .row[data-chat*=":"]').count()) === 0,
-    "the worktree's row is its first chat's; Claude Code's chat has no row",
-  );
-  // New chat opens the project's Kanban; the worktree's new chat is its box's Worktree picker away.
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
-  await page.locator(".kanban").waitFor({ timeout: 5000 });
+  // ---- a task's row stands for its chats of the app's; Claude Code's chat is no task: a new chat there suggests going on with it
+  const titles = await page.locator(".kanban .task-row").evaluateAll((els) => els.map((el) => el.dataset.title).sort());
+  check(same(titles, ["Jot it down", "Loose ends", "Plan the shop front"]), "the Kanban's rows are the app's chats' tasks; Claude Code's chat has none", titles);
+  // From the project's Kanban, the worktree's new chat is its box's Worktree picker away.
   await page.click('.kanban .new-chat button[aria-label="Worktree"]');
   await page.getByRole("option", { name: "storefront", exact: true }).click();
   await page.locator(".new-chat-agent", { hasText: "Style the cart" }).click({ timeout: 10000 });
@@ -289,11 +278,11 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     "picking it there starts the new chat in its worktree with it attached",
   );
 
-  // ---- the new chat's pickers: icons by each project and branch
+  // ---- the box's worktree picker: icons by each branch
   await page.click('.new-chat button[aria-label="Worktree"]');
   const branches = await page.getByRole("option").evaluateAll((els) => els.map((e) => [e.textContent, e.querySelector("svg:not(.lucide-check)")?.getAttribute("class")]));
   check(
-    same(branches.map((b) => b[0]), ["shop-loose", "spare-parts", "storefront", "New worktree"]) &&
+    same(branches.map((b) => b[0]), ["shop-loose", "spare", "storefront", "New worktree"]) &&
       branches.slice(0, 3).every((b) => b[1].includes("lucide-git-branch")) &&
       branches[3][1].includes("lucide-plus"),
     "each branch has the branch icon; New worktree, +",
@@ -301,30 +290,26 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   );
   await shot("worktree-picker");
   await page.keyboard.press("Escape");
-  await page.click('.new-chat button[aria-label="Project"]');
-  const projects = await page.getByRole("option").evaluateAll((els) => els.map((e) => [e.textContent, e.querySelector("svg:not(.lucide-check)")?.getAttribute("class")]));
-  check(
-    same(projects.map((p) => p[0]), ["Don’t work in a project", "Choose folder…", "Shop"]) && projects[2][1].includes("lucide-package"),
-    "✕ Don't work in a project on top, then Choose folder…, then each project with the project icon",
-    projects,
-  );
-  await page.keyboard.press("Escape");
+  // No project picker: the box is its Kanban's, and the project the Kanban's.
+  check((await page.locator(".kanban .new-chat").count()) === 1 && (await page.locator('.new-chat button[aria-label="Project"]').count()) === 0, "the box, its Kanban's, has no project picker: the project's the Kanban's");
 
-  // ---- A archives, D asks to delete
-  await moreMenu(worktree("shop-loose"));
+  // ---- A archives, D asks to delete: the detached HEAD's task, on the Kanban
+  await project("Shop").locator(".row-main").click();
+  await task("Loose ends").waitFor({ timeout: 5000 });
+  await moreMenu(task("Loose ends"));
   await page.keyboard.press("d");
   await alert.waitFor({ timeout: 5000 });
   check(
     /Delete “shop-loose”\?/.test(await alert.textContent()) &&
-      (await alert.locator(".alert-description").textContent()) === "Are you sure you want to delete this worktree? This is irreversible.",
-    "D asks to delete it; with no branch or chats, it asks just that",
+      (await alert.locator(".alert-description").textContent()) === "This worktree has its 1 chat. Are you sure you want to delete them? This is irreversible.",
+    "D asks to delete it; with no branch, it names just its chat",
     await alert.textContent(),
   );
   await alert.getByRole("button", { name: "Cancel" }).click();
   await alert.waitFor({ state: "detached" });
-  await rightClickMenu(worktree("shop-loose"));
+  await rightClickMenu(task("Loose ends"));
   await page.keyboard.press("a");
-  await worktree("shop-loose").waitFor({ state: "detached", timeout: 5000 });
+  await task("Loose ends").waitFor({ state: "detached", timeout: 5000 });
   // The row goes at once; the file is written just after.
   let archived = false;
   for (let i = 0; i < 25 && !archived; i++) {

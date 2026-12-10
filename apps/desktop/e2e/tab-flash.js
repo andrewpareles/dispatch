@@ -1,5 +1,6 @@
-// Clicking a chat's row in the sidebar, or an agent's tab over its task's chat, shows its chat at its bottom from the first
-// frame: no frame shows the chat's top, or nothing while the first chat's view draws (pressing alone changes nothing).
+// Clicking a task's row on its project's Kanban, or an agent's tab over its task's chat, shows its chat at its bottom from
+// the first frame: no frame shows the chat's top, or nothing while the first chat's view draws (pressing alone changes
+// nothing).
 // Usage: node e2e/tab-flash.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -52,7 +53,8 @@ const chat = (title, createdAt, worktreePath = FRONT, worktreeLabel = "storefron
   }
   fs.writeFileSync(path.join(DATA, "threads", `${id}.json`), JSON.stringify({ id, projectId: "p-shop", worktreePath, worktreeLabel, title, createdAt, updatedAt: createdAt + 20, readAt: Date.now(), messages }));
 };
-// A task's chats: its own, then its agents, oldest first (Agent 1, Agent 2), tabs over its chat with no rows of their own.
+// A task's chats: its own, then its agents, oldest first (Agent 1, Agent 2), tabs over its chat with no rows of their own on
+// the Kanban.
 chat("Plan the store", 1000);
 chat("Fix the cart", 2000);
 chat("Write the long description of every product in the store's catalog", 2500);
@@ -88,7 +90,11 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
     const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
   };
-  await page.locator('.tree .row.depth-1[data-title="Plan the store"]').click();
+  // The project's Kanban (the app opens on it; its row in the sidebar opens it), and a task's row there.
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("shop")') });
+  const taskRow = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
+  await projectRow.locator(".row-main").click();
+  await taskRow("Plan the store").click();
   // Its row is its first chat's, named for it; its others are its agents, a tab each over its chat (Claude Code's isn't one).
   await page.locator(".main-header .main-tab", { hasText: "Agent 2" }).waitFor({ timeout: 15000 });
   // The column beside the chat starts closed, as each task's does: these checks are about the chat at full width.
@@ -123,10 +129,15 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
   });
 
   const LONG = "Write the long description of every product in the store's catalog";
-  // Each chat by what shows it: an agent's, its tab over the task's chat; the task's own (Spec Manager), its row.
+  // Each chat by what shows it: an agent's, its tab over the task's chat; the task's own (Spec Manager), its row on the Kanban
+  // (gone to first, by the project's row).
   const clicks = [["Fix the cart", "Agent 1"], [LONG, "Agent 2"], ["Plan the store", "Spec Manager"], [LONG, "Agent 2"], ["Fix the cart", "Agent 1"]];
   for (const [i, [title, tab]] of clicks.entries()) {
-    const target = tab === "Spec Manager" ? page.locator(`.tree .row[data-title="${title}"] .row-main`) : page.locator(".main-header .main-tab", { hasText: tab });
+    if (tab === "Spec Manager") {
+      await projectRow.locator(".row-main").click();
+      await taskRow(title).waitFor();
+    }
+    const target = tab === "Spec Manager" ? taskRow(title) : page.locator(".main-header .main-tab", { hasText: tab });
     const box = await target.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await sleep(300);
@@ -149,42 +160,45 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
     const ups = frames.findIndex((f) => f.mark === "up");
     check(
       shown.length > 0 && shown.every(right) && frames.slice(0, ups).every((f) => !f.state),
-      `clicking "${title}" (${i + 1}, ${tab === "Spec Manager" ? "its row" : `its tab, ${tab}`}) shows it at its bottom from the first frame (pressing alone changes nothing)`,
+      `clicking "${title}" (${i + 1}, ${tab === "Spec Manager" ? "its task's row on the Kanban" : `its tab, ${tab}`}) shows it at its bottom from the first frame (pressing alone changes nothing)`,
       frames.map((f) => (f.mark ? `-- ${f.mark}` : `${Math.round(f.t - frames[0].t)}ms ${f.state}`)),
     );
   }
 
-  // ---- a chat's row's ⋯: in room of its own, kept while it's hidden, with no fade over the title
-  const tabOf = (title) => page.locator(`.tree .row[data-title="${title}"]`);
+  // ---- a task's row's ⋯, on the Kanban: in room of its own, kept while it's hidden, with no fade over the title
+  await projectRow.locator(".row-main").click();
+  await taskRow(LONG_TASK).waitFor();
   const look = (title) =>
-    tabOf(title).evaluate((row) => {
+    taskRow(title).evaluate((row) => {
       const label = row.querySelector(".label");
-      const close = row.querySelector(".row-buttons");
+      const more = row.querySelector(".row-buttons");
       return {
         width: Math.round(row.getBoundingClientRect().width),
         labelRight: Math.round(label.getBoundingClientRect().right),
-        closeLeft: Math.round(close.getBoundingClientRect().left),
-        shown: getComputedStyle(close).visibility,
-        mask: getComputedStyle(row.querySelector(".row-main")).maskImage,
+        moreLeft: Math.round(more.getBoundingClientRect().left),
+        shown: getComputedStyle(more).visibility,
+        mask: [row, label].map((el) => getComputedStyle(el).maskImage).find((m) => m !== "none") ?? "none",
         cut: label.scrollWidth > label.clientWidth,
       };
     });
+  // Away from the rows: over the Kanban's bar.
+  const bar = await page.locator(".kanban .bar").boundingBox();
   for (const title of [LONG_TASK, "Plan the store"]) {
-    await page.mouse.move(700, 500);
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
     await sleep(200);
     const before = await look(title);
-    await tabOf(title).hover();
+    await taskRow(title).hover();
     await sleep(200);
     const hovered = await look(title);
     if (PREFIX) {
-      const rect = await page.locator(".tree").boundingBox();
+      const rect = await page.locator(".kanban .kanban-tasks").boundingBox();
       const png = await app.evaluate(async ({ BrowserWindow }, r) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(r)).toPNG().toString("base64"), {
         x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height),
       });
       fs.writeFileSync(path.join(OUT, `${PREFIX}-hover-${title === LONG_TASK ? "long" : "short"}.png`), Buffer.from(png, "base64"));
     }
     check(before.shown === "hidden" && hovered.shown === "visible", `"${title}": its ⋯ shows on hover`, { before, hovered });
-    check(hovered.mask === "none" && hovered.labelRight <= hovered.closeLeft, `"${title}": no fade; the title stops before the ⋯`, hovered);
+    check(hovered.mask === "none" && hovered.labelRight <= hovered.moreLeft, `"${title}": no fade; the title stops before the ⋯`, hovered);
     check(before.width === hovered.width && before.labelRight === hovered.labelRight, `"${title}": the ⋯'s room is kept while it's hidden, so nothing moves`, { before, hovered });
   }
   check((await look(LONG_TASK)).cut, "a long title ends in an ellipsis, before the ⋯'s room");

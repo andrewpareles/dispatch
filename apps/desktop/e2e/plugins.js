@@ -59,10 +59,12 @@ const readJson = (file) => {
   }
 };
 
-// ---- the app's data: set up, a chat provider's key (the mock model replies), plain chats
+// ---- the app's data: set up, a chat provider's key (the mock model replies), plain chats, and a project with no folder,
+// whose Kanban starts the chat that uses the plugins' tools
 fs.rmSync(WORK, { recursive: true, force: true });
 for (const dir of [path.join(DATA, "threads"), BIN, path.join(HOME, ".codex"), ELSEWHERE, OUT]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(DATA, "setup.json"), JSON.stringify({ email: "t@example.com", at: Date.now() }));
+fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-notes", name: "notes" }]));
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
@@ -329,7 +331,8 @@ async function browse(url) {
 
   // ---- the sidebar's Plugins row opens the page; the registry's servers, without what doesn't run here
   const pluginsRow = page.locator(".sidebar-top .row-main", { hasText: "Plugins" });
-  check((await page.locator(".sidebar-top .row-main").allInnerTexts()).map((t) => t.trim()).join(",") === "New chat,Plugins", "Plugins is under New chat", await page.locator(".sidebar-top .row-main").allInnerTexts());
+  const topRows = () => page.locator(".sidebar-top .row-main").allInnerTexts();
+  check((await topRows()).map((t) => t.trim()).join(",") === "Plugins", "Plugins is the sidebar's top row (no New chat; New project is at its bottom)", await topRows());
   await pluginsRow.click();
   await page.locator(".plugins-page").waitFor();
   check((await pluginsRow.getAttribute("aria-current")) === "true", "its row is selected while the page shows");
@@ -465,8 +468,9 @@ async function browse(url) {
       .readdirSync(path.join(DATA, "threads"))
       .filter((f) => f.endsWith(".json"))
       .map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
-  await page.waitForSelector(".new-chat");
+  // A new chat: from the project's Kanban, its row in the sidebar.
+  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("notes")') }).click();
+  await page.waitForSelector(".kanban .new-chat");
   let threadId = null;
   /** Sends `text`, answers its approval (if `answer`), and resolves to the tool call's saved part. */
   async function ask(text, answer) {

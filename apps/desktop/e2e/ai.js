@@ -67,6 +67,28 @@ async function settled(page) {
   await page.waitForSelector('button[aria-label="Send"]', { timeout: 15000 });
 }
 
+/** The error popups showing (docs/design.md, Error popup), oldest first: what failed, why, and whether there's Retry. */
+function popups(page) {
+  return page.locator('.error-popups .error-popup[data-state="open"]').evaluateAll((els) =>
+    els.map((el) => ({ title: el.querySelector(".error-popup-title")?.textContent, message: el.querySelector(".error-popup-message")?.textContent ?? "", retry: !!el.querySelector(".error-popup-retry") })),
+  );
+}
+
+/** The popup saying the reply failed, once it shows (with why starting `words`, if given). */
+async function replyFailed(page, words) {
+  await page
+    .waitForFunction(
+      (words) =>
+        [...document.querySelectorAll('.error-popup[data-state="open"]')].some(
+          (el) => el.querySelector(".error-popup-title")?.textContent === "Couldn’t finish the reply" && (!words || el.querySelector(".error-popup-message")?.textContent.startsWith(words)),
+        ),
+      words,
+      { timeout: 10000 },
+    )
+    .catch(() => {});
+  return (await popups(page)).find((p) => p.title === "Couldn’t finish the reply") ?? null;
+}
+
 (async () => {
   fs.rmSync(WORK, { recursive: true, force: true });
   for (const dir of [DATA, BIN, REPO, OUT]) fs.mkdirSync(dir, { recursive: true });
@@ -84,11 +106,11 @@ async function settled(page) {
 
   let { app, page } = await launch();
 
-  // 1. A new chat with no provider: the message is saved and the reply fails inline.
+  // 1. A new chat with no provider: the message is saved and the reply fails: a popup says why.
   await pickWorktree(page);
   await send(page, "Hello there");
-  await page.waitForSelector(".messages .error", { timeout: 10000 });
-  check((await page.textContent(".messages .error")) === "Connect a provider in Settings to get replies.", "no provider: inline error");
+  const noProvider = await replyFailed(page);
+  check(noProvider?.message === "Connect a provider in Settings to get replies.", "no provider: a popup says the reply failed, and why", noProvider);
   await shot(app, "1-no-key.png");
   check(threads().length === 1 && threads()[0].messages.length === 1, "no provider: user message saved, no reply");
   check(await page.isVisible('.composer button.pill:has-text("Connect a provider")'), "no provider: the reply box offers to connect one");
@@ -245,7 +267,7 @@ async function settled(page) {
   check(await page.isVisible(".markdown pre code"), "markdown: code block");
   check((await page.$$(".markdown li")).length === 2, "markdown: list");
   check((await page.textContent(".markdown strong")) === "Claude Sonnet 5.5", "reply from the picked model");
-  check(!(await page.isVisible(".messages .error")), "earlier error cleared");
+  check((await popups(page)).length === 0, "the earlier failure's popup is gone", await popups(page));
   await shot(app, "4-reply.png");
   let msgs = threads()[0].messages;
   check(msgs.length === 3 && msgs[2].role === "assistant" && msgs[2].text.includes("| Provider | Model |"), "reply saved as assistant");
@@ -349,63 +371,72 @@ async function settled(page) {
   check(shown.includes("Stop me") && !shown.includes("Provider"), "stop: partial reply shown");
   check((await page.$$eval(".markdown strong", (els) => els.at(-1)?.textContent)) === "Claude Haiku 5.5", "chat model: replies come from it");
 
-  // 5. A failed request shows a short inline error.
+  // 5. A failed request: a popup says the reply failed, and why, with Retry; nothing of it in the chat.
   await send(page, "fail");
-  await page.waitForSelector(".messages .error", { timeout: 10000 });
-  check((await page.textContent(".messages .error")) === "The mock request failed.", "failed request: inline error");
+  const failed = await replyFailed(page, "The mock request failed.");
+  check(failed?.message === "The mock request failed.", "failed request: a popup says the reply failed, and why", failed);
+  await page.waitForTimeout(300);
   await shot(app, "5-error.png");
-  // Retry under it, with the chat: not on the Tests tab, which is the worktree's tests.
-  const note = await page.locator(".messages .reply-failed").evaluate((el) => ({
-    note: el.classList.contains("error-note"),
-    icon: !!el.querySelector(":scope > .error-note-icon"),
-    words: el.querySelector(":scope > .error")?.textContent,
-    retry: el.querySelector(":scope > .button")?.textContent,
-    boxed: getComputedStyle(el).borderTopStyle === "solid",
-  }));
-  check(
-    JSON.stringify(note) === JSON.stringify({ note: true, icon: true, words: "The mock request failed.", retry: "Retry", boxed: true }),
-    "failed request: a note of its own, boxed, an ⚠ and why, Retry at its right",
-    note,
-  );
-  // A long one, with a long word in it (an unreachable API's host): it wraps, inside the chat's column, not past it.
-  await send(page, "fail long");
-  await page.waitForFunction(() => document.querySelector(".messages .error")?.textContent.startsWith("Failed after 3 attempts."), null, { timeout: 10000 });
-  const fits = await page.evaluate(() => {
-    const note = document.querySelector(".messages .error-note").getBoundingClientRect();
-    const column = document.querySelector(".messages:not([hidden]) .messages-inner").getBoundingClientRect();
-    const scroll = document.querySelector(".messages:not([hidden])");
-    return { inside: note.left >= column.left - 0.5 && note.right <= column.right + 0.5, across: scroll.scrollWidth <= scroll.clientWidth, lines: Math.round(note.height / 18) };
+  // At the window's top right, 16 in and 8 under its two bars (each --bar and its line): an ⚠, Retry under what failed and why, × at its top right.
+  const look = await page.locator('.error-popup[data-state="open"]').evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return {
+      icon: !!el.querySelector(":scope > .error-popup-icon"),
+      retry: el.querySelector(".error-popup-retry")?.textContent,
+      close: el.querySelector(".error-popup-close")?.getAttribute("aria-label"),
+      topRight: Math.round(box.top) === 2 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar")) + 1) + 8 && Math.round(window.innerWidth - box.right) === 16,
+      inChat: document.querySelector(".messages:not([hidden])").textContent.includes("The mock request failed."),
+    };
   });
-  check(fits.inside && fits.across && fits.lines > 1, "a long failure, a long word in it, wraps inside the chat's column", fits);
+  check(
+    JSON.stringify(look) === JSON.stringify({ icon: true, retry: "Retry", close: "Close", topRight: true, inChat: false }),
+    "failed request: a popup at the window's top right, an ⚠, Retry, ×; nothing of it in the chat",
+    look,
+  );
+  // A long one, with a long word in it (an unreachable API's host): it wraps inside its popup, not past it.
+  await send(page, "fail long");
+  await replyFailed(page, "Failed after 3 attempts.");
+  await page.waitForTimeout(300);
+  const fits = await page.evaluate(() => {
+    const popup = document.querySelector('.error-popup[data-state="open"]');
+    const words = popup.querySelector(".error-popup-message");
+    const box = popup.getBoundingClientRect();
+    return {
+      inside: box.left >= 0 && box.right <= window.innerWidth,
+      across: words.scrollWidth <= words.clientWidth,
+      lines: Math.round(words.getBoundingClientRect().height / parseFloat(getComputedStyle(words).lineHeight)),
+    };
+  });
+  console.log("  a long failure's popup:", JSON.stringify(fits));
+  check(fits.inside && fits.across && fits.lines > 1, "a long failure, a long word in it, wraps inside its popup, in the window", fits);
+  // Back to the chat from its Tests tab: its tab, showing it as the conversation it is.
   await page.locator(".main-header .main-tab", { hasText: "Tests" }).click();
   await page.locator(".tests-view").waitFor();
-  // The chat's kept under its tests, hidden.
-  check((await page.locator(".messages:not([hidden]) .error, .messages:not([hidden]) .reply-failed").count()) === 0, "failed request: not on the Tests tab");
-  // Back to the chat: its tab, showing it as the conversation it is.
   await page.locator('.main-header .main-tab[data-view="chat"]').click();
-  await page.locator(".messages .reply-failed").waitFor();
+  await page.locator(".messages:not([hidden])").waitFor();
   // Retry asks again: the first try's connection dropped, the second goes.
   const savedOnce = async (holds) => {
     for (let i = 0; i < 100 && !holds(threads()[0].messages); i++) await page.waitForTimeout(100);
     return threads()[0].messages;
   };
+  const retry = page.locator('.error-popup[data-state="open"] .error-popup-retry');
   await send(page, "/fail once");
-  await page.waitForFunction(() => document.querySelector(".messages .error")?.textContent === "Cannot connect to API: the mock's connection dropped.", null, { timeout: 10000 });
-  await page.click(".messages .reply-failed button");
+  await replyFailed(page, "Cannot connect to API: the mock's connection dropped.");
+  await retry.click();
   await settled(page);
   msgs = await savedOnce((m) => m.at(-1).role === "assistant");
   check(
-    (await page.locator(".messages .reply-failed").count()) === 0 && msgs.at(-1).text.includes("(mock) got") && /^\[text \d+\] \/fail once$/.test(msgs.at(-2).text),
-    "Retry: the reply comes, once, after the message it failed on",
+    (await popups(page)).length === 0 && msgs.at(-1).text.includes("(mock) got") && /^\[text \d+\] \/fail once$/.test(msgs.at(-2).text),
+    "Retry: the reply comes, once, after the message it failed on; the popup goes",
     msgs.slice(-2).map((m) => `${m.role}: ${m.text.slice(0, 40)}`),
   );
   // Cut off partway, after a tool call: saved as far as it got; Retry goes on from there, the call not made again.
   await send(page, '/tool glob {"pattern":"*.md"}\n/fail once');
-  await page.locator(".messages .reply-failed").waitFor({ timeout: 15000 });
+  await replyFailed(page);
   const cutOff = await savedOnce((m) => m.at(-1).role === "assistant" && JSON.stringify(m.at(-1).parts).includes('"tool-glob"'));
   check(cutOff.at(-1).role === "assistant" && JSON.stringify(cutOff.at(-1).parts).includes('"tool-glob"'), "cut off partway: saved as far as it got");
   const repliesBefore = await page.locator(".messages-inner > .reply").count();
-  await page.click(".messages .reply-failed button");
+  await retry.click();
   await settled(page);
   msgs = await savedOnce((m) => m.at(-1).text.includes("Tool result"));
   const globs = (m) => m.parts.filter((part) => part.type === "tool-glob").length;
@@ -416,7 +447,7 @@ async function settled(page) {
   );
   const lastReply = page.locator(".messages-inner > .reply").last();
   check(
-    (await page.locator(".messages .reply-failed").count()) === 0 && (await lastReply.textContent()).includes("Tool result") && (await page.locator(".messages-inner > .reply").count()) === repliesBefore,
+    (await popups(page)).length === 0 && (await lastReply.textContent()).includes("Tool result") && (await page.locator(".messages-inner > .reply").count()) === repliesBefore,
     "Retry after a cut-off: shown as the one reply, going on",
     { repliesBefore, replies: await page.locator(".messages-inner > .reply").count() },
   );
@@ -459,17 +490,21 @@ async function settled(page) {
   const gap = await page.$eval(".messages", (el) => (el.scrollHeight > el.clientHeight ? el.scrollHeight - el.clientHeight - el.scrollTop : -1));
   check(gap >= 0 && gap <= 26, `long thread: view follows the growing reply (${Math.round(gap)}px from the bottom)`);
 
-  // 6. A new chat gets its first reply.
-  await page.click('.sidebar-top button:has-text("New chat")');
+  // 6. A new chat gets its first reply: from the project's Kanban (its row in the sidebar opens it), in the worktree picked in its
+  // box.
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("dispatch")') });
+  const taskRow = page.locator('.kanban .task-row[data-title^="Hello there"]');
+  await projectRow.locator(".row-main").click();
   await pickWorktree(page);
   check(((await page.textContent('.new-chat button[aria-label="Model"]')) ?? "").includes("Claude Sonnet 5.5"), "new chat: a model picker, on the default");
   const newBar = await page.locator(".new-chat .composer-box").boundingBox();
   const newPicker = await page.locator('.new-chat button[aria-label="Model"]').boundingBox();
-  const projectBox = await page.locator('.new-chat button[aria-label="Project"]').boundingBox();
+  // The Kanban's box has no project picker (its project's the Kanban's): the worktree's is the first under it.
+  const worktreeBox = await page.locator('.new-chat button[aria-label="Worktree"]').boundingBox();
   check(
-    newBar.height <= 46 && projectBox.y > newBar.y + newBar.height && Math.abs(projectBox.y - newPicker.y) < 2 && projectBox.x < newPicker.x,
-    "new chat: one line, with the project and worktree under it at the left, the model at the right",
-    { newBar, projectBox, newPicker },
+    newBar.height <= 46 && worktreeBox.y > newBar.y + newBar.height && Math.abs(worktreeBox.y - newPicker.y) < 2 && worktreeBox.x < newPicker.x && (await page.locator('.new-chat button[aria-label="Project"]').count()) === 0,
+    "new chat: one line, with the worktree under it at the left (no project picker: it's the Kanban's), the model at the right",
+    { newBar, worktreeBox, newPicker },
   );
   await page.click('button[aria-label="Model"]');
   await page.getByRole("menuitemradio", { name: "Claude Fable 5.1" }).click();
@@ -491,8 +526,8 @@ async function settled(page) {
   const typed = await page.evaluate(() => ({ value: document.querySelector(".composer textarea")?.value, focused: document.activeElement?.matches(".composer textarea") }));
   check(typed.value === "Typed anywhere" && typed.focused, "typing with nothing focused types into the chat's input box", typed);
   await page.fill(".composer textarea", "");
-  // Its task's row (the new chat, its agent, has none of its own).
-  await page.locator('.tree .row[data-title^="Hello there"] .row-main').focus();
+  // Its project's row.
+  await projectRow.locator(".row-main").focus();
   await page.keyboard.type("x y");
   check(
     (await page.evaluate(() => document.querySelector(".composer textarea")?.value)) === "x y",
@@ -501,11 +536,13 @@ async function settled(page) {
   );
   await page.fill(".composer textarea", "");
 
-  // Switching chats mid-reply: the reply keeps streaming and is there on return.
+  // Switching chats mid-reply: the reply keeps streaming and is there on return. Away by the task's row on the project's Kanban
+  // (its own chat, the first).
   await send(page, "Keep going while I look away");
   await page.waitForSelector('button[aria-label="Stop"]');
-  await page.click('.tree .row[data-title^="Hello there"] .row-main');
-  await page.waitForSelector('button[aria-label="Send"]');
+  await projectRow.locator(".row-main").click();
+  await taskRow.click();
+  await page.waitForSelector('.thread-composer button[aria-label="Send"]');
   check(!(await page.isVisible('button[aria-label="Stop"]')), "other chat isn't replying");
   // Back by its tab over the task's chat: it's the task's agent.
   await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
@@ -514,58 +551,47 @@ async function settled(page) {
   check((await page.$$eval(".messages-inner > .reply", (els) => els.at(-1)?.textContent ?? "")).includes("Keep going while I look away"), "back: reply finished");
   check(threads()[1].messages.length === 4, "back: reply saved");
 
-  // Chat status: orange while a reply streams in a chat that isn't open, blue once it's done
-  // unseen, both rolled up into the worktree and the project; opening the chat clears it.
-  // The worktree's row is its task's, named for its first chat (Hello there); the other chat, its agent, has no row of its
-  // own: its state is the task's row's.
-  const worktreeRow = page.locator(".row.depth-1", { has: page.locator(".label", { hasText: /^Hello there/ }) });
-  const projectRow = page.locator(".row.depth-0", { has: page.locator(".label", { hasText: "dispatch" }) });
+  // Chat status: a spinner while a reply streams in a chat that isn't open, blue once it's done unseen, on the task's row on
+  // its project's Kanban (the project's row in the sidebar has none); opening the task reads all its chats. The task's row is
+  // named for its first chat (Hello there); the other chat, its agent, has no row of its own: its state is the task's row's.
   await send(page, "Status check ".repeat(40));
   await page.waitForSelector('button[aria-label="Stop"]');
-  await page.click('.tree .row[data-title^="Hello there"] .row-main');
-  await worktreeRow.locator(".activity.replying").waitFor({ timeout: 5000 });
+  await projectRow.locator(".row-main").click();
+  await taskRow.locator(".activity.replying").waitFor({ timeout: 5000 });
   await shot(app, "7-in-progress.png");
-  const spinner = await worktreeRow.locator(".activity").evaluate((el) => ({ label: el.getAttribute("aria-label"), drawn: el.children.length > 0, background: getComputedStyle(el).backgroundColor }));
-  check(spinner.label === "1 chat in progress" && spinner.drawn && spinner.background === "rgba(0, 0, 0, 0)", "status: a spinner on its task's row while the agent's reply streams, not an orange dot", spinner);
-  check(
-    (await worktreeRow.locator(".activity.replying").count()) === 1 && (await projectRow.locator(".activity").count()) === 0,
-    "status: in progress rolls up to the worktree; not to the project while it's open, its rows showing theirs",
-  );
-  const inIconsPlace = await worktreeRow.evaluate((row) => {
+  const spinner = await taskRow.locator(".activity").evaluate((el) => ({ label: el.getAttribute("aria-label"), drawn: el.children.length > 0, background: getComputedStyle(el).backgroundColor }));
+  check(spinner.label === "In progress" && spinner.drawn && spinner.background === "rgba(0, 0, 0, 0)", "status: a spinner on its task's row on the Kanban while the agent's reply streams, In progress, not an orange dot", spinner);
+  const inIconsPlace = await taskRow.evaluate((row) => {
     const name = row.querySelector(".label").getBoundingClientRect();
-    return !row.querySelector(".row-main > svg") && row.querySelector(".row-main > .row-dot > .activity").getBoundingClientRect().right <= name.left;
+    return row.querySelector(":scope > .row-dot > .activity").getBoundingClientRect().right <= name.left;
   });
-  check(inIconsPlace, "status: the worktree's spinner is before its name, in its icon's place");
-  // Closed (its caret), the project has it.
-  await projectRow.locator(".row-caret").click();
-  await projectRow.locator(".activity.replying").waitFor({ timeout: 5000 }).catch(() => {});
-  check((await projectRow.locator(".activity.replying").getAttribute("aria-label").catch(() => null)) === "1 chat in progress", "status: closed, the project has it");
-  const projectLeft = await projectRow.evaluate((row) => row.querySelector(".row-main > .row-dot > .activity").getBoundingClientRect().right <= row.querySelector(".label").getBoundingClientRect().left);
-  check(projectLeft, "status: the project's spinner is at its very left, before its name");
-  await projectRow.locator(".activity.unread").waitFor({ timeout: 20000 });
+  check(inIconsPlace, "status: the spinner is at the row's very left, before its name");
+  check((await projectRow.locator(".row-dot").evaluate((el) => el.childElementCount)) === 0, "status: the project's row in the sidebar has none, its dot's place empty");
+  await taskRow.locator(".activity.unread").waitFor({ timeout: 20000 });
   await shot(app, "8-unread.png");
-  check((await projectRow.locator(".activity.unread").getAttribute("aria-label")) === "1 unread chat", "status: then blue (unread), rolled up the same way");
-  // Open again (its caret): the worktree's, for its agent's chat, not the project's.
-  await projectRow.locator(".row-caret").click();
-  await worktreeRow.locator(".activity.unread").waitFor({ timeout: 5000 });
-  check((await worktreeRow.locator(".activity.unread").count()) === 1 && (await projectRow.locator(".activity").count()) === 0, "status: open again, the worktree has it (its agent's chat's), the project not");
-  // Opened, by its tab over the task's chat.
-  await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
-  await worktreeRow.locator(".activity").waitFor({ state: "detached", timeout: 5000 });
+  check(
+    (await taskRow.locator(".activity.unread").getAttribute("aria-label")) === "Unread" && (await projectRow.locator(".activity").count()) === 0,
+    "status: then blue (unread), there alone",
+  );
+  // Opened by its task's row: its own chat's shown, and all its chats are read, its agent's too.
+  await taskRow.click();
+  await page.locator(".main-header .main-tab-item.selected", { hasText: "Spec Manager" }).waitFor({ timeout: 5000 });
   await page.waitForTimeout(400);
   const seen = threads()[1];
+  await projectRow.locator(".row-main").click();
+  await taskRow.waitFor();
   check(
-    seen.readAt >= seen.messages.at(-1).createdAt && (await worktreeRow.locator(".activity").count()) === 0 && (await projectRow.locator(".activity").count()) === 0,
-    "status: opening it marks it read, everywhere",
+    seen.readAt >= seen.messages.at(-1).createdAt && (await taskRow.locator(".activity").count()) === 0,
+    "status: opening the task reads all its chats, the agent's not shown too: no dot on its row",
+    { readAt: seen.readAt, last: seen.messages.at(-1).createdAt, dot: await taskRow.locator(".activity").count() },
   );
 
   await app.close();
 
   // 7. After a restart, the saved replies render as Markdown.
   ({ app, page } = await launch());
-  // It opens on the project's main worktree: the chats are another one's.
-  await page.locator(".row.depth-1 .row-main", { has: page.locator(".label", { hasText: /^Hello there/ }) }).click();
-  await page.click('.tree .row[data-title^="Hello there"] .row-main');
+  // It opens on the project's Kanban: the chats are its task's.
+  await page.click('.kanban .task-row[data-title^="Hello there"]');
   await page.waitForSelector(".markdown table");
   // Its three, the two that told what effort they were asked for, the two retried, and the one that took in a message as it
   // went, in two pieces around it.

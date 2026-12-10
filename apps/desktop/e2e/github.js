@@ -1,6 +1,6 @@
 // GitHub: the app is the page to sign in on until there's an account, signing in through the GitHub CLI (a code to enter
 // on GitHub's page, copied and the page opened, then approved there; Cancel stops it), git then signing in with it too; and a
-// new project made as a private repository on it (New project's Create GitHub repo), in a folder of its name where new
+// new project made as a private repository on it (New project's New GitHub Repo), in a folder of its name where new
 // projects go (Settings › New projects: the default, or one chosen), its first commit pushed, its row and page there at once
 // meanwhile, with no spinner. A folder there already, or GitHub refusing, says so, and leaves nothing made. Replies come from the mock model (--mock-ai); a stand-in GitHub CLI, first on
 // PATH, plays GitHub, with a bare repository for each one made.
@@ -145,7 +145,7 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
   await signIn.getByRole("button", { name: "Cancel" }).click();
   await signIn.getByRole("button", { name: "Sign in with GitHub" }).waitFor({ timeout: 5000 });
   await sleep(300);
-  check((await signIn.locator(".error-note").count()) === 0 && !fs.existsSync(path.join(GH, "signed-in")), "Cancel stops it: back to Sign in with GitHub, no error, still signed out");
+  check((await page.locator('.error-popup[data-state="open"]').count()) === 0 && !fs.existsSync(path.join(GH, "signed-in")), "Cancel stops it: back to Sign in with GitHub, no error (no popup), still signed out");
 
   // ---- approved: the app, with git signed in too
   await signIn.getByRole("button", { name: "Sign in with GitHub" }).click();
@@ -220,13 +220,10 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
   );
 
   // ---- a new project: a folder of its name there, its README committed, a private repository of the name on GitHub, pushed
-  const heading = (name) => page.locator(".tree .row.depth-0", { has: page.locator(`.label:text-is("${name}")`) });
+  const projectRow = (name) => page.locator(".tree .row", { has: page.locator(`.row-main .label:text-is("${name}")`) });
   const newProject = async (name) => {
-    const row = page.locator(".sidebar-top .row", { hasText: "New chat" });
-    await row.hover();
-    await row.locator('button[aria-label="More"]').click();
-    await page.getByRole("menuitem", { name: /New project/ }).click();
-    await page.getByRole("menuitem", { name: "Create GitHub repo" }).click();
+    await page.locator(".sidebar-bottom .row-main", { hasText: "New project" }).click();
+    await page.getByRole("menuitem", { name: "New GitHub Repo" }).click();
     await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
     await page.keyboard.type(name);
     await page.keyboard.press("Enter");
@@ -236,14 +233,14 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
   const atOnce = await page
     .waitForFunction(
       (name) =>
-        [...document.querySelectorAll(".tree .row .label.heading")].some((l) => l.textContent === name) &&
-        document.querySelectorAll(".tree .row-busy, .tree .row-input").length === 0 &&
+        [...document.querySelectorAll(".tree .row .label")].some((l) => l.textContent === name) &&
+        document.querySelectorAll(".tree .spin, .tree .row-input").length === 0 &&
         document.querySelector(".page-pending .bar-title, .kanban .bar-title")?.textContent === `Project ${name}`,
       "Hello World",
       { timeout: 1000 },
     )
     .then(() => true, () => false);
-  await heading("Hello World").waitFor({ timeout: 15000 });
+  await projectRow("Hello World").waitFor({ timeout: 15000 });
   // Then it's made: its Kanban shows.
   await page.waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project Hello World", null, { timeout: 15000 });
   const folder = path.join(CHOSEN, "Hello-World");
@@ -255,12 +252,12 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
     origin: fs.existsSync(folder) ? git(folder, "remote", "get-url", "origin") : null,
     pushed: fs.existsSync(path.join(REMOTES, "Hello-World.git")) ? git(REMOTES, "--git-dir", "Hello-World.git", "log", "--format=%s", "main") : null,
     asked: calls().find((c) => c.startsWith("repo create")),
-    picker: await page.locator('.new-chat button[aria-label="Project"]').textContent(),
+    kanban: await page.locator(".kanban .bar-title").textContent(),
   };
   check(atOnce, "made, it's there at once: its row, as a project's, with no spinner, and its page, named for it");
   check(
-    made.saved === folder && made.readme === "# Hello World\n" && made.log === "Initial commit" && made.branch === "main" && made.picker.includes("Hello World"),
-    "New project: a folder of its name (as a repository's: Hello-World) in the folder chosen, a git repository on main with its README committed, and the new-chat page on it",
+    made.saved === folder && made.readme === "# Hello World\n" && made.log === "Initial commit" && made.branch === "main" && made.kanban === "Project Hello World",
+    "New project: a folder of its name (as a repository's: Hello-World) in the folder chosen, a git repository on main with its README committed, and its Kanban shown",
     made,
   );
   check(
@@ -270,16 +267,21 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
   );
   await shot("made");
 
-  // ---- the same name again: there's a folder of it already; said so, and nothing made
-  const alert = page.getByRole("alertdialog");
+  // ---- the same name again: there's a folder of it already; said so, in a popup, and nothing made
+  const failure = page.locator('.error-popup[data-state="open"]', { has: page.locator(".error-popup-title", { hasText: "That didn’t work" }) });
+  /** What the popup saying it didn't work says (docs/design.md, Error popup), once it shows; then it's closed, by its ×. */
+  const saidSo = async () => {
+    await failure.waitFor({ timeout: 15000 });
+    const said = await failure.locator(".error-popup-message").textContent();
+    await failure.locator(".error-popup-close").click();
+    await failure.waitFor({ state: "detached" });
+    return said;
+  };
   const refused = async (name) => {
     const count = projects().length;
     const asked = calls().filter((c) => c.startsWith("repo create")).length;
     await newProject(name);
-    await alert.waitFor({ timeout: 15000 });
-    const said = await alert.locator(".alert-description").textContent();
-    await alert.getByRole("button").first().click();
-    await alert.waitFor({ state: "detached" });
+    const said = await saidSo();
     return { said, saved: projects().length === count, asked: calls().filter((c) => c.startsWith("repo create")).length - asked, input: await page.locator(".tree .row-input").count() };
   };
   const again = await refused("Hello World");
@@ -295,16 +297,13 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
 
   // ---- made on GitHub, but its first commit not pushed: it's kept (to push from later), and that's said
   await newProject("Unpushable");
-  await alert.waitFor({ timeout: 15000 });
   const unpushed = {
-    said: await alert.locator(".alert-description").textContent(),
+    said: await saidSo(),
     saved: projects().find((p) => p.name === "Unpushable")?.path,
     origin: git(path.join(CHOSEN, "Unpushable"), "remote", "get-url", "origin"),
   };
-  await alert.getByRole("button").first().click();
-  await alert.waitFor({ state: "detached" });
   check(
-    unpushed.said.startsWith("It’s made, and on GitHub, but pushing its first commit there didn’t work:") && unpushed.saved === path.join(CHOSEN, "Unpushable") && (await heading("Unpushable").count()) === 1,
+    unpushed.said.startsWith("It’s made, and on GitHub, but pushing its first commit there didn’t work:") && unpushed.saved === path.join(CHOSEN, "Unpushable") && (await projectRow("Unpushable").count()) === 1,
     "made on GitHub but its first commit not pushed: the project's kept, its folder and origin with it, and that's said",
     unpushed,
   );

@@ -8,9 +8,8 @@
 // test_suites recording them and test_status marking each passed, failed with what failed, or
 // cleared, and what each refuses; what the agent's told; a suite's files, once its line's clicked;
 // the input sending as it does in a chat, in spec mode too; nothing else of the agent's replies;
-// and before there's a chat, on the new chat's page in a worktree, the tests of the worktree as cached, with Refresh
-// disabled there ("Start a chat to refresh"); a new worktree's page, the project's Kanban, has no tabs; and a task started
-// there has the tests of the folder its worktree's made from, each cleared (not their states).
+// and before there's a chat, the project's Kanban (a worktree picked in its box or not) has no tabs, so no Tests; a task
+// started there has the tests of the folder its worktree's made from, each cleared (not their states).
 // Usage: node e2e/tests-tab.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -113,7 +112,14 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
   };
   await page.waitForSelector(".sidebar");
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Tests")') }).click();
+  /** The project's row in the sidebar, which opens its Kanban. */
+  const project = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
+  /** A task, from the project's Kanban: its row in the sidebar, then the task's row there, which opens its chat. */
+  const openTask = async (title) => {
+    await project.locator(".row-main").click();
+    await page.locator(`.kanban .task-row[data-title="${title}"]`).click();
+  };
+  await openTask("Tests");
   await page.locator(".thread-composer textarea").waitFor();
 
   const replying = () => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), CHAT);
@@ -367,10 +373,10 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await tab("Tests").click();
 
   // ---- each chat has its own tab: another chat shows its chat, a conversation; back on this one, Tests
-  await page.locator('.tree .row[data-title="Other"] .row-main').click();
+  await openTask("Other");
   await tab("Chat").waitFor();
   const other = (await header()).tabs;
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Tests")') }).click();
+  await openTask("Tests");
   await until(async () => same((await header()).tabs, ["Spec Manager", "Tests*"]), 3000);
   check(same(other, ["Spec Manager (chat)*", "Tests"]) && same((await header()).tabs, ["Spec Manager", "Tests*"]) && (await page.locator(".tests .test-suite").count()) === 3, "each chat keeps the tab it shows: another shows its chat, a conversation, and this one still Tests", { other, back: (await header()).tabs });
 
@@ -382,10 +388,10 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   // Each chat its own mode: this one's a spec now; another (which went by the app's) stays a conversation; back here, a spec still.
   /** What the tab shown shows: "chat" (a conversation), "spec", or "tests". */
   const active = () => page.locator(".main-header .main-tab[data-state=active]").getAttribute("data-view");
-  await page.locator('.tree .row[data-title="Other"] .row-main').click();
+  await openTask("Other");
   await until(async () => (await active()) === "chat", 3000);
   const otherShows = await active();
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Tests")') }).click();
+  await openTask("Tests");
   await until(async () => (await active()) === "spec", 3000);
   const savedModes = threads().map((t) => `${t.title}:${t.mode}`).sort();
   check(
@@ -465,46 +471,22 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   await send(tools(suites(["strings", "Trimming", "test/strings.test.js"], ["math", "Adding", "test/math.test.js"], ["readme", "The readme", "README.md"])));
   await settle(all);
 
-  // ---- before there's a chat: New chat opens the project's Kanban, with no tabs; the worktree's new chat page (picked in its
-  // box; a spec's, now) has them, and Tests shows the worktree's tests as cached
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  // ---- before there's a chat: the project's row opens its Kanban, with no tabs; a worktree picked in its box keeps the Kanban
+  // (its box starts a chat there): still no tabs, so no Tests until there's a chat
+  await project.locator(".row-main").click();
   await page.waitForSelector(".kanban .new-chat");
   const kanbanTabs = (await header()).tabs;
   await page.click('.kanban .new-chat button[aria-label="Worktree"]');
   await page.getByRole("option", { name: "work", exact: true }).click();
-  await page.waitForSelector(".new-chat:not(.docked)");
-  const newChatTabs = (await header()).tabs;
-  await page.fill(".new-chat textarea", "Kept while Tests shows");
-  await tab("Tests").click();
-  await settle(["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]);
-  const beforeChat = await shown();
-  const newChatRefresh = await find.innerText().catch(() => null);
-  // With no chat to ask yet, Refresh is disabled: dimmed, its tooltip saying to start one, and clicked, nothing starts.
-  const refreshOff = await find.evaluate((el) => ({ aria: el.getAttribute("aria-disabled"), opacity: getComputedStyle(el).opacity })).catch(() => null);
-  await find.hover();
-  const refreshTip = await page.locator(".tooltip").innerText({ timeout: 3000 }).catch(() => null);
-  const chatsBefore = threads().length;
-  // Forced: Playwright waits for an aria-disabled button to be enabled; a person just clicks it.
-  await find.click({ force: true });
-  await sleep(1000);
-  const startedNone = threads().length === chatsBefore && (await page.locator(".new-chat").count()) === 1;
-  await page.mouse.move(0, 0);
-  await tab("Spec Manager").click();
-  const kept = await page.locator(".new-chat textarea").inputValue().catch(() => null);
+  await page.waitForFunction(() => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent.includes("work"));
+  const picked = { tabs: (await header()).tabs, tests: await page.locator(".tests-view").count(), kanban: await page.locator(".kanban").count() };
   check(
-    same(kanbanTabs, []) && same(newChatTabs, ["Spec Manager*", "Tests"]) && same(beforeChat, ["strings (Trimming): Failed", "math (Adding): -", "readme (The readme): Passed"]) && newChatRefresh === "Refresh" && kept === "Kept while Tests shows",
-    "the Kanban has no tabs; a worktree's new chat page has Spec Manager and Tests; Tests shows the worktree's tests as its .void has them, with Refresh over them, and back on Spec Manager, what was typed is still there",
-    { kanbanTabs, newChatTabs, beforeChat, newChatRefresh, kept },
+    same(kanbanTabs, []) && same(picked, { tabs: [], tests: 0, kanban: 1 }),
+    "the Kanban has no tabs; with a worktree picked in its box, it's still the Kanban, with no tabs, so no Tests before there's a chat",
+    { kanbanTabs, picked },
   );
-  check(
-    refreshOff?.aria === "true" && refreshOff.opacity === "0.4" && refreshTip === "Start a chat to refresh" && startedNone,
-    "before there's a chat, Refresh is disabled: dimmed, its tooltip \"Start a chat to refresh\", and clicked, no chat starts",
-    { refreshOff, refreshTip, startedNone },
-  );
-  await page.fill(".new-chat textarea", "");
 
   // ---- a new worktree's page, the project's Kanban: no tabs, so no Tests
-  const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
   await project.hover();
   await project.locator(".row-main").click();
   await page.waitForSelector(".kanban .new-chat");
@@ -533,7 +515,7 @@ const calls = (name) => (saved().messages.at(-1)?.parts ?? []).filter((p) => p.t
   );
 
   // Back to the first chat.
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Tests")') }).click();
+  await openTask("Tests");
   await until(async () => same((await header()).tabs, ["Spec Manager (chat)", "Tests*"]), 3000);
 
   // ---- nothing else of the agent's replies shows; Chat shows the chat as it went

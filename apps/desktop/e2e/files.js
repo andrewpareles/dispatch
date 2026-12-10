@@ -1,7 +1,7 @@
 // The column beside the chat: closed to start, opened on a new tab (+ adding more at the end), the terminal as a
 // tab, and the Files tab: the worktree's files (not ignored ones), each opened as a tab over an editor
-// with syntax colors, edited and saved with ⌘S (the sidebar's line counts following at once); a file's
-// menu in the tree and on its tab (Open in an editor); and Changes: each file's row (icon, name,
+// with syntax colors, edited and saved with ⌘S (its task's line counts on the Kanban following at once); a
+// file's menu in the tree and on its tab (Open in an editor); and Changes: each file's row (icon, name,
 // folder, counts, ↗ and ⋯), its lines in syntax colors, and right-click Edit file, at its line.
 // Usage: node e2e/files.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
@@ -104,9 +104,19 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   const fileTabs = () => page.locator(".file-tab").evaluateAll((els) => els.map((el) => `${el.querySelector(".label").textContent}${el.querySelector(".file-tab-unsaved") ? " •" : ""}${el.classList.contains("selected") ? " *" : ""}`));
   const editorText = () => page.locator(".code-editor .cm-content").innerText();
 
-  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("Work on it")') }).locator(".row-main").first().click();
-  await page.locator('.tree .row[data-title="Work on it"] .row-main').click();
-  await page.locator('.tree .row.selected[data-title="Work on it"]').waitFor();
+  // The project's Kanban (the app opens on it; its row in the sidebar opens it), and the task's row there, with its line counts:
+  // a new file's line, and an empty one deleted.
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
+  const taskRow = page.locator('.kanban .task-row[data-title="Work on it"]');
+  const counts = () => taskRow.locator(".line-counts").textContent({ timeout: 1000 }).catch(() => null);
+  await projectRow.locator(".row-main").click();
+  await until(async () => (await counts()) === "+1−0", 8000);
+  const countsBefore = await counts();
+  const openTask = async () => {
+    await taskRow.click();
+    await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "Work on it");
+  };
+  await openTask();
   await page.locator(".thread-composer textarea").waitFor();
 
   // ---- a chat's column starts closed, with no tabs; its button opens it on a new tab; + adds another, at the end
@@ -179,7 +189,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await until(async () => (await page.locator(".menu").count()) === 0, 2000);
 
   // ---- no setting picks a default to open in: Settings › Configurations has no Editor
-  await page.locator(".sidebar-bottom .row-main").click();
+  await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
   await page.locator(".settings-nav-item", { hasText: /^Configurations$/ }).click();
   await page.locator(".settings-page .setting").first().waitFor();
   check((await page.locator('.settings-page button[aria-label="Editor"]').count()) === 0, "Settings › Configurations has no Editor to pick a default from");
@@ -207,15 +217,8 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   });
   check(!onDisk("src/app.ts").includes("Edited"), "not saved yet");
   await shot("unsaved");
-  // Saved, the worktree's line counts in the sidebar follow at once, not at their next look (every 5 s).
-  const counts = () => page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("Work on it")') }).locator(".line-counts").textContent().catch(() => null);
-  await until(async () => (await counts()) === "+1−0", 8000);
-  const countsBefore = await counts();
   await press("S", "meta");
   await until(() => onDisk("src/app.ts").includes("export const port = 3000; // the portEdited"));
-  const firstSave = Date.now();
-  await until(async () => (await counts()) === "+2−1", 6000);
-  const firstLag = Date.now() - firstSave;
   check(onDisk("src/app.ts").includes("export const port = 3000; // the portEdited"), "⌘S saves it", onDisk("src/app.ts").split("\n")[1]);
   await until(async () => same(await fileTabs(), ["app.ts *"]) && (await unsavedIn("src/app.ts")) === 0, 3000);
   check(same(await fileTabs(), ["app.ts *"]) && (await unsavedIn("src/app.ts")) === 0 && (await unsavedIn("src")) === 0, "and the dots go", await fileTabs());
@@ -228,21 +231,28 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await press("S", "meta");
   await until(() => onDisk("src/app.ts").includes("// the portEditedAgain"));
   check(onDisk("src/app.ts").includes("// the portEditedAgain") && same(await fileTabs(), ["app.ts *"]), "⌘S with the tree focused saves the file in front too", await fileTabs());
-  // A line added, and saved: the counts follow at once again.
+  // A line added, and saved: back on the Kanban, its task's row counts what was saved, at once.
   await page.locator(".code-editor .cm-line", { hasText: "the portEditedAgain" }).click();
   await press("End");
   await press("Enter");
   await typeKeys("Added");
   await press("S", "meta");
   await until(() => onDisk("src/app.ts").includes("\nAdded\n"), 3000);
-  const secondSave = Date.now();
+  await page.locator(".bar-back").click();
+  await page.locator(".kanban").waitFor({ timeout: 5000 });
+  const shownAt = Date.now();
   await until(async () => (await counts()) === "+3−1", 6000);
-  const secondLag = Date.now() - secondSave;
+  const lag = Date.now() - shownAt;
   check(
-    countsBefore === "+1−0" && (await counts()) === "+3−1" && firstLag < 1500 && secondLag < 1500,
-    "saved in the app, a file's lines count in the sidebar at once, not at the next look",
-    { countsBefore, after: await counts(), firstLag, secondLag },
+    countsBefore === "+1−0" && (await counts()) === "+3−1" && lag < 1500,
+    "saved in the app, a file's lines count on its task's row on the Kanban at once, not at the next look",
+    { countsBefore, after: await counts(), lag },
   );
+  // Back on the task, as it was left: its Files tab in front, the file open (its folder opened again in the tree).
+  await openTask();
+  await page.locator(".code-editor .cm-content").waitFor({ timeout: 10000 });
+  if ((await node("src/util").count()) === 0) await node("src").click();
+  await until(async () => (await nodes()).includes("src/util"));
   await node("src/util").click();
   await page.locator(".code-editor .cm-line", { hasText: "the portEditedAgain" }).click();
   await press("End");
@@ -433,20 +443,19 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await until(async () => same(await listed(), [".gitkeep", "app.ts"]), 5000);
   check(same(await listed(), [".gitkeep", "app.ts"]), "a commit: only its own changes", await listed());
 
-  // ---- New chat in the sidebar opens the project's Kanban, the project's row the selected one; a new chat in the worktree
-  // shown is its box's Worktree picker away, its row then the selected one
-  const sidebarNewChat = page.locator(".sidebar-top .row-main", { has: page.locator('.label:text-is("New chat")') });
-  await sidebarNewChat.click();
+  // ---- the project's row in the sidebar opens its Kanban, the project's row the selected one; a new chat in the worktree
+  // shown is its box's Worktree picker away, the project's row still the selected one
+  await projectRow.locator(".row-main").click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
   const newAt = () =>
     page.evaluate(() => ({ worktree: document.querySelector('button[aria-label="Worktree"]')?.textContent?.trim(), selected: document.querySelector(".tree .row.selected .label")?.textContent }));
   const kanban = { title: await page.locator(".kanban .bar-title").textContent(), ...(await newAt()) };
-  check(same(kanban, { title: "Project demo", worktree: "New worktree", selected: "demo" }), "New chat in the sidebar opens the project's Kanban, to start a task in a new worktree", kanban);
+  check(same(kanban, { title: "Project demo", worktree: "New worktree", selected: "demo" }), "the project's row opens its Kanban, to start a task in a new worktree", kanban);
   await page.click('.kanban .new-chat button[aria-label="Worktree"]');
   await page.getByRole("option", { name: "feature", exact: true }).click();
-  await page.locator(".new-chat:not(.docked)").waitFor({ timeout: 5000 });
-  const newIn = await newAt();
-  check(same(newIn, { worktree: "feature", selected: "Work on it" }), "picked in its box, the worktree shown: a new chat there, its row (named for its chat) selected", newIn);
+  await page.waitForFunction(() => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent.includes("feature"), null, { timeout: 5000 });
+  const newIn = { ...(await newAt()), kanban: await page.locator(".kanban").count() };
+  check(same(newIn, { worktree: "feature", selected: "demo", kanban: 1 }), "picked in its box, the worktree shown: the box starts a chat there, the Kanban still shown, its project's row still selected", newIn);
 
   check(logs.length === 0, "no errors or warnings in the page", logs);
   await app.close();

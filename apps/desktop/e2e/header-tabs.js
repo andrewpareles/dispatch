@@ -1,9 +1,9 @@
 // The chat's header's tabs and the column's: a project's new chat's page is its Kanban, with no tabs; the task it starts is a
 // spec to begin with, its header Back, then Spec Manager, Tests and +, side by side at the left; the chat's one tab, Spec
 // Manager (none with an ×), shows it as its mode has it, a spec or the conversation, and its right-click menu (and nowhere
-// else's) switches it to the other: the chat's mode, or on a new chat's page, new chats'; tabs are dragged into another order (kept after a
-// reload) without picking one, Tests staying last over a task, and the column's tabs too; the column's + is as tall as its
-// row, all of it hovered and clicked, its gray as small as before. Replies come from the mock model (--mock-ai).
+// else's) switches the chat to the other; a chat of its own's tabs are dragged into another order (kept after a reload)
+// without picking one, Tests staying last over a task, and the column's tabs too; the column's + is as tall as its row,
+// all of it hovered and clicked, its gray as small as before. Replies come from the mock model (--mock-ai).
 // Usage: node e2e/header-tabs.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -36,7 +36,11 @@ fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
 git(REPO, "init", "-qb", "main");
 git(REPO, "add", ".");
 git(REPO, "commit", "-qm", "init");
-fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }]));
+// And a project from before projects had folders, with a chat: a task of its own, with no agents.
+fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }, { id: "p-notes", name: "notes" }]));
+fs.mkdirSync(path.join(DATA, "threads"), { recursive: true });
+const NOTE = { id: "aaaaaaaa-0000-4000-8000-000000000001", projectId: "p-notes", worktreePath: null, worktreeLabel: "", title: "Jot it down", createdAt: 1, updatedAt: 1, messages: [{ id: "m-1", role: "user", text: "Jot it down", createdAt: 1 }] };
+fs.writeFileSync(path.join(DATA, "threads", `${NOTE.id}.json`), JSON.stringify(NOTE));
 const readJson = (file) => {
   try {
     return JSON.parse(fs.readFileSync(path.join(DATA, file), "utf8"));
@@ -44,8 +48,9 @@ const readJson = (file) => {
     return null;
   }
 };
-/** The one chat's mode, as saved; the app's, which new chats start in (none saved: Spec). */
-const chatMode = () => readJson(path.join("threads", fs.readdirSync(path.join(DATA, "threads")).find((f) => f.endsWith(".json")))).mode;
+/** The task's chat's mode (the one it starts, in demo), as saved; the app's, which new chats start in (none saved: Spec). */
+const chatMode = () =>
+  fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => readJson(path.join("threads", f))).find((t) => t?.projectId === "p-demo")?.mode;
 const appMode = () => readJson("chat-settings.json")?.mode;
 
 (async () => {
@@ -168,42 +173,26 @@ const appMode = () => readJson("chat-settings.json")?.mode;
     { header: await header(), view: await view(), chat: chatMode() },
   );
 
-  // ---- a worktree's new chat page (its project's Kanban, the worktree picked in its box): the same menu switches the mode
-  // new chats start in
-  /** The task's worktree's new chat page, from its project's Kanban (Back). */
-  const newChatPage = async () => {
-    if ((await page.locator(".kanban").count()) === 0) await page.locator(".bar-back").click();
-    await page.locator(".kanban .new-chat").waitFor();
-    await page.click('.kanban .new-chat button[aria-label="Worktree"]');
-    const trees = (await page.getByRole("option").allInnerTexts()).map((t) => t.trim()).filter((t) => t !== "New worktree");
-    await page.getByRole("option", { name: trees[0], exact: true }).click();
-    await page.locator(".new-chat:not(.docked)").waitFor();
+  // ---- a chat of its own (a project without a folder's: no agents), its tabs dragged into another order, without picking one;
+  // kept after a reload. Over a task, Tests stays last.
+  /** The chat of the project without a folder, from its Kanban: its row in the sidebar, then its task's row there. */
+  const notesChat = async () => {
+    await page.locator(".tree .row-main", { has: page.locator('.label:text-is("notes")') }).click();
+    await page.locator(`.kanban .task-row[data-title="${NOTE.title}"]`).click();
+    await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, NOTE.title);
   };
-  await newChatPage();
+  await notesChat();
   await headerIs(["Spec Manager*", "Tests"]);
-  await page.locator(".main-tab", { hasText: "Spec Manager" }).click({ button: "right" });
-  await page.locator(".menu .menu-item", { hasText: "Chat mode" }).click();
-  await until(async () => (await view()) === "chat" && appMode() === "legacy");
-  check(same(await header(), ["Spec Manager*", "Tests"]) && (await view()) === "chat" && appMode() === "legacy" && chatMode() === "spec", "on a worktree's new chat page, Chat mode: new chats start as conversations, the task's chat still a spec", {
-    header: await header(),
-    view: await view(),
-    app: appMode(),
-    chat: chatMode(),
-  });
-  await page.locator('.main-tab[data-view="chat"]').click({ button: "right" });
-  await page.locator(".menu .menu-item", { hasText: "Spec mode" }).click();
-  await until(async () => (await view()) === "spec" && appMode() === "spec");
-  check(same(await header(), ["Spec Manager*", "Tests"]) && (await view()) === "spec" && appMode() === "spec", "and Spec mode, as specs again", { header: await header(), view: await view(), app: appMode() });
-
-  // ---- dragged into another order, without picking one; kept after a reload. Over a task, Tests stays last.
   await drag(page.locator(".main-tab-item", { hasText: "Tests" }), page.locator(".main-tab-item", { hasText: "Spec Manager" }));
-  check(same(await header(), ["Tests", "Spec Manager*"]), "on a new chat's page, Tests, dragged before Spec Manager, goes first, and isn't picked", await header());
+  check(same(await header(), ["Tests", "Spec Manager*"]), "on a chat of its own, Tests, dragged before Spec Manager, goes first, and isn't picked", await header());
   await page.reload();
   await page.waitForSelector(".sidebar .row");
-  await newChatPage();
+  await notesChat();
   await headerIs(["Tests", "Spec Manager*"]);
   check(same(await header(), ["Tests", "Spec Manager*"]), "after a reload, the tabs are in the order they were dragged into", await header());
-  await page.locator(".tree .row.depth-1 .row-main").first().click();
+  // The task, from the project's Kanban: its row in the sidebar, then the task's.
+  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("demo")') }).click();
+  await page.locator(".kanban .task-row").first().click();
   await headerIs(["Spec Manager*", "Tests"]);
   await drag(page.locator(".main-tab-item", { hasText: "Tests" }), page.locator(".main-tab-item", { hasText: "Spec Manager" }));
   check(same(await header(), ["Spec Manager*", "Tests"]) && chatMode() === "spec", "over a task, Tests stays last, dragged before Spec Manager or not, and isn't picked", { header: await header(), chat: chatMode() });

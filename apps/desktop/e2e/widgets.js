@@ -55,7 +55,7 @@ const thread = (id, title, mode, messages, extra = {}) =>
 const CHAT = "aaaaaaaa-0000-4000-8000-000000000001";
 const SPEC = "bbbbbbbb-0000-4000-8000-000000000002";
 thread(CHAT, "Draw it", "legacy", [{ id: "c-1", role: "user", text: "[text 1] Draw it", createdAt: at }, { id: "c-2", role: "assistant", text: "Ok.", parts: [{ type: "text", text: "Ok." }], createdAt: at + 1 }]);
-// Draw it's task's agent, after it: a tab over its chat, with no row of its own.
+// Draw it's task's agent, after it: a tab over its chat.
 thread(SPEC, "Plan", "spec", [{ id: "s-1", role: "user", text: "[text 1] Plan the store", createdAt: at + 2 }, { id: "s-2", role: "assistant", text: "", parts: [{ type: "tool-item_status", toolCallId: "t-1", state: "output-available", input: { id: 1, status: "done" }, output: "Shown to the user." }], createdAt: at + 3, finished: true }], { createdAt: at + 1 });
 const saved = (id) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${id}.json`), "utf8"));
 const tool = (name, input) => `/tool ${name} ${JSON.stringify(input)}`;
@@ -82,8 +82,14 @@ const BOX = '<div id="box" style="height:140px;background:var(--accent);color:va
     await until(() => replying(id), 3000);
     await until(async () => !(await replying(id)), 20000);
   };
+  /** Opens Draw it's task from the project's Kanban: the project's row in the sidebar, then the task's row. */
+  const openTask = async () => {
+    await page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') }).locator(".row-main").click();
+    await page.locator('.kanban .task-row[data-title="Draw it"]').click();
+    await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "Draw it");
+  };
   await page.waitForSelector(".sidebar");
-  await page.locator('.tree .row[data-title="Draw it"] .row-main').click();
+  await openTask();
   await page.locator(".messages:not([hidden]) .thread-composer, .thread-composer textarea").first().waitFor();
 
   // ---- in a chat: inline in the reply, as tall as what's in it, in the app's colors, its script run
@@ -138,7 +144,7 @@ const BOX = '<div id="box" style="height:140px;background:var(--accent);color:va
 
   // ---- in a spec: under the item it names, waiting on the user (an orange dot), with Mark as done; then in its followups. Plan,
   // Draw it's task's agent, on its tab.
-  await page.locator('.tree .row[data-title="Draw it"] .row-main').click();
+  await openTask();
   await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
   await page.locator(".spec .spec-item").first().waitFor({ timeout: 10000 });
   await send(SPEC, `[text 1] ${tool("show_widget", { id: 1, html: '<svg id="chart" width="200" height="60"><rect width="120" height="60" fill="var(--busy)"/></svg>' })}`);

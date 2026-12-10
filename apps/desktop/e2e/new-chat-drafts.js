@@ -1,7 +1,7 @@
-// What's typed on a new chat's page stays, for each worktree: another worktree's page has what's typed there, and coming
-// back has it again (after a chat was shown, and after a reload, as after a restart); the page's own Worktree picker takes
-// it along, not leaving it where it was (to the project's Kanban, for a new worktree); sending it clears it. Replies come
-// from the mock model (--mock-ai).
+// What's typed in the Kanban's box stays, for each worktree picked in it: another worktree's has what's typed there, and
+// coming back has it again (after a chat was shown, and after a reload, as after a restart); the box's own Worktree picker
+// takes it along, not leaving it where it was (to a new worktree's); sending it clears it. Replies come from the mock model
+// (--mock-ai).
 // Usage: node e2e/new-chat-drafts.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -59,31 +59,35 @@ fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo
 
   const box = page.locator(".new-chat .composer textarea");
   const typed = () => box.inputValue();
-  const project = page.locator(".tree .row.depth-0", { has: page.locator('.label:text-is("demo")') });
-  /** The new chat page shows for `label`'s place (a worktree, or "New worktree"), as its Worktree picker says. */
+  const project = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
+  /** The Kanban's box is for `label`'s place (a worktree, or "New worktree"), as its Worktree picker says. */
   const showing = (label) =>
     page.waitForFunction((label) => document.querySelector('.new-chat button[aria-label="Worktree"]')?.textContent === label, label, { timeout: 10000 });
-  /** A worktree's new chat page, from its row in the sidebar (it has no chat yet). */
-  const openWorktree = async (label) => {
-    await page.locator(".tree .row.depth-1 .row-main", { has: page.locator(`.label:text-is("${label}")`) }).click();
-    await showing(label);
-  };
-  /** The project's new chat page for a new worktree, its Kanban, from its row's New worktree. */
+  /** The project's Kanban, from its row in the sidebar: its box, for a new worktree. */
   const openNewWorktree = async () => {
-    await project.hover();
     await project.locator(".row-main").click();
     await showing("New worktree");
   };
-  /** Sends what's typed; once its chat shows, in the sidebar, with its reply in. */
+  /**
+   * The Kanban's box for a worktree (it has no chat yet, so no task on the Kanban): picked in its Worktree picker, from a new
+   * worktree's, with nothing typed there (what's typed would go along).
+   */
+  const openWorktree = async (label) => {
+    await openNewWorktree();
+    await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await showing(label);
+  };
+  /** Sends what's typed; once its chat shows, its task's page, with its reply in. */
   const send = async (text) => {
     await box.press("Enter");
-    await page.waitForFunction((t) => document.querySelector(".tree .row.selected")?.dataset.title === t, text, { timeout: 20000 });
+    await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, text, { timeout: 20000 });
     await page.waitForSelector('.composer button[aria-label="Send"]', { timeout: 20000 });
   };
 
-  // ---- each worktree's page has what's typed there
+  // ---- the box has what's typed for each worktree picked in it
   await openWorktree("alpha");
-  check((await typed()) === "", "a worktree's new chat starts empty", await typed());
+  check((await typed()) === "", "a worktree picked, the box starts empty", await typed());
   await box.fill("alpha's task");
   await openWorktree("beta");
   check((await typed()) === "", "another worktree's doesn't have what was typed in the first", await typed());
@@ -101,34 +105,38 @@ fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo
   await openWorktree("beta");
   check((await typed()) === "beta's task", "in each worktree", await typed());
 
-  // ---- sent: the chat shows; the first's is still there after it; the page is empty where it was sent from
+  // ---- sent: the chat shows; the first's is still there after it; the box is empty for where it was sent from
   await send("beta's task");
   await openWorktree("alpha");
   check((await typed()) === "alpha's task", "with a chat shown in between, it's still there", await typed());
-  // Its row, named for its chat now.
-  await page.locator(".tree .row.depth-1 .row-main", { has: page.locator(`.label:text-is("beta's task")`) }).click();
-  await page.waitForFunction(() => document.querySelector(".tree .row.selected")?.dataset.title === "beta's task");
-  // New chat opens the project's Kanban; the worktree's new chat is its Worktree picker away.
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  // Its task, on the Kanban, named for its chat now.
+  await project.locator(".row-main").click();
+  await page.locator(`.kanban .task-row[data-title="beta's task"]`).click();
+  await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "beta's task");
+  // Back goes to the project's Kanban; the worktree's new chat is its Worktree picker away.
+  await page.locator(".bar-back").click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
   await page.click('.new-chat button[aria-label="Worktree"]');
   await page.getByRole("option", { name: "beta", exact: true }).click();
   await showing("beta");
-  check((await typed()) === "", "sent, it's gone from its worktree's new chat", await typed());
+  check((await typed()) === "", "sent, it's gone from the box for its worktree", await typed());
 
-  // ---- the page's Worktree picker takes what's typed with it, not leaving it where it was
+  // ---- the box's Worktree picker takes what's typed with it, not leaving it where it was
   await openWorktree("alpha");
   await page.click('.new-chat button[aria-label="Worktree"]');
   await page.getByRole("option", { name: "New worktree", exact: true }).click();
   await showing("New worktree");
-  check((await typed()) === "alpha's task", "a place picked on the page has what's typed", await typed());
-  await openWorktree("alpha");
-  check((await typed()) === "", "and the worktree it was typed in doesn't any more", await typed());
+  check((await typed()) === "alpha's task" && (await page.locator(".kanban").count()) === 1, "a place picked in the box has what's typed: New worktree, on the project's Kanban", await typed());
+  // Another page between: beta's task.
+  await page.locator(`.kanban .task-row[data-title="beta's task"]`).click();
+  await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "beta's task");
   await openNewWorktree();
   check((await typed()) === "alpha's task", "the place picked keeps it", await typed());
   await send("alpha's task");
   await openNewWorktree();
-  check((await typed()) === "", "sent from there, a new worktree's page is empty again", await typed());
+  check((await typed()) === "", "sent from there, the box for a new worktree is empty again", await typed());
+  await openWorktree("alpha");
+  check((await typed()) === "", "and the worktree it was typed in doesn't have it: it went with the box", await typed());
 
   const saved = await page.evaluate(() => localStorage.getItem("new-chat-drafts"));
   check(saved === "{}", "nothing's kept once everything typed is sent", saved);

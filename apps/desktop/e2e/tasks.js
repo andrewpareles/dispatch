@@ -1,5 +1,5 @@
 // Tasks: a worktree's chat starts branches off it (start_branch), each a worktree with an agent of
-// its own working there, shown as a row under the task in the sidebar, with chats of its own. The
+// its own working there, one of the task's agents (a tab on its page, no row on its Kanban), with chats of its own. The
 // task's agent follows them (list_branches, wait_for_branches) and messages them (message_branch);
 // the task's Merge branches sends its chat the Merge branches skill, with its branch filled in.
 // The column beside the chat ends on a New tab, whose × closes the column.
@@ -115,21 +115,28 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
     return got;
   };
   const state = () => page.evaluate(() => window.api.getState());
-  /** A row by its name: a task's (its worktree's) is its chat's, an agent's on a branch its chat's too. */
-  const worktree = (label) => page.locator(".row", { has: page.locator(`.row-main .label:text-is("${label}")`) });
-  const rowLabels = () => page.locator(".row.depth-1 .label").allInnerTexts();
-  /** The sidebar row that opens the chat titled `title` (a task's row opens its first chat). */
-  const chatRow = (title) => page.locator(`.tree .row[data-title="${title}"]`);
-  const showChat = async (title) => {
-    await chatRow(title).locator(".row-main").click();
-    await page.locator(`.tree .row.selected[data-title="${title}"]`).waitFor();
+  /** The project's row in the sidebar; a task's row on its Kanban, by its name (its chat's). */
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
+  const projectSelected = () => projectRow.evaluate((el) => el.classList.contains("selected"));
+  const taskRow = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
+  const kanbanTitles = () => page.locator(".kanban .task-row").evaluateAll((rows) => rows.map((r) => r.dataset.title));
+  /** The project's Kanban: its row in the sidebar, clicked. */
+  const showKanban = async () => {
+    await projectRow.locator(".row-main").click();
+    await page.locator(".kanban").waitFor();
   };
-  const shownChat = () => page.locator(".tree .row.selected[data-title]").getAttribute("data-title", { timeout: 2000 }).catch(() => null);
-  const selectedRow = () => page.locator(".row:is(.depth-1, .depth-2).selected .label").innerText();
+  /** The task shown, by its name (its chat's): its page's title, its agents' tabs' too. */
+  const shownChat = () => page.locator(".page-title .bar-title").innerText({ timeout: 2000 }).catch(() => null);
   // The task's tab shown: its chat's (Spec Manager), or its agent's (Agent 1), which has no row of its own.
   const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText({ timeout: 2000 }).catch(() => null);
+  /** A task, from the Kanban: its row there, clicked, shows its chat (Spec Manager). */
+  const showChat = async (title) => {
+    await showKanban();
+    await taskRow(title).click();
+    await until(async () => (await shownChat()) === title && (await shownTab()) === "Spec Manager");
+  };
   const openAgent = async () => {
-    await worktree("Plan the work").locator(".row-main").click();
+    await showChat("Plan the work");
     await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
     await until(async () => (await shownTab()) === "Agent 1");
   };
@@ -148,7 +155,6 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   const outputOf = (message, name) => message.parts?.find((p) => p.type === `tool-${name}` || (p.type === "dynamic-tool" && p.toolName === name))?.output;
 
   // ---- a task's chat is told it can start branches
-  await worktree("Plan the work").locator(".row-main").click();
   await showChat("Plan the work");
   let message = await ask(T, "/system");
   check(message.text.includes("This chat is a task, and you lead it") && message.text.includes("start_branch"), "a worktree's chat is a task: its agent leads it, told of start_branch", message.text.slice(-700));
@@ -182,61 +188,70 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   const s = await state();
   check(s.projects[0].worktrees.find((w) => w.path === BRANCH)?.task === TASK, "the state marks the worktree the task's branch");
 
-  // ---- the branch: its agent's row under its task in the sidebar; the task's row stands for its chat, and there are no tabs
+  // ---- the branch: no row of its own on the Kanban, its agent being its task's; the task's row stands for its chat, and
+  // there are no tabs
   await page.reload();
   await page.waitForSelector(".sidebar");
-  await worktree("Plan the work").locator(".row-main").click();
+  await showKanban();
+  const rows = await page.locator(".kanban .task-row").evaluateAll((els) =>
+    // By name, with its state where its icon would be (its chats', the agent's on its branch too): a dot, a spinner, a
+    // check or a warning.
+    els.map((el) => `${el.dataset.title}: ${el.querySelector(".row-dot > [aria-label]")?.getAttribute("aria-label") ?? "none"}`).sort(),
+  );
+  check(
+    rows.length === 2 && rows[0].startsWith("Other work: ") && rows[1].startsWith("Plan the work: "),
+    "the Kanban: each task named for its chat; the task's agent, on its branch, has no row: its state is the task's",
+    rows,
+  );
+  await shot("branch-row");
+  await taskRow("Plan the work").click();
   await until(async () => (await shownChat()) === "Plan the work");
   check(
     (await shownChat()) === "Plan the work" && (await page.locator(".main-header .chat-tab").count()) === 0 && (await page.locator(".messages .message", { hasText: "Plan the work" }).count()) > 0,
     "the task's row opens its chat, with no tabs over it",
     await shownChat(),
   );
-  const rows = await page.locator(".row:is(.depth-1, .depth-2, .depth-3)").evaluateAll((els) =>
-    // Its icon; or, while something's going on there, what's going on, in its place; or its place, kept empty.
-    els.map((el) => {
-      const first = el.querySelector(".row-main").firstElementChild;
-      const icon = first.matches(".row-dot") ? (first.childElementCount ? "activity" : "none") : first.getAttribute("class").match(/lucide-([a-z-]+)/)[1];
-      return `${"  ".repeat(Number(el.className.match(/depth-(\d)/)[1]) - 1)}${icon} ${el.querySelector(".label").textContent}`;
-    }),
-  );
-  check(
-    rows.length === 2 && rows[0] === "none Other work" && ["none Plan the work", "activity Plan the work"].includes(rows[1]),
-    "the sidebar: each task named for its chat, no chat's icon; the task's agent, on its branch, has no row: its state is the task's",
-    rows,
-  );
-  check((await selectedRow()) === "Plan the work", "the task's row is the selected one");
-  await shot("branch-row");
+  check(await projectSelected(), "its project's row is the selected one");
 
-  // ---- the agent's tab (its branch's chat) opens its chat, with its reply; the task's row stays the selected one
+  // ---- the agent's tab (its branch's chat) opens its chat, with its reply; the page stays the task's
   await openAgent();
   await page.locator(".reply:visible", { hasText: "Write the page" }).first().waitFor({ timeout: 8000 });
-  check((await selectedRow()) === "Plan the work", "the agent's tab opens its chat, on its branch; the task's row stays selected, its agents having none", await selectedRow());
+  check(
+    (await shownChat()) === "Plan the work" && (await projectSelected()),
+    "the agent's tab opens its chat, on its branch; the page stays the task's, its project's row selected",
+    await shownChat(),
+  );
   check(
     (await page.locator(".main-header .chat-tab").count()) === 0 && (await page.locator('.main-header button[aria-label="New chat"]').count()) === 0,
     "a branch's chats have no tabs of their own",
   );
   await shot("agent-row");
-  // A new chat from here: New chat opens the project's Kanban, whose Worktree picker puts it in the branch.
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  // A new chat from here: the project's row opens its Kanban, whose Worktree picker puts it in the branch.
+  await showKanban();
   await page.locator(".kanban .new-chat textarea").waitFor();
-  check((await page.locator('button[aria-label="Worktree"]').innerText()).trim() === "New worktree", "New chat from a branch: the project's Kanban, to start a task in a new worktree");
+  check((await page.locator('button[aria-label="Worktree"]').innerText()).trim() === "New worktree", "the project's row, from a branch: its Kanban, to start a task in a new worktree");
   await page.locator('button[aria-label="Worktree"]').click();
   const options = await page.getByRole("option").allInnerTexts();
   check(JSON.stringify(options.map((o) => o.trim())) === JSON.stringify(["other", "task", branch, "New worktree"]), "a new chat can go in a task or a branch, each branch after its task", options);
   await page.getByRole("option", { name: branch, exact: true }).click();
-  await page.locator(".new-chat:not(.docked) textarea").waitFor();
-  check((await page.locator('button[aria-label="Worktree"]').innerText()).trim() === branch, "the branch picked there: the new chat's in the branch");
+  await page.waitForFunction((branch) => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent.trim() === branch, branch);
+  check(
+    (await page.locator('button[aria-label="Worktree"]').innerText()).trim() === branch && (await page.locator(".kanban").count()) === 1,
+    "the branch picked there: the Kanban's box starts the new chat in the branch",
+  );
   await page.fill(".new-chat textarea", "A side question");
   await page.press(".new-chat textarea", "Enter");
   const side = await until(() => savedThreads().find((t) => t.messages[0]?.text === "[text 1] A side question"));
   check(side?.worktreePath === BRANCH, "and saved there", side?.worktreePath);
   await until(async () => saved(side).messages.length === 2 && !(await replying(side.id)), 20000);
-  // Another chat on the agent's branch: no row of its own, as its agents have none; closed, so the task messages its branch's own chat.
-  check((await page.locator('.tree .row[data-title="A side question"]').count()) === 0, "another chat on the agent's branch has no row of its own");
+  // Another chat on the agent's branch: the task's, its page the task's, no row of its own on the Kanban, as its agents have
+  // none; closed, so the task messages its branch's own chat.
+  await until(async () => (await shownChat()) === "Plan the work");
+  check((await shownChat()) === "Plan the work", "another chat on the agent's branch is the task's: its page is the task's", await shownChat());
+  await showKanban();
+  check((await taskRow("A side question").count()) === 0 && (await taskRow("Plan the work").count()) === 1, "and it has no row of its own on the Kanban", await kanbanTitles());
   await page.evaluate((id) => window.api.archiveThread(id, true), side.id);
   await until(() => !!saved(side).archivedAt);
-  await worktree("Plan the work").locator(".row-main").click();
   await showChat("Plan the work");
 
   // ---- list_branches: each branch's state, last reply, commits and uncommitted files
@@ -256,7 +271,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
     listed,
   );
 
-  // ---- a reply that links the branch's chat: a link with the sidebar's icon for it, which opens the chat
+  // ---- a reply that links the branch's chat: a link with an agent's icon (Bot) for it, which opens the chat
   await ask(T, `It's in ${started?.link}, and [a page](https://example.com) isn't`);
   const chatLink = page.locator(".messages:not([hidden]) .reply .chat-link").last();
   const linked = await chatLink.evaluate((el) => ({ text: el.textContent, icon: el.querySelector("svg.lucide-bot") !== null, link: el.classList.contains("link"), web: el.closest(".reply").querySelector('a.link[href="https://example.com"]') !== null }));
@@ -267,7 +282,6 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
     "a reply's link to the branch's chat shows as a link, the Bot icon before its title (a web link beside it as ever); clicked, it opens that chat",
     { linked, shown: await shownTab() },
   );
-  await worktree("Plan the work").locator(".row-main").click();
   await showChat("Plan the work");
 
   // ---- message_branch, then wait_for_branches until it's done; meanwhile, under the task's chat, its branch's agent running
@@ -302,34 +316,36 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   message = await ask(B, "/system");
   check(!message.text.includes("This chat is a task") && !message.text.includes("start_branch"), "a branch's chat isn't told of start_branch", message.text.slice(-400));
 
-  // ---- Merge branches: once the branch has work the task hasn't, the task's next step
+  // ---- Merge branches: once the branch has work the task hasn't, the task's next step, at its row's end on the Kanban
   // Until then, the task's commit is its own though its branch has it too: its next step is its PR.
-  const kindOf = () => worktree("Plan the work").locator(".pr-action").getAttribute("data-kind", { timeout: 500 }).catch(() => null);
+  await showKanban();
+  const kindOf = () => taskRow("Plan the work").locator(".pr-action").getAttribute("data-kind", { timeout: 500 }).catch(() => null);
   await until(async () => (await kindOf()) === "create", 12000);
   check((await kindOf()) === "create", "the task's own commits aren't taken for merged because its branch has them: Create PR", await kindOf());
   fs.writeFileSync(path.join(BRANCH, "page.html"), "<h1>Page</h1>\n");
   git(BRANCH, "add", ".");
   git(BRANCH, "commit", "-qm", "Add the page");
-  const next = worktree("Plan the work").locator('.pr-action[data-kind="branches"]');
+  const next = taskRow("Plan the work").locator('.pr-action[data-kind="branches"]');
   await next.waitFor({ timeout: 15000 });
   check((await next.getAttribute("aria-label")) === "Merge 1 branch", "the task's row shows Merge branches as what's next", await next.getAttribute("aria-label"));
   const turned = await next.locator("svg").evaluate((svg) => ({ cls: svg.getAttribute("class"), transform: getComputedStyle(svg).transform }));
   const [a, b] = (turned.transform.match(/matrix\(([^)]+)\)/)?.[1] ?? "").split(",").map(Number);
   check(turned.cls.includes("lucide-merge") && Math.abs(a) < 1e-6 && Math.abs(b - 1) < 1e-6, "its icon: lucide's merge, turned to head right", turned);
-  check((await worktree("Add the page").count()) === 0, "the branch has no row, so no next step of its own: its work goes into its task's");
-  await worktree("Plan the work").hover();
-  const buttons = await worktree("Plan the work").locator(".row-buttons > button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  check((await taskRow("Add the page").count()) === 0, "the branch has no row, so no next step of its own: its work goes into its task's");
+  await taskRow("Plan the work").hover();
+  const buttons = await taskRow("Plan the work").locator(".row-buttons > button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   check(JSON.stringify(buttons) === JSON.stringify(["More"]), "the row has no button that merges by itself", buttons);
-  // In the sidebar, it only goes there: the task, with the suggestion over the input box (not its changes: it has none).
+  // On the Kanban, it only goes there: the task, with the suggestion over the input box (not its changes: it has none).
   await page.mouse.move(700, 400);
-  await worktree("Plan the work").locator(".row-main").click();
   await showChat("Plan the work");
   const messagesBefore = savedThreads().reduce((n, t) => n + t.messages.length, 0);
   const sideBefore = await page.locator(".side .side-tab").allInnerTexts();
+  await showKanban();
   await next.click();
   const suggestion = page.locator('.composer-suggestion .pr-suggestion[data-kind="branches"]');
   await suggestion.waitFor({ timeout: 8000 });
   await sleep(500);
+  check((await shownChat()) === "Plan the work" && (await shownTab()) === "Spec Manager", "clicking it opens the task, as clicking its row does", { chat: await shownChat(), tab: await shownTab() });
   check(savedThreads().reduce((n, t) => n + t.messages.length, 0) === messagesBefore, "clicking it sends nothing");
   check((await suggestion.innerText()).trim() === "Merge 1 branch", "suggested over the input box: Merge 1 branch", await suggestion.innerText());
   const sideAfter = await page.locator(".side .side-tab").allInnerTexts();
@@ -339,20 +355,21 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await openAgent();
   await suggestion.waitFor({ timeout: 5000 }).catch(() => {});
   check(await suggestion.isVisible(), "in the branch, the suggestion is its task's");
-  await worktree("Plan the work").locator(".row-main").click();
-  await showChat("Plan the work");
-  // The task's menu has it too.
-  await worktree("Plan the work").click({ button: "right" });
+  // The task's menu, on the Kanban, has it too.
+  await showKanban();
+  await taskRow("Plan the work").click({ button: "right" });
   const menu = await page.getByRole("menuitem").allInnerTexts();
   await page.keyboard.press("Escape");
   check(menu[0]?.startsWith("Merge branches"), "the task's menu: Merge branches first", menu);
   // The suggestion sends the skill to the task's chat.
+  await showChat("Plan the work");
+  await suggestion.waitFor({ timeout: 8000 });
   await suggestion.click();
   const merged = await until(() => savedThreads().find((t) => t.worktreePath === TASK && t.messages.some((m) => m.role === "user" && isMergeMessage(m.text))), 10000);
   check(!!merged, "Merge branches asks the task's chat to merge its branches, review, and open the task's PR", savedThreads().filter((t) => t.worktreePath === TASK).map((t) => t.messages.at(-1)?.text));
   const sent = merged?.messages.find((m) => isMergeMessage(m.text));
   check(sent && !sent.parts?.some((p) => p.type === "file"), "as the message itself, with nothing attached", sent?.parts);
-  check((await shownChat()) === merged?.title, "in the task's chat shown", await shownChat());
+  check((await shownChat()) === merged?.title && (await shownTab()) === "Spec Manager", "in the task's chat shown", { chat: await shownChat(), tab: await shownTab() });
   if (merged) await until(async () => merged && saved(merged).messages.at(-1).role === "assistant" && !(await replying(merged.id)), 20000);
   const skills = await page.evaluate(() => window.api.skills());
   const skill = skills.find((s) => s.id === "merge-worktrees");
@@ -360,9 +377,12 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   // Once the task has its branch's work, the next step is its pull request.
   git(TASK, "merge", "-q", "--no-edit", branch);
   await page.locator('.composer-suggestion .pr-suggestion[data-kind="create"]').waitFor({ timeout: 15000 });
-  check((await worktree("Plan the work").locator(".pr-action").getAttribute("data-kind")) === "create", "merged in, the task's next step is Create PR");
+  await showKanban();
+  await until(async () => (await kindOf()) === "create", 8000);
+  check((await kindOf()) === "create", "merged in, the task's next step is Create PR", await kindOf());
 
   // ---- the column beside the chat ends on a New tab, whose × closes the column
+  await showChat("Plan the work");
   if ((await page.locator(".side").count()) === 0) await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side").waitFor();
   if ((await page.locator(".side .side-tab", { hasText: "Changes" }).count()) === 0) await page.locator(".side-new-option", { hasText: "Changes" }).click();
@@ -384,43 +404,48 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await page.locator(".side").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   check((await page.locator(".side").count()) === 0, "the last New tab's × closes the column");
 
-  // ---- Mark as unread, from a row's menu: the row's blue dot at once, though it's the chat shown, and still once another
-  // chat's shown, until Mark as read or the chat's opened again
-  await worktree("Plan the work").locator(".row-main").click();
-  await until(async () => (await shownChat()) === "Plan the work");
-  const taskRow = worktree("Plan the work");
+  // ---- Mark as unread, from a task's menu on the Kanban: its row's blue dot at once (none on its project's row in the
+  // sidebar), still there once another task's been shown, until Mark as read or the task's opened again (which reads all its
+  // chats, its branches' too)
+  await showChat("Plan the work");
+  await showKanban();
+  const planRow = taskRow("Plan the work");
   const menuOf = async (row) => {
     await row.click({ button: "right" });
     return (await page.getByRole("menuitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   };
-  const taskUnread = () => savedThreads().some((t) => t.worktreePath === TASK && t.unread === true);
-  const dot = () => taskRow.locator(".row-main .activity.unread").count();
-  const readMenu = await menuOf(taskRow);
+  const taskUnread = () => savedThreads().some((t) => (t.worktreePath === TASK || t.worktreePath === BRANCH) && t.unread === true);
+  const dot = () => planRow.locator(".row-dot .activity.unread").count();
+  const projectDot = () => projectRow.locator(".row-dot > *").count();
+  const readMenu = await menuOf(planRow);
   await page.getByRole("menuitem", { name: "Mark as unread" }).click();
   const markedUnread = await until(taskUnread, 5000);
-  const dotWhileShown = await until(async () => (await dot()) === 1, 5000);
+  const dotAtOnce = await until(async () => (await dot()) === 1 && (await projectDot()) === 0, 5000);
   await shot("unread-shown");
-  await worktree("Other work").locator(".row-main").click();
-  await until(async () => (await shownChat()) === "Other work");
+  await showChat("Other work");
+  await showKanban();
   const dotAway = await until(async () => (await dot()) === 1, 5000);
-  const unreadMenu = await menuOf(taskRow);
+  const unreadMenu = await menuOf(planRow);
   await page.getByRole("menuitem", { name: "Mark as read" }).click();
   const readAgain = await until(async () => !taskUnread() && (await dot()) === 0, 5000);
-  await menuOf(taskRow);
+  await menuOf(planRow);
   await page.getByRole("menuitem", { name: "Mark as unread" }).click();
   await until(taskUnread, 5000);
-  await taskRow.locator(".row-main").click();
-  const openedReads = await until(async () => !taskUnread() && (await dot()) === 0, 5000);
+  await planRow.click();
+  const openedReads = await until(() => !taskUnread(), 5000);
+  await showKanban();
+  const dotGone = await until(async () => (await dot()) === 0, 5000);
   check(
-    readMenu.includes("Mark as unread U") && markedUnread && dotWhileShown && dotAway && unreadMenu.includes("Mark as read U") && readAgain && openedReads,
-    "a row's menu: Mark as unread, its blue dot at once, the chat shown or not; Mark as read, or opening it, takes it away",
-    { readMenu, markedUnread, dotWhileShown, dotAway, unreadMenu, readAgain, openedReads },
+    readMenu.includes("Mark as unread U") && markedUnread && dotAtOnce && dotAway && unreadMenu.includes("Mark as read U") && readAgain && openedReads && dotGone,
+    "a task's menu: Mark as unread, its row's blue dot at once (its project's row none), another task shown since or not; Mark as read, or opening the task, takes it away",
+    { readMenu, markedUnread, dotAtOnce, dotAway, unreadMenu, readAgain, openedReads, dotGone },
   );
 
   // ---- archiving a task archives its branches; restoring it brings them back
-  await worktree("Plan the work").click({ button: "right" });
+  await showKanban();
+  await taskRow("Plan the work").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Archive" }).click();
-  await until(async () => (await rowLabels()).length === 1);
+  await until(async () => (await kanbanTitles()).length === 1);
   const archived = (await state()).projects[0];
   check(
     !archived.worktrees.some((w) => w.path === TASK || w.path === BRANCH) && [TASK, BRANCH].every((p) => archived.archived.some((w) => w.path === p)),

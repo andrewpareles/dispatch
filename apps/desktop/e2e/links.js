@@ -150,8 +150,10 @@ const saved = (t) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${t.
     await choose(label);
   };
 
-  await page.locator(".group:not(:has(.group))", { has: page.locator('.row-main .label:text-is("Where is the port")') }).locator(".row-main").first().click();
-  await page.locator('.tree .row[data-title="Where is the port"] .row-main').click();
+  // Its task, from the project's Kanban (the project's row in the sidebar opens it).
+  await page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') }).locator(".row-main").click();
+  await page.locator('.kanban .task-row[data-title="Where is the port"]').click();
+  await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "Where is the port");
   const reply = page.locator(".reply:visible").last();
   await reply.waitFor();
 

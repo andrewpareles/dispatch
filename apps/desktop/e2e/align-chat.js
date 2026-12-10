@@ -181,11 +181,15 @@ const HELPERS = () => {
       await shot(`${name}-${theme}`);
     }
   };
-  // Conversation is its task's own chat, its row's; Spec and Asks are its agents, oldest first, each a tab over its chat.
+  // The project's row in the sidebar opens its Kanban.
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
+  // Conversation is its task's own chat, its row's on the Kanban; Spec and Asks are its agents, oldest first, each a tab over
+  // its chat.
   const TABS = { Conversation: "Spec Manager", Spec: "Agent 1", Asks: "Agent 2" };
   const open = async (title) => {
-    await page.locator('.tree .row[data-title="Conversation"] .row-main').click();
-    await page.locator('.tree .row.selected[data-title="Conversation"]').waitFor();
+    await projectRow.locator(".row-main").click();
+    await page.locator('.kanban .task-row[data-title="Conversation"]').click();
+    await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "Conversation");
     if (TABS[title] !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: TABS[title] }).click();
     await page.locator(".main-header .main-tab-item.selected", { hasText: TABS[title] }).waitFor();
   };
@@ -390,11 +394,10 @@ const HELPERS = () => {
     check(near(got.header) && near([got.headerSides]), `${theme}: a changed file's chevron, icon and buttons on its name's lowercase letters' middle; its ⋯ as far in from the right as its chevron from the left`, got);
   });
 
-  // ---- a new chat: the pills' icons on their words, all on one line; ↵ on the text
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
-  await page.locator(".new-chat .composer-footer .pill").nth(2).waitFor({ timeout: 10000 });
-  await themes("new-chat", async (theme) => {
-    const got = await page.evaluate(() => {
+  // ---- a new chat: the project's Kanban's box (its row in the sidebar opening it; no project picker, the project's the Kanban's),
+  // on a new worktree and on a worktree picked in it: the pills' icons on their words, all on one line
+  const pills = () =>
+    page.evaluate(() => {
       const a = window.__align;
       const pills = [...document.querySelectorAll(".new-chat .composer-footer .pill")];
       // A picker's own icon, not its chevron (hidden here).
@@ -404,7 +407,19 @@ const HELPERS = () => {
       const inPill = pills.filter(icon).map((p) => a.centered(p, icon(p)));
       return { icons, inPill, baselines: baselines.map((b) => a.round(b - baselines[0])), heights: pills.map((p) => p.getBoundingClientRect().height) };
     });
-    check(got.icons.length >= 2 && near(got.icons) && near(got.inPill), `${theme}: the new chat's pickers' icons on their words' lowercase letters' middle, in the pill's middle`, got);
+  await projectRow.locator(".row-main").click();
+  await page.locator(".kanban .new-chat .composer-footer .pill").nth(1).waitFor({ timeout: 10000 });
+  await themes("kanban-box", async (theme) => {
+    const got = await pills();
+    check(got.icons.length >= 1 && near(got.icons) && near(got.inPill), `${theme}: the Kanban's box's pickers' icons on their words' lowercase letters' middle, in the pill's middle`, got);
+    check(near(got.baselines) && new Set(got.heights).size === 1, `${theme}: its pills' words on one baseline, the pills one height`, got);
+  });
+  await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+  await page.getByRole("option", { name: "work", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent === "work");
+  await themes("kanban-box-worktree", async (theme) => {
+    const got = await pills();
+    check(got.icons.length >= 1 && near(got.icons) && near(got.inPill), `${theme}: on a worktree picked in it, its pickers' icons on their words' lowercase letters' middle, in the pill's middle`, got);
     check(near(got.baselines) && new Set(got.heights).size === 1, `${theme}: the pills' words on one baseline, the pills one height`, got);
   });
 

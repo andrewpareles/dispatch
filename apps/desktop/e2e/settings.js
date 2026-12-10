@@ -1,7 +1,8 @@
 // Settings as one page, in the built app, hidden, with a mock model (--mock-ai): every section one under the other, 24
 // apart, each its name in a divider over its rows; the one at the page's top chosen in its sidebar as it
-// scrolls (and at its end, the last), and one chosen there (or shown, for a project's Settings…) scrolled to and kept
-// chosen, then shown again as Settings opens again. Skills'
+// scrolls (and at its end, the last), and one chosen there (or shown, for a project's View in Settings) scrolled to and kept
+// chosen, then shown again as Settings opens again. Configurations' last row, the app's Version, with Check for updates
+// (Update once one's known). Skills'
 // read-only System prompt, the app's own part of each agent's. The lists of closed chats and archived worktrees naming
 // their projects only when there's more than one. And atop a spec (and its tests), its System prompt: only the
 // worktree's AGENTS.md and CLAUDE.md, as a chat still has the whole of it.
@@ -60,7 +61,7 @@ const worktree = (dir, name) => {
 const SHOP = repo("shop", { "README.md": "# Shop\n", "AGENTS.md": "# Rules\n\n- Keep the cart fast.\n", "CLAUDE.md": "Prefer small commits.\n" });
 const BLOG = repo("blog", { "README.md": "# Blog\n" });
 const SHOP_WT = ["storefront", "checkout", "search"].map((name) => worktree(SHOP, name));
-worktree(BLOG, "drafts");
+const DRAFTS = worktree(BLOG, "drafts");
 fs.writeFileSync(
   path.join(DATA, "projects.json"),
   JSON.stringify([
@@ -90,6 +91,8 @@ thread("aaaaaaaa-0000-4000-8000-000000000002", "Talk", "p-shop", SHOP, "main", "
 thread("aaaaaaaa-0000-4000-8000-000000000003", "Posts", "p-blog", BLOG, "main", "spec", spec("b"));
 thread("aaaaaaaa-0000-4000-8000-000000000004", "Old idea", "p-shop", SHOP_WT[0], "storefront", "spec", [], { archivedAt: at + 10 });
 thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "main", "spec", [], { archivedAt: at + 5 });
+// The blog's drafts worktree's chat: a task on the blog's Kanban, whose menu archives the worktree.
+thread("aaaaaaaa-0000-4000-8000-000000000006", "Draft posts", "p-blog", DRAFTS, "drafts", "spec", []);
 
 (async () => {
   const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA } });
@@ -106,6 +109,13 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   };
   await page.waitForSelector(".sidebar");
   const modal = page.locator(".page.settings");
+  /** A project's row in the sidebar, by its name. */
+  const projectRow = (name) => page.locator(".tree .row", { has: page.locator(`.row-main .label:text-is("${name}")`) });
+  /** Opens a task from its project's Kanban: the project's row in the sidebar, then the task's, named for its first chat. */
+  const openTask = async (project, title) => {
+    await projectRow(project).locator(".row-main").click();
+    await page.locator(`.kanban .task-row[data-title="${title}"]`).click();
+  };
   // Where each section's top is in the page (0: at its top), how tall it is and how far down what's in it goes, the name in
   // the divider it starts with, the sidebar's names, and which one the sidebar has chosen.
   const layout = () =>
@@ -152,10 +162,11 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
     return !!s && s.top === (got.scrolled === 0 ? 0 : got.padding) && s.top >= got.fade && same(got.chosen, [label]) && got;
   }, 4000);
 
-  // ---- a project's Settings… as Settings first opens: its section, scrolled to at once (the others above still loading),
-  // and chosen, though at the page's end, where the last is the one in view; the last, as far down as it goes
+  // ---- a project's View in Settings (its menu's S) as Settings first opens: its section, scrolled to at once (the others
+  // above still loading), and chosen, though at the page's end, where the last is the one in view; the last, as far down as
+  // it goes
   const projectSettings = async (name) => {
-    await page.locator(".tree .row.depth-0", { has: page.locator(`.label:text-is("${name}")`) }).click({ button: "right" });
+    await projectRow(name).click({ button: "right" });
     await page.locator('[role="menu"]').waitFor();
     await page.keyboard.press("s");
     await modal.waitFor();
@@ -166,7 +177,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
     return got;
   };
   let got = await projectSettings("shop");
-  check(got.end && inView(got, "project:p-shop") && same(got.chosen, ["shop"]), "a project's Settings… opens at its section, the page as far down as it goes, chosen, as what's above it loads", got);
+  check(got.end && inView(got, "project:p-shop") && same(got.chosen, ["shop"]), "a project's View in Settings opens at its section, the page as far down as it goes, chosen, as what's above it loads", got);
   got = await projectSettings("blog");
   const blog = sectionOf(got, "project:p-blog");
   check(got.end && blog?.top > 0 && blog.top + blog.height + 32 === got.view && same(got.chosen, ["blog"]), "the last project's: scrolled to the page's end, 32 under it, chosen", got);
@@ -198,7 +209,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   );
   check(got.sections.every((s) => Math.abs(s.exact - Math.round(s.exact)) < 0.01), "each on a whole pixel", got.sections.map((s) => s.exact));
   check(got.scrolled === 0 && same(got.chosen, ["Account"]), "chosen there, Account, the first, is at the page's top", got);
-  // Account's GitHub: the account linked to it, which review bots go by; Connect links one (the checks' stand-in at once).
+  // Account's GitHub: the account linked to it, which PR reviewers go by; Connect links one (the checks' stand-in at once).
   const gitHubRow = page.locator('.page.settings [data-section="account"] .setting', { has: page.locator('.setting-label:text-is("GitHub")') });
   await gitHubRow.getByRole("button", { name: "Connect" }).waitFor({ timeout: 5000 });
   check((await gitHubRow.locator(".setting-value").innerText()) === "", "Account: GitHub, with Connect while none's linked", await gitHubRow.innerText());
@@ -228,6 +239,33 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
     faded && { padding: faded.padding, fade: faded.fade, top: sectionOf(faded, "configurations").top },
   );
   await shot("configurations");
+
+  // ---- Configurations' last row, Version: the app's, and Check for updates (run from source, it finds none: Up to date); once
+  // one's known, that it's ready, with Update (which puts it in: never clicked here) in Check for updates' place
+  const VERSION = JSON.parse(fs.readFileSync(path.join(APP, "package.json"), "utf8")).version;
+  const versionRow = page.locator('.page.settings [data-section="configurations"] .setting').last();
+  const version = async () => ({
+    label: await versionRow.locator(".setting-label").innerText(),
+    value: await versionRow.locator(".setting-value").innerText(),
+    buttons: await versionRow.getByRole("button").allInnerTexts(),
+    last: await versionRow.evaluate((el) => el === el.parentElement.lastElementChild),
+  });
+  await versionRow.locator(".setting-value", { hasText: VERSION }).waitFor({ timeout: 5000 });
+  let shownVersion = await version();
+  check(
+    shownVersion.label === "Version" && shownVersion.last && shownVersion.value === VERSION && same(shownVersion.buttons, ["Check for updates"]),
+    "Configurations ends with Version: the app's, and Check for updates",
+    { ...shownVersion, VERSION },
+  );
+  await versionRow.getByRole("button", { name: "Check for updates" }).click();
+  await versionRow.locator(".setting-value", { hasText: "Up to date" }).waitFor({ timeout: 5000 }).catch(() => {});
+  shownVersion = await version();
+  check(shownVersion.value === `${VERSION} · Up to date` && same(shownVersion.buttons, ["Check for updates"]), "Check for updates: none newer (run from source, there's none to find), so Up to date", shownVersion);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("update:changed", { version: "9.9.9", downloaded: true }));
+  await versionRow.getByRole("button", { name: "Update", exact: true }).waitFor({ timeout: 5000 }).catch(() => {});
+  shownVersion = await version();
+  check(shownVersion.value === `${VERSION} · 9.9.9 is ready` && same(shownVersion.buttons, ["Update"]), "a newer version known, downloaded: it's ready, Update in Check for updates' place", shownVersion);
+  await shot("version");
 
   // ---- scrolled by hand: the one across the line a divider's height down the page (SettingsModal's LINE) is chosen
   const scrollTo = (id, offset) =>
@@ -309,7 +347,9 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   check(same(await where("worktrees"), [["checkout", null], ["search", null]]), "archived worktrees, all one project's: their names only", await where("worktrees"));
   await page.keyboard.press("Escape");
   await modal.waitFor({ state: "detached" });
-  const drafts = page.locator(".tree .row.depth-1", { has: page.locator(".label", { hasText: /^drafts$/ }) });
+  // Another project's worktree archived too: the blog's drafts, from its task's menu on the blog's Kanban.
+  await projectRow("blog").locator(".row-main").click();
+  const drafts = page.locator('.kanban .task-row[data-title="Draft posts"]');
   await drafts.click({ button: "right" });
   await page.locator('[role="menu"]').waitFor();
   await page.keyboard.press("a");
@@ -323,7 +363,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   await modal.waitFor({ state: "detached" });
 
   // ---- atop a spec, its System prompt: only the worktree's AGENTS.md and CLAUDE.md
-  await page.locator('.tree .row[data-title="Plan"] .row-main').click();
+  await openTask("shop", "Plan");
   await page.locator(".spec .spec-item").first().waitFor({ timeout: 10000 });
   const card = page.locator(".messages:not([hidden]) .instructions");
   await card.waitFor({ timeout: 8000 });
@@ -338,13 +378,13 @@ thread("aaaaaaaa-0000-4000-8000-000000000005", "Older idea", "p-shop", SHOP, "ma
   const body = await card.locator(".instructions-body").innerText();
   check(body.includes("Keep the cart fast.") && body.includes("Prefer small commits.") && !body.includes("coding agent"), "opened: just what those files say", body);
   await shot("spec");
-  await page.locator('.tree .row[data-title="Posts"] .row-main').click();
+  await openTask("blog", "Posts");
   await page.locator(".spec .spec-item").first().waitFor({ timeout: 10000 });
   await sleep(500);
   check((await page.locator(".messages:not([hidden]) :is(.instructions, .system-prompt-card)").count()) === 0, "a worktree with neither: no System prompt atop its spec");
 
   // ---- a chat still has the whole of it, exactly as the model gets it, and the files apart: Talk, Plan's task's agent, on its tab
-  await page.locator('.tree .row[data-title="Plan"] .row-main').click();
+  await openTask("shop", "Plan");
   await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
   await page.locator(".messages:not([hidden]) .system-prompt-card").waitFor({ timeout: 8000 });
   check((await page.locator(".messages:not([hidden]) .instructions .instructions-label").innerText()) === "Instructions", "a chat: its whole system prompt, and the instruction files apart");

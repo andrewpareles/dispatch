@@ -75,8 +75,8 @@ const launch = async () => {
   });
   const page = await app.firstWindow();
   await page.waitForSelector(".sidebar .row");
-  // The worktree's row, named for its chat.
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Work")') }).click();
+  // The worktree's task, on the project's Kanban (the app opens on it), named for its chat.
+  await page.locator('.kanban .task-row[data-title="Work"]').click();
   await page.locator(".thread-composer textarea").waitFor();
   const replying = () => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), CHAT);
   /** Sends `text` and waits for its reply. */

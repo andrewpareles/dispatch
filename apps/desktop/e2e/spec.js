@@ -175,10 +175,13 @@ const status = (id, state) => ["item_status", { id, status: state }];
   };
   const replying = () => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), CHAT);
 
-  // The worktree's row stands for its first chat; the others are rows under it.
-  const chatRow = (title) => page.locator(`.tree .row[data-title="${title}"]`);
-  await page.locator(".row.depth-1 .row-main", { has: page.locator('.label:text-is("Plan the app")') }).click();
-  await chatRow("Plan the app").locator(".row-main").click();
+  // A worktree's task, from the project's Kanban (its row in the sidebar): its row, named for its first chat, opens that chat.
+  const projectRow = page.locator(".tree .row-main", { has: page.locator('.label:text-is("demo")') });
+  const openTask = async (title) => {
+    await projectRow.click();
+    await page.locator(`.kanban .task-row[data-title="${title}"]`).click();
+  };
+  await openTask("Plan the app");
   await page.locator(".messages .message", { hasText: "Plan the app" }).waitFor();
 
   // ---- the chat's header, at its left: Back, then its tabs side by side, its mode's (Chat, or Spec Manager) and Tests, then +
@@ -684,13 +687,15 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => !(await replying()), 15000);
   const before = saved().messages.length;
   await add("[revoke 99]");
-  await page.locator(".thread-composer .error, .error", { hasText: "There's no item 99." }).first().waitFor({ timeout: 5000 }).catch(() => {});
-  check(saved().messages.length === before && (await page.locator(".error", { hasText: "There's no item 99." }).count()) > 0, "an action on an item there isn't is refused, and says so");
-  // Said in the input box, over what's typed, until something's typed.
-  const inBox = await page.locator(".thread-composer .composer-box > .error-note", { hasText: "There's no item 99." }).count();
+  // Said in the input box's popup (docs/design.md, Error popup), until something's typed.
+  const refused = page.locator('.error-popup[data-state="open"]', { has: page.locator(".error-popup-title", { hasText: "That didn’t work" }) });
+  await refused.waitFor({ timeout: 5000 }).catch(() => {});
+  const said = await refused.locator(".error-popup-message").innerText({ timeout: 1000 }).catch(() => null);
+  check(saved().messages.length === before && said === "There's no item 99.", "an action on an item there isn't is refused, and says so: That didn’t work, in a popup", said);
   await page.locator(".thread-composer textarea").press("End");
   await page.locator(".thread-composer textarea").type(" ");
-  check(inBox === 1 && (await page.locator(".thread-composer .error-note").count()) === 0, "it's said in the input box, and goes once something's typed", inBox);
+  const cleared = await refused.waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
+  check(cleared, "and it goes once something's typed", await refused.count());
   await page.fill(".thread-composer textarea", "");
 
   // ---- what waits on the user that's about no item by its number shows under the items
@@ -981,9 +986,10 @@ const status = (id, state) => ["item_status", { id, status: state }];
     legacyAsk,
   );
 
-  // ---- a new chat in spec mode (a task, from the project's Kanban, which New chat opens) starts as a spec, numbered from 1
+  // ---- a new chat in spec mode (a task, from the project's Kanban, which its row in the sidebar opens) starts as a spec,
+  // numbered from 1
   await switchTo("Spec");
-  await page.locator(".sidebar-top .row-main", { hasText: "New chat" }).click();
+  await projectRow.click();
   await page.waitForSelector(".kanban .new-chat");
   await page.fill(".new-chat textarea", tools(status(1, "in_progress"), status(1, "done")));
   await page.press(".new-chat textarea", "Enter");
@@ -993,7 +999,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   check(!!created && (await stateOf(1)) === "done" && created.spec === undefined, "a new chat started in spec mode: its first message is [text 1] …, worked on", created?.messages?.[0]?.text);
 
   // ---- an earlier version's spec: what had started is in the chat; what hadn't joins it, numbered
-  await chatRow("Paused before").locator(".row-main").click();
+  await openTask("Paused before");
   await item("Never started").waitFor({ timeout: 5000 });
   check(same(await items(), ["- Paused before [stopped]", "1 Never started [queued]"]), "an earlier version's spec: its started item as written, the one that hadn't as [text 1] …", await items());
   // An item with no number that waits on the user has a bar to reply on too, the newest such: "[response] …".
@@ -1015,7 +1021,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(async () => !(await page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), EARLIER)), 15000);
 
   // ---- an earlier version going on with an item ("Go on with this, from where you stopped: …") is part of that item
-  await chatRow("Gone on with").locator(".row-main").click();
+  await openTask("Gone on with");
   await item("Gone on with").locator(".spec-ask").waitFor({ timeout: 5000 });
   check(
     same(await items(), ["- Gone on with [stopped]"]) && same(await under("Gone on with"), ["spec-ask"]) && (await shownState("Gone on with")).label === "Waiting on you",
