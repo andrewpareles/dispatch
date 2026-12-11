@@ -6,13 +6,13 @@ import { addedAs, useImportable, usePlugins, useRegistry } from "./data";
 import { FoundOption, RegistryRow } from "./Rows";
 import "./Plugins.css";
 
-/** How many of the registry's the step offers: its first, the most starred. */
+/** How many of the curated plugins the step offers: their first. */
 const POPULAR = 6;
 
 /**
  * The first run's AI connections step (docs/design.md, Layouts): plugins for the agent. The MCP servers set up in the user's
  * other apps (Claude Code, Claude Desktop, Codex, Cursor, …), each with its address or command, checked, to bring over;
- * and the registry's most popular, to connect to or install as the Plugins page does. Continue brings the checked ones over
+ * and the curated plugins' first, to connect to or install as the Plugins page does. Continue brings the checked ones over
  * and goes on (`onDone`); with none checked, it just goes on. It fills the column it's in, its title and words as the flow's
  * other steps have theirs.
  */

@@ -7,10 +7,24 @@ import { Picker } from "../Picker";
 import { MoreMenu } from "../RightClickMenu";
 import { Caret } from "../ui/Caret";
 import { useLogo } from "./data";
+import { LOGOS } from "./logos";
 
-/** A plugin's logo (docs/design.md, Logo), or Blocks where it has none, in the same square. */
+/**
+ * A plugin's logo (docs/design.md, Logo): a curated one's, bundled ("logo:" and its slug), 14 in its square, in its brand's
+ * color or --text; else the image at its address, read by the app; or Blocks where it has none, in the same square.
+ */
 export function Logo({ url }: { url: string | null }) {
-  const data = useLogo(url);
+  const bundled = url?.startsWith("logo:") ? LOGOS[url.slice("logo:".length)] : undefined;
+  const data = useLogo(url?.startsWith("logo:") ? null : url);
+  if (bundled) {
+    return (
+      <span className={clsx("logo", !bundled.color && "logo-mono")}>
+        <svg viewBox="0 0 24 24" width={14} height={14} aria-hidden>
+          <path d={bundled.path} fill={bundled.color ?? "currentColor"} />
+        </svg>
+      </span>
+    );
+  }
   return data ? (
     <img className="logo" src={data} alt="" />
   ) : (

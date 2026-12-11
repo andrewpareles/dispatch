@@ -11,7 +11,7 @@ import "./Plugins.css";
 
 /**
  * Plugins (docs/design.md, Layouts): the MCP servers the agent's tools come from. Those added, with how each is; those set
- * up in the user's other apps, to bring over; and the registry's, searched, to connect to or install.
+ * up in the user's other apps, to bring over; and the curated ones (searched, the registry's too), to connect to or install.
  */
 export function PluginsPage() {
   const client = useQueryClient();

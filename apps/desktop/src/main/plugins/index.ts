@@ -91,7 +91,7 @@ export function registerPluginsIpc(dir: string): void {
 
   ipcMain.handle("plugins:keys", async (_event, id: unknown, given: unknown) => {
     const plugin = await find(id);
-    const plan = planFor(await serverNamed(plugin.name));
+    const plan = planFor(await serverNamed(plugin.name, plugin.kind));
     if (!plan) throw new Error("This server can’t be added any more.");
     const merged = { ...(JSON.parse((await store.read(plugin.id, "values")) ?? "{}") as Record<string, string>), ...values(given) };
     await store.setConnection(plugin.id, plan.build(merged));

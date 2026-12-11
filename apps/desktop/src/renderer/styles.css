@@ -272,7 +272,7 @@ textarea,
  * letters' middle is a pixel under the icons'. Up a pixel, it's on it, and the icons stay in the
  * middle of the row's or item's background.
  */
-:is(.row-main, .menu-item, .settings-nav-item, .page-back, .new-chat-agent, .archived li) > :is(.label, .menu-key, .menu-value, .where) {
+:is(.row-main, .menu-item, .settings-nav-item, .page-back, .new-chat-agent, .archived li, .kanban-heading) > :is(.label, .menu-key, .menu-value, .where) {
   position: relative;
   top: -1px;
 }
@@ -603,25 +603,31 @@ textarea,
   margin-top: 32px;
 }
 
-/* Its groups and their rows touching: the space between them is theirs (their backgrounds inset), so a click there is on one. */
+/*
+ * Its groups: a group's rows touching (the space between them is theirs, their backgrounds inset, so a click there is on one);
+ * a group 10 under the one before (12 between their backgrounds), a space that's neither's.
+ */
 .kanban-group {
   display: flex;
   flex-direction: column;
 }
 
+.kanban-group + .kanban-group {
+  margin-top: 10px;
+}
+
 /*
- * A group's name over its rows: a button as a row is (its background 32 tall, as its tasks', inset as theirs), which folds or
- * opens it: its caret, icon and name, 8 apart, in a bare divider's words; pointed at, --hover behind all of it, as a row; its
- * words as they were. The 12 over it, between it and the group before, is its own (its background 11 in from its top), and
- * the first group's, under the table's head, only a row's.
+ * A group's name over its rows: a button as a row is (30 tall, its background 28, 1 in from its top and bottom, as its
+ * tasks'), which folds or opens it: its caret, icon and name, 8 apart, in a bare divider's words; pointed at, --hover behind
+ * all of it, as a row; its words as they were. Nothing over it is its own: the space from the group before is neither's.
  */
 .divider.kanban-heading {
   position: relative;
   isolation: isolate;
   gap: 8px;
   width: 100%;
-  height: calc(var(--control-lg) + 12px);
-  padding: 11px var(--inset-row) 1px;
+  height: calc(var(--control-md) + 2px);
+  padding: 1px var(--inset-row);
   border: 0;
   background: none;
   font-family: inherit;
@@ -631,22 +637,13 @@ textarea,
 .divider.kanban-heading::before {
   content: "";
   position: absolute;
-  inset: 11px 0 1px;
+  inset: 1px 0;
   z-index: -1;
   border-radius: var(--radius-sm);
 }
 
 .divider.kanban-heading:hover::before {
   background: var(--hover);
-}
-
-.kanban-head + .kanban-group > .divider.kanban-heading {
-  height: calc(var(--control-lg) + 2px);
-  padding-top: 1px;
-}
-
-.kanban-head + .kanban-group > .divider.kanban-heading::before {
-  inset: 1px 0;
 }
 
 /*

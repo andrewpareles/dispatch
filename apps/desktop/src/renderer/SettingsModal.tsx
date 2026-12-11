@@ -1,6 +1,6 @@
 import { ArchiveRestore, ArrowLeft, Package, Trash2, Undo2 } from "lucide-react";
 import { Dialog, VisuallyHidden } from "radix-ui";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { AppState } from "../shared/types";
 import { AccountSettings } from "./settings/AccountSettings";
 import { ShareSettings } from "./settings/ShareSettings";
@@ -69,6 +69,9 @@ export function SettingsModal({
 }: SettingsModalProps) {
   // A provider's sign-in typed but not connected: until it's connected or cancelled, Settings can't close.
   const [unsaved, setUnsaved] = useState(false);
+  // While a provider's being connected, what Escape does instead of closing Settings: a step back out of that.
+  const stepBack = useRef<(() => void) | null>(null);
+  const onEscapeChange = useCallback((escape: (() => void) | null) => void (stepBack.current = escape), []);
   const archived = state.threads
     .filter((t) => t.archivedAt)
     .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
@@ -84,7 +87,7 @@ export function SettingsModal({
   const sections: Section[] = [
     { id: "account", label: "Account", content: <AccountSettings /> },
     { id: "share", label: "Share with friends", content: <ShareSettings cloud={state.cloud} /> },
-    { id: "providers", label: "Providers", content: <ProviderSettings onUnsavedChange={setUnsaved} /> },
+    { id: "providers", label: "Providers", content: <ProviderSettings onUnsavedChange={setUnsaved} onEscapeChange={onEscapeChange} /> },
     {
       id: "configurations",
       label: "Configurations",
@@ -175,13 +178,22 @@ export function SettingsModal({
       open={open}
       onOpenChange={(next) => {
         if (next) return onOpenChange(true);
-        // Escape and Back both end up here; with a sign-in unsaved, it's shown instead.
+        // Back ends up here, and Escape with no step back to take; with a sign-in unsaved, it's shown instead.
         if (unsaved) return onSectionChange("providers");
         onOpenChange(false);
       }}
     >
       <Dialog.Portal>
-        <Dialog.Content className="page settings" aria-describedby={undefined} style={navWidth ? ({ "--page-nav-width": `${navWidth}px` } as CSSProperties) : undefined}>
+        <Dialog.Content
+          className="page settings"
+          aria-describedby={undefined}
+          style={navWidth ? ({ "--page-nav-width": `${navWidth}px` } as CSSProperties) : undefined}
+          onEscapeKeyDown={(e) => {
+            if (!stepBack.current) return;
+            e.preventDefault();
+            stepBack.current();
+          }}
+        >
           <VisuallyHidden.Root asChild>
             <Dialog.Title>Settings</Dialog.Title>
           </VisuallyHidden.Root>

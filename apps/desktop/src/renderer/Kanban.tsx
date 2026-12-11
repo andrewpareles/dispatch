@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Cloud, GitMerge, GitPullRequest, Laptop, LoaderCircle, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, GitMerge, GitPullRequest, Laptop, LoaderCircle, Users, type LucideIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { taskStatus, waitingFor, type TaskStatus } from "../shared/kanban";
 import type { AppState, Project, RemoteTask, Thread, UserRequest, WorktreeStatus } from "../shared/types";
@@ -151,6 +151,8 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
     (filters.people.size === 0 || (person !== null && filters.people.has(person))) && (filters.places.size === 0 || filters.places.has(place));
   // Who made its tasks, to filter by: you first, then the others as they come.
   const people = [...new Set([...tasks.map(personOf), ...remote.map((t) => t.creatorName)].filter((name): name is string => !!name))];
+  // Where, to filter by: a project's tasks are shared or this Mac's; No project's are all this Mac's.
+  const places: Place[] = project ? ["shared", "private"] : [];
   // Its groups with tasks the filters show: this computer's and others', newest first.
   const groups = GROUPS.map((group) => ({
     ...group,
@@ -163,11 +165,13 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
     <div className="kanban">
       <header className="bar">
         <span className="bar-title">{project ? `Project ${project.name}` : "No project"}</span>
-        <KanbanFilters people={people} places={project ? ["shared", "private"] : []} filters={filters} onChange={setFilters} />
       </header>
       <div className="kanban-scroll">
-        {/* Its tasks from the top, a table under its head; its PR reviewers at the bottom, apart from them. */}
+        {/* Its tasks from the top, a table under its filters and head; its PR reviewers at the bottom, apart from them. */}
         <div className="kanban-tasks">
+          {(tasks.length > 0 || remote.length > 0) && (places.length > 0 || people.length > 0) && (
+            <KanbanFilters people={people} places={places} filters={filters} onChange={setFilters} />
+          )}
           {groups.length > 0 && <KanbanHead />}
           {groups.length === 0 && (tasks.length > 0 || remote.length > 0) && <p className="empty">No tasks</p>}
           {groups.map(({ id, label, icon: Icon, inGroup }) => {
@@ -178,7 +182,7 @@ export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote
                 <button type="button" className="divider bare kanban-heading" aria-expanded={open} aria-controls={`kanban-rows-${id}`} onClick={() => fold(id)}>
                   <Caret open={open} />
                   <Icon size={14} className={clsx("kanban-group-icon", id === "working" && "spin")} />
-                  {label}
+                  <span className="label">{label}</span>
                 </button>
                 <div id={`kanban-rows-${id}`} className="kanban-rows" data-open={open} inert={!open}>
                   <div className="kanban-rows-inner">
@@ -238,9 +242,9 @@ function KanbanHead() {
 }
 
 /**
- * The Kanban's filters, at its bar's right (docs/design.md, The Kanban): where (a cloud, shared; a laptop, this Mac; a
- * project's only) and who (each one's Avatar, their name its tooltip). Clicked, only theirs show, as many as are on; none on,
- * all do.
+ * The Kanban's filters, a row over its table at its right (docs/design.md, The Kanban): where (the org's icon, shared; a
+ * laptop, this Mac; a project's only) and who (each one's Avatar, their name its tooltip). Clicked, only theirs show, as many
+ * as are on; none on, all do.
  */
 function KanbanFilters({ people, places, filters, onChange }: { people: string[]; places: Place[]; filters: Filters; onChange(next: Filters): void }) {
   return (
@@ -253,7 +257,7 @@ function KanbanFilters({ people, places, filters, onChange }: { people: string[]
             return (
               <Tip key={place} label={label}>
                 <button type="button" className={clsx("icon-button small", on && "on")} aria-label={label} aria-pressed={on} onClick={() => onChange({ ...filters, places: toggled(filters.places, place) })}>
-                  {place === "shared" ? <Cloud size={14} /> : <Laptop size={14} />}
+                  {place === "shared" ? <Users size={14} /> : <Laptop size={14} />}
                 </button>
               </Tip>
             );
@@ -309,13 +313,13 @@ function RemoteRow({ task, badges, onOpen }: { task: RemoteTask; badges: ReactNo
 }
 
 
-/** Where a task is (docs/design.md, Place), before its title, set as it's made: shared with the org, a cloud; kept on this Mac, a laptop. */
+/** Where a task is (docs/design.md, Place), before its title, set as it's made: shared with the org, the org's icon (as the org switcher's); kept on this Mac, a laptop. */
 function TaskPlace({ shared }: { shared: boolean }) {
   const label = shared ? "Shared with your org" : "Only on this Mac";
   return (
     <Tip label={label}>
       <span className="task-place" role="img" aria-label={label}>
-        {shared ? <Cloud size={14} /> : <Laptop size={14} />}
+        {shared ? <Users size={14} /> : <Laptop size={14} />}
       </span>
     </Tip>
   );
@@ -346,8 +350,8 @@ function waitsOn(task: KanbanTask, replying: ReadonlySet<string>, requests: User
 }
 
 /**
- * A task's row (docs/design.md, Task row), a table's, every row's columns the same: its state; where it is (a cloud, shared;
- * a laptop, kept on this Mac) and its title; its uncommitted lines; its pull request (what it needs next, its number, its PR
+ * A task's row (docs/design.md, Task row), a table's, every row's columns the same: its state; where it is (the org's icon,
+ * shared; a laptop, kept on this Mac) and its title; its uncommitted lines; its pull request (what it needs next, its number, its PR
  * reviewers' badges); who made it; when it last changed; Start (Unassigned) and its ⋯.
  */
 function TaskRow({

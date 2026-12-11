@@ -13,6 +13,8 @@ the components in `apps/desktop/src/renderer/ui.css` (and, where they share mark
 - **On the grid.** Sizes and spaces are multiples of 4 (2 for a nudge). Icons sit on the middle of their words' lowercase
   letters, and everything sits on whole pixels.
 - **Few words.** No labels that repeat what's visible, no descriptions nobody needs. Tooltips name icon buttons.
+- **A name as dark as what it names.** A heading over rows (a section's, a group's, a table's head) is never lighter than
+  what's in them: rows in `--text`, their name in `--text`.
 - **No focus rings.**
 - **Nothing under a fade.** A scrolling area fades out at an edge with more past it (over its first 24 scrolled); what's
   scrolled to (a section chosen, a row reached by the keyboard) stops clear of it, 24 from the edge (its
@@ -103,8 +105,8 @@ up with a bar's title. Between buttons with words, 8; icon buttons, 2 to 4; grou
 
 ### Elevation
 
-`--shadow-sm` for something dragged, `--shadow-md` for menus, tooltips and error popups, `--shadow-lg` for dialogs. Anything raised has
-a 1px `--border` too.
+`--shadow-sm` for something dragged, `--shadow-md` for menus and error popups, `--shadow-lg` for dialogs. Anything raised has
+a 1px `--border` too. A tooltip has none: it sits 6 from what it's on, and a shadow would fall on it and darken it.
 
 ## Components
 
@@ -131,7 +133,9 @@ it was (pointing at a thing, or its tooltip showing, never darkens it: not a row
 
 28 tall, `--radius-sm`, outlined in `--border` on `--input`, 8 in, `--text-md`; its placeholder `--faint`; its outline
 `--accent` while it's typed in. Growing to more lines, its padding keeps one line 28 tall. `.large` (32 tall, 10 in) beside
-a large button.
+a large button. A list's search that closes the list (`.command-search`: a provider's, in Settings) has its × inside it
+at its right (a small icon button, 12, "Cancel" its tooltip), as far in from its end as from its top and bottom (2), what's
+typed stopping short of it; no Cancel button besides.
 
 ### Labeled field — `.field`
 
@@ -147,7 +151,9 @@ A command or a value shown as it is, to be read before it's run: `--font-mono` `
 ### Logo — `.logo`
 
 A picture in an icon's place, as a plugin's own logo is in its row: 16 square, `--radius-xs`, 8 before its words; where
-there's none, lucide's `Blocks` (14, `--muted`) in its square, so every row's words start in one place.
+there's none, lucide's `Blocks` (14, `--muted`) in its square, so every row's words start in one place. A curated plugin's
+logo is bundled (Simple Icons', `plugins/logos.ts`): its mark 14 in its square, in its brand's color, or in `--text` where
+that's near black (`.logo-mono`; it would vanish on dark).
 
 ### Option — `.option`
 
@@ -177,8 +183,8 @@ tabs come after it.
 
 ### Place — `.task-place`, `.composer-eye`
 
-Whether a task is shared with the org, each task's own, set as it's made: `Cloud` while it's shared and `Laptop` while it
-stays on this Mac, its tooltip saying which. A new one's in the Kanban's input box, left of Send, an icon button that
+Whether a task is shared with the org, each task's own, set as it's made: the org's icon (`Users`, as the org switcher's)
+while it's shared and `Laptop` while it stays on this Mac, its tooltip saying which. A new one's in the Kanban's input box, left of Send, an icon button that
 switches what it'll be. Then it only shows, before the task's title on the Kanban (14, `--muted`): it isn't switched after
 it's made, nor anywhere else (not in a task's own input boxes, its Spec Manager's or its agents').
 
@@ -203,7 +209,7 @@ nothing to open); `--selected` when it's the one shown. Rows in a list are 2 apa
 A row's ⋯ (and the other small buttons at its end: a changed file's Edit file, a plugin's Retry): 24 square, shown on
 hover (and while its menu is open), their space kept while hidden. The last one is as far in from the row's end as from
 the top and bottom of the row's background: (its height − 24) / 2, so 2 in a sidebar row's (28) or a changed file's
-header, and 4 in a Kanban task's row or a plugin's (32).
+header or a Kanban task's row, and 4 in a plugin's (32).
 
 ### Avatar — `Avatar`, `.avatar`
 
@@ -213,11 +219,11 @@ its tooltip.
 
 ### Task row — `.task-row`
 
-A task on its project's Kanban, a table's row: a list item 32 tall, every row's columns the same, 12 apart, nothing at its
+A task on its project's Kanban, a table's row: a list item 28 tall (as PR Reviewers' rows), every row's columns the same, 12 apart, nothing at its
 left (no state's mark, nor room for one): its group says where it is. Its rows touch, as the sidebar's do: each 2 taller
-(34), its background 1 in from its top and bottom, so they seem 2 apart while a click anywhere between them is on one (a
-group's heading takes the 12 over it the same way; the PR Reviewers' rows touch too). First, the rest of the row, where it is (Place:
-`Cloud`, Shared with your org; `Laptop`, Only on this Mac; a chat in no project always is) and its title, cut short, 20 in (under its group's caret: its place under the heading's icon,
+(30), its background 1 in from its top and bottom, so they seem 2 apart while a click anywhere between them is on one (a
+group's heading is such a row too; groups are 10 apart, a space that's neither's; the PR Reviewers' rows touch too). First, the rest of the row, where it is (Place:
+`Users`, Shared with your org; `Laptop`, Only on this Mac; a chat in no project always is) and its title, cut short, 20 in (under its group's caret: its place under the heading's icon,
 its title under its name; Task, over them, as far in); while
 it waits on you (a request, what its reply waits on, or its spec's orange dots: it's in Needs you), why at the title
 column's right end, in a few words as its notification
@@ -257,14 +263,15 @@ theirs in 0.15s, and closing shrinks it back the same way.
 
 ### Section label — `.section-label`
 
-Over a group of rows, naming it: `--text-xs` 500 in `--faint`, 8 in.
+Over a group of rows, naming it: `--text-xs` 500 in `--text`, as dark as they are, 8 in.
 
 ### Divider — `.divider`
 
 A page's part's name, over it (Settings' sections, the Plugins page's): a row 36 tall, its words at the left,
-`--text-sm` 500 in `--muted`, then 12 after them a line, 1px `--border`, through the row's middle on to the right.
-`.divider.middle`, a word between two ways to do something (the Welcome screen's "or"): its word in the middle, and from
-either side to 12 short of it a line. `.divider.bare`, its words alone, no line (the Kanban's groups, PR Reviewers).
+`--text-sm` 500 in `--text` (as dark as the rows it names), then 12 after them a line, 1px `--border`, through the row's
+middle on to the right. `.divider.middle`, a word between two ways to do something (the Welcome screen's "or"): its word in
+`--muted`, in the middle, and from either side to 12 short of it a line. `.divider.bare`, its words alone, no line (the
+Kanban's groups, PR Reviewers).
 
 ### Count — `.count`
 
@@ -287,7 +294,7 @@ label). An item can lead to more in the menu's own place (its entries change, it
 
 ### Tooltip — `.tooltip`
 
-`--text-sm` on `--tooltip`, 4 by 8 in, `--radius-sm`, `--shadow-md`; a shortcut after its words at 60%.
+`--text-sm` on `--tooltip`, 4 by 8 in, `--radius-sm`, no shadow (Elevation); a shortcut after its words at 60%.
 
 ### Dialog — `.alert`, `.modal`
 
@@ -298,7 +305,8 @@ under its words and 12 apart.
 
 ### Page — `.page`
 
-The whole window, in place of the app (Settings), nothing dimmed: Radix's Dialog, so Escape closes it as Back does. At
+The whole window, in place of the app (Settings), nothing dimmed: Radix's Dialog, so Escape closes it as Back does, once
+there's no step back to take in it first (a provider being connected: from its form to the list, then out of it). At
 the left, where the sidebar is, as wide and on `--sidebar`, a column of what's in it as list items: Back (its arrow, 14,
 in `--muted`) at the top, 12 over the rest. Beside it, what's chosen. Both start under the title bar's
 height, and only that moves the window.
@@ -358,13 +366,14 @@ tall with its icon (14) and words in `--muted`.
 - **The Kanban**: a project's home in the main area, which its row in the sidebar opens: its bar, "Project" and the
   project's name its title (No project's: "No project", each of its chats a task, no PR Reviewers), and nothing else (no tabs; the column beside it doesn't show). Under it, scrolled, a column at most 800 wide in
   the middle: its tasks, a table (Task row) from the top, 16 under the bar (never centered: nothing moves as tasks come and
-  go), under its head (its columns' names in their columns: Task,
-  Changes, PR, By, Updated; `--text-xs` 500 in `--faint`, 24 tall, kept at the top as it scrolls), in groups, each its name over them: a row as its tasks' are (32 tall, inset as theirs), a button that folds or opens it,
+  go), its filters over it (below), under its head (its columns' names in their columns: Task,
+  Changes, PR, By, Updated; `--text-xs` 500 in `--text`, as dark as the rows under it, 24 tall, kept at the top as it scrolls), in groups 10 apart (12 between their backgrounds; a click there is on neither), each its name over them: a row as its tasks' are (28 tall, inset as theirs, nothing over it its own), a button that folds or opens it,
   its caret, icon (14, its color) and name 8 apart (a bare divider's words), `--hover` behind all of it when pointed at;
   no count, no line): Needs you (`CircleAlert`, `--busy`), Working
   (`LoaderCircle`, turning, `--busy`: the spec items' spinner), Ready (`CircleCheck`, `--added`), In PR (`GitPullRequest`, `--pr-open`), Unassigned
-  (`CircleDashed`, `--faint`), Done (`GitMerge`, `--pr-merged`; folded at first). Folding or opening, its rows slide shut or open (0.15s, once; still, without motion); folded, they're kept, out of sight and reach. Its filters at its bar's right: where
-  (a project's: `Cloud` and `Laptop`, small icon buttons, on while they filter, their tooltips as Place's) and, 12 after,
+  (`CircleDashed`, `--faint`), Done (`GitMerge`, `--pr-merged`; folded at first). Folding or opening, its rows slide shut or open (0.15s, once; still, without motion); folded, they're kept, out of sight and reach. Its filters, while it has tasks, a row over the table (24 tall, 8 over its
+  head; not in the bar, which is its title alone), at its right, the last as far in as a row's ⋯ (2): where
+  (a project's: `Users` and `Laptop`, small icon buttons, on while they filter, their tooltips as Place's) and, 12 after,
   who (an Avatar each, a button 24 square, their name its tooltip; on, a ring round it, the others dimmed): on, only the
   tasks they name show, as many as are on; none on, all do. Each Kanban keeps its own while the app's open. With none
   showing, "No tasks". Under the column,
@@ -402,8 +411,9 @@ tall with its icon (14) and words in `--muted`.
 - **The New tab**: its choices as large list items, 240 wide, in the pane's middle, in pairs 12 apart.
 - **Plugins**: a row at the sidebar's top, under the org switcher, which opens the page in the main area (the sidebar only navigates). The
   page: its bar, "Plugins" its title; under it, scrolled, a column at most 640 wide in the middle (16 in at least): a search
-  field, then its parts, each its name in a divider: Added, In your other apps, and All plugins (the registry's, more as
-  it's scrolled to its end). Each plugin a large list item: its logo, its name, a detail (an added one's state: its tools'
+  field, then its parts, each its name in a divider: Added, In your other apps, and All plugins: the curated ones, about
+  30 makers' own servers on the web, picked by hand (`main/plugins/curated.ts`), each its logo; searched, those that match,
+  then the registry's (none twice; more as it's scrolled to its end). Each plugin a large list item: its logo, its name, a detail (an added one's state: its tools'
   count, "Sign in needed", why it failed, in `--danger`; a listed one's description; another app's, which app and its
   address or command), and at its right its one action as a small button (Connect, Install, Add, Sign in, Enter key,
   Retry), a spinner while it's at it, and an added one's ⋯ (Remove…). An added one, connected, opens (its caret after its
@@ -413,7 +423,7 @@ tall with its icon (14) and words in `--muted`.
 - **Connecting plugins, in the first run** (`ConnectStep`): in the column the flow gives it, its title ("Your tools") and
   words as the Welcome screen's other steps have theirs (the display face; `--text-2xl` in `--muted`, 16 under); then, 32
   down and 24 apart, each part under a section label, 4 apart: In your other apps, the servers set up there, each an option
-  (checked), the apps it's in and its command or address as its detail; and Popular, the registry's first six, as the
+  (checked), the apps it's in and its command or address as its detail; and Popular, the curated ones' first six, as the
   Plugins page lists them; Continue (primary, large) last, 32 down, at the left.
 - **Settings**: a page; its sections down its column as list items, Account first, New projects last over each project's own. Beside
   them, every section, one under the other, 24 apart (32 under the last), in a column at most 640 wide in the middle, each as
@@ -424,7 +434,10 @@ tall with its icon (14) and words in `--muted`.
   its box; no lines between skills. Account: Email (Sign out at its right), then GitHub: the GitHub account linked to the
   Dispatch account (`@login`), which PR reviewers go by, or Connect (GitHub's sign-in in the browser; while it waits,
   Waiting for GitHub… and Cancel); then Repos, void-dispatch's access, with Configure, GitHub's page for the repositories
-  it can review, in the browser. Configurations ends with Version: the app's, and Check for updates, which looks now
+  it can review, in the browser. Providers: each connected one's name, how it's signed in and Disconnect; then Connect a
+  provider, which opens the list to pick one from (its search's ×, as Escape, goes back; with none connected, the list's
+  always there), then the one picked's ways of signing in (its back button, as Escape, goes back to the list, what was
+  typed dropped; Connect, alone, at the right). Configurations ends with Version: the app's, and Check for updates, which looks now
   (Checking…, then Up to date, or the one found: Downloading 0.2.20… or 0.2.20 is ready), Update in its place once one's
   found, as the sidebar's update button does.
 - **The org switcher**: once there's an account, at the sidebar's top, a row with the org picked's name

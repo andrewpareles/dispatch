@@ -1,4 +1,4 @@
-import { Cloud, Laptop } from "lucide-react";
+import { Laptop, Users } from "lucide-react";
 import type { Visibility } from "../shared/types";
 import { Tip } from "./Tip";
 
@@ -22,14 +22,17 @@ export function rememberVisibility(projectId: string, visibility: Visibility): v
   }
 }
 
-/** Where a task goes (docs/design.md, Place), in the input box left of Send: a cloud, shared with the org; a laptop, kept on this Mac. */
+/**
+ * Where a task goes (docs/design.md, Place), in the input box left of Send: the org's icon (as the org switcher's), shared
+ * with the org; a laptop, kept on this Mac.
+ */
 export function EyeToggle({ visibility, onChange }: { visibility: Visibility; onChange(visibility: Visibility): void }) {
   const shared = visibility === "shared";
   const label = shared ? "Shared with your org" : "Only on this Mac";
   return (
     <Tip label={label}>
       <button type="button" className="icon-button composer-eye" aria-label={label} aria-pressed={shared} onClick={() => onChange(shared ? "private" : "shared")}>
-        {shared ? <Cloud size={16} /> : <Laptop size={16} />}
+        {shared ? <Users size={16} /> : <Laptop size={16} />}
       </button>
     </Tip>
   );

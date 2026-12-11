@@ -148,8 +148,10 @@
   font-size: var(--text-sm);
 }
 
-/* A file's row, which stays in view while its lines scroll under it; its ⋯ as far in from the right as its chevron from the left. */
-/* Its buttons (Edit file, ⋯) as far in from its end as from its top and bottom: 2 (docs/design.md, Hover buttons). */
+/*
+ * A file's row, which stays in view while its lines scroll under it; its buttons (Edit file, ⋯) as far in from its end as
+ * from its top and bottom: 2 (docs/design.md, Hover buttons).
+ */
 .changed-file-header {
   position: sticky;
   top: 0;

@@ -882,7 +882,10 @@ export interface Api {
   /** Settings… was chosen from the menu (⌘,). Returns an unsubscribe function. */
   onOpenSettings(listener: () => void): () => void;
 
-  /** The MCP registry's servers that can be added, `search`ed: its first page, or (`cursor`) the one after that page. */
+  /**
+   * The plugins that can be added: the curated ones (`search`ed, those that match); searched, then the MCP registry's, its
+   * first page, or (`cursor`) the one after that page.
+   */
   pluginRegistry(search: string, cursor: string | null): Promise<RegistryPage>;
   /** An icon a registry entry or plugin names (an https address), as a data: URL; null if it can't be read. */
   pluginIcon(url: string): Promise<string | null>;

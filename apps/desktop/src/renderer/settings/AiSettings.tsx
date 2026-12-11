@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, X } from "lucide-react";
 import { RadioGroup, Switch } from "radix-ui";
 import { useEffect, useState } from "react";
 import type { ConnectMethod, ProviderChoice, AiSettings as Settings } from "../../shared/types";
@@ -8,6 +8,7 @@ import { api, errorMessage } from "../api";
 import { useErrorPopup } from "../ui/ErrorPopups";
 import { Picker } from "../Picker";
 import { aiSettingsKey as settingsKey } from "../queries";
+import { Tip } from "../Tip";
 import "./Settings.css";
 
 /** The AI settings, and the one way to change them: every change answers with the new settings. */
@@ -26,9 +27,17 @@ function useAiSettingsChange() {
 /**
  * Settings › Providers: those replies can come from (connected here, found in the environment, or
  * running on this computer), and connecting another, as OpenCode does: any of models.dev's
- * providers, each in its ways of signing in, or any OpenAI-compatible API.
+ * providers, each in its ways of signing in, or any OpenAI-compatible API. While one's being
+ * connected, Escape steps back out of it (`onEscapeChange`), not out of Settings.
  */
-export function ProviderSettings({ onUnsavedChange }: { onUnsavedChange(unsaved: boolean): void }) {
+export function ProviderSettings({
+  onUnsavedChange,
+  onEscapeChange,
+}: {
+  onUnsavedChange(unsaved: boolean): void;
+  /** What Escape does in Settings instead of closing it, while there's that; null once there isn't. */
+  onEscapeChange(escape: (() => void) | null): void;
+}) {
   const { settings, change } = useAiSettingsChange();
   const [connecting, setConnecting] = useState(false);
   if (!settings) return null;
@@ -54,6 +63,7 @@ export function ProviderSettings({ onUnsavedChange }: { onUnsavedChange(unsaved:
           onConnect={(id, method, values) => change.mutateAsync(() => api.connectProvider(id, method, values)).then(done)}
           onCancel={settings.providers.length > 0 ? done : undefined}
           onUnsavedChange={onUnsavedChange}
+          onEscapeChange={onEscapeChange}
         />
       ) : (
         <button type="button" className="button connect-another" onClick={() => setConnecting(true)}>
@@ -69,13 +79,23 @@ interface ConnectProviderProps {
   /** Back to the providers connected; none with none connected. */
   onCancel?(): void;
   onUnsavedChange(unsaved: boolean): void;
+  onEscapeChange(escape: (() => void) | null): void;
 }
 
-/** The providers to connect, searched, popular ones first; then the one picked's ways of signing in. */
-function ConnectProvider({ onConnect, onCancel, onUnsavedChange }: ConnectProviderProps) {
+/**
+ * The providers to connect, searched, popular ones first, × at the search's right (as Escape) going back to those
+ * connected; then the one picked's ways of signing in.
+ */
+function ConnectProvider({ onConnect, onCancel, onUnsavedChange, onEscapeChange }: ConnectProviderProps) {
   const choices = useQuery({ queryKey: ["provider-choices"], queryFn: api.providerChoices });
   useErrorPopup(choices.error, "Couldn’t load the providers");
   const [chosen, setChosen] = useState<ProviderChoice | null>(null);
+  // With none connected, there's nowhere to go back to, and Escape closes Settings; one picked, its form has its own.
+  useEffect(() => {
+    if (chosen || !onCancel) return;
+    onEscapeChange(onCancel);
+    return () => onEscapeChange(null);
+  }, [chosen, onCancel, onEscapeChange]);
   if (chosen) {
     return (
       <ConnectForm
@@ -87,6 +107,7 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange }: ConnectProvid
           onUnsavedChange(false);
         }}
         onUnsavedChange={onUnsavedChange}
+        onEscapeChange={onEscapeChange}
       />
     );
   }
@@ -98,7 +119,16 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange }: ConnectProvid
   return (
     <div className="connect">
       <Command className="command connect-list" label="Providers">
-        <Command.Input className="command-input" placeholder="Search providers" autoFocus />
+        <div className="command-search">
+          <Command.Input className="command-input" placeholder="Search providers" autoFocus />
+          {onCancel && (
+            <Tip label="Cancel">
+              <button type="button" className="icon-button small" aria-label="Cancel" onClick={onCancel}>
+                <X size={12} />
+              </button>
+            </Tip>
+          )}
+        </div>
         <Command.List className="command-list">
           {choices.isPending ? <Command.Loading>Loading providers…</Command.Loading> : <Command.Empty className="command-empty">No providers found</Command.Empty>}
           {choices.data && (
@@ -109,13 +139,6 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange }: ConnectProvid
           )}
         </Command.List>
       </Command>
-      {onCancel && (
-        <div className="connect-buttons">
-          <button type="button" className="button" onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -125,10 +148,18 @@ interface ConnectFormProps {
   onConnect(method: ConnectMethod, values: Record<string, string>): Promise<void>;
   onBack(): void;
   onUnsavedChange(unsaved: boolean): void;
+  onEscapeChange(escape: (() => void) | null): void;
 }
 
-/** A provider's ways of signing in (when it has more than one), and what the one picked takes. */
-function ConnectForm({ choice, onConnect, onBack, onUnsavedChange }: ConnectFormProps) {
+/**
+ * A provider's ways of signing in (when it has more than one), and what the one picked takes; its back button (as Escape)
+ * goes back to the list, what was typed dropped.
+ */
+function ConnectForm({ choice, onConnect, onBack, onUnsavedChange, onEscapeChange }: ConnectFormProps) {
+  useEffect(() => {
+    onEscapeChange(onBack);
+    return () => onEscapeChange(null);
+  }, [onBack, onEscapeChange]);
   const [method, setMethod] = useState(choice.methods[0].method);
   const option = choice.methods.find((m) => m.method === method) ?? choice.methods[0];
   // What's typed, by field; a field starts as what was found for it.
@@ -205,9 +236,6 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange }: ConnectForm
         </div>
       ))}
       <div className="connect-buttons">
-        <button type="button" className="button" onClick={onBack}>
-          Cancel
-        </button>
         <button type="submit" className="button primary" aria-label={`Connect ${choice.name}`} disabled={missing || busy}>
           Connect
         </button>

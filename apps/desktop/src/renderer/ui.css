@@ -206,6 +206,11 @@ textarea.input {
   object-fit: contain;
 }
 
+/* A bundled logo whose brand's color is near black: in --text, as it'd vanish on dark. */
+.logo.logo-mono {
+  color: var(--text);
+}
+
 /* A choice with a checkbox before its words: its name, and under it a detail; all of it toggles it. */
 .option {
   display: flex;
@@ -327,7 +332,7 @@ textarea.input {
 }
 
 /*
- * A task on its project's Kanban, a table's row (docs/design.md, Task row): a list item 32 tall, every row the same columns,
+ * A task on its project's Kanban, a table's row (docs/design.md, Task row): a list item 28 tall, every row the same columns,
  * 12 apart, nothing at its left: where it is and its title, cut short (the rest); its uncommitted lines (80, at its right);
  * its pull request (96, 12 more in from the lines: what it needs next, its number, its PR reviewers' badges); who made it
  * (18, their avatar); when it last changed (64, at its right); Start (Unassigned) and its ⋯ (52, at its right).
@@ -335,7 +340,7 @@ textarea.input {
 .list-item.task-row {
   display: grid;
   gap: 12px;
-  height: calc(var(--control-lg) + 2px);
+  height: calc(var(--control-md) + 2px);
 }
 
 .list-item.task-row,
@@ -343,7 +348,10 @@ textarea.input {
   grid-template-columns: minmax(0, 1fr) 80px 96px 18px 64px 52px;
 }
 
-/* The table's head: its columns' names, in their columns as a task row's are, --text-xs 500 in --faint, 24 tall, kept at the top as it scrolls. */
+/*
+ * The table's head: its columns' names, in their columns as a task row's are, --text-xs 500 in --text (as dark as the rows
+ * under it), 24 tall, kept at the top as it scrolls.
+ */
 .kanban-head {
   position: sticky;
   top: 0;
@@ -354,7 +362,7 @@ textarea.input {
   height: var(--control-sm);
   padding: 0 var(--inset-row);
   background: var(--bg);
-  color: var(--faint);
+  color: var(--text);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
 }
@@ -368,12 +376,18 @@ textarea.input {
   padding-left: 20px;
 }
 
-/* The Kanban's filters, at its bar's right: where (small icon buttons, on while they filter), then who, 12 apart. */
+/*
+ * The Kanban's filters, a row over its table (not in its bar), 8 over its head, at its right, the last as far in as a row's
+ * ⋯ (2): where (small icon buttons, on while they filter), then who, 12 apart.
+ */
 .kanban-filters {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
-  margin-left: auto;
+  height: var(--control-sm);
+  margin-bottom: 8px;
+  padding-right: calc((var(--control-md) - var(--control-sm)) / 2);
 }
 
 .kanban-filter {
@@ -416,11 +430,6 @@ textarea.input {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-/* Its name typed in place (Rename): the words where they were, as a sidebar row's input has them a pixel higher. */
-.task-title > .row-input {
-  padding-bottom: 1px;
 }
 
 .task-changes,
@@ -489,9 +498,9 @@ textarea.input {
   gap: 4px;
 }
 
-/* Its ⋯ as far in from its end as from its top and bottom (docs/design.md, Hover buttons): 4, in a row 32 tall. */
+/* Its ⋯ as far in from its end as from its top and bottom (docs/design.md, Hover buttons): 2, in a row 28 tall. */
 .task-actions > .row-buttons {
-  margin-right: calc((var(--control-lg) - var(--control-sm)) / 2 - var(--inset-row));
+  margin-right: calc((var(--control-md) - var(--control-sm)) / 2 - var(--inset-row));
 }
 
 /* Where it is, before its title, as a list item's icon (14, --muted): a cloud, shared; a laptop, kept on this Mac. Its tooltip doesn't change it. */
@@ -633,8 +642,8 @@ textarea.input {
   background: var(--selected);
 }
 
-/* What it is, then a detail of it, quieter; when, at its end. A pixel up, as words beside icons are. */
-.list-item > :is(.label, .list-detail, .list-time) {
+/* What it is, then a detail of it, quieter; when, at its end (a task's title, in its column). A pixel up, as words beside icons are. */
+:is(.list-item, .task-title) > :is(.label, .list-detail, .list-time) {
   position: relative;
   top: -1px;
 }
@@ -668,20 +677,21 @@ textarea.input {
   transform: rotate(90deg);
 }
 
-/* A group of rows' name, over them. */
+/* A group of rows' name, over them: as dark as they are. */
 .section-label {
   margin: 0;
   padding: 0 var(--inset-row);
-  color: var(--faint);
+  color: var(--text);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
   line-height: var(--leading-xs);
 }
 
 /*
- * A page's part's name, over it: in a row as tall as a setting's, its words at the left, then a line on to the right. The
- * line on a whole pixel, the row's middle (a pixel down, as the line's margin box is centered). `.middle`: a word between two
- * ways to do something (the Welcome screen's "or"), in the middle, a line from either side.
+ * A page's part's name, over it: in a row as tall as a setting's, its words at the left in --text (as dark as the rows it
+ * names, never lighter than what's in it), then a line on to the right. The line on a whole pixel, the row's middle (a pixel
+ * down, as the line's margin box is centered). `.middle`: a word between two ways to do something (the Welcome screen's
+ * "or"), in --muted, in the middle, a line from either side.
  */
 .divider {
   display: flex;
@@ -689,7 +699,7 @@ textarea.input {
   gap: 12px;
   height: 36px;
   margin: 0;
-  color: var(--muted);
+  color: var(--text);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   line-height: var(--leading-sm);
@@ -703,6 +713,10 @@ textarea.input {
   height: 1px;
   margin-top: 1px;
   background: var(--border);
+}
+
+.divider.middle {
+  color: var(--muted);
 }
 
 /* Its name alone, no line (the Kanban's groups and PR Reviewers). */
@@ -1092,6 +1106,31 @@ button.link {
   color: var(--faint);
 }
 
+/*
+ * A search that closes what it's in (a provider's list): its × (a small icon button) inside it at its right, as far in
+ * from its end as from its top and bottom (2), what's typed stopping short of it.
+ */
+.command-search {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 4px;
+}
+
+.command-search > .command-input {
+  margin-bottom: 0;
+}
+
+.command-search > .command-input:has(+ .icon-button) {
+  padding-right: calc(var(--control-sm) + 8px);
+}
+
+.command-search > .icon-button {
+  position: absolute;
+  top: calc((var(--control-md) - var(--control-sm)) / 2);
+  right: calc((var(--control-md) - var(--control-sm)) / 2);
+}
+
 .command-list {
   max-height: min(360px, 50vh);
   overflow-y: auto;
@@ -1155,14 +1194,16 @@ button.link {
   background: var(--accent);
 }
 
-/* Tooltips (Radix's): --text-sm on --tooltip, a line of whole pixels: 24 tall with its padding. */
+/*
+ * Tooltips (Radix's): --text-sm on --tooltip, a line of whole pixels: 24 tall with its padding. No shadow: 6 from what it's
+ * on, one would fall on it and darken it.
+ */
 .tooltip {
   z-index: 60;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   background: var(--tooltip);
   color: var(--on-tooltip);
-  box-shadow: var(--shadow-md);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }

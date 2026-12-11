@@ -13,7 +13,7 @@ export function usePlugins(): PluginInfo[] | undefined {
   return useQuery({ queryKey: pluginsKey, queryFn: api.plugins }).data;
 }
 
-/** The registry's servers that can be added, `search`ed, a page at a time. */
+/** The curated plugins, and, `search`ed, the registry's servers that can be added after them, a page at a time. */
 export function useRegistry(search: string) {
   return useInfiniteQuery({
     queryKey: ["plugins-registry", search],

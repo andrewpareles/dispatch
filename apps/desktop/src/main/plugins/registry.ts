@@ -1,8 +1,9 @@
 import type { PluginInput, RegistryPage, RegistryServer } from "../../shared/types";
+import { curated, curatedNamed, type CuratedServer } from "./curated";
 
 /**
- * The MCP registry the Plugins page lists: GitHub's, which serves the official MCP Registry's API and its entries' server.json,
- * sorted by its repositories' stars (or, for checks, the one given).
+ * The MCP registry the Plugins page searches, past the curated plugins: GitHub's, which serves the official MCP Registry's
+ * API and its entries' server.json, sorted by its repositories' stars (or, for checks, the one given).
  */
 const REGISTRY = (process.env.DISPATCH_MCP_REGISTRY || "https://api.mcp.github.com").replace(/\/$/, "");
 
@@ -84,15 +85,20 @@ interface Listing {
   metadata?: { nextCursor?: string | null };
 }
 
-/** A page of the registry's entries that can be added, searched; the next page's cursor. */
+/**
+ * A page of the registry's entries that can be added, searched, but for the curated ones (by name, or address); the next
+ * page's cursor.
+ */
 export async function listServers(search: string, cursor: string | null): Promise<{ servers: ServerJson[]; next: string | null }> {
   const query = new URLSearchParams({ limit: "30" });
   if (search.trim()) query.set("search", search.trim());
   if (cursor) query.set("cursor", cursor);
   const page = await get<Listing>(`/v0.1/servers?${query}`);
+  const picked = new Set(curated().flatMap((s) => (s.remotes ?? []).map((r) => r.url)));
   const servers: ServerJson[] = [];
   for (const { server, _meta } of page.servers ?? []) {
     if (!server?.name || _meta?.["io.modelcontextprotocol.registry/official"]?.status === "deleted") continue;
+    if (curatedNamed(server.name) || server.remotes?.some((r) => picked.has(r.url))) continue;
     if (!planFor(server) || servers.some((s) => s.name === server.name)) continue;
     listed.set(server.name, server);
     servers.push(server);
@@ -100,8 +106,13 @@ export async function listServers(search: string, cursor: string | null): Promis
   return { servers, next: page.metadata?.nextCursor || null };
 }
 
-/** A registry entry by name: as it was listed, else as the registry has it now. */
-export async function serverNamed(name: string): Promise<ServerJson> {
+/**
+ * A server by name: a curated one's (unless what was added of it is another `kind`: one added from the registry before it
+ * was curated); else a registry entry, as it was listed, else as the registry has it now.
+ */
+export async function serverNamed(name: string, kind?: AddPlan["kind"]): Promise<ServerJson> {
+  const picked = curatedNamed(name);
+  if (picked && (!kind || planFor(picked)?.kind === kind)) return picked;
   const known = listed.get(name);
   if (known) return known;
   const { server } = await get<{ server?: ServerJson }>(`/v0.1/servers/${encodeURIComponent(name)}/versions/latest`);
@@ -112,8 +123,13 @@ export async function serverNamed(name: string): Promise<ServerJson> {
 /** What it's called: its title, else its name's last part. */
 export const titleOf = (server: ServerJson) => server.title?.trim() || server.name.split("/").pop() || server.name;
 
-/** Its icon's address: an https (or, for checks, local) one; one for any theme first. */
+/**
+ * Its icon's address: a curated one's bundled logo ("logo:" and its Simple Icons slug, which the page draws), else an https
+ * (or, for checks, local) one; one for any theme first.
+ */
 export function iconOf(server: ServerJson): string | null {
+  const logo = (server as CuratedServer).logo;
+  if (logo) return `logo:${logo}`;
   const icons = (server.icons ?? []).filter((icon) => typeof icon.src === "string" && /^https?:\/\//.test(icon.src));
   return (icons.find((icon) => !icon.theme) ?? icons[0])?.src ?? null;
 }
@@ -292,10 +308,17 @@ export function commandLine(argv: string[]): string {
   return argv.map((arg) => (/^[\w@%+=:,./{}-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`)).join(" ");
 }
 
-/** The registry's page as the Plugins page lists it. */
+/**
+ * A page as the Plugins page lists it: first the curated plugins (searched, those that match); then, searched, the
+ * registry's, a page at a time. Not searched, the curated ones are all (the registry isn't read).
+ */
 export async function registryPage(search: string, cursor: string | null): Promise<RegistryPage> {
+  const words = search.trim().toLowerCase();
+  const picked =
+    cursor === null ? curated().filter((server) => !words || [server.name, server.title ?? "", server.description ?? ""].some((text) => text.toLowerCase().includes(words))) : [];
+  if (!words) return { servers: picked.map((server) => shown(server)), next: null };
   const { servers, next } = await listServers(search, cursor);
-  return { servers: servers.map((server) => shown(server)), next };
+  return { servers: [...picked, ...servers].map((server) => shown(server)), next };
 }
 
 /** Icons read, by address, as data: URLs (null: unreadable). */
