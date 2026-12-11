@@ -346,7 +346,6 @@ async function prepare(thread: Thread, entry: Going): Promise<{ turn: Turn; prod
   const notify = (what: string) => notifyWaiting(window, id, thread.title, what);
   const ctx: ToolContext = {
     threadId: id,
-    window,
     model: via ? agentOnly(option) : await providerModel(option, efforts[option.id] ?? null),
     signal,
     approve: async (toolCallId, tool, summary) => (await approval(ctx, false)(toolCallId, tool, summary)) !== false,

@@ -14,7 +14,7 @@ const mock = process.argv.includes("--mock-ai");
 
 let hub: PluginHub | undefined;
 
-export const pluginTools = (approve: Approver, signal: AbortSignal) => hub?.forReply(approve, signal) ?? Promise.resolve({ tools: {}, release() {} });
+export const pluginTools = (approve: Approver, signal: AbortSignal) => hub?.forReply(approve, signal) ?? Promise.resolve({ tools: {}, release: () => {} });
 
 function foundServers() {
   const home = mock ? process.env.DISPATCH_PLUGIN_HOME : os.homedir();

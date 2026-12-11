@@ -1,6 +1,5 @@
 import type { anthropic } from "@ai-sdk/anthropic";
 import type { Tool, ToolSet } from "ai";
-import type { BrowserWindow } from "electron";
 import path from "node:path";
 import type { Item } from "../../shared/specState";
 import type { Question, RequestAnswer, Review } from "../../shared/types";
@@ -23,7 +22,6 @@ export interface PromptContext {
 /** What every tool knows of the chat it's working for. */
 export interface ToolContext extends PromptContext {
   threadId: string;
-  window: BrowserWindow | null;
   model: ProviderModel;
   signal: AbortSignal;
   /** Asks the user before something that changes their machine; false if they decline. */

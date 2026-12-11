@@ -340,7 +340,6 @@ export interface Thread {
 /** How soon a task's wanted, most first, as Linear has it; a task without one has none. */
 export type Priority = "urgent" | "high" | "medium" | "low";
 export const PRIORITIES: readonly Priority[] = ["urgent", "high", "medium", "low"];
-export const isPriority = (value: unknown): value is Priority => PRIORITIES.some((p) => p === value);
 
 /** How often a recurring task is made again. */
 export type Every = "hour" | "day" | "week";
@@ -692,8 +691,6 @@ export interface Api {
   /** Other coding agents' chats in a project's worktrees, newest first. */
   getAgentThreads: (projectId: string) => Promise<AgentThread[]>;
   readAgentThread: (agent: AgentKind, id: string) => Promise<Message[]>;
-  /** Renames the worktree's branch (spaces become "-"). */
-  renameWorktree: (projectId: string, worktreePath: string, name: string) => Promise<AppState>;
   /** Takes a worktree out of the sidebar, its folder moved into .archived, or puts it back. */
   archiveWorktree: (projectId: string, worktreePath: string, archived: boolean) => Promise<AppState>;
   /** Opens or closes an agent chat's tab (`AppState.agentTabs`). */

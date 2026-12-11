@@ -129,10 +129,6 @@ export async function moveWorktree(repo: string, from: string, to: string): Prom
   await leftArchive(from);
 }
 
-export async function renameBranch(worktree: string, from: string, to: string): Promise<void> {
-  await git(worktree, "branch", "-m", from, to).catch((err: unknown) => Promise.reject(failure(err)));
-}
-
 /**
  * Python 3 and its first arguments, for the copy-on-write tool: on Windows (where python.org's installer makes no python3) the
  * py launcher or python; null with none (Windows' Store alias for python, which only says to install it, isn't one).

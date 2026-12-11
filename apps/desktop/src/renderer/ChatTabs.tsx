@@ -7,7 +7,7 @@ import { RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { Tip } from "./Tip";
 
 /** One of a place's chats, open (a row in the sidebar) or closed (in Past chats): the app's, or another agent's, found in its worktree's files. */
-export type Tab = { kind: "chat"; key: string; thread: Thread } | { kind: "agent"; key: string; thread: AgentThread };
+type Tab = { kind: "chat"; key: string; thread: Thread } | { kind: "agent"; key: string; thread: AgentThread };
 
 /** A new chat's tab, until its first message makes it a chat: the first's key is this, the rest numbered. */
 export const NEW_TAB = "new";
@@ -30,10 +30,8 @@ export function placeTabs(threads: Thread[], agentThreads: AgentThread[], place:
   };
 }
 
-export type MainTab = "chat";
-
 /** The chat's mode, as its tab in the header shows it: a conversation (Chat), or a spec. */
-export type MainView = "chat" | "spec";
+type MainView = "chat" | "spec";
 
 /** A task's agent, as its tab in the task's header: picked, it shows the agent's chat; its × deletes its branch, asking first. */
 export interface AgentTab {

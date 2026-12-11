@@ -33,7 +33,7 @@ export interface Item {
 type ToolPart = ToolUIPart | DynamicToolUIPart;
 type Fields = Readonly<Record<string, unknown>>;
 
-export const isTool = (part: UIMessage["parts"][number]): part is ToolPart => part.type.startsWith("tool-") || part.type === "dynamic-tool";
+const isTool = (part: UIMessage["parts"][number]): part is ToolPart => part.type.startsWith("tool-") || part.type === "dynamic-tool";
 
 /** Tools as earlier versions named them. */
 const RENAMED: Partial<Record<string, string>> = { ask_user: "ask_user_options", wait_for_user: "ask_user_text", request_env_var: "ask_user_env_var" };

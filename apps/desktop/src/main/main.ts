@@ -17,7 +17,7 @@ import { handleShortcuts } from "./shortcuts";
 import { browserHandlers } from "./browser";
 import { editorHandlers } from "./editors";
 import { ciConfigs } from "./ci";
-import { archivedFrom, archiveFolder, createWorktree, deleteWorktree, hasCommit, listWorktrees, moveWorktree, projectRoot, renameBranch, worktreesOf } from "./git";
+import { archivedFrom, archiveFolder, createWorktree, deleteWorktree, hasCommit, listWorktrees, moveWorktree, projectRoot, worktreesOf } from "./git";
 import { createProjectRepo, forgetPullRequests, gitHubAccount, pullRequest, repoName, repoPullRequests, signInToGitHub, signOutOfGitHub } from "./github";
 import { fileContents, findFiles, listFiles, saveFile } from "./files";
 import { appWindow, emit, serve, stateAnswer, type Handlers } from "./ipc";
@@ -589,22 +589,6 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
       return { state: await loadState(), deleted };
     },
     archiveWorktree: (projectId, worktreePath, archived) => stated(serialized(() => archive(projectId, worktreePath, archived))),
-    renameWorktree: async (projectId, worktreePath, value) => {
-      const project = await projectOf(projectId);
-      const worktree = project?.path ? (await listWorktrees(project.path)).find((w) => w.path === worktreePath) : undefined;
-      if (!worktree?.branch || worktree.isMain) throw new Error("That worktree has no branch to rename.");
-      // As a new worktree's branch is named: words joined with "-".
-      const name = value.trim().replace(/\s+/g, "-");
-      if (!name || name.startsWith("-")) throw new Error("That isn’t a branch name.");
-      if (name === worktree.branch) return loadState();
-      await renameBranch(worktree.path, worktree.branch, name);
-      // Its chats keep its name, for when it's gone.
-      return stated(
-        serialized(async () => {
-          for (const thread of await store.threads()) if (thread.worktreePath === worktree.path) await store.saveThread({ ...thread, worktreeLabel: name });
-        }),
-      );
-    },
 
     createThread: async (input) => {
       const threadId = await createThread(input);
