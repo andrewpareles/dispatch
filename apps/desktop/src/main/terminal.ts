@@ -1,21 +1,20 @@
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal as Screen } from "@xterm/headless";
 import { existsSync } from "node:fs";
-import path from "node:path";
 import { spawn, type IPty } from "node-pty";
 import { adopt, release } from "./children";
 import { emit, type Handlers } from "./ipc";
 import { shellEnv, userShell } from "./shellEnv";
 
+/** A worktree's shell, and a headless copy of what its terminal shows, to read it and to draw it again in a new view. */
 interface Session {
   pty: IPty;
-  /** A headless copy of what the terminal shows, for reading it and for redrawing it in a new view. */
   screen: Screen;
   serializer: SerializeAddon;
   lastOutput: number;
-  /** Counts output chunks, so a new view can tell which ones its snapshot already has. */
+  /** Counts output chunks, so a new view can tell which ones its snapshot has. */
   seq: number;
-  /** Resolves once the shell has shown its first prompt (output started, then paused). */
+  /** Once the shell's shown its first prompt. */
   ready: Promise<void>;
 }
 
@@ -24,10 +23,12 @@ const sessions = new Map<string, Promise<Session>>();
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Runs a shell's callback from node-pty, where an exception isn't caught but aborts the app (its
- * callbacks come from a thread of its own): this one's is logged instead.
- */
+/** Once there's output after chunk `after` and it's paused for `quiet` ms; `max` ms at most. */
+async function settled(s: Session, after: number, quiet: number, max: number): Promise<void> {
+  for (const start = Date.now(); Date.now() - start < max && (s.seq === after || Date.now() - s.lastOutput < quiet); ) await sleep(100);
+}
+
+/** node-pty's callbacks come from a thread of its own, where an exception isn't caught but aborts the app: logged instead. */
 const guarded =
   <A extends unknown[]>(callback: (...args: A) => void) =>
   (...args: A) => {
@@ -38,70 +39,49 @@ const guarded =
     }
   };
 
+async function start(cwd: string): Promise<Session> {
+  // A login shell, as a terminal app starts (PowerShell has no such thing).
+  const env = { ...(await shellEnv()), TERM_PROGRAM: "EfficientWorktrees" };
+  const pty = spawn(userShell, process.platform === "win32" ? [] : ["-l"], { name: "xterm-256color", cols: 100, rows: 30, cwd, env });
+  const screen = new Screen({ cols: 100, rows: 30, scrollback: 5000, allowProposedApi: true });
+  const serializer = new SerializeAddon();
+  screen.loadAddon(serializer);
+  const s: Session = { pty, screen, serializer, lastOutput: Date.now(), seq: 0, ready: Promise.resolve() };
+  s.ready = settled(s, 0, 500, 8000);
+  pty.onData(
+    guarded((data: string) => {
+      s.lastOutput = Date.now();
+      s.seq++;
+      screen.write(data);
+      emit("terminal:data", cwd, data, s.seq);
+    }),
+  );
+  // It leads a session: its process group is stopped with the app as its terminal going would stop it, by a hangup.
+  adopt(pty.pid, true, "SIGHUP");
+  pty.onExit(
+    guarded(() => {
+      release(pty.pid);
+      sessions.delete(cwd);
+      screen.dispose();
+      emit("terminal:exit", cwd);
+    }),
+  );
+  return s;
+}
+
 function session(cwd: string): Promise<Session> {
-  let started = sessions.get(cwd);
-  if (!started) {
-    started = (async () => {
-      // a login shell, as a terminal app starts (PowerShell has no such thing)
-      const shell = spawn(userShell, process.platform === "win32" ? [] : ["-l"], {
-        name: "xterm-256color",
-        cols: 100,
-        rows: 30,
-        cwd,
-        env: { ...(await shellEnv()), TERM_PROGRAM: "EfficientWorktrees" },
-      });
-      const screen = new Screen({ cols: 100, rows: 30, scrollback: 5000, allowProposedApi: true });
-      const serializer = new SerializeAddon();
-      screen.loadAddon(serializer);
-      const s: Session = { pty: shell, screen, serializer, lastOutput: Date.now(), seq: 0, ready: Promise.resolve() };
-      s.ready = (async () => {
-        const start = Date.now();
-        while (Date.now() - start < 8000 && (s.seq === 0 || Date.now() - s.lastOutput < 500)) await sleep(100);
-      })();
-      shell.onData(
-        guarded((data: string) => {
-          s.lastOutput = Date.now();
-          s.seq++;
-          screen.write(data);
-          emit("terminal:data", cwd, data, s.seq);
-        }),
-      );
-      // A session's leader, its process group stopped with the app, as its terminal going would: by a hangup.
-      adopt(shell.pid, true, "SIGHUP");
-      shell.onExit(
-        guarded(() => {
-          release(shell.pid);
-          sessions.delete(cwd);
-          screen.dispose();
-          emit("terminal:exit", cwd);
-        }),
-      );
-      return s;
-    })();
-    sessions.set(cwd, started);
-    started.catch(() => sessions.delete(cwd));
+  let s = sessions.get(cwd);
+  if (!s) {
+    s = start(cwd);
+    sessions.set(cwd, s);
+    s.catch(() => sessions.delete(cwd));
   }
-  return started;
+  return s;
 }
 
 /** Everything written to the screen so far has been parsed. */
 const flushed = (s: Session) => new Promise<void>((resolve) => s.screen.write("", resolve));
 
-/**
- * What the terminal shows, with its scrollback, to draw in a newly opened view, and the last
- * output chunk that includes (later ones arrive as `terminal:data`).
- */
-export async function openTerminal(cwd: string): Promise<{ screen: string; seq: number }> {
-  const s = await session(cwd);
-  let seq: number;
-  do {
-    seq = s.seq;
-    await flushed(s);
-  } while (seq !== s.seq);
-  return { screen: s.serializer.serialize(), seq };
-}
-
-/** The last `lines` lines of the terminal, as plain text. */
 export async function readTerminal(cwd: string, lines = 60): Promise<string> {
   const s = await session(cwd);
   await flushed(s);
@@ -112,7 +92,7 @@ export async function readTerminal(cwd: string, lines = 60): Promise<string> {
   return out.join("\n").trimEnd();
 }
 
-/** Types `command` and Return, as if the user had, once the shell is ready for it. */
+/** Types `command` and Return, as if the user had, once the shell's ready for it. */
 async function type(cwd: string, command: string): Promise<Session> {
   const s = await session(cwd);
   await s.ready;
@@ -120,79 +100,59 @@ async function type(cwd: string, command: string): Promise<Session> {
   return s;
 }
 
-/**
- * Runs `command` in the terminal; returns the screen once its output pauses for a second
- * (up to 10 s), which is when most commands are done. Slower ones can be checked with readTerminal.
- */
+/** Runs `command` in the terminal; the screen once its output pauses for a second (10 s at most), when most commands are done. */
 export async function runInTerminal(cwd: string, command: string): Promise<string> {
   const before = (await session(cwd)).seq;
-  const s = await type(cwd, command);
-  const start = Date.now();
-  while (Date.now() - start < 10_000 && (s.seq === before || Date.now() - s.lastOutput < 1000)) await sleep(100);
+  await settled(await type(cwd, command), before, 1000, 10_000);
   return readTerminal(cwd, 40);
 }
 
-/**
- * Ends every terminal's shell, by a hangup, and waits for each to be gone (a second at most): node-pty's last call, its
- * shell's exit, comes while the app can take it. Come as the app closes, it would abort it.
- */
+/** Ends a shell as its terminal going would: a hangup (on Windows, which has no signals, it's just ended). */
+const hangUp = (pty: IPty) => (process.platform === "win32" ? pty.kill() : pty.kill("SIGHUP"));
+
+/** Ends every shell and waits for each to be gone (a second at most): node-pty's last call, its exit, coming as the app closes would abort it. */
 export async function closeTerminals(): Promise<void> {
-  const shells = await Promise.all([...sessions.values()].map((s) => s.catch(() => null)));
+  const shells = (await Promise.all([...sessions.values()].map((s) => s.catch(() => null)))).filter((s): s is Session => s !== null);
   await Promise.all(
     shells.map(
       (s) =>
-        s &&
         new Promise<void>((resolve) => {
-          const late = setTimeout(resolve, 1000);
-          s.pty.onExit(() => {
-            clearTimeout(late);
-            resolve();
-          });
+          setTimeout(resolve, 1000);
+          s.pty.onExit(() => resolve());
           hangUp(s.pty);
         }),
     ),
   );
 }
 
+export function closeTerminal(cwd: string): void {
+  void sessions.get(cwd)?.then((s) => hangUp(s.pty), () => undefined);
+}
+
 /** For the smoke test (main.ts): the user's shell starts in a terminal of its own (node-pty, native) and says something. */
 export async function smokeShell(cwd: string): Promise<void> {
-  const pty = spawn(userShell, process.platform === "win32" ? [] : ["-l"], { name: "xterm-256color", cols: 80, rows: 24, cwd, env: await shellEnv() });
-  const said = await new Promise<boolean>((resolve) => {
-    const late = setTimeout(() => resolve(false), 20_000);
-    pty.onData(() => {
-      clearTimeout(late);
-      resolve(true);
-    });
-    pty.onExit(() => {
-      clearTimeout(late);
-      resolve(false);
-    });
-  });
-  hangUp(pty);
-  if (!said) throw new Error(`the terminal's shell (${userShell}) said nothing`);
+  const s = await session(cwd);
+  await settled(s, 0, 0, 20_000);
+  closeTerminal(cwd);
+  if (s.seq === 0) throw new Error(`the terminal's shell (${userShell}) said nothing`);
 }
 
-/** Ends a shell as its terminal going would: a hangup (on Windows, which has no signals, it's just ended). */
-function hangUp(pty: Session["pty"]): void {
-  if (process.platform === "win32") pty.kill();
-  else pty.kill("SIGHUP");
-}
-
-/** Ends a worktree's shell, by a hangup, as its folder goes: archived (moved away) or deleted. */
-export function closeTerminal(cwd: string): void {
-  void sessions.get(cwd)?.then(
-    (s) => hangUp(s.pty),
-    () => undefined,
-  );
-}
-
-function folder(value: string): string {
-  if (!path.isAbsolute(value) || !existsSync(value)) throw new Error("No such folder.");
-  return value;
+function folder(cwd: string): string {
+  if (!existsSync(cwd)) throw new Error("No such folder.");
+  return cwd;
 }
 
 export const terminalHandlers = {
-  terminalOpen: (cwd) => openTerminal(folder(cwd)),
+  // What the terminal shows, to draw in a new view, and the last chunk that has (later ones come as terminal:data).
+  terminalOpen: async (cwd) => {
+    const s = await session(folder(cwd));
+    let seq: number;
+    do {
+      seq = s.seq;
+      await flushed(s);
+    } while (seq !== s.seq);
+    return { screen: s.serializer.serialize(), seq };
+  },
   terminalRun: async (cwd, command) => {
     if (!command.trim()) throw new Error("No command.");
     await type(folder(cwd), command);
@@ -201,7 +161,6 @@ export const terminalHandlers = {
     if (existsSync(cwd)) (await session(cwd)).pty.write(data);
   },
   terminalResize: async (cwd, cols, rows) => {
-    if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || rows < 2) return;
     const s = await sessions.get(cwd);
     s?.pty.resize(cols, rows);
     s?.screen.resize(cols, rows);

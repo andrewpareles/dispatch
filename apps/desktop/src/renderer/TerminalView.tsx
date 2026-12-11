@@ -4,29 +4,6 @@ import "@xterm/xterm/css/xterm.css";
 import { useLayoutEffect, useRef } from "react";
 import { api, on } from "./api";
 
-/**
- * A worktree's shell. It runs in the main process and keeps running when this view is
- * closed; the view draws it and sends it keystrokes.
- */
-export function TerminalView({ cwd }: { cwd: string }) {
-  const host = useRef<HTMLDivElement>(null);
-
-  // Before the frame: a terminal shown again (its tab, or its chat) is drawn in the first frame it shows in, at its size here.
-  useLayoutEffect(() => {
-    const el = host.current!;
-    const kept = keptTerminal(cwd, el);
-    fitTo(cwd, kept);
-    const observer = new ResizeObserver(() => fitTo(cwd, kept));
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      park(kept);
-    };
-  }, [cwd]);
-
-  return <div className="terminal-view" ref={host} />;
-}
-
 interface Kept {
   term: Terminal;
   fit: FitAddon;
@@ -35,10 +12,29 @@ interface Kept {
 }
 
 /**
- * Each worktree's terminal, once it's first shown, kept while the app runs, following its shell:
- * shown again, it's put back as it was, rather than drawn again blank while its screen's read.
+ * Each worktree's terminal once it's first shown, kept while the app runs, following its shell: shown again, it's put back as it
+ * was, rather than drawn again blank while its screen's read.
  */
 const kept = new Map<string, Kept>();
+
+/** A worktree's shell, which runs in the main process and keeps running when this view is closed: the view draws it and sends it keys. */
+export function TerminalView({ cwd }: { cwd: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  // Before the frame: a terminal shown again (its tab, or its chat) is drawn in the first frame it shows in, at its size here.
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const shown = keptTerminal(cwd, el);
+    fitTo(cwd, shown);
+    const observer = new ResizeObserver(() => fitTo(cwd, shown));
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      park(shown);
+    };
+  }, [cwd]);
+  return <div className="terminal-view" ref={host} />;
+}
 
 /** The worktree's terminal, in `host`: the one kept, or a new one, which reads what the shell shows so far. */
 function keptTerminal(cwd: string, host: HTMLElement): Kept {
@@ -47,13 +43,7 @@ function keptTerminal(cwd: string, host: HTMLElement): Kept {
     host.appendChild(found.term.element);
     return found;
   }
-  const term = new Terminal({
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-    fontSize: 12,
-    cursorBlink: true,
-    scrollback: 5000,
-    theme: themeFromPage(),
-  });
+  const term = new Terminal({ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, cursorBlink: true, scrollback: 5000, theme: themeFromPage() });
   // Follows the app between light and dark.
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => (term.options.theme = themeFromPage()));
   const fit = new FitAddon();
@@ -63,9 +53,7 @@ function keptTerminal(cwd: string, host: HTMLElement): Kept {
   spot.className = "terminal-parked";
   const made = { term, fit, spot };
   kept.set(cwd, made);
-
-  // Draw what the shell shows so far, then follow along; output that arrives meanwhile is
-  // held back, and anything the snapshot already has is skipped.
+  // What the shell shows so far, then what follows: output that comes meanwhile is held back, and what the snapshot has skipped.
   let shown: number | null = null;
   const early: { data: string; seq: number }[] = [];
   on("terminal:data", (from, data, seq) => {
@@ -76,7 +64,8 @@ function keptTerminal(cwd: string, host: HTMLElement): Kept {
   on("terminal:exit", (from) => {
     if (from !== cwd) return;
     term.write("\r\n\x1b[2m[The shell exited. Type to start a new one.]\x1b[0m\r\n");
-    if (shown !== null) shown = 0; // the next shell counts its output from 1 again
+    // The next shell counts its output from 1 again.
+    if (shown !== null) shown = 0;
   });
   void api.terminalOpen(cwd).then(({ screen, seq }) => {
     term.write(screen);
@@ -84,14 +73,13 @@ function keptTerminal(cwd: string, host: HTMLElement): Kept {
     shown = seq;
     fitTo(cwd, made);
   });
-  term.onData((data) => api.terminalInput(cwd, data));
+  term.onData((data) => void api.terminalInput(cwd, data));
   return made;
 }
 
 /**
- * A terminal no longer shown, out of the way where xterm still draws it: in the window, at its size,
- * unseen. One that's out of the window's view it stops drawing, and draws a frame late once it's
- * shown again, as it was until then.
+ * A terminal no longer shown, out of the way where xterm still draws it: in the window, at its size, unseen. One out of the
+ * window's view it stops drawing, and draws a frame late once shown again, as it was until then.
  */
 function park({ term, spot }: Kept) {
   const element = term.element;
@@ -107,10 +95,10 @@ function park({ term, spot }: Kept) {
 function fitTo(cwd: string, { term, fit }: Kept) {
   if (!term.element?.parentElement?.offsetParent) return;
   fit.fit();
-  api.terminalResize(cwd, term.cols, term.rows);
+  void api.terminalResize(cwd, term.cols, term.rows);
 }
 
-/** The terminal's colors, from the page's. */
+/** The terminal's colors, from the page's; its scrollbar, as the page's are. */
 function themeFromPage() {
   const css = getComputedStyle(document.documentElement);
   const color = (name: string) => css.getPropertyValue(name).trim();
@@ -120,7 +108,6 @@ function themeFromPage() {
     cursor: color("--text"),
     cursorAccent: color("--bg"),
     selectionBackground: color("--selected"),
-    // Its scrollbar, as the page's are.
     scrollbarSliderBackground: color("--scrollbar"),
     scrollbarSliderHoverBackground: color("--scrollbar-hover"),
     scrollbarSliderActiveBackground: color("--scrollbar-hover"),

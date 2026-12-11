@@ -1,16 +1,7 @@
-/*
- * Over the chat: its worktree's chats as tabs, and the pane toggles. As tall as the panes' bars:
- * 32px over its border, so its 28px buttons have 2px over and under them.
- */
 .main-header {
   gap: 8px;
 }
 
-/*
- * Across the chat's header, at its left: its tabs, Spec, Chat (once it's opened, with an ×) and
- * Tests, in the order they're dragged into, looking like the column's: as far in as its tabs are,
- * the shown one underlined 2px past its words (and past its ×).
- */
 .main-tabs {
   display: flex;
   flex: 1;
@@ -26,7 +17,6 @@
   align-items: center;
 }
 
-/* A tab and its ×, dragged as one. */
 .main-tab-item {
   position: relative;
   display: flex;
@@ -35,7 +25,8 @@
   height: 100%;
 }
 
-.main-tab-item.selected::after {
+/* The tab shown, underlined from 2px before its words to 2px past them (and past its ×). */
+:is(.main-tab-item, .side-tab).selected::after {
   position: absolute;
   right: 8px;
   bottom: 0;
@@ -46,7 +37,8 @@
   content: "";
 }
 
-.main-tab-item.selected:has(.main-tab-close)::after {
+.main-tab-item.selected:has(.main-tab-close)::after,
+.side-tab.selected::after {
   right: 3px;
 }
 
@@ -68,40 +60,38 @@
   cursor: pointer;
 }
 
-/* Pointed at, a tab looks as it did (its × shows, where it has one): only the one shown is in --text. */
-.main-tab[data-state="active"] {
+.main-tab[data-state="active"],
+.side-tab.selected {
   color: var(--text);
 }
 
-.main-tab:has(+ .main-tab-close) {
+.main-tab:has(+ .main-tab-close),
+.side-tab-main:has(+ .side-tab-close) {
   padding-right: 6px;
 }
 
-/*
- * A pixel up, as the column's tabs' words are; as wide as they are rounded up to a whole pixel, so what follows the tabs
- * (Past chats, and its menu) is on whole pixels whatever they say.
- */
+/* A pixel up, its middle on its icon's and ×'s; as wide as its words rounded up, so what follows is on whole pixels. */
 .main-tab > .label {
   position: relative;
   top: -1px;
   width: calc-size(max-content, round(up, size, 1px));
 }
 
-/* After the chat's tabs (and its past chats), to the buttons at the right: it moves the window. */
 .main-header-space {
   flex: 1;
   align-self: stretch;
   -webkit-app-region: drag;
 }
 
-/* The column beside the chat's tabs. */
+/* The column beside the chat's tabs: they move the window, as the chat's header does, but for its tabs and buttons. */
 .side-tabs {
   display: flex;
-  flex: 0 1 auto;
+  flex: none;
   align-items: center;
   align-self: stretch;
   gap: 2px;
   min-width: 0;
+  padding-left: 4px;
 }
 
 .main-header > .icon-button,
@@ -109,7 +99,8 @@
   -webkit-app-region: no-drag;
 }
 
-.main-header > .icon-button[aria-expanded="true"] {
+.main-header > .icon-button[aria-expanded="true"],
+.icon-button.on {
   background: var(--selected);
   color: var(--text);
 }
@@ -134,22 +125,6 @@
   color: var(--muted);
 }
 
-.side-tab.selected {
-  color: var(--text);
-}
-
-/* The shown tab is underlined, from 2px before its icon to 2px past its ×. */
-.side-tab.selected::after {
-  position: absolute;
-  right: 3px;
-  bottom: 0;
-  left: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
-  content: "";
-}
-
 .side-tab-main {
   display: flex;
   flex: 1;
@@ -164,10 +139,16 @@
   cursor: pointer;
 }
 
-/*
- * In room of its own at the tab's right, 6 past the title, which stops before it: shown only while the tab's pointed at
- * (or has the focus), its room kept meanwhile, so nothing moves. Nothing behind it.
- */
+.side-tab-main > svg {
+  flex: none;
+}
+
+.side-tab-main > .label {
+  position: relative;
+  top: -1px;
+}
+
+/* Shown only while its tab's pointed at (or has the focus), its room kept meanwhile, so nothing moves. */
 .side-tab-close,
 .main-tab-close {
   opacity: 0;
@@ -185,19 +166,12 @@
   cursor: pointer;
 }
 
-.side-tab-main:has(+ .side-tab-close) {
-  padding-right: 6px;
-}
-
 .side-tab:is(:hover, :focus-within) .side-tab-close,
 .main-tab-item:is(:hover, :focus-within) .main-tab-close {
   opacity: 1;
 }
 
-/*
- * + after the tabs: as tall as the row and wider than the header's buttons, all of it to point at and click, around what
- * shows, which is only as big as a tab's ×; nothing behind it, pointed at or not.
- */
+/* + after the tabs: as tall as the row and wider than the header's buttons, all of it to click; what shows is as big as an ×. */
 .icon-button.tab-add,
 .icon-button.tab-add:hover {
   background: none;
@@ -218,32 +192,6 @@
   border-radius: var(--radius-xs);
 }
 
-
-.tab-input {
-  width: 180px;
-  height: 24px;
-  margin: 0 6px;
-  padding: 0 6px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-xs);
-  outline: 0;
-  background: var(--input);
-  color: var(--text);
-  font: inherit;
-  cursor: auto;
-  user-select: text;
-}
-
-/* Every chat of the worktree that isn't a tab. */
-.chat-history {
-  max-width: 360px;
-}
-
-.chat-history .menu-item {
-  gap: 8px;
-  padding-right: 10px;
-}
-
 .panel-toggles {
   display: flex;
   flex: none;
@@ -253,30 +201,31 @@
   -webkit-app-region: no-drag;
 }
 
-.icon-button.on {
-  background: var(--selected);
-  color: var(--text);
-}
-
-/* The chat with its terminal under it; beside them, a column of tabs. */
-.main-split {
+.main-split,
+.side-body {
   flex: 1;
   min-height: 0;
 }
 
-.main-pane {
+.main-pane,
+.conversation {
   min-width: 0;
 }
 
-.conversation {
+.conversation,
+.pane,
+.side-body {
   display: flex;
   flex-direction: column;
-  min-width: 0;
 }
 
 .chat-split,
-.pane-slot {
+.pane {
   height: 100%;
+}
+
+.pane {
+  min-width: 0;
 }
 
 .split-handle {
@@ -303,47 +252,15 @@
   inset: -4px 0;
 }
 
-.pane {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-width: 0;
-}
-
 .pane-header {
   color: var(--muted);
 }
 
-.pane-close {
-  margin-left: auto;
-}
-
-/* The column beside the chat: its tabs, as tall as the chat's header, over what the one shown shows. */
-/* Like the chat's header, it moves the window, but for its tabs and buttons. */
-.side-tabs {
-  flex: none;
-  padding-left: 4px;
-}
-
-.side-tab-main > svg {
-  flex: none;
-}
-
-/* A pixel up: its lowercase letters' middle on its icon's, its ×'s and the row's buttons', in the row's middle. */
-.side-tab-main > .label {
-  position: relative;
-  top: -1px;
-}
-
 .side-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
   overflow: hidden;
 }
 
-/* A new tab: what it can become, as list items in the middle of the column, in their pairs. */
+/* A new tab: what it can become, in the middle of the column, in pairs. */
 .side-new {
   display: flex;
   flex: 1;
@@ -361,7 +278,6 @@
   width: min(240px, 100%);
 }
 
-/* The worktree's CI files, a list at the top of their tab, its words in line with the bar's; those with a known place for their runs link there. */
 .ci {
   flex: 1;
   min-height: 0;
@@ -388,7 +304,7 @@
   text-decoration: none;
 }
 
-a.ci-item:hover {
+.ci-item[href]:hover {
   background: var(--hover);
 }
 
@@ -447,11 +363,15 @@ a.ci-item:hover {
   background-color: var(--bg);
 }
 
-.browser-view {
+.browser-view,
+.browser-viewport {
   display: flex;
   flex: 1;
-  flex-direction: column;
   min-height: 0;
+}
+
+.browser-view {
+  flex-direction: column;
 }
 
 .browser-bar {
@@ -464,17 +384,7 @@ a.ci-item:hover {
   margin: 0 4px;
 }
 
-/* The page is a native view laid over this box; before there's one, the box says what shows here. */
-.browser-viewport {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-
-/*
- * A reviewer's tab (docs/design.md, A task): its magnifier before its name, a check (--added) once it passed the work or a
- * cross (--removed) once it failed it, turning while it reviews; a cloud after its name while it reviews every PR too.
- */
+/* A reviewer's tab (docs/design.md, A task): a check (--added) once it passed the work, a cross (--removed) once it failed it. */
 .reviewer-icon {
   flex: none;
   margin-right: 6px;

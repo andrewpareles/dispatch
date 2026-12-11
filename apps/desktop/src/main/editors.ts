@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Editor } from "../shared/types";
 import { exec } from "./children";
 import type { Handlers } from "./ipc";
 
@@ -17,47 +16,37 @@ const EDITORS = [
   { id: "xcode", name: "Xcode", app: "Xcode" },
 ];
 
+const mac = process.platform === "darwin";
+
 /** Where an editor's app is, in /Applications or ~/Applications; null when it isn't there (or this isn't a Mac). */
-function appPath(name: string): string | null {
-  if (process.platform !== "darwin") return null;
-  return [path.join("/Applications", `${name}.app`), path.join(os.homedir(), "Applications", `${name}.app`)].find((at) => existsSync(at)) ?? null;
-}
+const appPath = (name: string): string | null =>
+  (mac && [path.join("/Applications", `${name}.app`), path.join(os.homedir(), "Applications", `${name}.app`)].find((at) => existsSync(at))) || null;
 
-/** The editors installed. */
-function installedEditors(): Editor[] {
-  return EDITORS.filter((e) => appPath(e.app)).map(({ id, name }) => ({ id, name }));
-}
-
-/**
- * Opens the file in the editor; in Finder ("finder"): a folder opened there, a file shown in its folder; or ("system") in
- * the app the system opens it with.
- */
-async function openIn(editor: string, file: string): Promise<void> {
-  if (editor === "finder") {
-    const folder = (await stat(file).catch(() => null))?.isDirectory() ?? false;
-    if (process.platform === "darwin") await exec("open", folder ? [file] : ["-R", file]);
-    else if (!folder) shell.showItemInFolder(file);
-    else {
-      const error = await shell.openPath(file);
-      if (error) throw new Error(error);
-    }
-    return;
-  }
-  const chosen = EDITORS.find((e) => e.id === editor);
-  if (!chosen && editor !== "system") throw new Error("Unknown editor.");
-  if (process.platform === "darwin") {
-    const at = chosen ? appPath(chosen.app) : null;
-    if (chosen && !at) throw new Error(`${chosen.name} isn’t installed.`);
-    await exec("open", at ? ["-a", at, file] : [file]);
-    return;
-  }
-  if (chosen) throw new Error(`${chosen.name} isn’t installed.`);
+async function openPath(file: string): Promise<void> {
   const error = await shell.openPath(file);
   if (error) throw new Error(error);
 }
 
-/** Open in, from a file's or a worktree's menu: the editors installed, and opening in one (or in the system's app). */
+/** Opens the file in an editor; in Finder ("finder": a folder opened there, a file shown in its folder); or in the system's app for it ("system"). */
+async function openIn(editor: string, file: string): Promise<void> {
+  if (editor === "finder") {
+    const folder = (await stat(file).catch(() => null))?.isDirectory() ?? false;
+    if (mac) await exec("open", folder ? [file] : ["-R", file]);
+    else if (folder) await openPath(file);
+    else shell.showItemInFolder(file);
+  } else if (editor === "system") {
+    if (mac) await exec("open", [file]);
+    else await openPath(file);
+  } else {
+    const chosen = EDITORS.find((e) => e.id === editor);
+    if (!chosen) throw new Error("Unknown editor.");
+    const at = appPath(chosen.app);
+    if (!at) throw new Error(`${chosen.name} isn’t installed.`);
+    await exec("open", ["-a", at, file]);
+  }
+}
+
 export const editorHandlers = {
-  editors: installedEditors,
+  editors: () => EDITORS.filter((e) => appPath(e.app)).map(({ id, name }) => ({ id, name })),
   openInEditor: openIn,
 } satisfies Partial<Handlers>;

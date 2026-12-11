@@ -11,11 +11,13 @@ const onTheme = (change: () => void) => {
   return () => dark.removeEventListener("change", change);
 };
 
+/** Inside someone else's task (RemoteTask), what's shown came from them: its visuals aren't drawn, as their scripts could open links in the app. */
+export const Remote = createContext(false);
+
 /**
- * A visual an agent drew (its show_widget tool): its HTML or SVG, in a page of its own, with the app's colors and fonts as
- * CSS variables (drawn again as the app goes light or dark), in a sandboxed frame as tall as what's in it. The page comes
- * from its own scheme (see main.ts), with its own content security policy: its scripts run, libraries only from a few CDNs,
- * and it reaches nothing else. A link clicked in it opens as one in the app does (beside the chat; ⌘-clicked, outside).
+ * A visual an agent drew (its show_widget tool): its HTML or SVG in a page of its own, from its own scheme (main's widget.ts),
+ * with the app's colors and fonts (drawn again as the app goes light or dark), in a sandboxed frame as tall as what's in it. A
+ * link clicked in it opens as one in the app does.
  */
 export function Widget({ html }: { html: string }) {
   const remote = useContext(Remote);
@@ -28,11 +30,12 @@ export function Widget({ html }: { html: string }) {
     return `${WIDGET_SCHEME}://page/?${new URLSearchParams({ html, tokens, theme: theme ? "dark" : "light" })}`;
   }, [html, theme]);
   useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow) return;
-      const { height: tall, link, outside } = (event.data ?? {}) as { height?: unknown; link?: unknown; outside?: unknown };
-      if (typeof tall === "number" && Number.isFinite(tall)) setHeight(Math.ceil(tall));
-      if (typeof link === "string") window.dispatchEvent(new CustomEvent("dispatch:open-link", { detail: { url: link, outside: outside === true } }));
+    const onMessage = ({ source, data }: MessageEvent<unknown>) => {
+      if (source !== frame.current?.contentWindow || typeof data !== "object" || data === null) return;
+      if ("height" in data && typeof data.height === "number" && Number.isFinite(data.height)) setHeight(Math.ceil(data.height));
+      if ("link" in data && typeof data.link === "string") {
+        window.dispatchEvent(new CustomEvent("dispatch:open-link", { detail: { url: data.link, outside: "outside" in data && data.outside === true } }));
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -40,9 +43,3 @@ export function Widget({ html }: { html: string }) {
   if (remote) return null;
   return <iframe ref={frame} className="widget" title="Visual" sandbox="allow-scripts" src={src} style={{ height }} />;
 }
-
-/**
- * Inside someone else's task (RemoteTask), what's shown came from them, not from an agent here: its visuals aren't drawn, as
- * their scripts could open links in the app, or tell them who's looking.
- */
-export const Remote = createContext(false);

@@ -1,7 +1,10 @@
-import { open, readdir, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { glob } from "tinyglobby";
+import { z } from "zod";
 import type { Suggestion } from "../shared/types";
+import { readStart } from "./files";
 import { mainWorktreePath } from "./git";
 
 /** A folder some coding agent was used in, and when (0 if unknown). */
@@ -10,43 +13,48 @@ interface Candidate {
   usedAt: number;
 }
 
-const MAX_SUGGESTIONS = 15;
+const mtime = (file: string) => stat(file).then((s) => s.mtimeMs, () => 0);
+const ClaudeConfig = z.object({ projects: z.record(z.string(), z.unknown()) });
+const CodexSession = z.object({ payload: z.object({ cwd: z.string() }) });
+const OpenCodeProjects = z.array(z.object({ worktree: z.string().catch(""), time_updated: z.coerce.number().catch(0) }));
 
-/**
- * Git repositories the user has worked in with Claude Code, Codex or OpenCode, most
- * recently used first, skipping `exclude` (repos that are already projects).
- */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The git repositories the user has worked in with Claude Code, Codex or OpenCode, most recently used first, but `exclude`'s (projects already). */
 export async function suggestProjects(exclude: Iterable<string>): Promise<Suggestion[]> {
   const home = homedir();
   const sources = await Promise.all(
     [claudeCode(home), codex(home), openCode(home)].map((source) =>
-      source.catch((err) => {
+      source.catch((err: unknown) => {
         // OpenCode's database is locked for a moment while it writes; it's read again next time.
         if (!/database is locked/.test(String(err))) console.error("project suggestions:", err);
-        return [] as Candidate[];
+        return [];
       }),
     ),
   );
-
   const lastUsed = new Map<string, number>();
-  for (const { path: dir, usedAt } of sources.flat()) {
-    if (typeof dir === "string" && path.isAbsolute(dir)) lastUsed.set(dir, Math.max(lastUsed.get(dir) ?? 0, usedAt));
-  }
+  for (const { path: dir, usedAt } of sources.flat()) if (path.isAbsolute(dir)) lastUsed.set(dir, Math.max(lastUsed.get(dir) ?? 0, usedAt));
 
-  // Collapse subfolders and worktrees into their repository's main worktree.
+  // Subfolders and worktrees, as their repository's main worktree; 8 at a time.
   const skip = new Set(exclude);
   const repos = new Map<string, number>();
-  await forEachLimit([...lastUsed], 8, async ([dir, usedAt]) => {
-    if (!(await isDirectory(dir))) return;
-    const root = await mainWorktreePath(dir).catch(() => null);
-    if (root && !skip.has(root)) repos.set(root, Math.max(repos.get(root) ?? 0, usedAt));
-  });
-
-  const roots = [...repos]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, MAX_SUGGESTIONS)
-    .map(([root]) => root);
-  // Folder names, plus where they live when two share a name.
+  const folders = [...lastUsed];
+  for (let i = 0; i < folders.length; i += 8) {
+    await Promise.all(
+      folders.slice(i, i + 8).map(async ([dir, usedAt]) => {
+        const root = (await stat(dir).catch(() => null))?.isDirectory() ? await mainWorktreePath(dir) : null;
+        if (root && !skip.has(root)) repos.set(root, Math.max(repos.get(root) ?? 0, usedAt));
+      }),
+    );
+  }
+  const roots = [...repos].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15).map(([root]) => root);
+  // Folder names, and where they are when two share a name.
   return roots.map((root) => {
     const name = path.basename(root);
     const clash = roots.some((other) => other !== root && path.basename(other) === name);
@@ -54,102 +62,39 @@ export async function suggestProjects(exclude: Iterable<string>): Promise<Sugges
   });
 }
 
-/**
- * ~/.claude.json lists every folder Claude Code has opened. Each folder's sessions live in
- * ~/.claude/projects/<path with non-alphanumerics replaced by "-">, whose mtime is the last use.
- */
+/** ~/.claude.json lists the folders Claude Code has opened; each one's sessions are in ~/.claude/projects/<its path, "-" for non-alphanumerics>, last used as that's modified. */
 async function claudeCode(home: string): Promise<Candidate[]> {
-  const config = await readJson<{ projects?: Record<string, unknown> }>(path.join(home, ".claude.json"));
-  return Promise.all(
-    Object.keys(config?.projects ?? {}).map(async (dir) => ({
-      path: dir,
-      usedAt: await mtime(path.join(home, ".claude", "projects", dir.replace(/[^a-zA-Z0-9]/g, "-"))),
-    })),
-  );
+  const config = ClaudeConfig.safeParse(parseJson(await readFile(path.join(home, ".claude.json"), "utf8").catch(() => "")));
+  const folders = Object.keys(config.data?.projects ?? {});
+  return Promise.all(folders.map(async (dir) => ({ path: dir, usedAt: await mtime(path.join(home, ".claude", "projects", dir.replace(/[^a-zA-Z0-9]/g, "-"))) })));
 }
 
-/**
- * Codex: trusted folders in ~/.codex/config.toml (`[projects."<path>"]`), and session logs in
- * ~/.codex/sessions/YYYY/MM/DD/*.jsonl, whose first line records the working directory.
- */
+/** Codex: trusted folders in ~/.codex/config.toml ([projects."<path>"]), and its newest session logs (~/.codex/sessions/YYYY/MM/DD/*.jsonl), whose first line has the folder. */
 async function codex(home: string): Promise<Candidate[]> {
-  const found: Candidate[] = [];
   const config = await readFile(path.join(home, ".codex", "config.toml"), "utf8").catch(() => "");
-  for (const m of config.matchAll(/^\[projects\.(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\]/gm)) {
-    found.push({ path: m[1] !== undefined ? JSON.parse(`"${m[1]}"`) : m[2], usedAt: 0 });
-  }
-
+  const found = [...config.matchAll(/^\[projects\.("(?:[^"\\]|\\.)*"|'[^']*')\]/gm)].map(([, key = ""]) => {
+    const folder = key.startsWith('"') ? parseJson(key) : key.slice(1, -1);
+    return { path: typeof folder === "string" ? folder : "", usedAt: 0 };
+  });
   const sessions = path.join(home, ".codex", "sessions");
-  const files: string[] = [];
-  for (const year of await list(sessions)) {
-    for (const month of await list(path.join(sessions, year))) {
-      for (const day of await list(path.join(sessions, year, month))) {
-        for (const file of await list(path.join(sessions, year, month, day))) {
-          if (file.endsWith(".jsonl")) files.push(path.join(sessions, year, month, day, file));
-        }
-      }
-    }
-  }
-  // Newest sessions are enough to know which repos are in use.
-  for (const file of files.sort().reverse().slice(0, 200)) {
-    try {
-      const cwd = JSON.parse(await firstLine(file))?.payload?.cwd;
-      if (typeof cwd === "string") found.push({ path: cwd, usedAt: await mtime(file) });
-    } catch {
-      // not a session log we understand
-    }
+  for (const log of (await glob("*/*/*/*.jsonl", { cwd: sessions }).catch((): string[] => [])).sort().reverse().slice(0, 200)) {
+    const file = path.join(sessions, log);
+    const first = (await readStart(file, 512 * 1024).catch(() => Buffer.alloc(0))).toString("utf8").split("\n", 1)[0] ?? "";
+    const session = CodexSession.safeParse(parseJson(first));
+    if (session.success) found.push({ path: session.data.payload.cwd, usedAt: await mtime(file) });
   }
   return found;
 }
 
-/** OpenCode keeps its projects in a SQLite database in the XDG data dir. */
+/** OpenCode keeps its projects in a SQLite database in the XDG data folder. */
 async function openCode(home: string): Promise<Candidate[]> {
   const file = path.join(process.env.XDG_DATA_HOME ?? path.join(home, ".local", "share"), "opencode", "opencode.db");
-  if (!(await isFile(file))) return [];
+  if (!(await stat(file).then((s) => s.isFile(), () => false))) return [];
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const rows = db.prepare("SELECT worktree, time_updated FROM project").all() as {
-      worktree: string;
-      time_updated: number;
-    }[];
-    return rows.map((row) => ({ path: row.worktree, usedAt: Number(row.time_updated) || 0 }));
+    return OpenCodeProjects.parse(db.prepare("SELECT worktree, time_updated FROM project").all()).map((row) => ({ path: row.worktree, usedAt: row.time_updated }));
   } finally {
     db.close();
   }
-}
-
-async function readJson<T>(file: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(file, "utf8")) as T;
-  } catch {
-    return null;
-  }
-}
-
-/** The first line of a file, reading at most `limit` bytes (Codex's first line can be long). */
-async function firstLine(file: string, limit = 512 * 1024): Promise<string> {
-  const handle = await open(file, "r");
-  try {
-    const buffer = Buffer.alloc(limit);
-    const { bytesRead } = await handle.read(buffer, 0, limit, 0);
-    const text = buffer.subarray(0, bytesRead).toString("utf8");
-    const end = text.indexOf("\n");
-    return end < 0 ? text : text.slice(0, end);
-  } finally {
-    await handle.close();
-  }
-}
-
-const list = (dir: string) => readdir(dir).catch(() => [] as string[]);
-const mtime = (file: string) => stat(file).then((s) => s.mtimeMs, () => 0);
-const isDirectory = (dir: string) => stat(dir).then((s) => s.isDirectory(), () => false);
-const isFile = (file: string) => stat(file).then((s) => s.isFile(), () => false);
-
-async function forEachLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) await fn(items[next++]);
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }

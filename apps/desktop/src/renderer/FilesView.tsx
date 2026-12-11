@@ -2,7 +2,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ChevronRight, Folder, FolderOpen, X } from "lucide-react";
 import { Tabs } from "radix-ui";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { Tree, type NodeApi, type NodeRendererProps } from "react-arborist";
 import { lazyWithPreload } from "react-lazy-with-preload";
@@ -26,6 +26,14 @@ import { EmptyState } from "./ui/EmptyState";
 // CodeMirror loads once the Files tab first shows, so the first file opened draws at once; its languages, as files need them.
 const CodeEditor = lazyWithPreload(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
 
+const Editor = (props: ComponentProps<typeof CodeEditor>) => (
+  <div className="file-editor">
+    <Suspense fallback={null}>
+      <CodeEditor {...props} />
+    </Suspense>
+  </div>
+);
+
 /** A folder (with children) or a file in the explorer; `id` is its path in the worktree, `path` its absolute one. */
 interface Entry {
   id: string;
@@ -37,32 +45,27 @@ interface Entry {
 /** The worktree's files as folders of them: folders first, then files, each by name. */
 function fileTree(paths: string[], cwd: string): Entry[] {
   const root: Entry[] = [];
-  const folders = new Map<string, Entry[]>([["", root]]);
-  for (const path of paths) {
-    const parts = path.split("/");
-    let siblings = root;
-    for (let i = 0; i < parts.length - 1; i++) {
-      const id = parts.slice(0, i + 1).join("/");
-      let children = folders.get(id);
-      if (!children) {
-        children = [];
-        folders.set(id, children);
-        siblings.push({ id, path: `${cwd}/${id}`, name: parts[i], children });
-      }
-      siblings = children;
-    }
-    siblings.push({ id: path, path: `${cwd}/${path}`, name: parts.at(-1) ?? path });
+  const folders = new Map([["", root]]);
+  function add(id: string, children?: Entry[]): void {
+    const at = id.lastIndexOf("/");
+    folder(id.slice(0, Math.max(at, 0))).push({ id, path: `${cwd}/${id}`, name: id.slice(at + 1), ...(children && { children }) });
   }
-  const sort = (entries: Entry[]) => {
-    entries.sort((a, b) => Number(!a.children) - Number(!b.children) || a.name.localeCompare(b.name));
-    for (const entry of entries) if (entry.children) sort(entry.children);
-  };
-  sort(root);
+  function folder(id: string): Entry[] {
+    let children = folders.get(id);
+    if (!children) {
+      folders.set(id, (children = []));
+      add(id, children);
+    }
+    return children;
+  }
+  for (const path of paths) add(path);
+  for (const entries of folders.values()) entries.sort((a, b) => Number(!a.children) - Number(!b.children) || a.name.localeCompare(b.name));
   return root;
 }
 
-/** A worktree's files, by their paths in it. */
 export const filesQuery = (cwd: string) => queryOptions({ queryKey: ["files", cwd], queryFn: () => api.listFiles(cwd) });
+
+const saveKeys = platform === "darwin" ? "⌘S" : "Ctrl+S";
 
 interface FilesViewProps {
   /** The worktree, whose files the explorer lists; null without one: attachments only. */
@@ -109,7 +112,6 @@ export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps)
       </div>
     );
   }
-
   return (
     <div className="files" onKeyDown={onKeyDown}>
       <Group orientation="horizontal" className="files-split">
@@ -149,36 +151,30 @@ function useSave(cwd: string | null) {
 
 /** An attachment, read-only: an image as itself, text in the editor, anything else said to be binary. */
 function AttachmentView({ file }: { file: FileUIPart | null }) {
-  const text = useMemo(() => (file && !file.mediaType.startsWith("image/") ? attachmentText(file) : null), [file]);
+  const image = !!file?.mediaType.startsWith("image/");
+  const text = useMemo(() => (file && !image ? attachmentText(file) : null), [file, image]);
   if (!file) return null;
-  if (file.mediaType.startsWith("image/")) {
+  if (image) {
     return (
       <div className="file-image">
         <img src={file.url} alt={file.filename ?? ""} />
       </div>
     );
   }
-  if (text === null) return <EmptyState>Binary file</EmptyState>;
-  return (
-    <div className="file-editor">
-      <Suspense fallback={null}>
-        <CodeEditor file={file.filename ?? "attachment.txt"} text={text} line={null} at={0} readOnly onChange={() => {}} />
-      </Suspense>
-    </div>
-  );
+  return text === null ? <EmptyState>Binary file</EmptyState> : <Editor file={file.filename ?? "attachment.txt"} text={text} line={null} at={0} readOnly onChange={() => {}} />;
 }
 
 /** The worktree's files as a tree, drawn only as far as it's in view; clicking a file opens it. */
 function Explorer({ entries, selected, onOpen }: { entries: Entry[]; selected: string | null; onOpen: (path: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  // Measured before it's first drawn, and drawn again in the frame its size changes: no frame shows
-  // the tree empty, or at the size it was.
+  // Measured before it's first drawn, and drawn again in the frame its size changes: no frame shows it empty, or at the size it was.
   useLayoutEffect(() => {
-    const el = box.current!;
-    const resize = (width: number, height: number) => setSize((now) => (now.width === width && now.height === height ? now : { width, height }));
-    resize(el.clientWidth, el.clientHeight);
-    const observer = new ResizeObserver(([entry]) => flushSync(() => resize(entry.contentRect.width, entry.contentRect.height)));
+    const el = box.current;
+    if (!el) return;
+    const resize = ({ width, height }: { width: number; height: number }) => setSize((now) => (now.width === width && now.height === height ? now : { width, height }));
+    resize({ width: el.clientWidth, height: el.clientHeight });
+    const observer = new ResizeObserver((entries) => flushSync(() => entries.forEach((entry) => resize(entry.contentRect))));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -198,7 +194,7 @@ function Explorer({ entries, selected, onOpen }: { entries: Entry[]; selected: s
           disableDrop
           disableEdit
           disableMultiSelection
-          selection={selected ?? undefined}
+          {...(selected !== null && { selection: selected })}
           onActivate={(node: NodeApi<Entry>) => (node.isInternal ? node.toggle() : onOpen(node.id))}
         >
           {FileNode}
@@ -225,40 +221,39 @@ function FileNode({ node, style }: NodeRendererProps<Entry>) {
   );
 }
 
-const saveKeys = platform === "darwin" ? "⌘S" : "Ctrl+S";
-
-/** A tab's name: a file's, or an attachment's. */
-const fileName = (file: string) => (isAttachment(file) ? (attachmentOf(file)?.filename ?? "Attachment") : (file.split("/").pop() ?? file));
-
 /** The open files: their tabs, the one in front marked, a dot on those with unsaved edits. */
 function FileTabs({ tab, name, onShow, onClose }: { tab: FilesTab; name: (file: string) => string; onShow: (file: string) => void; onClose: (file: string) => void }) {
   const drafts = useDrafts();
   const confirm = useConfirm();
   const fileMenu = useFileMenu();
-  const close = (file: string) => closeFileTab(file, confirm, onClose);
+  const close = (file: string) => void closeFileTab(file, confirm, onClose);
   if (tab.open.length === 0) return null;
   return (
     <Tabs.Root value={tab.active ?? ""} activationMode="manual" onValueChange={onShow}>
       <Tabs.List className="file-tabs" aria-label="Open files">
-        {tab.open.map((file) => (
-          <RightClickMenu key={file} entries={isAttachment(file) ? [] : fileMenu(file, name(file))} disabled={isAttachment(file)}>
-            <div
-              className={clsx("file-tab", file === tab.active && "selected")}
-              title={isAttachment(file) ? fileName(file) : `${name(file)}${drafts.has(file) ? ` (unsaved: ${saveKeys} saves)` : ""}`}
-              onAuxClick={(e) => {
-                if (e.button === 1) void close(file);
-              }}
-            >
-              <Tabs.Trigger value={file} className="file-tab-main">
-                <span className="label">{fileName(file)}</span>
-                {drafts.has(file) && <span className="file-tab-unsaved" role="img" aria-label="Unsaved" />}
-              </Tabs.Trigger>
-              <button type="button" className="file-tab-close" aria-label={`Close ${fileName(file)}`} onClick={() => void close(file)}>
-                <X size={12} />
-              </button>
-            </div>
-          </RightClickMenu>
-        ))}
+        {tab.open.map((file) => {
+          const attachment = isAttachment(file);
+          const label = attachment ? (attachmentOf(file)?.filename ?? "Attachment") : (file.split("/").pop() ?? file);
+          return (
+            <RightClickMenu key={file} entries={attachment ? [] : fileMenu(file, name(file))} disabled={attachment}>
+              <div
+                className={clsx("file-tab", file === tab.active && "selected")}
+                title={attachment ? label : `${name(file)}${drafts.has(file) ? ` (unsaved: ${saveKeys} saves)` : ""}`}
+                onAuxClick={(e) => {
+                  if (e.button === 1) close(file);
+                }}
+              >
+                <Tabs.Trigger value={file} className="file-tab-main">
+                  <span className="label">{label}</span>
+                  {drafts.has(file) && <span className="file-tab-unsaved" role="img" aria-label="Unsaved" />}
+                </Tabs.Trigger>
+                <button type="button" className="file-tab-close" aria-label={`Close ${label}`} onClick={() => close(file)}>
+                  <X size={12} />
+                </button>
+              </div>
+            </RightClickMenu>
+          );
+        })}
       </Tabs.List>
     </Tabs.Root>
   );
@@ -273,17 +268,5 @@ function OpenFile({ file, line, at, error: saveError }: { file: string; line: nu
   if (!data) return null;
   if (data.kind === "binary") return <EmptyState>Binary file</EmptyState>;
   if (data.kind === "too-big") return <EmptyState>Too big to show ({Math.round(data.size / 1024 / 1024)} MB)</EmptyState>;
-  return (
-    <div className="file-editor">
-      <Suspense fallback={null}>
-        <CodeEditor
-          file={file}
-          text={draft ?? data.text}
-          line={line}
-          at={at}
-          onChange={(text) => setDraft(file, text === data.text ? null : text)}
-        />
-      </Suspense>
-    </div>
-  );
+  return <Editor file={file} text={draft ?? data.text} line={line} at={at} onChange={(text) => setDraft(file, text === data.text ? null : text)} />;
 }

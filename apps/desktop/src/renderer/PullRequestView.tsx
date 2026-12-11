@@ -15,22 +15,15 @@ import { usePendingComments, useSubmitReview } from "./queries";
 import { Tip } from "./Tip";
 import "./PullRequestView.css";
 
-interface PullRequestViewProps {
-  /** null until one's chosen. */
-  url: string | null;
-  projectId: string | null;
-  onChoose: (url: string) => void;
-}
-
 /** A pull request's tab: choosing one, then the pull request much as GitHub shows it, with comments to write on its lines. */
-export function PullRequestView({ url, projectId, onChoose }: PullRequestViewProps) {
+export function PullRequestView({ url, projectId, onChoose }: { url: string | null; projectId: string | null; onChoose: (url: string) => void }) {
   return url ? <PullRequestPage url={url} projectId={projectId} /> : <ChoosePullRequest projectId={projectId} onChoose={onChoose} />;
 }
 
 /** A pull request by its number or URL, or one of the project's newest. */
 function ChoosePullRequest({ projectId, onChoose }: { projectId: string | null; onChoose: (url: string) => void }) {
   const client = useQueryClient();
-  const prs = useQuery({ queryKey: ["prs", projectId], queryFn: () => api.listPullRequests(projectId!), enabled: projectId !== null }).data;
+  const prs = useQuery({ queryKey: ["prs", projectId], queryFn: () => (projectId === null ? [] : api.listPullRequests(projectId)), enabled: projectId !== null }).data;
   const [ref, setRef] = useState("");
   const open = useMutation({
     mutationFn: () => api.getPullRequest(ref, projectId),
@@ -49,20 +42,10 @@ function ChoosePullRequest({ projectId, onChoose }: { projectId: string | null; 
           if (ref.trim()) open.mutate();
         }}
       >
-        <input
-          className="pr-choose-input"
-          aria-label="Pull request"
-          placeholder="A pull request’s number or URL"
-          value={ref}
-          spellCheck={false}
-          autoFocus
-          onChange={(e) => setRef(e.target.value)}
-        />
-        <button type="submit" className="button" disabled={!ref.trim() || open.isPending}>
-          Open
-        </button>
+        <input className="pr-choose-input" aria-label="Pull request" placeholder="A pull request’s number or URL" value={ref} spellCheck={false} autoFocus onChange={(e) => setRef(e.target.value)} />
+        <button type="submit" className="button" disabled={!ref.trim() || open.isPending}>Open</button>
       </form>
-      {prs && prs.length > 0 && (
+      {!!prs?.length && (
         <ul className="pr-list" aria-label="Pull requests">
           {prs.map((pr) => (
             <li key={pr.url}>
@@ -80,16 +63,12 @@ function ChoosePullRequest({ projectId, onChoose }: { projectId: string | null; 
 }
 
 function PullRequestPage({ url, projectId }: { url: string; projectId: string | null }) {
-  const { data: pr, error, refetch } = useQuery({
-    queryKey: ["pr", url],
-    queryFn: () => api.getPullRequest(url, projectId),
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
-  });
-  const files = useMemo(() => (pr ? diffFiles(pr.diff) : []), [pr?.diff]);
+  const { data: pr, error, refetch } = useQuery({ queryKey: ["pr", url], queryFn: () => api.getPullRequest(url, projectId), staleTime: 30_000, refetchOnWindowFocus: true });
+  const diff = pr?.diff ?? "";
+  const files = useMemo(() => diffFiles(diff), [diff]);
   useErrorPopup(error, "Couldn’t load the pull request", () => void refetch());
   if (!pr) return error ? null : <LoaderCircle size={16} className="spin pr-loading" />;
-  const state = pullRequestState(pr);
+  const { state, label } = pullRequestState(pr);
   return (
     <div className="pr">
       <header className="pr-header">
@@ -97,9 +76,9 @@ function PullRequestPage({ url, projectId }: { url: string; projectId: string | 
           {pr.title} <span className="pr-number">#{pr.number}</span>
         </h2>
         <div className="pr-meta">
-          <span className={clsx("pr-state", state.state)}>
+          <span className={clsx("pr-state", state)}>
             <PullRequestIcon pr={pr} size={13} />
-            {state.label}
+            {label}
           </span>
           <span className="pr-branches">
             <b>{pr.author}</b> · <code>{pr.headRefName}</code> → <code>{pr.baseRefName}</code>
@@ -125,24 +104,17 @@ function PullRequestPage({ url, projectId }: { url: string; projectId: string | 
           </Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="conversation" className="pr-tab-content">
-          <Conversation pr={pr} />
+          <div className="pr-conversation">
+            <Comment author={pr.author} createdAt={pr.createdAt} body={pr.body} empty="No description provided." />
+            {pr.conversation.map((c) => (
+              <Comment key={c.id} author={c.author} createdAt={c.createdAt} body={c.body} review={c.review} />
+            ))}
+          </div>
         </Tabs.Content>
         <Tabs.Content value="files" className="pr-tab-content">
           <FilesChanged pr={pr} files={files} />
         </Tabs.Content>
       </Tabs.Root>
-    </div>
-  );
-}
-
-/** Its description, then its comments and reviews, oldest first. */
-function Conversation({ pr }: { pr: PullRequestDetails }) {
-  return (
-    <div className="pr-conversation">
-      <Comment author={pr.author} createdAt={pr.createdAt} body={pr.body} empty="No description provided." />
-      {pr.conversation.map((c) => (
-        <Comment key={c.id} author={c.author} createdAt={c.createdAt} body={c.body} review={c.review} />
-      ))}
     </div>
   );
 }
@@ -167,7 +139,7 @@ function Comment({ author, createdAt, body, review, empty }: { author: string; c
   );
 }
 
-/** Where a comment on a line goes: its file, the line on its side, and that line's key in the diff. */
+/** Where a comment on a line goes: its file, the line on its side (GitHub's: a removed line's old number, any other's new one), and its key in the diff. */
 interface Spot {
   path: string;
   line: number;
@@ -175,33 +147,20 @@ interface Spot {
   key: string;
 }
 
-/** A line's number as GitHub has comments on it: a removed line's old one, any other's new one. */
-function spotOf(path: string, change: ChangeData): Spot {
-  const key = getChangeKey(change);
-  if (change.type === "delete") return { path, line: change.lineNumber, side: "LEFT", key };
-  return { path, line: change.type === "insert" ? change.lineNumber : change.newLineNumber, side: "RIGHT", key };
-}
+const spotOf = (path: string, change: ChangeData): Spot =>
+  change.type === "normal"
+    ? { path, line: change.newLineNumber, side: "RIGHT", key: getChangeKey(change) }
+    : { path, line: change.lineNumber, side: change.type === "delete" ? "LEFT" : "RIGHT", key: getChangeKey(change) };
 
-/** The key of the line a comment is on, if the diff still has it. */
-function keyOf(file: FileData, line: number, side: DiffSide): string | null {
-  for (const hunk of file.hunks) {
-    for (const change of hunk.changes) {
-      const at =
-        side === "LEFT"
-          ? change.type === "delete"
-            ? change.lineNumber
-            : change.type === "normal"
-              ? change.oldLineNumber
-              : null
-          : change.type === "insert"
-            ? change.lineNumber
-            : change.type === "normal"
-              ? change.newLineNumber
-              : null;
-      if (at === line) return getChangeKey(change);
-    }
+/** Each line's key in a file's diff, by its side and number: a line not changed is on both sides. */
+function lineKeys(file: FileData): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const change of file.hunks.flatMap((hunk) => hunk.changes)) {
+    if (change.type === "normal") keys.set(`LEFT:${change.oldLineNumber}`, getChangeKey(change));
+    const { side, line } = spotOf("", change);
+    keys.set(`${side}:${line}`, getChangeKey(change));
   }
-  return null;
+  return keys;
 }
 
 function byPath<T extends { path: string }>(items: T[]): Map<string, T[]> {
@@ -210,13 +169,10 @@ function byPath<T extends { path: string }>(items: T[]): Map<string, T[]> {
   return map;
 }
 
-const noReviewComments: ReviewComment[] = [];
-const noPending: PendingComment[] = [];
+const NO_REVIEW_COMMENTS: ReviewComment[] = [];
+const NO_PENDING: PendingComment[] = [];
 
-/**
- * Its files' changes, with the comments on their lines. Clicking a line's number writes a
- * comment on it, kept pending until the review is submitted.
- */
+/** Its files' changes, with the comments on their lines; clicking a line's number writes one, pending until the review's submitted. */
 function FilesChanged({ pr, files }: { pr: PullRequestDetails; files: FileData[] }) {
   const pending = usePendingComments(pr.url);
   const submit = useSubmitReview(pr.url);
@@ -232,26 +188,14 @@ function FilesChanged({ pr, files }: { pr: PullRequestDetails; files: FileData[]
           <span className="pr-pending-count">
             {pending.length} pending {pending.length === 1 ? "comment" : "comments"}
           </span>
-          <button type="button" className="button primary" disabled={submit.isPending} onClick={() => submit.mutate()}>
-            Submit review
-          </button>
+          <button type="button" className="button primary" disabled={submit.isPending} onClick={() => submit.mutate()}>Submit review</button>
         </div>
       )}
       <div className="changes">
         {files.map((file) => {
           const path = file.type === "delete" ? file.oldPath : file.newPath;
-          return (
-            <PullRequestFile
-              key={`${file.oldPath}\0${file.newPath}`}
-              file={file}
-              path={path}
-              url={pr.url}
-              comments={comments.get(path) ?? noReviewComments}
-              pending={pendingByPath.get(path) ?? noPending}
-              draft={draft?.path === path ? draft : null}
-              onDraft={setDraft}
-            />
-          );
+          const props = { file, path, url: pr.url, onDraft: setDraft, draft: draft?.path === path ? draft : null };
+          return <PullRequestFile key={`${file.oldPath}\0${file.newPath}`} {...props} comments={comments.get(path) ?? NO_REVIEW_COMMENTS} pending={pendingByPath.get(path) ?? NO_PENDING} />;
         })}
       </div>
     </div>
@@ -272,34 +216,27 @@ interface PullRequestFileProps {
 const PullRequestFile = memo(function PullRequestFile({ file, path, url, comments, pending, draft, onDraft }: PullRequestFileProps) {
   const lineClick = useCallback((change: ChangeData) => onDraft(spotOf(path, change)), [onDraft, path]);
   const { widgets, outdated } = useMemo(() => {
+    const keys = lineKeys(file);
     const rows = new Map<string, ReactNode[]>();
     const outdated: ReactNode[] = [];
     // A comment goes under its line, or with the outdated ones once its line is gone.
-    const place = (key: string | null, node: ReactNode) => (key ? rows.set(key, [...(rows.get(key) ?? []), node]) : outdated.push(node));
+    const place = (key: string | undefined, node: ReactNode) => (key ? rows.set(key, [...(rows.get(key) ?? []), node]) : outdated.push(node));
     for (const root of comments.filter((c) => c.inReplyTo === undefined || !comments.some((r) => r.id === c.inReplyTo))) {
       const thread = [root, ...comments.filter((c) => c.inReplyTo === root.id)];
-      place(root.line === null ? null : keyOf(file, root.line, root.side), <Thread key={root.id} comments={thread} />);
+      place(root.line === null ? undefined : keys.get(`${root.side}:${root.line}`), <Thread key={root.id} comments={thread} />);
     }
-    for (const comment of pending) place(keyOf(file, comment.line, comment.side), <PendingNote key={comment.id} url={url} comment={comment} />);
+    for (const comment of pending) place(keys.get(`${comment.side}:${comment.line}`), <PendingNote key={comment.id} url={url} comment={comment} />);
     if (draft) place(draft.key, <CommentEditor key="draft" url={url} spot={draft} onDone={() => onDraft(null)} />);
-    const widgets = Object.fromEntries([...rows].map(([key, nodes]) => [key, <div className="pr-line-comments">{nodes}</div>]));
+    const widgets = Object.fromEntries([...rows].map(([key, nodes]) => [key, <div key={key} className="pr-line-comments">{nodes}</div>]));
     return { widgets, outdated };
   }, [file, url, comments, pending, draft, onDraft]);
-  return (
-    <ChangedFile
-      file={file}
-      widgets={widgets}
-      onLineClick={lineClick}
-      footer={
-        outdated.length > 0 && (
-          <div className="pr-outdated">
-            <p className="pr-outdated-label">Outdated</p>
-            {outdated}
-          </div>
-        )
-      }
-    />
+  const footer = outdated.length > 0 && (
+    <div className="pr-outdated">
+      <p className="pr-outdated-label">Outdated</p>
+      {outdated}
+    </div>
   );
+  return <ChangedFile file={file} widgets={widgets} onLineClick={lineClick} footer={footer} />;
 });
 
 function Thread({ comments }: { comments: ReviewComment[] }) {
@@ -312,12 +249,20 @@ function Thread({ comments }: { comments: ReviewComment[] }) {
   );
 }
 
-function PendingNote({ url, comment }: { url: string; comment: PendingComment }) {
+/** Changes the pull request's pending comments: once changed, those left. */
+function usePendingChange(url: string, change: () => Promise<PendingComment[]>, then?: () => void) {
   const client = useQueryClient();
-  const remove = useMutation({
-    mutationFn: () => api.removePendingComment(url, comment.id),
-    onSuccess: (left) => client.setQueryData(["pending", url], left),
+  return useMutation({
+    mutationFn: change,
+    onSuccess: (pending) => {
+      client.setQueryData(["pending", url], pending);
+      then?.();
+    },
   });
+}
+
+function PendingNote({ url, comment }: { url: string; comment: PendingComment }) {
+  const remove = usePendingChange(url, () => api.removePendingComment(url, comment.id));
   return (
     <div className="pr-comment pending">
       <div className="pr-comment-head">
@@ -334,15 +279,8 @@ function PendingNote({ url, comment }: { url: string; comment: PendingComment })
 }
 
 function CommentEditor({ url, spot, onDone }: { url: string; spot: Spot; onDone: () => void }) {
-  const client = useQueryClient();
   const [text, setText] = useState("");
-  const add = useMutation({
-    mutationFn: () => api.addPendingComment(url, { path: spot.path, line: spot.line, side: spot.side, body: text }),
-    onSuccess: (pending) => {
-      client.setQueryData(["pending", url], pending);
-      onDone();
-    },
-  });
+  const add = usePendingChange(url, () => api.addPendingComment(url, { path: spot.path, line: spot.line, side: spot.side, body: text }), onDone);
   useErrorPopup(add.error, "Couldn’t add the comment");
   const save = () => {
     if (text.trim() && !add.isPending) add.mutate();
@@ -371,14 +309,9 @@ function CommentEditor({ url, spot, onDone }: { url: string; spot: Spot; onDone:
         }}
       />
       <div className="pr-comment-editor-buttons">
-        <button type="button" className="button" onClick={onDone}>
-          Cancel
-        </button>
-        <button type="submit" className="button primary" disabled={!text.trim() || add.isPending}>
-          Add comment
-        </button>
+        <button type="button" className="button" onClick={onDone}>Cancel</button>
+        <button type="submit" className="button primary" disabled={!text.trim() || add.isPending}>Add comment</button>
       </div>
     </form>
   );
 }
-
