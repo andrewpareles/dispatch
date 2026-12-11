@@ -1,5 +1,5 @@
 import { watch, type FSWatcher } from "node:fs";
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Thread } from "../shared/types";
 
@@ -49,7 +49,10 @@ export class SpecFiles {
       const said = thread.messages.filter((m) => m.role === "user").map((m) => withoutNumber(m.text));
       text = `${said.join("\n\n")}\n`;
       await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, text);
+      // Whole or not at all: it's there for the user's editor (and the agent) to read as soon as it's made.
+      const tmp = `${file}.${process.pid}.tmp`;
+      await writeFile(tmp, text);
+      await rename(tmp, file);
     }
     this.follow(thread.id, text);
     return file;
@@ -95,11 +98,8 @@ export class SpecFiles {
   }
 
   private follow(threadId: string, text: string): void {
-    const kept = this.watched.get(threadId);
-    if (kept) {
-      kept.last = text;
-      return;
-    }
+    // Followed already: what it last saw stays, or a save the watch is settling would look like nothing changed.
+    if (this.watched.has(threadId)) return;
     const file = this.pathOf(threadId);
     try {
       const watcher = watch(file, () => this.changed(threadId));
