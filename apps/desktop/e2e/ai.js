@@ -125,6 +125,11 @@ async function replyFailed(page, words) {
     tabs,
   );
   check((await page.locator('.settings-nav-item[aria-current="true"]').textContent()) === "Providers", "settings: Connect a provider opens it on Providers");
+  const sectionDark = await page.evaluate(() => {
+    const color = (q) => getComputedStyle(document.querySelector(q)).color;
+    return { section: color(".settings-page h2.divider"), setting: color(".settings-page .setting-label") };
+  });
+  check(sectionDark.section === sectionDark.setting, "settings: a section's name is as dark as its settings' names (--text)", sectionDark);
   const section = (name) => page.locator(".settings-nav").getByRole("button", { name, exact: true }).click();
   await section("Configurations");
   check(await page.isVisible("text=Connect a provider to choose a model"), "settings: no models without a provider");
@@ -177,17 +182,16 @@ async function replyFailed(page, words) {
   check(readJson("chat-settings.json").model === "claude-sonnet-5-5", "pick model: saved");
   await shot(app, "3-settings.png");
 
-  // A typed key keeps Settings open until it's connected or cancelled, though another section's shown.
+  // A typed key keeps Settings open until it's connected or cancelled, though another section's shown: Back shows it.
   await section("Providers");
   await page.click('button[aria-label="Disconnect OpenAI"]');
   await typeKey("OpenAI", "sk-e2e-fake-openai-WXYZ");
   await section("Configurations");
-  await page.keyboard.press("Escape");
+  await page.click(".page-back", { force: true }); // force: it's aria-disabled
   await page.locator('.settings-nav-item[aria-current="true"]', { hasText: /^Providers$/ }).waitFor({ timeout: 3000 });
   check((await page.inputValue('input[aria-label="OpenAI API key"]')) === "sk-e2e-fake-openai-WXYZ", "settings: trying to close shows the unsaved key, as typed");
-  await page.click(".page-back", { force: true }); // force: it's aria-disabled
   await page.waitForTimeout(300);
-  check(await page.isVisible(".page.settings"), "settings: an unsaved key keeps it open (Escape, Back)");
+  check(await page.isVisible(".page.settings"), "settings: an unsaved key keeps it open");
   check((await page.getAttribute(".page-back", "aria-disabled")) === "true", "settings: Back is grayed out meanwhile");
   await page.mouse.move(4, 300); // a click closes a tooltip until the pointer comes back
   await page.hover(".page-back");
@@ -195,9 +199,13 @@ async function replyFailed(page, words) {
   await why.waitFor({ timeout: 5000 });
   check((await why.textContent()) === "Save or cancel your changes first", "with a tooltip saying why", await why.textContent());
   await shot(app, "3b-settings-unsaved.png");
-  await page.click('form[aria-label="Connect OpenAI"] button:has-text("Cancel")');
-  check(await page.isVisible(".connect-list"), "settings: Cancel goes back to the providers");
-  check((await page.getAttribute(".page-back", "aria-disabled")) === null, "settings: with nothing unsaved");
+  // Escape (its tooltip gone first: it'd close that) steps back out of the provider, to the list, not out of Settings.
+  await page.mouse.move(700, 600);
+  await why.waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
+  await page.keyboard.press("Escape");
+  await page.locator('form[aria-label="Connect OpenAI"]').waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
+  check((await page.isVisible(".connect-list")) && (await page.isVisible(".page.settings")), "settings: Escape goes back to the providers' list, Settings still open");
+  check((await page.getAttribute(".page-back", "aria-disabled")) === null, "settings: what was typed dropped, nothing unsaved");
   await typeKey("OpenAI", "sk-e2e-fake-openai-WXYZ");
   await page.click('button[aria-label="Connect OpenAI"]');
   await page.waitForSelector("text=API key ••••WXYZ");
@@ -551,40 +559,37 @@ async function replyFailed(page, words) {
   check((await page.$$eval(".messages-inner > .reply", (els) => els.at(-1)?.textContent ?? "")).includes("Keep going while I look away"), "back: reply finished");
   check(threads()[1].messages.length === 4, "back: reply saved");
 
-  // Chat status: a spinner while a reply streams in a chat that isn't open, blue once it's done unseen, on the task's row on
-  // its project's Kanban (the project's row in the sidebar has none); opening the task reads all its chats. The task's row is
-  // named for its first chat (Hello there); the other chat, its agent, has no row of its own: its state is the task's row's.
+  // Chat status: while a reply streams in a chat that isn't open, its task's under Working on its project's Kanban (the
+  // project's row in the sidebar has nothing), its row with no mark of its own, nothing before its title's column; once it's
+  // done, out of Working. The task's row is named for its first chat (Hello there); the other chat, its agent, has no row of
+  // its own: its state is the task's.
   await send(page, "Status check ".repeat(40));
   await page.waitForSelector('button[aria-label="Stop"]');
   await projectRow.locator(".row-main").click();
-  await taskRow.locator(".activity.replying").waitFor({ timeout: 5000 });
+  const groupIs = (want, timeout) =>
+    page
+      .waitForFunction((want) => document.querySelector('.kanban .task-row[data-title^="Hello there"]')?.closest(".kanban-group")?.dataset.group === want, want, { timeout, polling: 100 })
+      .then(() => true, () => false);
+  const working = await groupIs("working", 5000);
   await shot(app, "7-in-progress.png");
-  const spinner = await taskRow.locator(".activity").evaluate((el) => ({ label: el.getAttribute("aria-label"), drawn: el.children.length > 0, background: getComputedStyle(el).backgroundColor }));
-  check(spinner.label === "In progress" && spinner.drawn && spinner.background === "rgba(0, 0, 0, 0)", "status: a spinner on its task's row on the Kanban while the agent's reply streams, In progress, not an orange dot", spinner);
-  const inIconsPlace = await taskRow.evaluate((row) => {
-    const name = row.querySelector(".label").getBoundingClientRect();
-    return row.querySelector(":scope > .row-dot > .activity").getBoundingClientRect().right <= name.left;
+  const marks = await taskRow.evaluate((row) => {
+    const title = [...row.querySelector(".task-title").children];
+    return {
+      group: row.closest(".kanban-group").dataset.group,
+      first: row.firstElementChild.className,
+      // Before its name: only where it is (its place).
+      before: title.slice(0, title.findIndex((el) => el.matches(".label"))).map((el) => el.className),
+      spinners: row.querySelectorAll(".spin, .activity").length,
+    };
   });
-  check(inIconsPlace, "status: the spinner is at the row's very left, before its name");
+  check(
+    working && JSON.stringify(marks) === JSON.stringify({ group: "working", first: "task-title", before: ["task-place"], spinners: 0 }),
+    `status: its task's under Working on the Kanban while the agent's reply streams, its row with no mark of its own: only where it is before its name (${JSON.stringify(marks)})`,
+  );
   check((await projectRow.locator(".row-dot").evaluate((el) => el.childElementCount)) === 0, "status: the project's row in the sidebar has none, its dot's place empty");
-  await taskRow.locator(".activity.unread").waitFor({ timeout: 20000 });
-  await shot(app, "8-unread.png");
-  check(
-    (await taskRow.locator(".activity.unread").getAttribute("aria-label")) === "Unread" && (await projectRow.locator(".activity").count()) === 0,
-    "status: then blue (unread), there alone",
-  );
-  // Opened by its task's row: its own chat's shown, and all its chats are read, its agent's too.
-  await taskRow.click();
-  await page.locator(".main-header .main-tab-item.selected", { hasText: "Spec Manager" }).waitFor({ timeout: 5000 });
-  await page.waitForTimeout(400);
-  const seen = threads()[1];
-  await projectRow.locator(".row-main").click();
-  await taskRow.waitFor();
-  check(
-    seen.readAt >= seen.messages.at(-1).createdAt && (await taskRow.locator(".activity").count()) === 0,
-    "status: opening the task reads all its chats, the agent's not shown too: no dot on its row",
-    { readAt: seen.readAt, last: seen.messages.at(-1).createdAt, dot: await taskRow.locator(".activity").count() },
-  );
+  const finished = await groupIs("ready", 20000);
+  await shot(app, "8-finished.png");
+  check(finished && (await projectRow.locator(".row-dot").evaluate((el) => el.childElementCount)) === 0, "status: once it's done, its task's out of Working, Ready, the project's row still with nothing");
 
   await app.close();
 

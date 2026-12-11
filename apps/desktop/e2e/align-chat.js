@@ -386,12 +386,21 @@ const HELPERS = () => {
         // The Commits tab's words where the files' icons are, and each commit's.
         columns: [a.words(q(".label", tab)).left - a.box(q(".file-icon", rows[0])).left, a.words(q(".review-scope .label")).left - a.box(q(".file-icon", rows[0])).left].map(a.round),
         header: [header.querySelector(".changed-file-chevron"), header.querySelector(".file-icon"), ...buttons.map((b) => q("svg", b))].map((icon) => a.off(icon, q(".changed-file-name", header))),
-        headerSides: a.round(a.box(q(".changed-file-chevron", header)).left - a.box(header).left - (a.box(header).right - a.box(q("svg", buttons.at(-1))).right)),
+        // Its ⋯ (its last button) as far in from its end as from its top and bottom (docs/design.md, Hover buttons).
+        headerEnd: (() => {
+          const row = a.box(header), last = a.box(buttons.at(-1));
+          return [a.round(row.right - last.right - (last.top - row.top)), a.round(row.bottom - last.bottom - (last.top - row.top))];
+        })(),
+        headerInset: a.round(a.box(header).right - a.box(buttons.at(-1)).right),
       };
     });
     check(near(got.list) && near(got.inRow), `${theme}: Changes' files' icons on their names' lowercase letters' middle, in their rows' middle`, { icons: got.list, inRow: got.inRow });
     check(near([got.commits, ...got.columns]), `${theme}: the Commits tab's count on its words' baseline, its words where the files' icons are, and each commit's`, got);
-    check(near(got.header) && near([got.headerSides]), `${theme}: a changed file's chevron, icon and buttons on its name's lowercase letters' middle; its ⋯ as far in from the right as its chevron from the left`, got);
+    check(
+      near(got.header) && near(got.headerEnd) && got.headerInset === 2,
+      `${theme}: a changed file's chevron, icon and buttons on its name's lowercase letters' middle; its ⋯ as far in from its end as from its top and bottom, 2`,
+      got,
+    );
   });
 
   // ---- a new chat: the project's Kanban's box (its row in the sidebar opening it; no project picker, the project's the Kanban's),

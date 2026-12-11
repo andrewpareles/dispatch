@@ -194,9 +194,8 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await page.waitForSelector(".sidebar");
   await showKanban();
   const rows = await page.locator(".kanban .task-row").evaluateAll((els) =>
-    // By name, with its state where its icon would be (its chats', the agent's on its branch too): a dot, a spinner, a
-    // check or a warning.
-    els.map((el) => `${el.dataset.title}: ${el.querySelector(".row-dot > [aria-label]")?.getAttribute("aria-label") ?? "none"}`).sort(),
+    // By name, with its state, the group it's under (its chats', the agent's on its branch too).
+    els.map((el) => `${el.dataset.title}: ${el.closest(".kanban-group")?.dataset.group}`).sort(),
   );
   check(
     rows.length === 2 && rows[0].startsWith("Other work: ") && rows[1].startsWith("Plan the work: "),
@@ -404,41 +403,20 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   await page.locator(".side").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   check((await page.locator(".side").count()) === 0, "the last New tab's × closes the column");
 
-  // ---- Mark as unread, from a task's menu on the Kanban: its row's blue dot at once (none on its project's row in the
-  // sidebar), still there once another task's been shown, until Mark as read or the task's opened again (which reads all its
-  // chats, its branches' too)
+  // ---- nothing's read or unread: a task's menu on the Kanban has no Mark as read or unread, and the app no way to mark one
   await showChat("Plan the work");
   await showKanban();
   const planRow = taskRow("Plan the work");
-  const menuOf = async (row) => {
-    await row.click({ button: "right" });
-    return (await page.getByRole("menuitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-  };
-  const taskUnread = () => savedThreads().some((t) => (t.worktreePath === TASK || t.worktreePath === BRANCH) && t.unread === true);
-  const dot = () => planRow.locator(".row-dot .activity.unread").count();
-  const projectDot = () => projectRow.locator(".row-dot > *").count();
-  const readMenu = await menuOf(planRow);
-  await page.getByRole("menuitem", { name: "Mark as unread" }).click();
-  const markedUnread = await until(taskUnread, 5000);
-  const dotAtOnce = await until(async () => (await dot()) === 1 && (await projectDot()) === 0, 5000);
-  await shot("unread-shown");
-  await showChat("Other work");
-  await showKanban();
-  const dotAway = await until(async () => (await dot()) === 1, 5000);
-  const unreadMenu = await menuOf(planRow);
-  await page.getByRole("menuitem", { name: "Mark as read" }).click();
-  const readAgain = await until(async () => !taskUnread() && (await dot()) === 0, 5000);
-  await menuOf(planRow);
-  await page.getByRole("menuitem", { name: "Mark as unread" }).click();
-  await until(taskUnread, 5000);
-  await planRow.click();
-  const openedReads = await until(() => !taskUnread(), 5000);
-  await showKanban();
-  const dotGone = await until(async () => (await dot()) === 0, 5000);
+  await planRow.click({ button: "right" });
+  await page.getByRole("menu").waitFor();
+  const planMenu = (await page.getByRole("menuitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  await page.keyboard.press("Escape");
+  await page.getByRole("menu").waitFor({ state: "detached" });
+  const marking = await page.evaluate(() => ["markRead", "markUnread"].filter((name) => name in window.api));
   check(
-    readMenu.includes("Mark as unread U") && markedUnread && dotAtOnce && dotAway && unreadMenu.includes("Mark as read U") && readAgain && openedReads && dotGone,
-    "a task's menu: Mark as unread, its row's blue dot at once (its project's row none), another task shown since or not; Mark as read, or opening the task, takes it away",
-    { readMenu, markedUnread, dotAtOnce, dotAway, unreadMenu, readAgain, openedReads, dotGone },
+    planMenu.length > 0 && !planMenu.some((entry) => /^Mark as (un)?read/.test(entry)) && marking.length === 0,
+    "a task's menu has no Mark as read or unread, nor has the app a way to mark one: nothing's read or unread",
+    { planMenu, marking },
   );
 
   // ---- archiving a task archives its branches; restoring it brings them back

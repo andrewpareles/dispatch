@@ -1,6 +1,7 @@
 // Drives the built desktop app (hidden) against scratch repos and a scratch data dir: the sidebar, a row per project
 // (and the No project row, while there are chats in none) that opens its Kanban, no state dot, and its right-click menu;
-// the Kanban's groups and task rows, their state, line counts, next steps and menus; and each task's chats as tabs.
+// the Kanban's groups (where each task's state shows) and task rows, their line counts, next steps and menus; and each
+// task's chats as tabs.
 // Usage: node e2e/sidebar.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -132,7 +133,7 @@ thread(docs, DOCS, DOCS_TASK, 800);
 thread(blogPosts, "posts", "Blog chat", 950, { projectId: "p-blog", reply: waitsFor("Pick a tag", 951) });
 thread(null, "", "Jot down ideas", 960, { projectId: "p-notes" });
 thread(null, "", "Outline a talk", 970, { projectId: "p-notes" });
-// Replied to, as its agent ended it, and never read since: unread; read, done.
+// Replied to, as its agent ended it.
 thread(null, "", "Draft a post", 980, { projectId: "p-notes", reply: { id: randomUUID(), role: "assistant", text: "Here's a draft.", createdAt: 981, finished: true } });
 // Chats in no project, from before every chat was a project's: the No project row, and its Kanban.
 thread(null, "", "Sketch an idea", 990, { projectId: null });
@@ -186,18 +187,39 @@ const savedThreads = () =>
     page
       .waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, title, { timeout: 5000 })
       .then(() => true, () => false);
+  /** The Done group's heading on the Kanban shown: Done starts folded; clicked, its rows slide open. */
+  const doneHeading = page.locator('.kanban .kanban-group[data-group="done"] > .kanban-heading');
+  /** Done's rows, once they've slid open: a transition, slower in a hidden window, during which they'd still move. */
+  const doneOpened = () =>
+    page.waitForFunction(
+      () => {
+        const rows = document.querySelector('.kanban .kanban-group[data-group="done"] > .kanban-rows');
+        return rows?.dataset.open === "true" && rows.getAnimations().length === 0;
+      },
+      null,
+      { polling: 100, timeout: 5000 },
+    );
+  /** Opens Done, if it's there and folded. */
+  const openDone = async () => {
+    if ((await doneHeading.count()) === 0 || (await doneHeading.getAttribute("aria-expanded")) === "true") return;
+    await doneHeading.click();
+    await doneOpened();
+  };
   /** `name`'s Kanban (a project's, or the No project one), from its row in the sidebar; with `done`, its Done group unfolded. */
   const openKanban = async (name, { done = false } = {}) => {
     await projectRow(name).locator(".row-main").click();
     await page.waitForFunction((t) => document.querySelector(".kanban .bar-title")?.textContent === t, name === "No project" ? name : `Project ${name}`, { timeout: 5000 });
-    const fold = page.locator(".kanban .kanban-fold");
-    if (done && (await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+    if (done) await openDone();
   };
   /** Opens a task from its project's Kanban (shop's, unless said): its row there (under Done, unfolded, if it's there), its first chat. */
   const openTask = async (title, project = "shop") => {
     await openKanban(project);
-    const fold = page.locator(".kanban .kanban-fold");
-    if ((await taskRow(title).count()) === 0 && (await fold.count()) === 1 && (await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+    // Not there, or there but folded (a folded group's rows are kept, out of reach): under Done.
+    const reachable = await page.evaluate((t) => {
+      const row = [...document.querySelectorAll(".kanban .task-row")].find((r) => r.dataset.title === t);
+      return !!row && !row.closest('.kanban-rows[data-open="false"]');
+    }, title);
+    if (!reachable) await openDone();
     await taskRow(title).click();
     await titleIs(title);
   };
@@ -211,7 +233,7 @@ const savedThreads = () =>
   };
   const box = (loc) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; });
   const visibility = (loc) => loc.evaluate((el) => getComputedStyle(el).visibility);
-  /** The pointer off every row: in the main area, left of the Kanban's column (480 wide, in the middle), over no row of it. */
+  /** The pointer off every row: in the main area, left of the Kanban's column (800 wide, in the middle), over no row of it. */
   const away = () => page.mouse.move(330, 400);
   const shot = async (name, rect) => {
     if (!PREFIX) return;
@@ -311,7 +333,8 @@ const savedThreads = () =>
     next,
   );
   // Merged into main, the docs' task is Done, folded at first.
-  await page.locator('.kanban .kanban-fold[aria-expanded="false"]').click({ timeout: 15000 });
+  await page.locator('.kanban .kanban-group[data-group="done"] > .kanban-heading[aria-expanded="false"]').click({ timeout: 15000 });
+  await doneOpened();
   await longRow.locator(".line-counts").waitFor();
   check(
     (await longRow.evaluate((el) => el.closest(".kanban-group").dataset.group)) === "done" &&
@@ -320,20 +343,23 @@ const savedThreads = () =>
     "a worktree with uncommitted lines shows only those, not what its pull request needs (merged, its task's under Done)",
     await longRow.locator(".line-counts").textContent(),
   );
-  // The groups' headings, PR Reviewers' too: their names alone, no count and no line; Done's with its caret.
+  // The groups' headings, PR Reviewers' too: their names alone, no count and no line; each group's with its caret and icon
+  // (every group folds), PR Reviewers' with neither.
   const headings = await page.evaluate(() =>
     [...document.querySelectorAll(".kanban :is(.kanban-group > .divider, .kanban-bots h2.divider)")].map((h) => ({
       name: h.textContent,
       count: h.querySelectorAll(".count").length,
       line: getComputedStyle(h, "::after").content !== "none",
       caret: !!h.querySelector(".caret"),
+      icon: !!h.querySelector("svg:not(.caret)"),
     })),
   );
   check(
     headings.some((h) => h.name === "Done") &&
       headings.every((h) => h.count === 0 && !h.line) &&
-      same(headings.filter((h) => h.caret).map((h) => h.name), ["Done"]),
-    "the Kanban's groups' headings, and PR Reviewers', are their names alone, no count or line; Done's has its caret",
+      same(headings.filter((h) => h.caret && h.icon).map((h) => h.name), headings.map((h) => h.name).filter((name) => name !== "PR Reviewers")) &&
+      headings.some((h) => h.name === "PR Reviewers" && !h.caret && !h.icon),
+    "the Kanban's groups' headings, and PR Reviewers', are their names alone, no count or line; each group's has its caret and icon, PR Reviewers' neither",
     headings,
   );
   check((await loginRow.locator(".line-counts").count()) === 0, "one without shows only what's next");
@@ -422,40 +448,43 @@ const savedThreads = () =>
   });
   check(!fitted.scrolls && fitted.start === "0px" && fitted.end === "0px", "made tall enough to fit while scrolled to its end, it's sharp at both edges, its top no longer faded", fitted);
 
-  // ---- a project's row has no state dot, its place before its name kept empty, whatever its chats' state: that's on their tasks'
-  // rows on its Kanban (waiting on the user, unread, a reply in progress; else done, or didn't finish)
+  // ---- a project's row has no state dot, its place before its name kept empty, whatever its chats' state: that's on its Kanban,
+  // each task under its state's group (waiting on the user, Needs you, its row saying why; a reply in progress, Working), with
+  // nothing at its row's left
   /** Each sidebar row's dot's place: what's in it. */
   const dots = () => page.evaluate(() => [...document.querySelectorAll(".tree .row")].map((r) => r.querySelector(".row-main > .row-dot")?.childElementCount ?? null));
-  /** A task's row's state on the Kanban shown, by its name: its mark's label. */
-  const markOf = (title) => taskRow(title).evaluate((r) => r.querySelector(".row-dot > [aria-label]")?.getAttribute("aria-label") ?? null);
-  check(same(await dots(), [0, 0, 0, 0]), "no project's row has a state dot: its place, before its name, stays empty (blog's chat waits on you; notes' has a reply unread)", await dots());
+  /** A task's state on the Kanban shown, by its name: its group, why it waits on you (if it does), and its row's first column. */
+  const stateOf = (title) =>
+    taskRow(title).evaluate((r) => ({ group: r.closest(".kanban-group")?.dataset.group, why: r.querySelector(".task-why")?.textContent ?? null, first: r.firstElementChild?.className }));
+  check(same(await dots(), [0, 0, 0, 0]), "no project's row has a state dot: its place, before its name, stays empty (blog's chat waits on you)", await dots());
   await openKanban("blog");
-  const blogMark = await markOf("Blog chat");
+  const blogState = await stateOf("Blog chat");
   await openKanban("notes");
-  const notesMarks = { draft: await markOf("Draft a post"), jot: await markOf("Jot down ideas") };
+  const notesStates = { draft: await stateOf("Draft a post"), jot: await stateOf("Jot down ideas") };
+  const ready = { group: "ready", why: null, first: "task-title" };
   check(
-    blogMark === "Waiting for you" && same(notesMarks, { draft: "Unread", jot: "Didn’t finish" }),
-    "their tasks' rows on their Kanbans have it: blog's chat waits on you, notes' Draft a post has a reply unread, Jot down ideas never had one",
-    { blogMark, notesMarks },
+    same(blogState, { group: "needs_you", why: "Pick a tag", first: "task-title" }) && same(notesStates, { draft: ready, jot: ready }),
+    "their tasks' groups on their Kanbans have it: blog's chat waits on you, its task under Needs you, its row saying why (Pick a tag); notes' are Ready; no row has a mark at its left",
+    { blogState, notesStates },
   );
   await openTask("Refactor the DB");
   await page.fill(".thread-composer textarea", "Status check ".repeat(40));
   await page.press(".thread-composer textarea", "Enter");
   await page.waitForSelector('button[aria-label="Stop"]', { timeout: 5000 });
   await openKanban("shop");
-  const busy = await taskRow("Refactor the DB").locator(".row-dot > .activity.replying").waitFor({ timeout: 5000 }).then(() => markOf("Refactor the DB"), () => null);
-  check(busy === "In progress" && same(await dots(), [0, 0, 0, 0]), "a reply in progress: its task's row on the Kanban has a spinner; its project's row, still nothing", { busy, dots: await dots() });
+  /** The group a task's row is under on the Kanban shown, by its name. */
+  const groupOf = (title) => page.evaluate((t) => [...document.querySelectorAll(".kanban .task-row")].find((r) => r.dataset.title === t)?.closest(".kanban-group")?.dataset.group ?? null, title);
+  /** Waits up to `ms` for a task's row on the Kanban shown to be under `group`; then the group it's under. */
+  const groupSoon = async (title, group, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end && (await groupOf(title)) !== group; ) await page.waitForTimeout(100);
+    return groupOf(title);
+  };
+  const busy = await groupSoon("Refactor the DB", "working", 5000);
+  check(busy === "working" && same(await dots(), [0, 0, 0, 0]), "a reply in progress: its task's under Working on the Kanban; its project's row, still nothing", { busy, dots: await dots() });
   await away();
   await shot("in-progress.png", { x: 0, y: 0, width: 1200, height: 780 });
-  const unreadAway = await taskRow("Refactor the DB").locator(".row-dot > .activity.unread").waitFor({ timeout: 20000 }).then(() => markOf("Refactor the DB"), () => null);
-  check(unreadAway === "Unread", "done while it's not shown: unread, blue", unreadAway);
-  await openTask("Refactor the DB");
-  await openKanban("shop");
-  // What was typed is its spec's item, as the one it began with is: neither marked done, nothing running, it didn't finish.
-  check((await markOf("Refactor the DB")) === "Didn’t finish", "opened, it's read: no longer unread, its spec's items not done, a warning", await markOf("Refactor the DB"));
-  await openTask("Draft a post", "notes");
-  await openKanban("notes");
-  check((await markOf("Draft a post")) === "Done", "so is a chat with an unread reply, opened from its project's Kanban: its reply finished, done, a check", await markOf("Draft a post"));
+  const doneAway = await groupSoon("Refactor the DB", "ready", 20000);
+  check(doneAway === "ready", "done while it's not shown: out of Working, back under Ready", doneAway);
 
   // ---- a project's row is the selected one while anything of it shows: its Kanban, its tasks' pages, whichever of their tabs
   await openKanban("shop");
@@ -502,7 +531,7 @@ const savedThreads = () =>
   for (const title of ["Sketch an idea", "Call the bank"]) {
     await taskRow(title).click({ button: "right" });
     await page.getByRole("menu").waitFor();
-    if (title === "Sketch an idea") check(same(await menuEntries(), ["Rename R", "Mark as unread U", "Delete… D"]), "a chat in no project's menu, on its row: Rename, Mark as unread, Delete…", await menuEntries());
+    if (title === "Sketch an idea") check(same(await menuEntries(), ["Rename R", "Delete… D"]), "a chat in no project's menu, on its row: Rename, Delete…", await menuEntries());
     await page.getByRole("menuitem", { name: "Delete…" }).click();
     await alert.getByRole("button", { name: "Delete" }).click();
     await taskRow(title).waitFor({ state: "detached", timeout: 5000 });
@@ -520,22 +549,26 @@ const savedThreads = () =>
     { names: await projectNames(), ...emptied },
   );
 
-  // ---- on the Kanban, a task's line counts sit at its row's right, just left of its ⋯; what's next in the same place
+  // ---- on the Kanban, a task's line counts sit at the right of their column (Changes); what's next first in the next (PR), 12
+  // more in from them than the columns' 12; its ⋯ at its row's end
   await openKanban("shop", { done: true });
   await longRow.waitFor();
   const rows = { project: shopRow, task: dbRow, long: longRow };
   check(await longRow.locator(".label").evaluate((el) => el.scrollWidth > el.clientWidth), "a long task name is cut off with an ellipsis");
-  const counts = await box(longRow.locator(".line-counts"));
-  // Next to each other, as the row's end spaces its details: its gap apart, with the counts' own margin.
-  const beside = await longRow.locator(".line-counts").evaluate((el) => ({
-    next: el.nextElementSibling?.className ?? null,
-    apart: el.nextElementSibling ? el.nextElementSibling.getBoundingClientRect().left - el.getBoundingClientRect().right : null,
-    spaced: parseFloat(getComputedStyle(el.parentElement).columnGap) + parseFloat(getComputedStyle(el).marginRight),
+  // At their column's right, but for the counts' own margin.
+  const atRight = await longRow.locator(".line-counts").evaluate((el) => ({
+    column: el.parentElement.className,
+    last: el === el.parentElement.lastElementChild,
+    off: el.parentElement.getBoundingClientRect().right - el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).marginRight),
   }));
-  check(beside.next === "row-buttons" && Math.abs(beside.apart - beside.spaced) < 0.5, "line counts sit at the right end, just left of the hover buttons", beside);
-  const merge = await box(dbRow.locator(".pr-action"));
-  const atEnd = await dbRow.locator(".task-row-end > .pr-action").count();
-  check(atEnd === 1 && Math.abs(merge.right - counts.right) <= 1, "what's next sits where line counts do, at the right end", { merge, counts, atEnd });
+  check(atRight.column === "task-changes" && atRight.last && Math.abs(atRight.off) < 0.5, "line counts sit at the right of their column, Changes", atRight);
+  const step = await dbRow.locator(".pr-action").evaluate((el) => ({
+    column: el.parentElement.className,
+    first: el === el.parentElement.firstElementChild,
+    // From the line counts' column's right: the columns' 12, and 12 more.
+    apart: el.getBoundingClientRect().left - el.closest(".task-row").querySelector(".task-changes").getBoundingClientRect().right,
+  }));
+  check(step.column === "task-pr" && step.first && Math.abs(step.apart - 24) < 0.5, "what's next sits first in its own column (PR), 12 more in from the line counts than the columns' 12", step);
   const lastRight = {};
   for (const [name, row] of Object.entries({ task: dbRow, long: longRow, login: loginRow })) {
     lastRight[name] = Math.round((await box(row.locator(".row-buttons > button").last())).right);
@@ -757,12 +790,13 @@ const savedThreads = () =>
   await outline.click({ button: "right" });
   await page.getByRole("menu").waitFor();
   check(
-    JSON.stringify(await menuEntries()) === JSON.stringify(["Rename R", "Mark as unread U", "Delete… D"]),
-    "a chat's task's menu: Rename, Mark as unread, Delete…, each with its key (no Copy worktree name: it has no worktree)",
+    JSON.stringify(await menuEntries()) === JSON.stringify(["Rename R", "Delete… D"]),
+    "a chat's task's menu: Rename, Delete…, each with its key (no Copy worktree name: it has no worktree)",
     await menuEntries(),
   );
   await away();
-  const rowLook = await outline.evaluate((el) => getComputedStyle(el).backgroundColor);
+  // Its background is its ::before's, 1 in from its top and bottom.
+  const rowLook = await outline.evaluate((el) => getComputedStyle(el, "::before").backgroundColor);
   check(rowLook !== "rgba(0, 0, 0, 0)", "the row keeps its hover look while its menu is open", rowLook);
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await renameInput.waitFor();
@@ -928,8 +962,8 @@ const savedThreads = () =>
   const highlighted = () =>
     page.evaluate(() =>
       [...document.querySelectorAll(".tree .row, .kanban .task-row")]
-        // A sidebar row's background is its ::before's, 3 in from its top and bottom.
-        .filter((row) => !row.classList.contains("selected") && getComputedStyle(row, row.matches(".row") ? "::before" : null).backgroundColor !== "rgba(0, 0, 0, 0)")
+        // A row's background is its ::before's: 3 in from its top and bottom in the sidebar, 1 on the Kanban.
+        .filter((row) => !row.classList.contains("selected") && getComputedStyle(row, "::before").backgroundColor !== "rgba(0, 0, 0, 0)")
         .map((row) => row.querySelector(".label")?.textContent),
     );
   await away();
@@ -946,11 +980,11 @@ const savedThreads = () =>
   await dbRow.click({ button: "right" });
   await page.getByRole("menu").waitFor();
   check(
-    JSON.stringify(await menuItems()) === JSON.stringify(["Open in", "Copy worktree name W", "Rename R", "Mark as unread U", "Archive A", "Delete… D"]),
-    "a task's menu, on its row: Open in, Copy worktree name, Rename, Mark as unread, Archive, Delete…",
+    JSON.stringify(await menuItems()) === JSON.stringify(["Open in", "Copy worktree name W", "Rename R", "Archive A", "Delete… D"]),
+    "a task's menu, on its row: Open in, Copy worktree name, Rename, Archive, Delete…",
     await menuItems(),
   );
-  const worktreeLook = await dbRow.evaluate((el) => ({ background: getComputedStyle(el).backgroundColor, buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility }));
+  const worktreeLook = await dbRow.evaluate((el) => ({ background: getComputedStyle(el, "::before").backgroundColor, buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility }));
   check(worktreeLook.background !== "rgba(0, 0, 0, 0)" && worktreeLook.buttons === "visible", "the task keeps its hover look while its menu is open", worktreeLook);
   check((await highlighted()).every((label) => label === "Refactor the DB"), "and no other row has it", await highlighted());
   await page.getByRole("menuitem", { name: "Copy worktree name" }).click();

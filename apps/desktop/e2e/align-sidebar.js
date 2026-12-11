@@ -1,11 +1,12 @@
 // Alignment to the pixel, in light and dark. In the sidebar's rows (Plugins, the projects, the No project row, New
 // project, Settings) icons sit on the middle of their name's lowercase letters, every name at one edge and every icon (a
 // project's dot's place, kept empty) at another, and the buttons at a row's end are one size; the update button over New
-// project and Settings is on their ⋯' column, at their right, in a row's height. On the Kanban's task rows, their state
-// (a dot, the replying spinner, a check or a warning), where each is (a cloud or a laptop), line counts and next steps
-// sit on their name's lowercase letters too. The title bar, the header's buttons under it, menus, tooltips, the Kanban
-// box's suggestions, dialogs and Settings sit on whole pixels, their icons on their words' lowercase letters too;
-// renaming in place keeps the name where it was.
+// project and Settings is on their ⋯' column, at their right, in a row's height. On the Kanban's task rows, a table's,
+// where each is (a cloud or a laptop), next steps, who made it and its buttons sit on their name's lowercase letters too,
+// its smaller words (why it waits, PR numbers, when) and line counts on its baseline, every row's columns at the same
+// edges; each group's heading's caret and icon on its name's, its icon over its rows' places, its name over their names.
+// The title bar, the header's buttons under it, menus, tooltips, the Kanban box's suggestions, dialogs and Settings sit on
+// whole pixels, their icons on their words' lowercase letters too; renaming in place keeps the name where it was.
 // Text's lowercase middle: its baseline (a marker on it) less half the font's x-height (canvas).
 // Usage: node e2e/align-sidebar.js
 const { _electron: electron } = require("playwright-core");
@@ -132,8 +133,8 @@ write(
 );
 write(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: ["p-demo", "p-notes"], worktrees: {}, agentTabs: {}, archivedWorktrees: [], branches: { [API]: TASK, [UI]: TASK } }));
 let n = 0;
-/** A chat: waiting on the user (its last reply says so), unread, closed, or its last reply finished (as its agent ended it). */
-const thread = (projectId, worktreePath, title, { minutesAgo = 30, waiting, unread, archived, finished } = {}) => {
+/** A chat, Ada's (its task's row's avatar): waiting on the user (its last reply says so), closed, or its last reply finished (as its agent ended it). */
+const thread = (projectId, worktreePath, title, { minutesAgo = 30, waiting, archived, finished } = {}) => {
   const id = `aaaaaaaa-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const at = Date.now() - minutesAgo * 60_000;
   const reply = waiting
@@ -147,7 +148,7 @@ const thread = (projectId, worktreePath, title, { minutesAgo = 30, waiting, unre
     title,
     createdAt: at,
     updatedAt: at + 1000,
-    readAt: unread ? at + 500 : at + 2000,
+    creator: { id: "u-ada", name: "Ada Lovelace" },
     model: "claude-sonnet-5-5",
     messages: [
       { id: `u-${id}`, role: "user", text: title, createdAt: at },
@@ -162,20 +163,20 @@ const T = {
   plan: thread("p-demo", TASK, "Plan the work", { minutesAgo: 90 }),
   tests: thread("p-demo", TASK, "Write the tests", { minutesAgo: 80 }),
   old: thread("p-demo", TASK, "An old idea", { minutesAgo: 70, archived: true }),
-  // Nothing in its task waits on the user (which would outrank its replies' spinner): a message sent in a spec is an item
-  // of its own, which leaves another's question open.
+  // Nothing in its task waits on the user (which would put it under Needs you, not Working, as its replies do): a message sent
+  // in a spec is an item of its own, which leaves another's question open.
   api: thread("p-demo", API, "Build the API", { minutesAgo: 60 }),
   schema: thread("p-demo", API, "Check the schema", { minutesAgo: 55 }),
-  // Read: an unread chat outranks one replying on its task's row, and the task's other chats' replies are its spinner.
+  // Its other branch's agent: a tab of the task's too, no row of its own.
   ui: thread("p-demo", UI, "Polish the UI", { minutesAgo: 50 }),
   feature: thread("p-demo", FEATURE, "Port from env", { minutesAgo: 40, waiting: "Review the plan" }),
-  // Read, its reply not finished (as its agent didn't end it): its task's row says it didn't finish.
+  // Its reply not finished (as its agent didn't end it), its lines uncommitted: its row has their counts.
   dirty: thread("p-demo", DIRTY, "Big change", { minutesAgo: 35 }),
-  // Its reply finished: its task's row is done, a check in its state's place.
+  // Its reply finished, its work committed: its row's next step, Create PR.
   fresh: thread("p-demo", FRESH, "Fresh work", { minutesAgo: 34, finished: true }),
-  folderless: thread("p-demo", null, "From before the folder", { minutesAgo: 33, unread: true }),
+  folderless: thread("p-demo", null, "From before the folder", { minutesAgo: 33 }),
   notes: thread("p-notes", null, "Meeting notes", { minutesAgo: 32 }),
-  ideas: thread("p-notes", null, "Ideas", { minutesAgo: 31, unread: true }),
+  ideas: thread("p-notes", null, "Ideas", { minutesAgo: 31 }),
   loose: thread(null, null, "A loose chat", { minutesAgo: 30, waiting: "Say which one" }),
 };
 // Claude Code's sessions in the task's folder: in its Past chats, and suggested on its new chat page.
@@ -244,8 +245,8 @@ function sidebarRows() {
       row: box(row),
       icon: icon && !icon.matches(".row-dot") ? box(icon) : null,
       slot: icon?.matches(".row-dot") ? box(icon) : null,
-      // A project's chats' state in its icon's place: a dot, or the replying spinner (its slot's box, not the turning icon's).
-      dot: icon?.matches(".row-dot") && icon.querySelector(".activity") ? { kind: icon.querySelector(".activity").className.replace("activity ", ""), box: box(icon.querySelector(".activity")) } : null,
+      // Anything in its icon's place (a project's is kept empty: its chats' state is on its Kanban).
+      dot: icon?.matches(".row-dot") && icon.firstElementChild ? { kind: icon.firstElementChild.getAttribute("class"), box: box(icon.firstElementChild) } : null,
       label: text(main?.querySelector(":scope > .label")),
       buttons: [...row.querySelectorAll(":scope > .row-buttons > button")].map((b) => ({ label: b.getAttribute("aria-label"), box: box(b), svg: box(b.querySelector("svg")) })),
     };
@@ -258,32 +259,63 @@ function sidebarRows() {
 }
 
 /**
- * The Kanban's task rows: its state in its icon's place, where it is (shared, or only on this Mac), its name, and at its end its
- * line counts, its next step and its ⋯.
+ * The Kanban's task rows, a table's: in its title's column where it is (shared, or only on this Mac), its name and, while it
+ * waits on you, why; then its line counts, its pull request (its next step, its number), who made it, when, and its buttons.
+ * And its groups' headings, each its caret, its icon and its name.
  */
 function kanbanRows() {
   const { box, text } = window.__align;
-  return [...document.querySelectorAll(".kanban .task-row")].map((row) => {
-    const slot = row.querySelector(":scope > .row-dot");
-    const activity = slot?.querySelector(".activity");
-    const mark = slot?.querySelector(":scope > :is(.task-done, .task-stopped)");
-    const counts = row.querySelector(".task-row-end > .line-counts");
-    const action = row.querySelector(".task-row-end > .pr-action");
+  /**
+   * Words that are a text node of a flex box's own (a task's time, a group's name), where a marker after them would be a box
+   * of its own: measured in a span of their own for the moment, then put back as they were.
+   */
+  const words = (el) => {
+    const node = el && [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+    if (!node) return null;
+    const span = document.createElement("span");
+    node.replaceWith(span);
+    span.appendChild(node);
+    const got = text(span);
+    span.replaceWith(node);
+    return got;
+  };
+  const rows = [...document.querySelectorAll(".kanban .task-row")].map((row) => {
+    const title = row.querySelector(":scope > .task-title");
+    const counts = row.querySelector(":scope > .task-changes > .line-counts");
+    const pr = row.querySelector(":scope > .task-pr");
+    const action = pr?.querySelector(":scope > .pr-action");
     return {
       name: row.dataset.title.slice(0, 30),
+      group: row.closest(".kanban-group")?.dataset.group,
       row: box(row),
-      place: box(row.querySelector(":scope > .task-place svg")),
-      slot: box(slot),
-      // Its state: a dot, or the replying spinner (its slot's box, not the turning icon's); or a mark, done (a check) or didn't
-      // finish (a warning).
-      dot: activity && { kind: activity.className.replace("activity ", ""), box: box(activity) },
-      mark: mark && { kind: mark.className.replace("task-", ""), box: box(mark.querySelector("svg")) },
-      label: text(row.querySelector(":scope > .label")),
+      // Each column's left edge.
+      columns: [...row.children].map((el) => box(el).x),
+      place: box(title?.querySelector(":scope > .task-place svg")),
+      label: text(title?.querySelector(":scope > .label")),
+      why: text(title?.querySelector(":scope > .task-why")),
       counts: counts && { box: box(counts), added: text(counts.querySelector(".added")), removed: text(counts.querySelector(".removed")) },
       action: action && { kind: action.dataset.kind, box: box(action), svg: box(action.querySelector("svg")) },
-      buttons: [...row.querySelectorAll(".row-buttons > button")].map((b) => ({ label: b.getAttribute("aria-label"), box: box(b), svg: box(b.querySelector("svg")) })),
+      number: text([...(pr?.children ?? [])].find((el) => el.textContent.startsWith("#"))),
+      person: box(row.querySelector(":scope > .task-person .avatar")),
+      time: words(row.querySelector(":scope > .task-time")),
+      buttons: [...row.querySelectorAll(":scope > .task-actions button")].map((b) => ({ label: b.getAttribute("aria-label"), box: box(b), svg: box(b.querySelector("svg")) })),
     };
   });
+  const headings = [...document.querySelectorAll(".kanban .kanban-heading")].map((heading) => {
+    const [caret, icon] = heading.querySelectorAll(":scope > svg");
+    const b = box(heading);
+    const before = getComputedStyle(heading, "::before");
+    return {
+      group: heading.closest(".kanban-group")?.dataset.group,
+      // Its background (its ::before), inset from its top and bottom: what's in it is in its middle.
+      background: { y: b.y + parseFloat(before.top), b: b.b - parseFloat(before.bottom) },
+      caret: box(caret),
+      // Its icon's middle (Working's turns, its box with it, but not its middle).
+      icon: icon && { cx: box(icon).cx, cy: box(icon).cy },
+      label: words(heading.querySelector(":scope > .label")),
+    };
+  });
+  return { rows, headings };
 }
 
 function bars() {
@@ -476,60 +508,91 @@ function checkSidebar(theme, { rows, update }) {
 }
 
 /**
- * The Kanban's task rows: their dots, the replying spinner, checks, warnings, clouds or laptops, next steps and buttons on
- * their names' lowercase letters' middle, line counts' digits too and on their baseline, all on whole pixels; a next step a
- * button's size; names, dots and clouds or laptops each at one edge.
+ * The Kanban's task rows: their clouds or laptops, next steps, avatars and buttons on their names' lowercase letters'
+ * middle, in their rows' middle; their smaller words (why it waits, the PR's number, when) and line counts' digits on their
+ * names' baseline; all on whole pixels; a next step a button's size; names, places and every column each at one edge. Each
+ * group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its icon over
+ * its rows' places, its name over their names.
  */
-function checkKanban(theme, rows) {
+function checkKanban(theme, { rows, headings }) {
   const at = (what) => `${theme}: ${what}`;
   const named = (r) => `"${r.name}"`;
-  const kinds = new Set(rows.flatMap((r) => [r.dot?.kind, r.mark?.kind, r.place && "place", r.counts && "counts", r.action && "action"]));
-  const want = ["waiting", "unread", "replying", "stopped", "done", "place", "counts", "action"];
+  const kinds = new Set(rows.flatMap((r) => [r.place && "place", r.why && "why", r.counts && "counts", r.action && "action", r.number && "number", r.person && "person", r.time && "time", r.buttons.length > 0 && "buttons"]));
+  const want = ["place", "why", "counts", "action", "number", "person", "time", "buttons"];
   check(want.every((k) => kinds.has(k)), at("the Kanban's task rows have every kind of indicator"), [...kinds]);
   const centered = offCenter(
     rows.flatMap((r) => [
       [`${named(r)} cloud or laptop`, r.place, r.label],
-      [`${named(r)} ${r.dot?.kind} in its icon's place`, r.dot?.box, r.label],
-      [`${named(r)} ${r.mark?.kind} mark`, r.mark?.box, r.label],
       [`${named(r)} next step`, r.action?.svg, r.label],
+      [`${named(r)} avatar`, r.person, r.label],
       ...r.buttons.map((b) => [`${named(r)} ${b.label}`, b.svg, r.label]),
     ]),
   );
-  check(centered.length === 0, at("on every task's row, its dot, spinner, check or warning, its cloud or laptop, next step and buttons sit on the middle of its name's lowercase letters"), centered);
+  check(centered.length === 0, at("on every task's row, its cloud or laptop, next step, avatar and buttons sit on the middle of its name's lowercase letters"), centered);
+  const words = offBy(
+    rows.flatMap((r) => [
+      [`${named(r)} why's baseline`, r.why?.baseline, r.label?.baseline],
+      [`${named(r)} PR number's baseline`, r.number?.baseline, r.label?.baseline],
+      [`${named(r)} time's baseline`, r.time?.baseline, r.label?.baseline],
+    ]),
+  );
+  check(words.length === 0, at("its smaller words, why it waits, its PR's number and when, on its name's baseline"), words);
   const counts = rows.filter((r) => r.counts);
   const countsOff = [
     ...offBy(counts.flatMap((r) => ["added", "removed"].map((k) => [`${named(r)} ${k}'s digits' middle`, r.counts[k].digitMid, r.label.xMid]))),
     ...offBy(counts.flatMap((r) => ["added", "removed"].map((k) => [`${named(r)} ${k}'s baseline`, r.counts[k].baseline, r.label.baseline]))),
   ];
   check(countsOff.length === 0, at("line counts' digits sit on the name's lowercase letters' middle, on its baseline"), countsOff);
-  const replying = rows.filter((r) => r.dot?.kind === "replying").map((r) => r.dot.box);
-  check(replying.length > 0 && replying.every((b) => b.w === 12 && b.h === 12), at("a task's replying spinner's slot is the 12px icon's size"), replying);
   const middles = offBy(
-    rows.flatMap((r) => [[`${named(r)} cloud or laptop`, r.place?.cy, r.row.cy], [`${named(r)} next step`, r.action?.box.cy, r.row.cy], ...r.buttons.map((b) => [`${named(r)} ${b.label}`, b.box.cy, r.row.cy])]),
+    rows.flatMap((r) => [
+      [`${named(r)} cloud or laptop`, r.place?.cy, r.row.cy],
+      [`${named(r)} next step`, r.action?.box.cy, r.row.cy],
+      [`${named(r)} avatar`, r.person?.cy, r.row.cy],
+      ...r.buttons.map((b) => [`${named(r)} ${b.label}`, b.box.cy, r.row.cy]),
+    ]),
     0.01,
   );
-  check(middles.length === 0, at("clouds, laptops, next steps and buttons are in the middle of their row, its background as far over them as under"), middles);
+  check(middles.length === 0, at("clouds, laptops, next steps, avatars and buttons are in the middle of their row, its background as far over them as under"), middles);
   const pixels = offPixels(
     rows.flatMap((r) => [
       [`${named(r)} row`, r.row],
       [`${named(r)} cloud or laptop`, r.place],
-      [`${named(r)} ${r.dot?.kind} in its icon's place`, r.dot?.box],
-      [`${named(r)} ${r.mark?.kind} mark`, r.mark?.box],
       [`${named(r)} next step`, r.action?.box],
       [`${named(r)} next step's icon`, r.action?.svg],
       [`${named(r)} line counts`, r.counts?.box, "yh"],
+      [`${named(r)} avatar`, r.person],
       ...r.buttons.flatMap((b) => [
         [`${named(r)} ${b.label}`, b.box],
         [`${named(r)} ${b.label}'s icon`, b.svg],
       ]),
     ]),
   );
-  check(pixels.length === 0, at("the task rows' dots, checks, warnings, clouds, laptops, next steps and buttons are on whole pixels"), pixels);
+  check(pixels.length === 0, at("the task rows' clouds, laptops, next steps, line counts, avatars and buttons are on whole pixels"), pixels);
   const sizes = rows.flatMap((r) => (r.action ? [`${named(r)} ${r.action.box.w}×${r.action.box.h}`] : [])).filter((s) => !s.endsWith(" 24×24"));
   check(sizes.length === 0, at("a task's next step is as big as its buttons (24px)"), sizes);
   const lefts = (pick) => [...new Set(rows.map(pick).filter((v) => v !== undefined && v !== null).map(r2))];
-  const columns = [lefts((r) => r.label?.left), lefts((r) => r.slot?.x), lefts((r) => r.place?.x)].filter((l) => l.length > 1).map((l) => `not one edge: ${l}`);
-  check(columns.length === 0, at("the task rows' names, dots' places, and clouds or laptops each start at one edge"), columns);
+  const columns = [
+    lefts((r) => r.label?.left),
+    lefts((r) => r.place?.x),
+    ...rows[0].columns.map((_, i) => lefts((r) => r.columns[i])),
+  ]
+    .filter((l) => l.length > 1)
+    .map((l) => `not one edge: ${l}`);
+  check(rows.length > 1 && columns.length === 0, at("the task rows' names, their clouds or laptops, and each of their columns start at one edge"), columns);
+  // Each group's heading over its rows: its caret and icon on its name, in its background's middle; its icon over their
+  // places, its name over their names.
+  const shown = headings.filter((h) => rows.some((r) => r.group === h.group));
+  const heads = shown.flatMap((h) => {
+    const under = rows.filter((r) => r.group === h.group);
+    const middle = (h.background.y + h.background.b) / 2;
+    return [
+      ...offCenter([[`${h.group}'s caret`, h.caret, h.label], [`${h.group}'s icon`, h.icon, h.label]]),
+      ...offBy([[`${h.group}'s caret off its background's middle`, h.caret.cy, middle], [`${h.group}'s icon off its background's middle`, h.icon.cy, middle]], 0.01),
+      ...offBy(under.flatMap((r) => [[`${h.group}'s icon over ${named(r)} place, across`, h.icon.cx, r.place?.cx], [`${h.group}'s name over ${named(r)} name`, h.label.left, r.label?.left]])),
+      ...offPixels([[`${h.group}'s caret`, h.caret]]),
+    ];
+  });
+  check(shown.length > 1 && heads.length === 0, at("each group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its icon over its rows' places, its name over their names"), heads);
 }
 
 /**
@@ -656,7 +719,7 @@ function checkSettings(theme, page, s) {
   const taskRow = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
   const demoRow = projectRow("demo");
   const featureRow = taskRow(T.feature.title);
-  /** The pointer off every row: in the main area, left of the Kanban's column (480 wide, in the middle), over no row of it. */
+  /** The pointer off every row: in the main area, left of the Kanban's column (800 wide, in the middle), over no row of it. */
   const away = () => page.mouse.move(400, 600);
   /** A project's Kanban (No project's too), from its row in the sidebar. */
   const openKanban = async (name) => {
@@ -725,11 +788,11 @@ function checkSettings(theme, page, s) {
 
     // ---- the Kanban's task rows, its project's row clicked; then the task's chat again
     await openKanban("demo");
-    await until(async () => (await taskRow(T.plan.title).locator(".activity.replying").count()) === 1);
+    await until(async () => (await page.evaluate((title) => document.querySelector(`.kanban .task-row[data-title="${title}"]`)?.closest(".kanban-group")?.dataset.group, T.plan.title)) === "working");
     await away();
     await sleep(200);
     checkKanban(theme, await page.evaluate(kanbanRows));
-    checkTips(theme, "a task's waiting dot", await tip(featureRow.locator(".row-dot > .activity")));
+    checkTips(theme, "a task's place", await tip(featureRow.locator(".task-place")));
     await show(T.plan);
 
     // ---- the header, with the column beside the chat open and closed
@@ -739,7 +802,7 @@ function checkSettings(theme, page, s) {
       await sleep(400);
     }
 
-    // ---- tooltips: a button's (the update button's), a toggle's keys (a task's waiting dot's: on the Kanban, above)
+    // ---- tooltips: a button's (the update button's), a toggle's keys (the side panel's; a task's place's: on the Kanban, above)
     checkTips(theme, "the update button", await tip(page.locator(".sidebar-bottom .update-button")));
     checkTips(theme, "the side panel toggle", await tip(page.locator('button[aria-label="Side panel"]')));
     await away();
@@ -829,7 +892,7 @@ function checkSettings(theme, page, s) {
     await sleep(200);
     checkSettings(theme, "signing in to a provider", (await page.evaluate(dialogs)).settings);
     await page.locator('.connect-head button[aria-label="Back to providers"]').click();
-    await page.locator(".connect-buttons .button", { hasText: "Cancel" }).click();
+    await page.locator('.connect-list .command-search button[aria-label="Cancel"]').click();
     await page.locator(".settings-nav-item", { hasText: "Closed chats" }).click();
     await page.locator(".settings-page:not([data-state=inactive]) .archived li").first().waitFor();
     checkSettings(theme, "closed chats", (await page.evaluate(dialogs)).settings);

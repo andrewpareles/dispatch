@@ -161,23 +161,29 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   await closeMenu();
   const frontMore = await moreMenu(task("Plan the store"));
   check(
-    same(frontMore, ["Open in", "Copy worktree name W", "Rename R", "Mark as unread U", "Archive A", "Delete… D"]) && same(frontMore, frontRight),
-    "⋯ and right-click give the same menu: Open in, Copy worktree name, Rename, Mark as unread, Archive, Delete…, each with its key",
+    same(frontMore, ["Open in", "Copy worktree name W", "Rename R", "Archive A", "Delete… D"]) && same(frontMore, frontRight),
+    "⋯ and right-click give the same menu: Open in, Copy worktree name, Rename, Archive, Delete…, each with its key",
     { frontMore, frontRight },
   );
   const sections = await menu.evaluate((el) => [...el.children].map((c) => (c.classList.contains("menu-separator") ? "—" : c.querySelector(".label")?.textContent)));
   check(
-    same(sections, ["Open in", "Copy worktree name", "—", "Rename", "Mark as unread", "—", "Archive", "Delete…"]),
-    "Open in and Copy worktree name first; Rename and Mark as unread; Archive in Delete's section, just above it",
+    same(sections, ["Open in", "Copy worktree name", "—", "Rename", "—", "Archive", "Delete…"]),
+    "Open in and Copy worktree name first; Rename; Archive in Delete's section, just above it",
     sections,
   );
   await page.mouse.move(700, 400);
   await sleep(200);
-  const kept = await task("Plan the store").evaluate((el) => ({ buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility, background: getComputedStyle(el).backgroundColor }));
-  check(kept.buttons === "visible" && kept.background !== "rgba(0, 0, 0, 0)", "while it's open, the row keeps its ⋯ and hover look", kept);
+  // Its hover look is its background, 1 in from its top and bottom (its ::before), as when it's pointed at.
+  const kept = await task("Plan the store").evaluate((el) => {
+    const probe = document.body.appendChild(Object.assign(document.createElement("span"), { style: "background: var(--hover)" }));
+    const hover = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return { buttons: getComputedStyle(el.querySelector(".row-buttons")).visibility, background: getComputedStyle(el, "::before").backgroundColor, hover };
+  });
+  check(kept.buttons === "visible" && kept.background === kept.hover, "while it's open, the row keeps its ⋯ and hover look", kept);
   await shot("worktree-menu");
   await closeMenu();
-  check(same(await rightClickMenu(task("Jot it down")), ["Rename R", "Mark as unread U", "Delete… D"]), "a chat with no worktree has no folder to open, nor worktree to copy or archive: Rename, Mark as unread, Delete…", await entries());
+  check(same(await rightClickMenu(task("Jot it down")), ["Rename R", "Delete… D"]), "a chat with no worktree has no folder to open, nor worktree to copy or archive: Rename, Delete…", await entries());
   check((await menu.locator(".menu-separator").count()) === 1, "with a line only above Delete…");
   await closeMenu();
   check((await task("Spare parts").count()) === 0, "a worktree whose chats are all closed is no task: it has no row");

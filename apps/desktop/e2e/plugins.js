@@ -1,6 +1,7 @@
 // Plugins, driven through the built app, hidden, with --mock-ai, against a registry, MCP servers and authorization servers
-// faked on this computer (no real network): Plugins in the sidebar opens the page; the registry's servers are listed (one
-// with nothing that runs here left out), paged as it's scrolled, and searched; Connect signs in with OAuth in the "browser"
+// faked on this computer (no real network): Plugins in the sidebar opens the page; the curated plugins are listed (here a
+// list of the checks' own, DISPATCH_CURATED_PLUGINS), a logo bundled or read; searched, the registry's too (one with nothing
+// that runs here left out, none twice), paged as it's scrolled; Connect signs in with OAuth in the "browser"
 // (shell.openExternal, stubbed, its page fetched here), registering Dispatch by its Client ID Metadata Document (the site's
 // file) or, where the authorization server takes none, by Dynamic Client Registration, with PKCE, back to the app's
 // loopback; cancelling a sign-in and signing in again; a server that needs a key asks for it with its description first,
@@ -27,6 +28,9 @@ const HOME = path.join(WORK, "home"); // other apps' settings, as the app reads 
 const ELSEWHERE = path.join(WORK, "codex-elsewhere"); // a Codex home outside it (CODEX_HOME), which a check never reads
 const OUT = path.join(TMP, "shots");
 const CALLS = path.join(WORK, "npx-calls.txt");
+const CURATED_FILE = path.join(WORK, "curated.json");
+/** The curated plugins, in order: the registry's first five (Tickets with a bundled logo, GitHub's), the rest searched for. */
+const CURATED = ["io.test/notes", "io.test/tickets", "io.test/weather", "io.test/gated", "io.test/files"];
 
 const lib = (name) => require(require.resolve(name, { paths: [APP] }));
 const { McpServer } = lib("@modelcontextprotocol/sdk/server/mcp.js");
@@ -294,10 +298,11 @@ async function browse(url) {
 
   const errors = [];
   const launch = async () => {
+    fs.writeFileSync(CURATED_FILE, JSON.stringify(CURATED.map((name) => entries().find((e) => e.name === name)).map((e) => (e.name === "io.test/tickets" ? { ...e, logo: "github" } : e))));
     const app = await electron.launch({
       executablePath: ELECTRON,
       args: [APP, "--hidden", "--mock-ai"],
-      env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MCP_REGISTRY: base, DISPATCH_PLUGIN_HOME: HOME, CODEX_HOME: ELSEWHERE },
+      env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MCP_REGISTRY: base, DISPATCH_CURATED_PLUGINS: CURATED_FILE, DISPATCH_PLUGIN_HOME: HOME, CODEX_HOME: ELSEWHERE },
       timeout: 30000,
     });
     const page = await app.firstWindow();
@@ -329,7 +334,7 @@ async function browse(url) {
   const part = (title) => page.locator(".plugins-scroll section", { has: page.locator(`h2.divider:text-is("${title}")`) });
   const registryNames = () => part("All plugins").locator(".plugin-row").evaluateAll((rows) => rows.map((r) => r.dataset.plugin));
 
-  // ---- the sidebar's Plugins row opens the page; the registry's servers, without what doesn't run here
+  // ---- the sidebar's Plugins row opens the page; the curated plugins
   const pluginsRow = page.locator(".sidebar-top .row-main", { hasText: "Plugins" });
   const topRows = () => page.locator(".sidebar-top .row-main").allInnerTexts();
   check((await topRows()).map((t) => t.trim()).join(",") === "Plugins", "Plugins is the sidebar's top row (no New chat; New project is at its bottom)", await topRows());
@@ -337,9 +342,14 @@ async function browse(url) {
   await page.locator(".plugins-page").waitFor();
   check((await pluginsRow.getAttribute("aria-current")) === "true", "its row is selected while the page shows");
   check((await page.locator(".plugins-page .bar-title").textContent()) === "Plugins", "the page's bar says Plugins");
-  await until(async () => (await registryNames()).length > 0, "the registry's servers");
+  await until(async () => (await registryNames()).length > 0, "the curated plugins");
   const first = await registryNames();
-  check(first.length === 29 && first[0] === "io.test/notes" && !first.includes("io.test/bundle-only"), "the registry's first page, without the server that only has a bundle", first);
+  check(same(first, CURATED), "not searched, the curated plugins alone, in their order (the registry's are searched)", first);
+  const dark = await page.evaluate(() => {
+    const color = (q) => getComputedStyle(document.querySelector(q)).color;
+    return { part: color(".plugins-scroll h2.divider"), row: color(".plugins-scroll .plugin-row .label") };
+  });
+  check(dark.part === dark.row, "a part's name is as dark as its rows' names (--text), never lighter", dark);
   check((await row("io.test/notes").locator(".list-detail").textContent()) === "Your notes, to read and tidy", "a server shows its description");
   check(
     same(await Promise.all(["io.test/notes", "io.test/files"].map((id) => row(id).locator("button").textContent())), ["Connect", "Install"]),
@@ -347,6 +357,10 @@ async function browse(url) {
   );
   await until(() => row("io.test/notes").locator("img.logo").count(), "Notes' logo");
   check((await row("io.test/notes").locator("img.logo").getAttribute("src"))?.startsWith("data:image/svg+xml;base64,"), "its logo shows, read by the app (the page loads no images from the web)");
+  check(
+    (await row("io.test/tickets").locator(".logo.logo-mono > svg path").count()) === 1,
+    "a curated one's logo bundled (Simple Icons'), drawn in --text where its brand's color is near black (GitHub's)",
+  );
   check((await part("In your other apps").locator(".plugin-row").evaluateAll((rows) => rows.map((r) => [r.dataset.plugin, r.querySelector(".list-detail").textContent]))).length === 2, "servers set up in other apps are offered: only the given home's, whatever CODEX_HOME says");
   check(
     same(await part("In your other apps").locator(".plugin-row").evaluateAll((rows) => rows.map((r) => [r.dataset.plugin, r.querySelector(".list-detail").textContent])), [
@@ -358,7 +372,16 @@ async function browse(url) {
   );
   await shot("page");
 
-  // ---- scrolled to its end, the next page
+  // ---- searched, the curated that match, then the registry's (without them again, nor what doesn't run here), a page at a
+  // time as it's scrolled to its end
+  await page.fill('.plugins-page input[aria-label="Search plugins"]', "io.test");
+  await until(async () => (await registryNames()).length > CURATED.length, "the registry's first page", 10000).catch(() => {});
+  const searched = await registryNames();
+  check(
+    searched.length === 29 && same(searched.slice(0, CURATED.length), CURATED) && new Set(searched).size === searched.length && !searched.includes("io.test/bundle-only"),
+    "searched, the curated that match first, then the registry's first page: none twice, nor the server that only has a bundle",
+    searched,
+  );
   await page.locator(".plugins-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await until(async () => (await registryNames()).length === 45, "the registry's second page", 10000).catch(() => {});
   check((await registryNames()).length === 45, "scrolled to its end, the next page comes", (await registryNames()).length);
@@ -535,7 +558,7 @@ async function browse(url) {
   await confirm.getByRole("button", { name: "Remove" }).click();
   await until(async () => (await row("notes").count()) === 0, "Notes gone");
   check(!plugins().some((p) => p.id === "notes") && !Object.keys(secrets()).some((k) => k.startsWith("notes:")), "removed, its sign-in and connection are forgotten", Object.keys(secrets()));
-  check((await button("io.test/notes", "Connect").count()) === 1, "and the registry offers it again");
+  check((await button("io.test/notes", "Connect").count()) === 1, "and it's offered again");
 
   const shown = errors.filter((e) => !/Failed to load resource/.test(e));
   check(shown.length === 0, "no errors in the page", shown);

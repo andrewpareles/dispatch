@@ -1,7 +1,8 @@
-// The Kanban (docs/design.md, The Kanban): a project's home, its tasks in groups and the new chat's input box kept at the
-// bottom, no tabs and no column beside it. Enter starts a task and opens it; ⌘Enter adds it to Unassigned, whose rows have
-// Start. The place by Send (a cloud, shared with the org; a laptop, kept on this Mac) says where a task goes, new ones
-// starting as the project's last (at first, shared), and each row shows its own. A task (docs/design.md, A task): Back,
+// The Kanban (docs/design.md, The Kanban): a project's home, its tasks a table in groups from the top and the new chat's
+// input box kept at the bottom, no tabs and no column beside it. Enter starts a task and opens it; ⌘Enter adds it to
+// Unassigned, whose rows have Start. The place by Send (the org's icon, shared with the org; a laptop, kept on this Mac) says where
+// a task goes, new ones starting as the project's last (at first, shared), and each row shows its own, set as it was made:
+// nothing switches it after. A task (docs/design.md, A task): Back,
 // then Spec Manager, its agents' tabs (each a branch of its own; + adds one, × deletes it after asking), and Tests last.
 // The sidebar has a row per project, nothing under it: clicked, its Kanban. Plugins is at the sidebar's top, New project
 // and Settings at its bottom.
@@ -100,7 +101,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText().catch(() => null);
   const mod = process.platform === "darwin" ? "Meta" : "Control";
 
-  // ---- the Kanban, the project's home: its bar's title, no tabs, no column, the box at the bottom, shared (a cloud)
+  // ---- the Kanban, the project's home: its bar's title, no tabs, no column, the box at the bottom, shared (the org's icon)
   await page.locator(".kanban").waitFor({ timeout: 15000 });
   const home = await page.evaluate(() => {
     const kanban = document.querySelector(".kanban");
@@ -115,8 +116,8 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     };
   });
   check(
-    home.title === "Project demo" && home.tabs === 0 && home.toggles === 0 && home.boxAtBottom && home.eye === "Shared with your org" && home.icon === "lucide-cloud",
-    "the Kanban: Project and the project's name, no tabs or column, the box at the bottom, a cloud by Send: shared with the org",
+    home.title === "Project demo" && home.tabs === 0 && home.toggles === 0 && home.boxAtBottom && home.eye === "Shared with your org" && home.icon === "lucide-users",
+    "the Kanban: Project and the project's name, no tabs or column, the box at the bottom, the org's icon by Send: shared with the org",
     home,
   );
   check((await groupOf("Plan the work")) === "ready", "the task already there is Ready", await groupOf("Plan the work"));
@@ -139,12 +140,22 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   check(!(await page.evaluate(() => window.api.getState())).replying.includes(docs?.id), "and nothing's working on it yet");
 
   // ---- the place, switched to a laptop: the next task's kept on this Mac, and the project remembers it
-  /** The Kanban's rows: what's at each one's very left, where its title starts, its size. */
+  /** The Kanban's rows: what's at each one's very left, where its title starts, its size, its background's height, its group. */
   const taskRows = () =>
     page.evaluate(() =>
       [...document.querySelectorAll(".kanban .task-row")].map((r) => {
         const b = r.getBoundingClientRect();
-        return { title: r.dataset.title, first: r.firstElementChild?.className, label: r.querySelector(".label").getBoundingClientRect().left, h: b.height, w: b.width };
+        return {
+          title: r.dataset.title,
+          first: r.firstElementChild?.className,
+          label: r.querySelector(".label").getBoundingClientRect().left,
+          h: b.height,
+          w: b.width,
+          top: b.top,
+          bottom: b.bottom,
+          background: getComputedStyle(r, "::before").height,
+          group: r.closest(".kanban-group")?.dataset.group,
+        };
       }),
     );
   await page.locator(".kanban .composer-eye").click();
@@ -158,7 +169,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   /** Where a task's row says it is: its tooltip's words and its icon. */
   const place = (title) => row(title).locator(".task-place").evaluate((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").getAttribute("class").split(" ").find((c) => c.startsWith("lucide-"))}`);
   const placed = { chore: await place("Private chore"), docs: await place("Write the docs") };
-  check(placed.chore === "Only on this Mac lucide-laptop" && placed.docs === "Shared with your org lucide-cloud", "its row shows a laptop (Only on this Mac); the shared one's, a cloud (Shared with your org)", placed);
+  check(placed.chore === "Only on this Mac lucide-laptop" && placed.docs === "Shared with your org lucide-users", "its row shows a laptop (Only on this Mac); the shared one's, the org's icon (Shared with your org)", placed);
   // (The task already there, from before tasks were shared, is kept on this Mac too.)
   const kept = await taskRows();
   const mine = ["Plan the work", "Private chore"];
@@ -167,47 +178,155 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     const muted = getComputedStyle(probe).color;
     probe.remove();
     return [...document.querySelectorAll(".kanban .task-row")].map((r) => {
-      const place = r.querySelector(":scope > .task-place");
+      const place = r.querySelector(":scope > .task-title > .task-place");
       const icon = place?.querySelector("svg");
       return {
         title: r.dataset.title,
-        // What's at its start, in order: its state's place, where it is, then its title.
-        start: [...r.children].slice(0, 3).map((el) => el.className),
+        // Its columns, in order: where it is and its title, its changes, its pull request, who made it, when, its buttons.
+        columns: [...r.children].map((el) => el.className),
+        // What's at its title's column's start, in order: where it is, then its title.
+        start: [...r.firstElementChild.children].slice(0, 2).map((el) => el.className),
         icon: icon?.getAttribute("class").split(" ").find((c) => c.startsWith("lucide-")) ?? null,
         size: icon ? icon.getBoundingClientRect().width : null,
         muted: !!place && getComputedStyle(place).color === muted,
         // From the icon's right to the title's left, as a list item's icon is.
-        apart: place ? Math.round(r.querySelector(":scope > .label").getBoundingClientRect().left - place.getBoundingClientRect().right) : null,
+        apart: place ? Math.round(r.querySelector(":scope > .task-title > .label").getBoundingClientRect().left - place.getBoundingClientRect().right) : null,
       };
     });
   });
   check(
     places.every(
       (p) =>
-        p.icon === (mine.includes(p.title) ? "lucide-laptop" : "lucide-cloud") && JSON.stringify(p.start) === JSON.stringify(["row-dot", "task-place", "label"]) && p.size === 14 && p.muted && p.apart === 8,
+        p.icon === (mine.includes(p.title) ? "lucide-laptop" : "lucide-users") &&
+        JSON.stringify(p.columns) === JSON.stringify(["task-title", "task-changes", "task-pr", "task-person", "task-time", "task-actions"]) &&
+        JSON.stringify(p.start) === JSON.stringify(["task-place", "label"]) &&
+        p.size === 14 &&
+        p.muted &&
+        p.apart === 8,
     ) &&
       kept.some((r) => !mine.includes(r.title)) &&
-      kept.every((r) => r.first === "row-dot" && Math.abs(r.label - kept[0].label) < 0.01),
-    "after its state's place, where it is, as a list item's icon (14, muted, 8 before its title): a laptop, kept on this Mac; a cloud, shared; so every row's title is in line",
+      kept.every((r) => r.first === "task-title" && Math.abs(r.label - kept[0].label) < 0.01),
+    "every row's columns the same, nothing before its title's: where it is first, as a list item's icon (14, muted, 8 before its title): a laptop, kept on this Mac; the org's icon, shared; so every row's title is in line",
     { kept, places },
   );
-  // Its ⋯, shown on hover, 2 in from its end, as a sidebar row's is from its.
+  // Its filters: a row over the table, not in the bar (its title alone), 8 over its head, at its right, the last as far in as
+  // a row's ⋯ (2). Only on this Mac on, only this Mac's tasks show; off again, all do.
+  const filterRow = await page.evaluate(() => {
+    const filters = document.querySelector(".kanban-filters");
+    const head = document.querySelector(".kanban-head").getBoundingClientRect();
+    const row = document.querySelector(".kanban .task-row").getBoundingClientRect();
+    const last = filters?.lastElementChild?.lastElementChild?.getBoundingClientRect();
+    return {
+      bar: [...document.querySelector(".kanban > .bar").children].map((el) => el.className),
+      first: !!filters && filters === document.querySelector(".kanban-tasks").firstElementChild,
+      height: filters?.getBoundingClientRect().height,
+      over: filters && Math.round(head.top - filters.getBoundingClientRect().bottom),
+      end: last && Math.round(row.right - last.right),
+    };
+  });
+  check(
+    JSON.stringify(filterRow.bar) === JSON.stringify(["bar-title"]) && filterRow.first && filterRow.height === 24 && filterRow.over === 8 && filterRow.end === 2,
+    "its filters: a row over the table (the bar its title alone), 24 tall, 8 over its head, at its right, the last as far in as a row's ⋯ (2)",
+    filterRow,
+  );
+  const shownRows = () => page.locator(".kanban .task-row").evaluateAll((rows) => rows.map((r) => r.dataset.title).sort());
+  const allRows = await shownRows();
+  const localFilter = page.locator('.kanban-filters button[aria-label="Only on this Mac"]');
+  await localFilter.click();
+  const onlyLocal = await until(async () => {
+    const titles = await shownRows();
+    return titles.length < allRows.length && titles;
+  }, 3000);
+  await localFilter.click();
+  const allAgain = await until(async () => {
+    const titles = await shownRows();
+    return titles.length === allRows.length && titles;
+  }, 3000);
+  check(
+    JSON.stringify(onlyLocal) === JSON.stringify(allRows.filter((t) => mine.includes(t))) && JSON.stringify(allAgain) === JSON.stringify(allRows),
+    "Only on this Mac on, only this Mac's tasks show; off again, all do",
+    { allRows, onlyLocal, allAgain },
+  );
+  // A name is as dark as what it names: a group's, the table's head's and PR Reviewers' words are --text, as the titles under them.
+  const darkness = await page.evaluate(() => {
+    const color = (q) => {
+      const el = document.querySelector(q);
+      return el && getComputedStyle(el).color;
+    };
+    return { title: color(".kanban .task-row .task-title > .label"), group: color(".kanban-heading > .label"), head: color(".kanban-head > span"), bots: color(".kanban-bots-head > .divider") };
+  });
+  check(
+    !!darkness.title && darkness.group === darkness.title && darkness.head === darkness.title && darkness.bots === darkness.title,
+    "a group's name, the table's head and PR Reviewers are as dark as the titles under them (--text), never lighter",
+    darkness,
+  );
+  // A tooltip darkens nothing: what it's on (a row's place) looks the same once it shows as when it's just pointed at (it sits
+  // 6 over it; a shadow would fall on it).
+  const tipLightness = async (clip) => {
+    const png = await page.screenshot({ clip });
+    return app.evaluate(({ nativeImage }, b64) => {
+      const bitmap = nativeImage.createFromBuffer(Buffer.from(b64, "base64")).toBitmap();
+      let sum = 0;
+      for (let i = 0; i < bitmap.length; i += 4) sum += (bitmap[i] + bitmap[i + 1] + bitmap[i + 2]) / 3;
+      return sum / (bitmap.length / 4);
+    }, png.toString("base64"));
+  };
+  const tipTarget = row("Private chore").locator(".task-place");
+  const tipBox = await tipTarget.boundingBox();
+  const tipClip = { x: Math.round(tipBox.x), y: Math.round(tipBox.y), width: Math.round(tipBox.width), height: Math.round(tipBox.height) };
+  await tipTarget.hover();
+  await sleep(120);
+  const tipPointed = await tipLightness(tipClip);
+  await page.locator(".tooltip").waitFor();
+  await sleep(300);
+  const tipShown = await tipLightness(tipClip);
+  check(Math.abs(tipShown - tipPointed) < 0.5, "a tooltip darkens nothing: what it's on looks the same once it shows", { tipPointed, tipShown });
+  // Its ⋯, shown on hover, as far in from its end as from its background's top and bottom: 2, as a sidebar row's.
   await row("Private chore").hover();
   const moreAt = await row("Private chore").evaluate((r) => {
-    const more = r.querySelector('.task-row-end > .row-buttons button[aria-label="More"]');
-    return more ? r.getBoundingClientRect().right - more.getBoundingClientRect().right : null;
+    const more = r.querySelector('.task-actions > .row-buttons button[aria-label="More"]');
+    if (!more) return null;
+    const b = r.getBoundingClientRect();
+    const m = more.getBoundingClientRect();
+    const inset = parseFloat(getComputedStyle(r, "::before").top);
+    return { end: b.right - m.right, top: m.top - (b.top + inset), bottom: b.bottom - inset - m.bottom };
   });
-  check(moreAt !== null && Math.abs(moreAt - 2) < 0.01, "its ⋯, shown on hover, 2 in from its end, as a sidebar row's", moreAt);
+  check(
+    moreAt !== null && Math.abs(moreAt.end - 2) < 0.01 && Math.abs(moreAt.top - 2) < 0.01 && Math.abs(moreAt.bottom - 2) < 0.01,
+    "its ⋯, shown on hover, 2 in from its end, as from its background's top and bottom, as a sidebar row's",
+    moreAt,
+  );
   await page.mouse.move(330, 400);
   const inputBox = await page.locator(".kanban .new-chat-box").evaluate((el) => el.getBoundingClientRect().width);
+  // Rows of one group, one after the other: the space between them, none.
+  const between = kept.slice(1).flatMap((r, i) => (r.group === kept[i].group ? [r.top - kept[i].bottom] : []));
   check(
-    kept.every((r) => r.h === 28 && r.w === inputBox) && inputBox === 480 && (await page.locator(".kanban :is(.task-pr, .task-age)").count()) === 0,
-    "each row 28 tall, in a column 480 wide (at most), as wide as the input box under it, with no pull request's number or age",
+    kept.every((r) => r.h === 30 && r.background === "28px" && r.w === inputBox) && inputBox === 800 && between.length > 0 && between.every((gap) => gap === 0),
+    "each row 30 tall, its background 28 (1 in from its top and bottom), touching the next, in a column 800 wide (at most), as wide as the input box under it",
     {
-      rows: kept.map(({ title, h, w }) => ({ title, h, w })),
+      rows: kept.map(({ title, h, background, w, group }) => ({ title, h, background, w, group })),
+      between,
       inputBox,
       scroll: await page.locator(".kanban-scroll").evaluate((el) => ({ width: el.getBoundingClientRect().width, padding: [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight] })),
     },
+  );
+  // Over them, the table's head: its columns' names, each in its column, Task as far in as the rows' places.
+  const tableHead = await page.evaluate(() => {
+    const head = document.querySelector(".kanban .kanban-head");
+    const row = document.querySelector(".kanban .task-row");
+    if (!head || !row) return null;
+    const task = head.firstElementChild;
+    const lefts = (el) => [...el.children].map((c) => Math.round(c.getBoundingClientRect().left));
+    return {
+      words: [...head.children].map((el) => el.textContent),
+      columns: JSON.stringify(lefts(head)) === JSON.stringify(lefts(row)),
+      task: task.getBoundingClientRect().left + parseFloat(getComputedStyle(task).paddingLeft) - row.querySelector(".task-place").getBoundingClientRect().left,
+    };
+  });
+  check(
+    !!tableHead && JSON.stringify(tableHead.words) === JSON.stringify(["Task", "Changes", "PR", "By", "Updated", ""]) && tableHead.columns && Math.abs(tableHead.task) < 0.01,
+    "over them, the table's head: Task, Changes, PR, By, Updated, each over its column, Task as far in as the rows' places",
+    tableHead,
   );
   check((await page.evaluate(() => localStorage.getItem("task-visibility:p-demo"))) === "private", "the project remembers it: kept on this Mac");
   await page.locator(".kanban .composer-eye").click();
@@ -237,11 +356,10 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     "and opens it: Back, Spec Manager (shown), +, Tests",
     { tabs: await tabs(), shown: await shownTab() },
   );
-  const taskPlace = await page
-    .locator(".thread-composer .composer-eye")
-    .evaluate((el) => `${el.getAttribute("aria-label")} ${el.querySelector("svg").getAttribute("class").split(" ").find((c) => c.startsWith("lucide-"))}`, null, { timeout: 5000 })
-    .catch(() => null);
-  check(taskPlace === "Shared with your org lucide-cloud", "its box has the place too: shared, a cloud", taskPlace);
+  // Its place was set as it was made: its own box has none to switch it.
+  await page.locator(".thread-composer textarea").waitFor({ timeout: 5000 }).catch(() => {});
+  const taskPlace = { box: await page.locator(".thread-composer").count(), places: await page.locator(".thread-composer .composer-eye").count() };
+  check(taskPlace.box === 1 && taskPlace.places === 0, "its box has no place: it's set as a task's made, not switched", taskPlace);
   await shot("task");
 
   // ---- the column beside it: the task's own, closed with no tabs to start; opened, a new tab's there to choose in
@@ -322,15 +440,24 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   await until(async () => (await chatView()) === "spec");
   check(JSON.stringify(await tabs()) === JSON.stringify(["Spec Manager", "Tests"]) && (await chatView()) === "spec", "and Spec mode, back: the spec, its name the same", { tabs: await tabs(), view: await chatView() });
 
-  // ---- the place in a task's box: the task (kept on this Mac, from before tasks were shared), clicked, shared; its row says so
-  await page.locator(".thread-composer .composer-eye").click({ timeout: 5000 }).catch(() => {});
-  await until(() => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${T.id}.json`), "utf8")).visibility === "shared");
-  check(JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${T.id}.json`), "utf8")).visibility === "shared", "the task's place, clicked, shares it (from before tasks were shared, it was kept here)");
-
-  // ---- back on the first task: its column as it was left there, open
+  // ---- a task's place, set as it's made, isn't switched after: the task (kept on this Mac, from before tasks were shared) has
+  // none in its Spec Manager's box, and back on the Kanban, its row still says so, a laptop that only shows
+  const inBox = await page.locator(".thread-composer .composer-eye").count();
   await page.locator(".bar-back").click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
-  check((await place(T.title)) === "Shared with your org lucide-cloud", "back on the Kanban, the shared task's row shows a cloud", await place(T.title));
+  const unswitched = {
+    inBox,
+    row: await place(T.title),
+    button: await row(T.title).locator(".task-place").evaluate((el) => !!el.closest("button")),
+    saved: JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${T.id}.json`), "utf8")).visibility ?? null,
+  };
+  check(
+    unswitched.inBox === 0 && unswitched.row === "Only on this Mac lucide-laptop" && !unswitched.button && unswitched.saved !== "shared",
+    "a task's place isn't switched after it's made: none in its Spec Manager's box; back on the Kanban, its row still shows a laptop, Only on this Mac, that only shows",
+    unswitched,
+  );
+
+  // ---- back on the first task: its column as it was left there, open
   await row("Add a footer").click();
   await page.locator(".bar-back").waitFor();
   await until(async () => (await side()).shown);
@@ -341,7 +468,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   await page.locator(".kanban").waitFor({ timeout: 5000 });
   check((await page.locator(".kanban .bar-title").innerText()) === "Project demo", "the project's row, clicked from a task, opens its Kanban");
 
-  // ---- PR Reviewers: at the bottom, apart from the tasks, which are few here: in the middle of the space over it
+  // ---- PR Reviewers: at the bottom, apart from the tasks, which are few here but from the top all the same
   const bots = page.locator(".kanban .kanban-bots");
   check(
     (await bots.locator("h2.divider").innerText()) === "PR Reviewers" && (await bots.locator('button[aria-label="New PR Reviewer"]').count()) === 1 && (await bots.locator(".bot-row").count()) === 0,
@@ -362,13 +489,18 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   check(linked && JSON.stringify(await head()) === JSON.stringify(["divider", "New PR Reviewer"]), "Connect GitHub links it, and goes: the divider and its + alone", await head());
   const apart = await page.evaluate(() => {
     const box = (q) => document.querySelector(q).getBoundingClientRect();
+    const bar = box(".kanban > .bar");
     const scroll = box(".kanban-scroll");
     const tasks = box(".kanban-tasks");
     const bots = box(".kanban-bots");
-    // Over the tasks, under them (less PR Reviewers' 32), and under PR Reviewers, inside the column's padding (4 over, 12 under).
-    return { over: tasks.top - scroll.top - 4, under: bots.top - tasks.bottom - 32, bottom: scroll.bottom - 12 - bots.bottom };
+    // From the bar to the tasks, from them to PR Reviewers, and under PR Reviewers, inside the column's padding (12 under).
+    return { over: tasks.top - bar.bottom, under: bots.top - tasks.bottom, bottom: scroll.bottom - 12 - bots.bottom };
   });
-  check(apart.over > 20 && Math.abs(apart.over - apart.under) < 1 && Math.abs(apart.bottom) < 1, "few, the tasks are in the middle of the space over PR Reviewers, which is at the bottom", apart);
+  check(
+    Math.abs(apart.over - 16) < 0.01 && apart.under >= 32 && Math.abs(apart.bottom) < 1,
+    "few, the tasks are from the top all the same, 16 under the bar (never centered); PR Reviewers at the bottom, 32 under them at least",
+    apart,
+  );
   await bots.locator('button[aria-label="New PR Reviewer"]').click();
   await page.locator(".bot-page").waitFor({ timeout: 5000 });
   const botPage = await page.evaluate(() => ({

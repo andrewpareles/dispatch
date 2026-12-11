@@ -203,6 +203,10 @@ async function launch(providerEnv) {
     "with none connected, straight to the list: popular ones first, then the rest by name, then any OpenAI-compatible API; not one that signs in only with its maker's app, nor one the app has no package for",
     listed,
   );
+  check(
+    (await page.locator('.connect-list .command-search button[aria-label="Cancel"]').count()) === 0 && (await page.locator(".connect .button", { hasText: "Cancel" }).count()) === 0,
+    "with none connected, nothing to go back to: no × in its search, nor a Cancel",
+  );
   await page.fill(".connect-list input[cmdk-input]", "bedr");
   check(same(await page.locator(".connect-list [cmdk-item]").allInnerTexts(), ["Amazon Bedrock"]), "searched, only what matches", await page.locator(".connect-list [cmdk-item]").allInnerTexts());
   await shot("list");
@@ -222,10 +226,16 @@ async function launch(providerEnv) {
   await page.getByRole("option", { name: "work" }).click();
   await form.locator('input[aria-label="Amazon Bedrock Region"]').fill("us-east-1");
   await shot("bedrock");
-  // Something typed and not connected: Settings stays open.
+  // Escape steps back out of it, to the list (what was typed dropped), not out of Settings.
   await page.keyboard.press("Escape");
-  await sleep(300);
-  check(await page.locator(".page.settings").isVisible(), "with a sign-in typed and not connected, Settings stays open");
+  await form.waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
+  check((await page.locator(".connect-list").count()) === 1 && (await page.locator(".page.settings").isVisible()), "Escape goes back to the list, Settings still open");
+  await page.locator(".connect-list [cmdk-item]", { hasText: "Amazon Bedrock" }).click();
+  await form.waitFor();
+  check((await profile.innerText()).trim() === "default", "picked again, what was picked before is gone: the profile's the default", await profile.innerText());
+  await profile.click();
+  await page.getByRole("option", { name: "work" }).click();
+  await form.locator('input[aria-label="Amazon Bedrock Region"]').fill("us-east-1");
   await form.locator(".connect-method", { hasText: "Access keys" }).click();
   check(
     same(await form.locator(".setting .setting-label").allInnerTexts(), ["Access key ID", "Secret access key", "Session token (optional)", "Region", "Endpoint URL (optional)"]),

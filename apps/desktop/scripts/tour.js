@@ -303,16 +303,20 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
     await page.keyboard.press("Escape");
   }
 
-  // Plugins: the page (added, from other apps, the registry's), a plugin's tools, Install's and a key's dialogs; then a
-  // plugin's tool asking in a chat.
+  // Plugins: the page (added, from other apps, the curated ones, their logos), a plugin's tools; searched, the registry's,
+  // Install's and a key's dialogs; then a plugin's tool asking in a chat.
   await page.locator(".sidebar-top .row-main", { hasText: "Plugins" }).click();
-  await page.locator('.plugin-row[data-plugin="io.example/notes"]').waitFor();
+  await page.locator('.plugin-row[data-plugin="io.github.github/github-mcp-server"]').waitFor();
   await until(async () => (await page.locator('.plugin-row[data-plugin="notes"] .list-detail').textContent()) === "2 tools" && (await page.locator('.plugin-row[data-plugin="tracker"] button:text-is("Retry")').count()) > 0);
-  await sleep(600);
+  await sleep(1500);
   await shot("plugins");
   await page.locator('.plugin-row[data-plugin="notes"] .plugin-open').click();
   await page.mouse.move(0, 400);
   await shot("plugins-tools");
+  await page.fill('.plugins-page input[aria-label="Search plugins"]', "io.example");
+  await page.locator('.plugin-row[data-plugin="io.example/files"]').waitFor();
+  await sleep(600);
+  await shot("plugins-search");
   await page.locator('.plugin-row[data-plugin="io.example/files"]').getByRole("button", { name: "Install" }).click();
   await page.locator(".alert").waitFor();
   await shot("plugins-install");
@@ -321,6 +325,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await page.locator(".alert").waitFor();
   await shot("plugins-key");
   await page.locator(".alert").getByRole("button", { name: "Cancel" }).click();
+  await page.fill('.plugins-page input[aria-label="Search plugins"]', "");
   await page.evaluate(() => window.api.setAutoApprove(false));
   await openTask("Add the checkout flow");
   await page.locator(".thread-composer textarea").waitFor();

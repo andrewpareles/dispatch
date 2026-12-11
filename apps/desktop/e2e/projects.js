@@ -162,11 +162,11 @@ const threads = () =>
   const ways = await newProject("Local");
   check(same(ways, ["Existing GitHub Repo", "New GitHub Repo", "Local"]), "it's made from an existing GitHub repo, a new one, or locally", ways);
   const nameInput = page.locator(".tree .row-input");
-  /** The sidebar's list, top to bottom: each project's name, the one being typed ("…"), then No project. */
+  /** The sidebar's list, top to bottom: each project's name, No project, then the one being typed ("…"). */
   const inList = () => page.locator(".tree .tree-projects > .group").evaluateAll((groups) => groups.map((g) => (g.querySelector(".row-input") ? "…" : g.querySelector(".label")?.textContent)));
   await nameInput.waitFor();
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
-  check(same(await inList(), ["demo", "Research", "…", "No project"]), "its name is typed in place, under the projects (over No project), with no dialog or page", await inList());
+  check(same(await inList(), ["demo", "Research", "No project", "…"]), "its name is typed in place, under the projects and No project, with no dialog or page", await inList());
   check((await settings.count()) === 0 && (await page.locator(".new-chat").count()) === 1, "nothing else opens yet");
   await page.keyboard.press("Escape");
   await nameInput.waitFor({ state: "detached" });
@@ -218,7 +218,7 @@ const threads = () =>
   await page.getByRole("menuitem", { name: "Local" }).click({ timeout: 5000 });
   await nameInput.waitFor({ timeout: 5000 });
   await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
-  check(same(await inList(), ["demo", "Research", "My Notes", "…", "No project"]), "so does the space under them; Local starts a new one there, as New project does", await inList());
+  check(same(await inList(), ["demo", "Research", "My Notes", "No project", "…"]), "so does the space under them; Local starts a new one there, as New project does", await inList());
   await shot("double-click-naming");
   await page.keyboard.press("Escape");
   await nameInput.waitFor({ state: "detached" });
