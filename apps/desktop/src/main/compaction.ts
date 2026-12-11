@@ -137,6 +137,7 @@ type Level = 0 | 1 | 2 | 3 | 4;
 function outputLine(output: ToolResultPart["output"], level: Level): string {
   const error = output.type === "error-text" || output.type === "error-json" || output.type === "execution-denied";
   const value = "value" in output ? output.value : output;
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- JSON.stringify returns undefined for undefined, whatever its type says
   let text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
   if (output.type === "content") text = output.value.map((item) => (item.type === "text" ? item.text : `[Attached ${("mediaType" in item && item.mediaType) || "file"}]`)).join("\n");
   const shown = level >= 1 ? clip(text) : error || text.length <= TOOL_OUTPUT_MAX_CHARS ? text : `${text.slice(0, TOOL_OUTPUT_MAX_CHARS)}\n[truncated]`;
@@ -154,6 +155,7 @@ function messageToText(message: ModelMessage, level: Level = 0): string {
       if (part.type === "file") return [`[Attached ${part.mediaType}: ${part.filename || "inline attachment"}]`];
       if (part.type === "image") return [`[Attached ${part.mediaType ?? "image"}: inline attachment]`];
       if (part.type === "tool-call") {
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- JSON.stringify returns undefined for undefined, whatever its type says
         const input = JSON.stringify(part.input) ?? "";
         return [`[Assistant tool call]: ${part.toolName}(${level >= 2 ? clip(input) : input})`];
       }

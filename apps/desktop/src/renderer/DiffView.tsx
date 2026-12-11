@@ -233,7 +233,7 @@ function FileChanges({ file, path, fileMenu, onEdit, node, ...shown }: FileChang
         onContextMenu={(e) => {
           // The new side's number, in the row's second gutter; a removed line has none.
           const row = e.target instanceof Element ? e.target.closest("tr") : null;
-          setClicked(Number(row?.querySelectorAll(".diff-gutter")[1]?.textContent?.trim()) || null);
+          setClicked(Number(row?.querySelectorAll(".diff-gutter")[1]?.textContent.trim()) || null);
         }}
       >
         <ChangedFile
