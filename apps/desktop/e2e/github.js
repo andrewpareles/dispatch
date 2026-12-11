@@ -309,7 +309,7 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
   );
 
   // The two it was refused, and the one it couldn't push, reported as such (the last as an error shown); nothing else.
-  check(logs.length === 3 && logs.every((l) => /project:create|pushing its first commit/.test(l)), "no other errors or warnings in the page", logs);
+  check(logs.length === 3 && logs.every((l) => /createProject|pushing its first commit/.test(l)), "no other errors or warnings in the page", logs);
   await app.close();
   console.log(failures ? `\n${failures} failed` : "\nall passed");
   process.exit(failures ? 1 : 0);

@@ -14,8 +14,8 @@ const LISTED = 10;
 interface ModelPickerProps {
   /** A chat's own model; the default model when unset. */
   value?: string;
-  onChange(model: string): void;
-  onOpenSettings(): void;
+  onChange: (model: string) => void;
+  onOpenSettings: () => void;
 }
 
 /**

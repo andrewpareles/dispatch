@@ -20,9 +20,9 @@ export interface ToolContext {
   model: LanguageModel;
   signal: AbortSignal;
   /** Asks the user before something that changes their machine; false if they decline. */
-  approve(toolCallId: string, tool: string, summary: string): Promise<boolean>;
+  approve: (toolCallId: string, tool: string, summary: string) => Promise<boolean>;
   /** Shows the user questions, or asks for a secret, and waits; null if they skip it or the reply stops. */
-  ask(toolCallId: string, request: { kind: "questions"; questions: Question[] } | { kind: "env"; name: string; reason: string }): Promise<RequestAnswer>;
+  ask: (toolCallId: string, request: { kind: "questions"; questions: Question[] } | { kind: "env"; name: string; reason: string }) => Promise<RequestAnswer>;
   /** The project's environment variables, which the user gave its agents; none outside a project. */
   env: EnvAccess | null;
   /** Tools the model's provider defines, which the chat's tools are made with. */
@@ -30,7 +30,7 @@ export interface ToolContext {
   /** The plugins' tools for this reply (their MCP servers'), each asking the user first unless it's allowed. */
   plugins: ToolSet;
   /** Tells the user (with a notification, if they're in another app) that this chat waits on them for `what`. */
-  notify(what: string): void;
+  notify: (what: string) => void;
   /** The project's instructions (its AGENTS.md and CLAUDE.md), for the system prompt. */
   instructions: string | null;
   /** A task's chat's branches; null in a branch's chat, and outside a project's worktree. */
@@ -40,9 +40,9 @@ export interface ToolContext {
   /** Chat mode: the Markdown file the user writes the spec in, in their own editor; null in spec mode. */
   specFile: string | null;
   /** The numbers of the spec's items, as the chat has them now. */
-  items(): Promise<number[]>;
+  items: () => Promise<number[]>;
   /** The spec's items as the user sees them now: with what this reply's done to them so far. */
-  specItems(): Promise<Item[]>;
+  specItems: () => Promise<Item[]>;
   /** The worktree's test suites and how each went, as the reply began, which the user sees in the chat's Tests tab; null with no worktree. */
   tests: Tests | null;
   /** A task's reviewer's reply (main/reviews.ts): it only reads the task's worktree (its cwd), and ends with its verdict; null for any other. */
@@ -54,7 +54,7 @@ export interface ReviewAccess {
   cwd: string;
   instructions: string;
   spec: string;
-  record(verdict: { pass: boolean; summary: string; critique?: string }): Promise<void>;
+  record: (verdict: { pass: boolean; summary: string; critique?: string }) => Promise<void>;
 }
 
 /** Tools a provider defines and its models are trained on. */
@@ -67,9 +67,9 @@ export interface NativeTools {
 
 /** A project's environment variables, as tools may use them. */
 export interface EnvAccess {
-  names(): Promise<string[]>;
-  values(): Promise<Record<string, string>>;
-  set(name: string, value: string): Promise<void>;
+  names: () => Promise<string[]>;
+  values: () => Promise<Record<string, string>>;
+  set: (name: string, value: string) => Promise<void>;
 }
 
 /**

@@ -1,11 +1,11 @@
-import { ipcMain, shell } from "electron";
+import { shell } from "electron";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Editor } from "../shared/types";
 import { exec } from "./children";
-
+import type { Handlers } from "./ipc";
 
 /** The editors a file can open in, by their apps' names on macOS. */
 const EDITORS = [
@@ -57,10 +57,7 @@ async function openIn(editor: string, file: string): Promise<void> {
 }
 
 /** Open in, from a file's or a worktree's menu: the editors installed, and opening in one (or in the system's app). */
-export function registerEditorIpc(): void {
-  ipcMain.handle("editors:list", () => installedEditors());
-  ipcMain.handle("editors:open", (_event, editor: unknown, file: unknown) => {
-    if (typeof editor !== "string" || typeof file !== "string" || !path.isAbsolute(file)) throw new Error("No such file.");
-    return openIn(editor, file);
-  });
-}
+export const editorHandlers = {
+  editors: installedEditors,
+  openInEditor: openIn,
+} satisfies Partial<Handlers>;

@@ -49,7 +49,7 @@ function Row({ name, icon, detail, failed, end, testId }: { name: string; icon: 
 }
 
 /** A registry entry: its description, and Connect (on the web) or Install (run here); none once it's added. */
-export function RegistryRow({ server, added, busy, onAdd }: { server: RegistryServer; added: boolean; busy: boolean; onAdd(): void }) {
+export function RegistryRow({ server, added, busy, onAdd }: { server: RegistryServer; added: boolean; busy: boolean; onAdd: () => void }) {
   return (
     <Row
       testId={server.name}
@@ -75,7 +75,7 @@ export function RegistryRow({ server, added, busy, onAdd }: { server: RegistrySe
 const foundIn = (server: ImportableServer) => `${[server.app, ...server.alsoIn].join(", ")} · ${server.where}`;
 
 /** Another app's server: which apps it's in, and its address or command; Add. */
-export function FoundRow({ server, busy, onAdd }: { server: ImportableServer; busy: boolean; onAdd(): void }) {
+export function FoundRow({ server, busy, onAdd }: { server: ImportableServer; busy: boolean; onAdd: () => void }) {
   return (
     <Row
       testId={server.key}
@@ -96,7 +96,7 @@ export function FoundRow({ server, busy, onAdd }: { server: ImportableServer; bu
 }
 
 /** Another app's server, to bring over or not (docs/design.md, Option): which app it's in, and its whole address or command. */
-export function FoundOption({ server, checked, onCheckedChange }: { server: ImportableServer; checked: boolean; onCheckedChange(checked: boolean): void }) {
+export function FoundOption({ server, checked, onCheckedChange }: { server: ImportableServer; checked: boolean; onCheckedChange: (checked: boolean) => void }) {
   return (
     <label className="option" data-plugin={server.key}>
       <Checkbox.Root className="checkbox" checked={checked} onCheckedChange={(on) => onCheckedChange(on === true)} aria-label={server.name}>
@@ -138,12 +138,12 @@ function detailOf(status: PluginInfo["status"]): string {
 interface AddedRowProps {
   plugin: PluginInfo;
   busy: boolean;
-  onSignIn(): void;
-  onCancelSignIn(): void;
-  onKeys(): void;
-  onRetry(): void;
-  onRemove(): void;
-  onPermission(tool: string, permission: ToolPermission): void;
+  onSignIn: () => void;
+  onCancelSignIn: () => void;
+  onKeys: () => void;
+  onRetry: () => void;
+  onRemove: () => void;
+  onPermission: (tool: string, permission: ToolPermission) => void;
 }
 
 /**

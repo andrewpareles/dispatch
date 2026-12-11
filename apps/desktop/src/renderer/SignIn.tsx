@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { GitHubAccount } from "../shared/types";
-import { api, errorMessage } from "./api";
+import { api, errorMessage, on } from "./api";
 import { useErrorPopup } from "./ui/ErrorPopups";
 import { accountQuery } from "./queries";
 import "./SignIn.css";
@@ -18,7 +18,7 @@ export function useGitHubSignIn() {
   const [error, setError] = useState<string | null>(null);
   // Cancelled: its call ends in an error, which isn't one.
   const cancelled = useRef(false);
-  useEffect(() => api.onGitHubCode((code, url) => setCode({ code, url })), []);
+  useEffect(() => on("github:code", (code, url) => setCode({ code, url })), []);
 
   const signIn = () => {
     cancelled.current = false;

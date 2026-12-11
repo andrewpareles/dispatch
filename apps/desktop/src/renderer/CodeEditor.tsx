@@ -44,7 +44,7 @@ interface CodeEditorProps {
   /** Where it goes, and stands out, each time `at` changes. */
   line: number | null;
   at: number;
-  onChange(text: string): void;
+  onChange: (text: string) => void;
   /** Shown, not edited: an attachment. */
   readOnly?: boolean;
 }

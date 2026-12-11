@@ -1,6 +1,6 @@
 import type { Approval, RequestAnswer, UserRequest } from "../shared/types";
 
-const pending = new Map<string, { request: UserRequest; resolve(answer: RequestAnswer): void }>();
+const pending = new Map<string, { request: UserRequest; resolve: (answer: RequestAnswer) => void }>();
 
 /** Tool calls waiting for the user: to allow them, to answer questions, or for a secret. */
 export function pendingRequests(): UserRequest[] {

@@ -9,7 +9,7 @@ import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import type { FileUIPart } from "ai";
 import type { FileContents } from "../shared/types";
-import { api, errorMessage } from "./api";
+import { api, errorMessage, platform } from "./api";
 import { useErrorPopup } from "./ui/ErrorPopups";
 import { FileIcon } from "./FileIcon";
 import { fileQuery, refreshWorktree } from "./queries";
@@ -69,9 +69,9 @@ interface FilesViewProps {
   cwd: string | null;
   tab: FilesTab;
   /** Opens a file (absolute) in front. */
-  onOpen(file: string): void;
-  onShow(file: string): void;
-  onClose(file: string): void;
+  onOpen: (file: string) => void;
+  onShow: (file: string) => void;
+  onClose: (file: string) => void;
 }
 
 /** The Files tab: the worktree's files, beside those open (and attachments opened there), each a tab over its editor. */
@@ -84,7 +84,7 @@ export function FilesView({ cwd, tab, onOpen, onShow, onClose }: FilesViewProps)
   const { save, failed } = useSave(cwd);
   // ⌘S saves the file in front, wherever in the tab the focus is: its editor, the tree or the tabs.
   const onKeyDown = (event: KeyboardEvent) => {
-    const mod = api.platform === "darwin" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    const mod = platform === "darwin" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     if (!mod || event.shiftKey || event.altKey || event.key.toLowerCase() !== "s") return;
     event.preventDefault();
     if (tab.active) save(tab.active);
@@ -169,7 +169,7 @@ function AttachmentView({ file }: { file: FileUIPart | null }) {
 }
 
 /** The worktree's files as a tree, drawn only as far as it's in view; clicking a file opens it. */
-function Explorer({ entries, selected, onOpen }: { entries: Entry[]; selected: string | null; onOpen(path: string): void }) {
+function Explorer({ entries, selected, onOpen }: { entries: Entry[]; selected: string | null; onOpen: (path: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   // Measured before it's first drawn, and drawn again in the frame its size changes: no frame shows
@@ -225,13 +225,13 @@ function FileNode({ node, style }: NodeRendererProps<Entry>) {
   );
 }
 
-const saveKeys = api.platform === "darwin" ? "⌘S" : "Ctrl+S";
+const saveKeys = platform === "darwin" ? "⌘S" : "Ctrl+S";
 
 /** A tab's name: a file's, or an attachment's. */
 const fileName = (file: string) => (isAttachment(file) ? (attachmentOf(file)?.filename ?? "Attachment") : (file.split("/").pop() ?? file));
 
 /** The open files: their tabs, the one in front marked, a dot on those with unsaved edits. */
-function FileTabs({ tab, name, onShow, onClose }: { tab: FilesTab; name(file: string): string; onShow(file: string): void; onClose(file: string): void }) {
+function FileTabs({ tab, name, onShow, onClose }: { tab: FilesTab; name: (file: string) => string; onShow: (file: string) => void; onClose: (file: string) => void }) {
   const drafts = useDrafts();
   const confirm = useConfirm();
   const fileMenu = useFileMenu();

@@ -49,7 +49,7 @@ const PS_TIMEOUT_MS = 5000;
 export class RpcProcess {
   private readonly child: ChildProcess;
   private nextId = 1;
-  private readonly pending = new Map<number, { resolve(result: unknown): void; reject(error: Error): void }>();
+  private readonly pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
   private stderr = "";
   private stopping: Promise<void> | null = null;
   readonly exited: Promise<void>;

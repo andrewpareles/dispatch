@@ -2,14 +2,14 @@ import type { FileUIPart } from "ai";
 import clsx from "clsx";
 import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "./api";
+import { platform } from "./api";
 import { useOpenAttachment } from "./attachmentFiles";
 import { useErrorPopup } from "./ui/ErrorPopups";
 
 interface ComposerProps {
   placeholder: string;
   /** Resolves when sent; rejects to keep the text (the caller shows the error). */
-  onSubmit(text: string): Promise<void>;
+  onSubmit: (text: string) => Promise<void>;
   busy?: boolean;
   canSubmit?: boolean;
   initialText?: string;
@@ -23,19 +23,19 @@ interface ComposerProps {
   trailing?: ReactNode;
   /** Files going with the message, over its text; with one, the text can be empty. */
   files?: FileUIPart[];
-  onRemoveFile?(file: FileUIPart): void;
+  onRemoveFile?: (file: FileUIPart) => void;
   /** Files are being dragged over the chat, to go here. */
   dropping?: boolean;
   /** Floats over the box, centered: a next step to suggest, such as the task's Create PR. */
   suggestion?: ReactNode;
   /** Why what was sent (or dropped in) didn't go: in the box, over what's typed, until something's typed. */
   error?: string | null;
-  onClearError?(): void;
+  onClearError?: () => void;
   /** What's typed, when the caller keeps it (a new chat's page keeps it for each place), with what changes it; else the box keeps it, from `initialText`. */
   text?: string;
-  onTextChange?(text: string): void;
+  onTextChange?: (text: string) => void;
   /** ⌘Enter (Ctrl+Enter off a Mac), where it sends another way: the Kanban's adds the task to Unassigned. */
-  onSubmitAlt?(text: string): Promise<void>;
+  onSubmitAlt?: (text: string) => Promise<void>;
   /** In the box, left of Send: the eye. */
   beside?: ReactNode;
   /** Atop the box, a line of its own: a new task's title, the box opened out. */
@@ -141,7 +141,7 @@ export function Composer({
               onStop();
             } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              const alt = onSubmitAlt && (api.platform === "darwin" ? e.metaKey : e.ctrlKey);
+              const alt = onSubmitAlt && (platform === "darwin" ? e.metaKey : e.ctrlKey);
               void submit(alt ? onSubmitAlt : onSubmit);
             }
           }}
@@ -171,7 +171,7 @@ export function Composer({
 }
 
 /** A file sent with a message, by name (an image with a small preview over it); in the composer, with an × to take it off. */
-export function FileChip({ file, onRemove }: { file: FileUIPart; onRemove?(): void }) {
+export function FileChip({ file, onRemove }: { file: FileUIPart; onRemove?: () => void }) {
   // Clicked, it opens in the Files tab beside the chat.
   const open = useOpenAttachment();
   const name = (

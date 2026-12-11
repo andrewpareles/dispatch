@@ -45,9 +45,9 @@ export function prActionLook(action: PrAction): { icon: LucideIcon; label: strin
 
 /** What the task's next steps ask its agent to do. */
 export interface PrActions {
-  mergeBranches(): void;
-  createPr(): void;
-  mergePr(number: number): void;
+  mergeBranches: () => void;
+  createPr: () => void;
+  mergePr: (number: number) => void;
 }
 
 /**

@@ -90,7 +90,7 @@ export function BrowserView({ id, visible }: { id: string; visible: boolean }) {
   );
 }
 
-function BarButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick(): void; children: ReactNode }) {
+function BarButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <Tip label={label}>
       <button type="button" className="icon-button" aria-label={label} disabled={disabled} onClick={onClick}>

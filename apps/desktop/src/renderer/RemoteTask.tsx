@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UIMessage } from "ai";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { RemoteChat, RemoteTask, Thread } from "../shared/types";
-import { api } from "./api";
+import { api, on } from "./api";
 import { agentTabValue, MainTabs } from "./ChatTabs";
 import { EmptyState } from "./ui/EmptyState";
 import { useErrorPopup } from "./ui/ErrorPopups";
@@ -32,7 +32,7 @@ export function RemoteTaskPage({ task, crumb }: { task: RemoteTask; crumb: React
   // Followed while it shows: each change to its chats is read again.
   useEffect(() => {
     void api.watchRemoteTask(task.id).catch(() => {});
-    const off = api.onRemoteTaskChanged((id) => {
+    const off = on("cloud:task-changed", (id) => {
       if (id === task.id) void client.invalidateQueries({ queryKey: key });
     });
     return () => {

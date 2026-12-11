@@ -1,9 +1,10 @@
-import { app, ipcMain } from "electron";
+import { app } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { PostHog } from "posthog-node";
 import { userCall } from "../shared/spec";
 import type { ConnectMethod, ModelOption, Pane } from "../shared/types";
+import type { Handlers } from "./ipc";
 import { readJson, writeJson } from "./store";
 
 /** The PostHog project usage data goes to (US Cloud). Its token is public: it can only send events. */
@@ -29,6 +30,7 @@ interface Events {
 }
 
 const PANES: readonly string[] = ["changes", "files", "terminal", "browser", "pull_request", "ci", "tests"] satisfies Pane[];
+const isPane = (value: string): value is Pane => PANES.includes(value);
 
 /** The runtimes that run models on this computer (providers/local.ts): their models are whatever the user has, so unnamed. */
 const LOCAL = new Set(["ollama", "lmstudio", "vllm"]);
@@ -138,22 +140,24 @@ export async function flushAnalytics(): Promise<void> {
  * sends, and not for the smoke test or the checks that drive it (--hidden); DISPATCH_ANALYTICS=1 makes any run send, to
  * DISPATCH_ANALYTICS_HOST if it's given (a check's own server). Call it as the app starts, before anything's tracked.
  */
-export async function registerAnalytics(dir: string): Promise<void> {
+export async function registerAnalytics(dir: string) {
   file = path.join(dir, "analytics.json");
   const read = await readJson<Partial<Saved>>(file).catch(() => null);
-  made = typeof read?.id !== "string" || !read.id;
-  saved = { ...read, id: made ? randomUUID() : read!.id!, privacy: read?.privacy === true };
+  const id = typeof read?.id === "string" ? read.id : "";
+  made = !id;
+  saved = { ...read, id: id || randomUUID(), privacy: read?.privacy === true };
   if (made) await save();
   const checks = process.argv.includes("--smoke-test") || process.argv.includes("--hidden") || process.argv.includes("--mock-ai");
   sending = process.env.DISPATCH_ANALYTICS === "1" || (app.isPackaged && !checks && !process.env.DISPATCH_DATA_DIR);
-
-  ipcMain.handle("privacy:get", () => saved.privacy);
-  ipcMain.handle("privacy:set", async (_event, on: unknown) => {
-    if (typeof on !== "boolean") throw new Error("Sharing is on or off.");
-    await setPrivacyMode(on);
-    return saved.privacy;
-  });
-  ipcMain.on("analytics:pane", (_event, pane: unknown) => {
-    if (typeof pane === "string" && PANES.includes(pane)) track("pane_opened", { pane: pane as Pane });
-  });
+  return {
+    getPrivacyMode: () => saved.privacy,
+    setPrivacyMode: async (on) => {
+      await setPrivacyMode(on);
+      return saved.privacy;
+    },
+    // Only a pane's name: never anything else the page sends (a path, say).
+    trackPane: (pane) => {
+      if (isPane(pane)) track("pane_opened", { pane });
+    },
+  } satisfies Partial<Handlers>;
 }

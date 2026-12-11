@@ -59,9 +59,9 @@ export interface AgentTab {
   /** Its branch's worktree. */
   key: string;
   label: string;
-  onPick(): void;
+  onPick: () => void;
   /** Its ×; none on someone else's task, which is only read. */
-  onClose?(): void;
+  onClose?: () => void;
   /** A reviewer's: its last verdict, and whether it reviews every pull request in the cloud too. */
   reviewer?: { review?: Review; cloud: boolean };
   /** Right-clicked: Make reviewer, or a reviewer's Review every PR and Make agent. */
@@ -135,12 +135,12 @@ export function MainTabs({
   /** The tab shown: a view, or an agent's (`agentTabValue`). */
   view: string;
   menus?: Partial<Record<MainView, MenuEntry[]>>;
-  onChange(view: MainView): void;
-  onClose(view: MainView): void;
-  onMove(from: MainView, to: MainView): void;
+  onChange: (view: MainView) => void;
+  onClose: (view: MainView) => void;
+  onMove: (from: MainView, to: MainView) => void;
   agents?: AgentTab[];
   /** The + after its agents (⌘T): a new agent, on a branch of its own, in a new worktree. */
-  onAddAgent?(): void;
+  onAddAgent?: () => void;
   children?: ReactNode;
 }) {
   const sortable = tabs;
@@ -196,7 +196,7 @@ export function MainTabs({
 }
 
 /** A tab in the chat's header, dragged by any of it, with its × if it has one (shown on hover, as the column's tabs' are), and its menu if it has one, right-clicked. */
-function MainTabItem({ view, label, menu, selected, onPick, onClose }: { view: MainView; label: string; menu?: MenuEntry[]; selected: boolean; onPick(): void; onClose?(): void }) {
+function MainTabItem({ view, label, menu, selected, onPick, onClose }: { view: MainView; label: string; menu?: MenuEntry[]; selected: boolean; onPick: () => void; onClose?: () => void }) {
   const { ref, style, listeners, dragging } = useSortableTab(view);
   const tab = (
     <TabItem
@@ -243,8 +243,8 @@ function TabItem({
   icon?: ReactNode;
   after?: ReactNode;
   selected: boolean;
-  onPick(): void;
-  onClose?(): void;
+  onPick: () => void;
+  onClose?: () => void;
 } & Omit<HTMLAttributes<HTMLDivElement>, "style">) {
   const handlers: Record<string, unknown> = { ...listeners };
   for (const [name, handler] of Object.entries(given)) {
@@ -283,7 +283,7 @@ function TabItem({
 }
 
 /** + after a task's agents (docs/design.md, A task): a new agent, in a new worktree, its tab shown; ⌘T does it too. */
-function NewAgent({ onAdd }: { onAdd(): void }) {
+function NewAgent({ onAdd }: { onAdd: () => void }) {
   return (
     <Tip
       label={

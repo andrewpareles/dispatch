@@ -1,25 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { isPriority, type Every, type Recurring } from "../shared/types";
+import type { Every, Recurring } from "../shared/types";
 import { readJson, writeJson } from "./store";
 
 const PERIOD: Record<Every, number> = { hour: 3_600_000, day: 86_400_000, week: 604_800_000 };
-const isEvery = (value: unknown): value is Every => value === "hour" || value === "day" || value === "week";
-const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
-
-/** A recurring task as a window sent it, checked. */
-export function recurringFrom(input: unknown): Omit<Recurring, "id" | "nextAt"> {
-  const fields: Record<string, unknown> = typeof input === "object" && input !== null ? Object.fromEntries(Object.entries(input)) : {};
-  const { projectId, title, every, priority, visibility } = fields;
-  const words = text(fields.text);
-  if (typeof projectId !== "string" || !words || !isEvery(every)) throw new Error("A recurring task needs a project, words and how often.");
-  return {
-    projectId,
-    title: text(title) || words.split("\n")[0].slice(0, 80),
-    text: words,
-    every,
-    visibility: visibility === "private" ? "private" : "shared",
-    ...(isPriority(priority) ? { priority } : {}),
-  };
+/** A recurring task as a window sent it: its words, and its title (else their first line). */
+export function recurringFrom(input: Omit<Recurring, "id" | "nextAt">): Omit<Recurring, "id" | "nextAt"> {
+  const words = input.text.trim();
+  if (!words) throw new Error("A recurring task needs a project, words and how often.");
+  return { ...input, title: input.title.trim() || words.split("\n")[0].slice(0, 80), text: words };
 }
 
 /**

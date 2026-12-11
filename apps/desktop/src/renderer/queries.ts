@@ -2,7 +2,7 @@ import { hashKey, queryOptions, replaceEqualDeep, useMutation, useQuery, useQuer
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
 import type { AgentThread, AiSettings, AppState, AppUpdate, BrowserState, ChatMode, Effort, PendingComment, Suggestion, WorktreeStatus } from "../shared/types";
-import { api } from "./api";
+import { api, on } from "./api";
 
 export const stateKey = ["state"] as const;
 
@@ -154,7 +154,7 @@ export function useProjectStatus(projectId: string | null): Record<string, Workt
 /** A newer version of the app, found and downloading, or downloaded (see updates.ts); null with none. */
 export function useAppUpdate(): AppUpdate | null {
   const client = useQueryClient();
-  useEffect(() => api.onAppUpdate((update) => client.setQueryData(["update"], update)), [client]);
+  useEffect(() => on("update:changed", (update) => client.setQueryData(["update"], update)), [client]);
   return useQuery({ queryKey: ["update"], queryFn: () => api.appUpdate() }).data ?? null;
 }
 

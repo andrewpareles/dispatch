@@ -6,7 +6,7 @@ interface NameInputProps {
   label: string;
   placeholder?: string;
   /** The new name; null when cancelled, emptied or unchanged. */
-  onDone(next: string | null): void;
+  onDone: (next: string | null) => void;
 }
 
 /** A name being typed in place: Enter or clicking away saves, Escape cancels. */

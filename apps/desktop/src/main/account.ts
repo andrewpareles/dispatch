@@ -40,31 +40,31 @@ interface ProfileChange {
 
 /** Sign-in and the account's rows: Supabase's, or for the checks (--mock-ai) a stand-in that keeps them in a file. */
 interface Backend {
-  current(): Promise<Account | null>;
+  current: () => Promise<Account | null>;
   /** Signed in; or, its email not confirmed yet, a code sent to confirm it ("unconfirmed"). */
-  signIn(email: string, password: string): Promise<"signed in" | "unconfirmed">;
+  signIn: (email: string, password: string) => Promise<"signed in" | "unconfirmed">;
   /** A new account, waiting for the code emailed to confirm it. */
-  signUp(email: string, password: string): Promise<void>;
-  verify(email: string, code: string, kind: CodeKind): Promise<void>;
-  resend(email: string, kind: CodeKind): Promise<void>;
+  signUp: (email: string, password: string) => Promise<void>;
+  verify: (email: string, code: string, kind: CodeKind) => Promise<void>;
+  resend: (email: string, kind: CodeKind) => Promise<void>;
   /** A code emailed to choose a new password with (verify, "recovery", then newPassword). */
-  forgot(email: string): Promise<void>;
-  newPassword(password: string): Promise<void>;
+  forgot: (email: string) => Promise<void>;
+  newPassword: (password: string) => Promise<void>;
   /** Google's page to sign in on, which comes back to `redirect`; null, signed in already (the stand-in). */
-  google(redirect: string): Promise<string | null>;
+  google: (redirect: string) => Promise<string | null>;
   /** Opens Google's page in the browser (the stand-in has none: what it gives back never comes back, but for Cancel). */
-  openBrowser(url: string): void;
+  openBrowser: (url: string) => void;
   /** GitHub's page to link a GitHub account to the account (Supabase Auth's GitHub identity), which comes back to `redirect`; null, linked already (the stand-in). */
-  gitHub(redirect: string): Promise<string | null>;
+  gitHub: (redirect: string) => Promise<string | null>;
   /** Signs in with the code Google's sign-in (or GitHub's, linking it) came back with. */
-  exchange(code: string): Promise<void>;
-  signOut(): Promise<void>;
-  saveProfile(change: ProfileChange): Promise<void>;
+  exchange: (code: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  saveProfile: (change: ProfileChange) => Promise<void>;
   /** The GitHub account linked to the account (its identity's), copied to its profile, where PR reviewers find it: its login, or null. */
-  linkGitHub(): Promise<string | null>;
-  deviceSeen(): Promise<void>;
+  linkGitHub: () => Promise<string | null>;
+  deviceSeen: () => Promise<void>;
   /** Supabase itself, signed in as the account, for what's shared with its teams (cloud.ts); the stand-in has none. */
-  client(): SupabaseClient | null;
+  client: () => SupabaseClient | null;
 }
 
 /** Supabase's errors, as the app says them. */
@@ -257,7 +257,7 @@ function standIn(dir: string, setUpBefore: boolean): Backend {
 
 let backend: Backend;
 /** A sign-in going in the browser (Google's, or GitHub's linking it): what ends it, as cancelled. */
-let browserWaiting: { cancel(): void } | null = null;
+let browserWaiting: { cancel: () => void } | null = null;
 
 /** The account signed in, if any. Offline, the one kept from last time. */
 export async function currentAccount(): Promise<Account | null> {

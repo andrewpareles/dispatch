@@ -106,17 +106,17 @@ interface KanbanProps {
   /** The new task's input box, kept at the bottom (none on every project's). */
   composer: ReactNode;
   /** A task's row clicked: its first chat. */
-  onOpen(chat: Thread): void;
+  onOpen: (chat: Thread) => void;
   /** A backlog task's Start. */
-  onStart(chat: Thread): void;
+  onStart: (chat: Thread) => void;
   /** Someone else's task's row clicked, shared with the team: it, to read. */
-  onOpenRemote(task: RemoteTask): void;
+  onOpenRemote: (task: RemoteTask) => void;
   /** The project's settings, from its ⋯. */
-  onOpenSettings(projectId: string): void;
+  onOpenSettings: (projectId: string) => void;
   /** Its name, double-clicked and typed in place. */
-  onRenameProject(projectId: string, name: string): void;
+  onRenameProject: (projectId: string, name: string) => void;
   /** What a task's row's menu does. */
-  actions: TaskMenuActions & { finishRename(threadId: string, title: string | null): void };
+  actions: TaskMenuActions & { finishRename: (threadId: string, title: string | null) => void };
 }
 
 /** How long ago, as a few letters: "now", "5m", "3h", "2d", "4w", "1y". */
@@ -297,7 +297,7 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
 }
 
 /** Its filters, quiet at the title bar's right: only what's shared, or only what's just yours; and who made them, their faces. */
-function Filters({ filter, people, onChange }: { filter: Filter; people: string[]; onChange(filter: Filter): void }) {
+function Filters({ filter, people, onChange }: { filter: Filter; people: string[]; onChange: (filter: Filter) => void }) {
   const bounds = usePopupBounds();
   const seen = [
     { id: "shared", label: "Only shared with your team", icon: Users },
@@ -369,8 +369,8 @@ function TaskRow({
   menu: MenuEntry[] | null;
   priorityMenu: MenuEntry[] | null;
   renaming: boolean;
-  onRenamed(title: string | null): void;
-  onOpen(): void;
+  onRenamed: (title: string | null) => void;
+  onOpen: () => void;
   onStart: (() => void) | null;
 }) {
   // Its state is its group's heading's; only a subtask's own, under its task's group, is shown on it, if it's another (still).

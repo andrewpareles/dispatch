@@ -6,13 +6,12 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type React
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import type { AgentThread, AiSettings, AppCommand, NewProjectKind, AppState, BrowserState, ChatMode, Priority, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Visibility, Worktree, WorktreeStatus } from "../shared/types";
-import { api } from "./api";
+import { api, platform, on } from "./api";
 import { agentKey, agentTabValue, MainTabs, NEW_TAB, placeTabs, useMainTabOrder, type AgentTab, type MainTab, type MainView, type Tab } from "./ChatTabs";
 import type { MenuEntry } from "./RightClickMenu";
 import { Kanban, type Scope } from "./Kanban";
 import { RemoteTaskPage } from "./RemoteTask";
 import { EmptyState } from "./ui/EmptyState";
-import { FileLinks } from "./fileLinks";
 import { ChatPlace, KEPT_CHATS, KeptChats, useChatBoxes } from "./KeptChats";
 import { PopupBoundary } from "./popups";
 import { useConfirm, useConfirming } from "./ConfirmDialog";
@@ -70,7 +69,7 @@ const firstLine = (text: string) => text.split("\n")[0].trim().slice(0, 80);
 type Toggle = "terminal" | "side";
 /** The header's button: the column beside the chat. */
 const TOGGLES: { kind: Toggle; label: string; icon: ReactNode; keys: string }[] = [
-  { kind: "side", label: "Side panel", icon: <PanelRight size={16} />, keys: api.platform === "darwin" ? "⌥⌘B" : "Ctrl+Alt+B" },
+  { kind: "side", label: "Side panel", icon: <PanelRight size={16} />, keys: platform === "darwin" ? "⌥⌘B" : "Ctrl+Alt+B" },
 ];
 
 /** What the agent is asked when Create PR, or Merge PR, is clicked. */
@@ -354,7 +353,7 @@ export function App() {
     return () => window.removeEventListener("keydown", typeIntoChat, true);
   }, []);
   // The place's chats: its tabs, and its history.
-  const { tabs, closed } = useMemo(() => {
+  const { tabs } = useMemo(() => {
     if (!state || !place || !atPlace) return { tabs: [], closed: [] };
     // The shown agent chat stays a tab even if it's no longer found.
     const found = agentThread && !agentThreads.includes(agentThread) ? [agentThread, ...agentThreads] : agentThreads;
@@ -521,6 +520,7 @@ export function App() {
       const tab = candidates.find((t) => t.key === key);
       if (tab) return tab;
     }
+    return undefined;
   };
   /** Of the place's tabs and new chats' tabs, the key of the one shown most recently. */
   const lastShownKey = (keys: string[]) => [...shownBefore.current].reverse().find((key) => keys.includes(key));
@@ -921,11 +921,11 @@ export function App() {
   // window's drawn, so what changed while it read what it first shows (the account's teams, read as the app starts) is read
   // again now too.
   useEffect(() => {
-    const off = api.onStateChanged(() => void client.invalidateQueries({ queryKey: stateKey }));
+    const off = on("state:changed", () => void client.invalidateQueries({ queryKey: stateKey }));
     void client.invalidateQueries({ queryKey: stateKey });
     return off;
   }, [client]);
-  useEffect(() => api.onWorktreeChanged((worktree) => refreshWorktree(client, worktree)), [client]);
+  useEffect(() => on("worktree:changed", (worktree) => refreshWorktree(client, worktree)), [client]);
 
   /** Whose column a chat's is, as sideKey is for the chat shown: its task's (its task's first chat, in a repository), else its own. */
   const sideKeyOf = (threadId: string): string => {
@@ -949,16 +949,16 @@ export function App() {
     },
   });
   // A chat's agent ran a command in the terminal: its tab beside that chat comes to the front, and the column shows.
-  useEffect(() => api.onShowPanel((_kind, threadId) => agentPanes.terminal(threadId)), [agentPanes]);
+  useEffect(() => on("panel:show", (_kind, threadId) => agentPanes.terminal(threadId)), [agentPanes]);
   // A chat's agent opened a page: it gets a tab of its own beside that chat, in front, and the column shows.
-  useEffect(() => api.onBrowserOpened((threadId, id) => agentPanes.page(threadId, id)), [agentPanes]);
+  useEffect(() => on("browser:opened", (threadId, id) => agentPanes.page(threadId, id)), [agentPanes]);
   // A web link clicked anywhere in the app opens beside the chat (see openUrl); ⌘-clicked (Ctrl, off a Mac), in the system's browser.
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       const href = (event.target as Element | null)?.closest?.("a[href]")?.getAttribute("href");
       if (!href || !/^https?:\/\//i.test(href) || event.defaultPrevented || event.button !== 0) return;
       event.preventDefault();
-      if (api.platform === "darwin" ? event.metaKey : event.ctrlKey) void api.openExternal(href).catch(report);
+      if (platform === "darwin" ? event.metaKey : event.ctrlKey) void api.openExternal(href).catch(report);
       else actions.openUrl(href);
     };
     document.addEventListener("click", onClick);
@@ -975,10 +975,10 @@ export function App() {
     return () => window.removeEventListener("dispatch:open-link", onLink);
   }, []);
   // Browser tabs' addresses and titles, for their tabs and toolbars.
-  useEffect(() => api.onBrowserState((id, state) => client.setQueryData(["browser", id], state)), [client]);
+  useEffect(() => on("browser:state", (id, state) => client.setQueryData(["browser", id], state)), [client]);
 
   // A notification that a chat waits on the user was clicked: show that chat.
-  useEffect(() => api.onOpenChat((threadId) => actions.openChat(threadId)), []);
+  useEffect(() => on("chat:open", (threadId) => actions.openChat(threadId)), []);
   // A chat a reply links was clicked (see Markdown's ChatLink): show that chat.
   useEffect(() => {
     const onChat = (event: Event) => actions.openChat((event as CustomEvent<string>).detail);
@@ -989,8 +989,7 @@ export function App() {
   // A chat was saved with a message to reply to (a task's branch's first, or one the task sent it): its reply starts, as saved.
   useEffect(
     () =>
-      api.onChatReply(
-        (threadId) =>
+      on("chat:reply", (threadId) =>
           void (async () => {
             const { replyAsSaved, replyGoing } = await import("./chat");
             // The last reply may still be closing here (a spec's next one asked for as it ends, say): this one waits for it.
@@ -1005,7 +1004,7 @@ export function App() {
   );
 
   // Settings… in the app menu (⌘,).
-  useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), []);
+  useEffect(() => on("settings:open", () => setSettingsOpen(true)), []);
   // Signed out of GitHub (Disconnect, in Settings): the page to sign in on, with Settings shut, so signing in again is the app.
   const signedOut = account?.signedIn === false;
   useEffect(() => {
@@ -1059,7 +1058,7 @@ export function App() {
       }
     },
   });
-  useEffect(() => api.onCommand(commands.run), [commands]);
+  useEffect(() => on("app:command", commands.run), [commands]);
 
   if (!state) return null;
   const settingsProject = state.projects.find((p) => p.id === projectSettingsFor) ?? null;
@@ -1503,7 +1502,7 @@ const placeKey = (place: Target) => `${place.projectId ?? ""}\0${place.worktreeP
 
 /** The task a place is in: the place, or for a task's branch, its task. */
 /** The chat's pane, beside the side panel: menus and tooltips opened in it stay in it, clear of the browser there. */
-function ChatPane({ children, onPane }: { children: ReactNode; onPane(pane: HTMLDivElement | null): void }) {
+function ChatPane({ children, onPane }: { children: ReactNode; onPane: (pane: HTMLDivElement | null) => void }) {
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
   // As the kept chats' (KeptChats, out of it) know it too.
   const ref = useCallback(

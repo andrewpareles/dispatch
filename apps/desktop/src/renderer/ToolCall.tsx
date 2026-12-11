@@ -273,9 +273,9 @@ interface ToolGroupProps {
   calls: Part[];
   /** Tool calls waiting for the user, by id. */
   waiting?: ReadonlyMap<string, UserRequest>;
-  onAnswer(id: string, answer: RequestAnswer): void;
+  onAnswer: (id: string, answer: RequestAnswer) => void;
   /** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
-  onReply?(text: string): Promise<void>;
+  onReply?: (text: string) => Promise<void>;
 }
 
 /**
@@ -323,9 +323,9 @@ interface ToolCallProps {
   part: Part;
   /** Set while the call waits for the user. */
   request?: UserRequest;
-  onAnswer(id: string, answer: RequestAnswer): void;
+  onAnswer: (id: string, answer: RequestAnswer) => void;
   /** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
-  onReply?(text: string): Promise<void>;
+  onReply?: (text: string) => Promise<void>;
 }
 
 /**
@@ -365,7 +365,7 @@ export function ToolCall({ part, request, onAnswer, onReply }: ToolCallProps) {
 }
 
 /** For a tool call that isn't in the reply shown: a subagent's approval. */
-export function RequestCard({ request, onAnswer }: { request: UserRequest; onAnswer(id: string, answer: RequestAnswer): void }) {
+export function RequestCard({ request, onAnswer }: { request: UserRequest; onAnswer: (id: string, answer: RequestAnswer) => void }) {
   if (request.kind !== "approval") return null;
   const { icon: Icon, verb } = tools[request.tool]?.({}) ?? { icon: Bot };
   return (
@@ -391,9 +391,9 @@ export function Answer({
   onReply,
 }: {
   request: UserRequest;
-  onAnswer(id: string, answer: RequestAnswer): void;
+  onAnswer: (id: string, answer: RequestAnswer) => void;
   label?: string;
-  onReply?(text: string): Promise<void>;
+  onReply?: (text: string) => Promise<void>;
 }) {
   if (request.kind === "questions") return <Questions questions={request.questions} onAnswer={(answer) => onAnswer(request.id, answer)} />;
   if (request.kind === "env") return <Secret name={request.name} reason={request.reason} onAnswer={(answer) => onAnswer(request.id, answer)} onReply={onReply} />;
@@ -419,7 +419,7 @@ export function Answer({
  * Each question with its options (one, or several for multiSelect), and a box to type an
  * answer of one's own: for a single choice it stands in for the option picked.
  */
-export function Questions({ questions, onAnswer }: { questions: Question[]; onAnswer(answer: RequestAnswer): void }) {
+export function Questions({ questions, onAnswer }: { questions: Question[]; onAnswer: (answer: RequestAnswer) => void }) {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
   const answerTo = (q: Question) => [...(picked[q.question] ?? []), ...(typed[q.question]?.trim() ? [typed[q.question].trim()] : [])].join(", ");
@@ -518,7 +518,7 @@ export function Questions({ questions, onAnswer }: { questions: Question[]; onAn
  * to reply on under it in place of Skip: the reply goes to the agent, then the call ends with no secret, so the agent
  * has it as it goes on.
  */
-function Secret({ name, reason, onAnswer, onReply }: { name: string; reason: string; onAnswer(answer: RequestAnswer): void; onReply?(text: string): Promise<void> }) {
+function Secret({ name, reason, onAnswer, onReply }: { name: string; reason: string; onAnswer: (answer: RequestAnswer) => void; onReply?: (text: string) => Promise<void> }) {
   const [value, setValue] = useState("");
   const reply = useReply(
     onReply &&
@@ -578,7 +578,7 @@ export function useReply(onSend?: (text: string) => Promise<void>) {
  * A line to reply to the agent on: one line at first, then as tall as what's typed. Enter sends it; Shift+Enter is a new
  * line. With `onCancel`, Escape closes it, as leaving it empty does.
  */
-export function ReplyField({ text, setText, send, autoFocus, onCancel }: ReturnType<typeof useReply> & { autoFocus?: boolean; onCancel?(): void }) {
+export function ReplyField({ text, setText, send, autoFocus, onCancel }: ReturnType<typeof useReply> & { autoFocus?: boolean; onCancel?: () => void }) {
   return (
     <textarea
       autoFocus={autoFocus}

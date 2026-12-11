@@ -8,7 +8,7 @@ import clsx from "clsx";
 import { StrictMode, useEffect, useRef, useState, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import type { SetupState } from "../shared/types";
-import { api } from "./api";
+import { api, platform } from "./api";
 import { App } from "./App";
 import { ConfirmProvider } from "./ConfirmDialog";
 import { ErrorPopups } from "./ui/ErrorPopups";
@@ -22,13 +22,13 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false, refetchOnWindowFocus: false } },
 });
 
-document.documentElement.dataset.platform = api.platform;
+document.documentElement.dataset.platform = platform;
 
 /** How long the window waits for its projects' git status, at most, before it shows without it. */
 const STATUS_WAIT = 4000;
 
 /** Getting started (welcome/Welcome.tsx), loaded only for it. */
-type WelcomeScreen = ComponentType<{ state: SetupState; onDone(): void }>;
+type WelcomeScreen = ComponentType<{ state: SetupState; onDone: () => void }>;
 
 /**
  * What the window first shows, read before it's drawn: on the first run, the Welcome screen; then the app's state, and its

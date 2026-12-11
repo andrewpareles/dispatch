@@ -34,9 +34,9 @@ export function ProviderSettings({
   onUnsavedChange,
   onEscapeChange,
 }: {
-  onUnsavedChange(unsaved: boolean): void;
+  onUnsavedChange: (unsaved: boolean) => void;
   /** What Escape does in Settings instead of closing it, while there's that; null once there isn't. */
-  onEscapeChange(escape: (() => void) | null): void;
+  onEscapeChange: (escape: (() => void) | null) => void;
 }) {
   const { settings, change } = useAiSettingsChange();
   const [connecting, setConnecting] = useState(false);
@@ -75,11 +75,11 @@ export function ProviderSettings({
 }
 
 interface ConnectProviderProps {
-  onConnect(id: string, method: ConnectMethod, values: Record<string, string>): Promise<void>;
+  onConnect: (id: string, method: ConnectMethod, values: Record<string, string>) => Promise<void>;
   /** Back to the providers connected; none with none connected. */
-  onCancel?(): void;
-  onUnsavedChange(unsaved: boolean): void;
-  onEscapeChange(escape: (() => void) | null): void;
+  onCancel?: () => void;
+  onUnsavedChange: (unsaved: boolean) => void;
+  onEscapeChange: (escape: (() => void) | null) => void;
 }
 
 /**
@@ -146,10 +146,10 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange, onEscapeChange 
 
 interface ConnectFormProps {
   choice: ProviderChoice;
-  onConnect(method: ConnectMethod, values: Record<string, string>): Promise<void>;
-  onBack(): void;
-  onUnsavedChange(unsaved: boolean): void;
-  onEscapeChange(escape: (() => void) | null): void;
+  onConnect: (method: ConnectMethod, values: Record<string, string>) => Promise<void>;
+  onBack: () => void;
+  onUnsavedChange: (unsaved: boolean) => void;
+  onEscapeChange: (escape: (() => void) | null) => void;
 }
 
 /**

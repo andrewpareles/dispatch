@@ -1,75 +1,54 @@
-import type { Api, AppState, KnownThreads, StateDelta, Thread } from "../shared/types";
+import type { Api, AppState, StateDelta, Thread } from "../shared/types";
 
-const raw = window.api;
+const bridge = window.bridge;
+export const platform = bridge.platform;
+export const on = bridge.on;
 
+/** This page, to the main process: what it was sent of each thread, so far (main/ipc.ts). */
+const page = crypto.randomUUID();
 /**
- * The threads the page has, as the main process last sent each, with its version. Calls that
- * answer with the state say so, and get back only the threads that changed (a `StateDelta`): the
- * others are these same objects again, so nothing that shows them draws again either.
+ * The threads the page has, as last sent. A state in an answer has only those that changed since: the others are these same
+ * objects again, so nothing that shows them draws again either.
  */
-const known = new Map<string, { version: number; thread: Thread }>();
-/** Calls on their way: threads no answer has are forgotten only once none is, as one may still answer with them. */
-let pending = 0;
-const has = (): KnownThreads => {
-  pending++;
-  return Object.fromEntries([...known].map(([id, k]) => [id, k.version]));
-};
+const threads = new Map<string, Thread>();
 
-/** The state the main process answered with, whole again. */
-function whole(delta: StateDelta): AppState {
-  pending--;
-  const { versions, ...state } = delta;
-  const threads = delta.threads.map((t) => {
-    if (typeof t === "string") return known.get(t)!.thread;
-    known.set(t.id, { version: versions[t.id], thread: t });
-    return t;
+const isDelta = (value: unknown): value is StateDelta => typeof value === "object" && value !== null && "delta" in value;
+
+function whole({ delta: _, ...state }: StateDelta): AppState {
+  const list = state.threads.map((t) => {
+    if (typeof t !== "string") {
+      threads.set(t.id, t);
+      return t;
+    }
+    const kept = threads.get(t);
+    if (!kept) throw new Error(`Thread ${t} went missing.`);
+    return kept;
   });
-  if (pending === 0 && known.size > threads.length) {
-    const shown = new Set(threads.map((t) => t.id));
-    for (const id of known.keys()) if (!shown.has(id)) known.delete(id);
+  if (threads.size > list.length) {
+    const shown = new Set(list.map((t) => t.id));
+    for (const id of threads.keys()) if (!shown.has(id)) threads.delete(id);
   }
-  return { ...state, threads };
+  return { ...state, threads: list };
 }
-const answer = <T>(call: Promise<T>) => call.then((state) => whole(state as unknown as StateDelta), (err: unknown) => {
-  pending--;
-  throw err;
-});
-const answerWith = <T extends { state: AppState }>(call: Promise<T>) => call.then((r) => ({ ...r, state: whole(r.state as unknown as StateDelta) }), (err: unknown) => {
-  pending--;
-  throw err;
-});
 
-export const api: Api = {
-  ...raw,
-  getState: () => answer(raw.getState(has())),
-  addProject: (path) => answerWith(raw.addProject(path, has())),
-  removeProject: (projectId) => answer(raw.removeProject(projectId, has())),
-  createProject: (name, how) => answerWith(raw.createProject(name, how, has())),
-  renameProject: (projectId, name) => answer(raw.renameProject(projectId, name, has())),
-  setProjectFolder: (projectId, path) => answerWith(raw.setProjectFolder(projectId, path, has())),
-  deleteWorktree: (projectId, worktreePath) => answerWith(raw.deleteWorktree(projectId, worktreePath, has())),
-  createThread: (input) => answerWith(raw.createThread(input, has())),
-  startThread: (threadId) => answer(raw.startThread(threadId, has())),
-  setThreadVisibility: (threadId, visibility) => answer(raw.setThreadVisibility(threadId, visibility, has())),
-  createAgent: (task) => answerWith(raw.createAgent(task, has())),
-  sendMessage: (threadId, text, files) => answer(raw.sendMessage(threadId, text, files, has())),
-  renameThread: (threadId, title) => answer(raw.renameThread(threadId, title, has())),
-  setPriority: (threadId, priority) => answer(raw.setPriority(threadId, priority, has())),
-  addRecurring: (recurring) => answer(raw.addRecurring(recurring, has())),
-  deleteRecurring: (id) => answer(raw.deleteRecurring(id, has())),
-  saveReviewer: (threadId, runs) => answer(raw.saveReviewer(threadId, runs, has())),
-  addRepoReviewer: (reviewer) => answer(raw.addRepoReviewer(reviewer, has())),
-  deleteRepoReviewer: (id) => answer(raw.deleteRepoReviewer(id, has())),
-  archiveThread: (threadId, archived) => answer(raw.archiveThread(threadId, archived, has())),
-  setThreadModel: (threadId, model) => answer(raw.setThreadModel(threadId, model, has())),
-  setThreadMode: (threadId, mode) => answer(raw.setThreadMode(threadId, mode, has())),
-  deleteThread: (threadId) => answer(raw.deleteThread(threadId, has())),
-  renameWorktree: (projectId, worktreePath, name) => answer(raw.renameWorktree(projectId, worktreePath, name, has())),
-  archiveWorktree: (projectId, worktreePath, archived) => answer(raw.archiveWorktree(projectId, worktreePath, archived, has())),
-  setAgentTab: (agent, id, open) => answer(raw.setAgentTab(agent, id, open, has())),
-  reorder: (kind, parent, ids) => answer(raw.reorder(kind, parent, ids, has())),
-  sendSpec: (threadId, text, files) => answer(raw.sendSpec(threadId, text, files, has())),
+/** An answer with any state in it whole again. */
+function restored(answer: unknown): unknown {
+  if (isDelta(answer)) return whole(answer);
+  if (typeof answer === "object" && answer !== null && "state" in answer && isDelta(answer.state)) return { ...answer, state: whole(answer.state) };
+  return answer;
+}
+
+/** One function per method, made as it's first used, so each keeps its identity (as a hook's dependency, say). */
+const methods = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+const method = (name: string) => {
+  let made = methods.get(name);
+  if (!made) methods.set(name, (made = async (...args: unknown[]) => restored(await bridge.invoke(name, args, page))));
+  return made;
 };
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the IPC boundary: main's handlers implement Api (main/ipc.ts)
+export const api = new Proxy({}, { get: (_, name) => (typeof name === "string" ? method(name) : undefined) }) as Api;
+// For the checks, which drive the app through it.
+window.api = api;
 
 /** ipcRenderer.invoke reports errors as "Error invoking remote method 'x': Error: <message>". */
 export function errorMessage(err: unknown): string {

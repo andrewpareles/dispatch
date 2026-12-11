@@ -3,7 +3,7 @@ import { createContext, isValidElement, memo, useContext, useMemo, type ReactEle
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { linkedChat } from "../shared/chatLinks";
-import { api } from "./api";
+import { platform } from "./api";
 import { decoded, FileLink, parseFileRef, useFileLinks } from "./fileLinks";
 import { Tip } from "./Tip";
 import "./Markdown.css";
@@ -12,7 +12,7 @@ const remarkPlugins = [remarkGfm];
 // Links to the app's own chats kept as they are (see chatLink), the rest as react-markdown keeps them.
 const urlTransform = (url: string) => (linkedChat(url) ? url : defaultUrlTransform(url));
 // The languages a command in the user's terminal is in: on Windows, it's PowerShell.
-const SHELLS = new Set(api.platform === "win32" ? ["powershell", "pwsh", "ps1", "ps", "console"] : ["bash", "sh", "shell", "zsh", "console"]);
+const SHELLS = new Set(platform === "win32" ? ["powershell", "pwsh", "ps1", "ps", "console"] : ["bash", "sh", "shell", "zsh", "console"]);
 
 interface MarkdownProps {
   text: string;

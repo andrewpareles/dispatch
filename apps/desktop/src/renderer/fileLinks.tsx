@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { FoundFile } from "../shared/types";
-import { api } from "./api";
+import { api, platform } from "./api";
 import { useFileMenu } from "./fileMenu";
 import { MenuOn } from "./RightClickMenu";
 import { Tip } from "./Tip";
@@ -9,13 +9,13 @@ import { Tip } from "./Tip";
 /** Where a chat's replies find the files they mention, and what clicking one does. */
 interface FileLinkTarget {
   worktree: string;
-  open(file: string, line: number | null): void;
+  open: (file: string, line: number | null) => void;
 }
 
 const FileLinkContext = createContext<FileLinkTarget | null>(null);
 
 /** Inside, replies link the files they mention in the chat's worktree; with no worktree, they don't. */
-export function FileLinks({ worktree, onOpen, children }: { worktree: string | null; onOpen?(file: string, line: number | null): void; children: ReactNode }) {
+export function FileLinks({ worktree, onOpen, children }: { worktree: string | null; onOpen?: (file: string, line: number | null) => void; children: ReactNode }) {
   const target = useMemo(() => (worktree && onOpen ? { worktree, open: onOpen } : null), [worktree, onOpen]);
   return <FileLinkContext.Provider value={target}>{children}</FileLinkContext.Provider>;
 }
@@ -86,7 +86,7 @@ export function FileLink({ file, line, target, children }: { file: FoundFile; li
           <button
             type="button"
             className="file-link link"
-            onClick={(event) => (api.platform === "darwin" ? event.metaKey : event.ctrlKey) ? void api.openInEditor("system", file.path).catch(() => {}) : target.open(file.path, line)}
+            onClick={(event) => (platform === "darwin" ? event.metaKey : event.ctrlKey) ? void api.openInEditor("system", file.path).catch(() => {}) : target.open(file.path, line)}
           >
             {children}
           </button>

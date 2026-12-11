@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, type WebContents } from "electron";
+import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import os from "node:os";
@@ -27,6 +27,7 @@ import { CliAgents } from "./cli-agents";
 import { agentReply } from "./cli-agents/reply";
 import { agentSubagentTool, type ChatAgent } from "./cli-agents/subagent";
 import { fakeEncryptor, safeStorageEncryptor, Secrets } from "./secrets";
+import { appWindow, emit, type Handlers } from "./ipc";
 import { shellEnv } from "./shellEnv";
 import { readJson, writeJson, type Store } from "./store";
 import { reviewAccess } from "./reviewers";
@@ -55,7 +56,6 @@ const cut = new Map<string, string>();
 
 /** Where chats are kept, and how the windows are told they changed: set once the IPC is. */
 let chatStore: Store | null = null;
-let chatsChanged: () => void = () => {};
 /** Chats the windows were asked to reply in, whose reply hasn't begun yet. */
 const starting = new Set<string>();
 /** How to reach each reply going between its steps, by thread ID. */
@@ -117,7 +117,7 @@ export function replyTo(threadId: string): void {
 
 /** Asks the windows to reply in the chat, and again a few times while its reply hasn't begun (a window busy closing the last one, say). */
 function askToReply(threadId: string, tries = 4): void {
-  for (const win of BrowserWindow.getAllWindows()) win.webContents.send("chat:reply", threadId);
+  emit("chat:reply", threadId);
   setTimeout(() => {
     if (starting.has(threadId) && tries > 1) askToReply(threadId, tries - 1);
   }, 3000);
@@ -258,9 +258,8 @@ interface SavedSettings {
  * Settings → API keys and Chat, and assistant replies streamed to the page. `onChange` runs
  * when a reply starts or ends, and when a tool call starts or stops waiting for the user.
  */
-export async function registerAiIpc(store: Store, onChange: () => void): Promise<void> {
+export async function registerAiIpc(store: Store, onChange: () => void) {
   chatStore = store;
-  chatsChanged = onChange;
   const encryptor = mockAi ? fakeEncryptor : safeStorageEncryptor;
   const secrets = new Secrets(path.join(store.dir, "api-keys.json"), encryptor);
   // For checks, the environment providers are found in is only what they give (never the
@@ -331,66 +330,52 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     };
   }
 
-  ipcMain.handle("ai:settings", () => settings());
-
-  ipcMain.handle("ai:save-key", async (_event, provider: unknown, key: unknown) => {
-    await providers.connect(String(provider), "key", { key: typeof key === "string" ? key : "" });
-    track("provider_connected", { provider: providerOf(String(provider)), method: "key" });
+  const connect = async (id: string, method: ConnectMethod, values: Record<string, string>) => {
+    await providers.connect(id, method, values);
+    track("provider_connected", { provider: providerOf(id), method });
     return settings();
-  });
-
-  ipcMain.handle("providers:choices", () => providers.choices());
-
-  ipcMain.handle("providers:connect", async (_event, id: unknown, method: unknown, values: unknown) => {
-    const typed = values && typeof values === "object" ? Object.fromEntries(Object.entries(values).filter((e): e is [string, string] => typeof e[1] === "string")) : {};
-    await providers.connect(String(id), String(method) as ConnectMethod, typed);
-    track("provider_connected", { provider: providerOf(String(id)), method: String(method) as ConnectMethod });
-    return settings();
-  });
-
-  ipcMain.handle("providers:disconnect", async (_event, id: unknown) => {
-    await providers.disconnect(String(id));
-    return settings();
-  });
-
-  ipcMain.handle("ai:set-model", async (_event, model: unknown) => {
-    if (!(await settings()).models.some((m) => m.id === model)) throw new Error("Unknown model.");
-    await save({ model: model as string });
-    return settings();
-  });
-
-  ipcMain.handle("ai:set-effort", async (_event, model: unknown, effort: unknown) => {
-    const option = (await settings()).models.find((m) => m.id === model);
-    if (!option || !option.efforts.includes(effort as Effort)) throw new Error("Unknown effort.");
-    await save((current) => ({ efforts: { ...current.efforts, [option.id]: effort as Effort } }));
-    return settings();
-  });
-
-  ipcMain.handle("ai:set-mode", async (_event, mode: unknown) => {
-    if (mode !== "legacy" && mode !== "spec") throw new Error("Unknown mode.");
-    await save({ mode });
-    return settings();
-  });
-
-  ipcMain.handle("ai:set-auto-approve", async (_event, on: unknown) => {
-    await save({ autoApprove: on === true });
-    autoApprove = on === true;
-    if (autoApprove) allowWaiting();
-    return settings();
-  });
-
-  ipcMain.handle("ai:answer", (_event, id: unknown, answer: unknown) => answerRequest(String(id), answer));
-
-  // Only their names ever leave the main process.
-  ipcMain.handle("env:names", (_event, projectId: unknown) => envVars.names(String(projectId)));
-  ipcMain.handle("env:remove", async (_event, projectId: unknown, name: unknown) => {
-    await envVars.remove(String(projectId), String(name));
-    return envVars.names(String(projectId));
-  });
+  };
+  const settingsHandlers = {
+    getAiSettings: settings,
+    saveApiKey: (provider, key) => connect(provider, "key", { key }),
+    providerChoices: () => providers.choices(),
+    connectProvider: connect,
+    disconnectProvider: async (id) => {
+      await providers.disconnect(id);
+      return settings();
+    },
+    setModel: async (model) => {
+      if (!(await settings()).models.some((m) => m.id === model)) throw new Error("Unknown model.");
+      await save({ model });
+      return settings();
+    },
+    setEffort: async (model, effort) => {
+      const option = (await settings()).models.find((m) => m.id === model);
+      if (!option?.efforts.includes(effort)) throw new Error("Unknown effort.");
+      await save((current) => ({ efforts: { ...current.efforts, [model]: effort } }));
+      return settings();
+    },
+    setChatMode: async (mode) => {
+      await save({ mode });
+      return settings();
+    },
+    setAutoApprove: async (on) => {
+      await save({ autoApprove: on });
+      autoApprove = on;
+      if (autoApprove) allowWaiting();
+      return settings();
+    },
+    answerRequest: (id, answer) => answerRequest(id, answer),
+    // Only their names ever leave the main process.
+    envVarNames: (projectId) => envVars.names(projectId),
+    removeEnvVar: async (projectId, name) => {
+      await envVars.remove(projectId, name);
+      return envVars.names(projectId);
+    },
+  } satisfies Partial<Handlers>;
 
   // Resolves once the reply has started streaming; rejects if it can't start (no key, say).
-  ipcMain.handle("ai:reply", async (event, threadId: unknown) => {
-    const id = String(threadId);
+  const reply = async (id: string): Promise<void> => {
     if (replies.has(id)) throw new Error("Already replying.");
     const controller = new AbortController();
     replies.set(id, controller);
@@ -410,7 +395,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       const option = models.find((m) => m.id === modelId);
       if (!option) throw new Error("Connect a provider in Settings to get replies.");
       const projectId = thread.projectId;
-      const window = BrowserWindow.fromWebContents(event.sender);
+      const window = appWindow();
       const notify = (what: string) => notifyWaiting(window, id, thread.title, what);
       // A coding agent's model: its replies are its turns, not a language model's calls.
       const viaAgent = await providers.agentFor(option);
@@ -452,7 +437,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       streaming.set(id, Date.now());
       onChange();
       const effort = efforts[option.id] ?? option.defaultEffort ?? null;
-      void (viaAgent ? agentStreamReply(event.sender, thread, option, ctx, { ...viaAgent, effort, env: await shellEnv() }) : streamReply(event.sender, thread, option, ctx)).finally(() => {
+      void (viaAgent ? agentStreamReply(thread, option, ctx, { ...viaAgent, effort, env: await shellEnv() }) : streamReply(thread, option, ctx)).finally(() => {
         replies.delete(id);
         streaming.delete(id);
         steerings.delete(id);
@@ -466,7 +451,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       failed.add(id);
       throw err;
     }
-  });
+  };
 
   /** A task's chat's branches: a chat in a project's worktree that isn't itself a task's branch. */
   /**
@@ -504,17 +489,6 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     };
   }
 
-  // The system prompt the chat's next reply would have, for the user to read.
-  ipcMain.handle("ai:system-prompt", async (_event, threadId: unknown) => {
-    const thread = await store.thread(String(threadId));
-    if (!thread) throw new Error("Chat not found.");
-    const { model, models, mode } = await settings();
-    const modelId = models.some((m) => m.id === thread.model) ? thread.model : model;
-    return systemPrompt(await promptContext(thread, thread.mode ?? mode, modelId ?? "", null));
-  });
-
-  // The app's own part of every system prompt, for Settings: a spec's in a worktree, without the worktree's instructions or tests.
-  ipcMain.handle("ai:own-system-prompt", () => systemPrompt({ cwd: "<worktree>", worktreeLabel: "<branch>", spec: true, specFile: null, branches: null, instructions: null, tests: null, review: null }));
 
   // Only a task's swarm manager leads it (starts its branches and reviewers): not its agents, though they share its worktree.
   async function taskOf(thread: Thread, model: string, window: BrowserWindow | null) {
@@ -526,13 +500,9 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     return taskBranches({ store, repo, task: thread.worktreePath, projectId: thread.projectId, model, window, replying: replyingThreads, failed: replyFailed, onChange });
   }
 
-  // The user's Stop, in a chat or a spec: the reply ends, and none starts for what it hadn't taken in.
-  ipcMain.handle("ai:stop", (_event, threadId: unknown) => interrupt(String(threadId)));
-
   // The user's /compact: the chat compacted now, as near its model's window, saved as a message of its own (its summary),
   // which later replies go on from. The message, to show.
-  ipcMain.handle("ai:compact", async (_event, threadId: unknown) => {
-    const id = String(threadId);
+  const compactChat = async (id: string): Promise<Message> => {
     if (replies.has(id) || starting.has(id)) throw new Error("Wait for the reply to end, then compact.");
     const thread = await store.thread(id);
     if (!thread) throw new Error("Chat not found.");
@@ -565,17 +535,15 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     });
     onChange();
     return message;
-  });
+  };
 
   /**
    * A reply from a coding agent's model (cli-agents): one of its turns, with the chat's system prompt and tools (its
    * subagents another turn of it), its chunks sent to the page as the app's own loop sends them, then null once it's saved.
    * Its conversation is kept with the chat: the next reply goes on with it, sent only what's new since.
    */
-  async function agentStreamReply(page: WebContents, thread: Thread, option: ModelOption, ctx: ToolContext, via: AgentModelOf & Omit<ChatAgent, keyof AgentModelOf>): Promise<void> {
-    const send = (chunk: UIMessageChunk | null) => {
-      if (!page.isDestroyed()) page.send("ai:chunk", thread.id, chunk);
-    };
+  async function agentStreamReply(thread: Thread, option: ModelOption, ctx: ToolContext, via: AgentModelOf & Omit<ChatAgent, keyof AgentModelOf>): Promise<void> {
+    const send = (chunk: UIMessageChunk | null) => emit("ai:chunk", thread.id, chunk);
     let releasePlugins = () => {};
     const began = Date.now();
     try {
@@ -663,10 +631,8 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   }
 
   /** Runs the agent loop, sending the reply's UI message chunks to the page, then null once it's saved. */
-  async function streamReply(page: WebContents, thread: Thread, option: ModelOption, ctx: ToolContext): Promise<void> {
-    const send = (chunk: UIMessageChunk | null) => {
-      if (!page.isDestroyed()) page.send("ai:chunk", thread.id, chunk);
-    };
+  async function streamReply(thread: Thread, option: ModelOption, ctx: ToolContext): Promise<void> {
+    const send = (chunk: UIMessageChunk | null) => emit("ai:chunk", thread.id, chunk);
     let releasePlugins = () => {};
     // Its steps (each a model call) as they start, and when it began: for usage data, once it's ended.
     let steps = 0;
@@ -749,7 +715,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
           wrapStream: async ({ doStream, params }) => {
             // To a model that takes no images, a line in each one's place.
             const send = (prompt: typeof params.prompt) =>
-              (ctx.model as unknown as { doStream(options: typeof params): ReturnType<typeof doStream> }).doStream({ ...params, prompt: textOnly.has(option.id) ? withoutImages(prompt) : prompt });
+              (ctx.model as unknown as { doStream: (options: typeof params) => ReturnType<typeof doStream> }).doStream({ ...params, prompt: textOnly.has(option.id) ? withoutImages(prompt) : prompt });
             try {
               try {
                 return await (textOnly.has(option.id) ? send(params.prompt) : doStream());
@@ -901,6 +867,15 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     });
     return last;
   }
+  return {
+    ...settingsHandlers,
+    reply,
+    // The user's Stop, in a chat or a spec: the reply ends, and none starts for what it hadn't taken in.
+    stopReply: interrupt,
+    compactChat,
+    // The app's own part of every system prompt, for Settings: a spec's in a worktree, without the worktree's instructions or tests.
+    ownSystemPrompt: () => systemPrompt({ cwd: "<worktree>", worktreeLabel: "<branch>", spec: true, specFile: null, branches: null, instructions: null, tests: null, review: null }),
+  } satisfies Partial<Handlers>;
 }
 
 /**

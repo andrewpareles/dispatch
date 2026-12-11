@@ -9,9 +9,9 @@ import type { AgentThread, Message } from "../../shared/types";
 /** Where a coding agent keeps its chats: it finds them in worktrees, and reads one. */
 export interface AgentSource {
   /** Its chats in these worktrees or their subfolders, each under the deepest worktree it's in. */
-  find(worktrees: string[]): Promise<AgentThread[]>;
+  find: (worktrees: string[]) => Promise<AgentThread[]>;
   /** A chat's messages, with its tool calls as the chat view shows them. */
-  read(id: string): Promise<Message[]>;
+  read: (id: string) => Promise<Message[]>;
 }
 
 export const gone = () => new Error("This chat isn’t there anymore.");

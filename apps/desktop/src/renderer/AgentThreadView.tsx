@@ -20,11 +20,11 @@ function toUIMessage(m: Message): UIMessage {
 
 interface AgentThreadViewProps {
   thread: AgentThread;
-  onRun(command: string): void;
+  onRun: (command: string) => void;
   /** Opens a file a reply linked, beside the chat. */
-  onOpenFile(file: string, line: number | null): void;
+  onOpenFile: (file: string, line: number | null) => void;
   /** Goes on with a Claude Code chat in a new chat here, with the chat attached as Markdown. */
-  onContinue(file: FileUIPart): void;
+  onContinue: (file: FileUIPart) => void;
   /** Floats over the bottom of the chat: the task's next step. */
   suggestion?: ReactNode;
 }

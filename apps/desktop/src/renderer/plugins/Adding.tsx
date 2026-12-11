@@ -99,7 +99,7 @@ export function useAdding() {
  * Before a plugin's added: an alert with what it needs (its keys, as labeled fields, the required first) and, if it runs here,
  * the command it runs. Its button adds it.
  */
-function AddDialog({ asking, onCancel, onAnswer }: { asking: Asking; onCancel(): void; onAnswer(values: Record<string, string>): void }) {
+function AddDialog({ asking, onCancel, onAnswer }: { asking: Asking; onCancel: () => void; onAnswer: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const inputs = [...(asking.kind === "add" ? asking.server.inputs : asking.kind === "keys" ? asking.inputs : [])].sort((a, b) => Number(b.required) - Number(a.required));
   const command = asking.kind === "add" && asking.server.add === "package" ? (asking.server.command ?? "") : asking.kind === "import" ? asking.server.where : null;

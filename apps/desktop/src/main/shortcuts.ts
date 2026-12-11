@@ -1,5 +1,6 @@
-import type { BrowserWindow, Input, WebContents } from "electron";
+import type { Input, WebContents } from "electron";
 import type { AppCommand } from "../shared/types";
+import { emit } from "./ipc";
 
 /**
  * Claude's desktop shortcuts, for what this app has, and ⌘J for the terminal as in VS Code.
@@ -39,11 +40,11 @@ function shortcutFor(input: Input): AppCommand | null {
  * (`inBrowser`), and tells the app's page to act on them. They win over the focused page,
  * so they work in the terminal and on web pages too.
  */
-export function handleShortcuts(win: BrowserWindow, source: WebContents, inBrowser: boolean): void {
+export function handleShortcuts(source: WebContents, inBrowser: boolean): void {
   source.on("before-input-event", (event, input) => {
     const command = shortcutFor(input);
     if (!command) return;
     event.preventDefault();
-    win.webContents.send("app:command", command, inBrowser);
+    emit("app:command", command, inBrowser);
   });
 }

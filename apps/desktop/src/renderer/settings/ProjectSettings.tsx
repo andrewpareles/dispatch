@@ -4,7 +4,7 @@ import { Folder, KeyRound, Repeat, Search, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, type ReactNode } from "react";
 import type { Every, Project } from "../../shared/types";
-import { api } from "../api";
+import { api, on } from "../api";
 import { useAppState, useUpdateState } from "../queries";
 import { showError } from "../ui/ErrorPopups";
 import { Tip } from "../Tip";
@@ -13,9 +13,9 @@ import "./Settings.css";
 
 interface ProjectSettingsProps {
   project: Project;
-  onRename(name: string): void;
+  onRename: (name: string) => void;
   /** Asks for a folder when there's no path; null takes it away. Resolves to why it can't be the folder, if it can't. */
-  onSetFolder(path?: string | null): Promise<string | undefined>;
+  onSetFolder: (path?: string | null) => Promise<string | undefined>;
 }
 
 const EVERY: Record<Every, string> = { hour: "every hour", day: "every day", week: "every week" };
@@ -24,7 +24,7 @@ const EVERY: Record<Every, string> = { hour: "every hour", day: "every day", wee
  * A project's (repo's) settings, in a modal of their own: what its board's ⋯ and its sidebar row's ⋯ open (Settings…), not
  * the app's Settings. Its name over them; Escape, × or clicking outside closes it.
  */
-export function ProjectSettingsModal({ project, onClose, ...props }: ProjectSettingsProps & { onClose(): void }) {
+export function ProjectSettingsModal({ project, onClose, ...props }: ProjectSettingsProps & { onClose: () => void }) {
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
@@ -126,7 +126,7 @@ function RepoBots({ projectId }: { projectId: string }) {
   const update = useUpdateState();
   const state = useAppState();
   const bots = useQuery({ queryKey: ["bots", projectId], queryFn: () => api.bots(projectId) });
-  useEffect(() => api.onBotsChanged(() => void bots.refetch()), [bots.refetch]);
+  useEffect(() => on("cloud:bots-changed", () => void bots.refetch()), [bots.refetch]);
   const recurring = state?.recurring.filter((r) => r.projectId === projectId) ?? [];
   const saved = state?.repoReviewers.filter((r) => r.projectId === projectId) ?? [];
   // The team's PR reviewers saved from elsewhere (another computer, the cloud's own): not one of these.
@@ -171,7 +171,7 @@ function RepoBots({ projectId }: { projectId: string }) {
 }
 
 /** A setting that's a list (env variables, PR reviewers, recurring tasks): each item its icon, name and ×; with none, `empty`. */
-function ListSetting({ label, items, empty = "None", mono = false }: { label: string; items: { id: string; name: string; detail?: string; icon: ReactNode; onRemove(): void }[]; empty?: string; mono?: boolean }) {
+function ListSetting({ label, items, empty = "None", mono = false }: { label: string; items: { id: string; name: string; detail?: string; icon: ReactNode; onRemove: () => void }[]; empty?: string; mono?: boolean }) {
   return (
     <div className="setting list-setting" data-setting={label}>
       <span className="setting-label">{label}</span>

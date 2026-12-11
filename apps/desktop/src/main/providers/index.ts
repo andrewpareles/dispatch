@@ -164,7 +164,7 @@ interface Entry {
 interface Connected {
   status: ProviderStatus;
   models: Entry[];
-  make(entry: Entry): Promise<ProviderModel>;
+  make: (entry: Entry) => Promise<ProviderModel>;
 }
 
 /** What Settings saved for a provider: how it signs in and what was typed that isn't secret; or that it's not to be used. */

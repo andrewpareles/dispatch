@@ -17,7 +17,7 @@ export interface Tool {
   description: string;
   /** Its input's JSON schema. */
   inputSchema: object;
-  call(args: unknown, signal: AbortSignal): Promise<McpContent[]>;
+  call: (args: unknown, signal: AbortSignal) => Promise<McpContent[]>;
 }
 
 interface Served {
@@ -51,7 +51,7 @@ function port(): Promise<number> {
 }
 
 /** Serves `tools` until `stop`; the agent connects to `mcp`. */
-export async function serve(tools: Record<string, Tool>, signal: AbortSignal): Promise<{ mcp: McpServer; stop(): void }> {
+export async function serve(tools: Record<string, Tool>, signal: AbortSignal): Promise<{ mcp: McpServer; stop: () => void }> {
   const token = randomBytes(TOKEN_BYTES).toString("base64url");
   served.set(token, { tools, signal });
   return {

@@ -63,7 +63,7 @@ export interface AddPlan {
   kind: "remote" | "package";
   inputs: PluginInput[];
   where: string;
-  build(values: Record<string, string>): Built;
+  build: (values: Record<string, string>) => Built;
 }
 
 /** Entries listed, by name, for adding one: what the page shows is what's added. */

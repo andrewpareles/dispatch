@@ -22,7 +22,7 @@ interface PickerProps {
   options?: Option[];
   /** Listed after `options`, each under its heading. */
   groups?: { label: string; options: Option[] }[];
-  onChange(value: string): void;
+  onChange: (value: string) => void;
   /** Which edge of the pill the list lines up with. */
   align?: "start" | "end";
 }

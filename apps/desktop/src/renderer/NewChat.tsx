@@ -3,17 +3,17 @@ import { CircleDashed, CornerDownRight, GitBranch, Maximize2, Minimize2, Play, P
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PRIORITIES, type AgentThread, type AppState, type Every, type Priority, type Visibility } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
-import { api, errorMessage } from "./api";
+import { errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
 import { agentKey } from "./ChatTabs";
 import { Composer } from "./Composer";
-import { isIncognito, setIncognito, useIncognito } from "./incognito";
+import { setIncognito, useIncognito } from "./incognito";
 import { PRIORITY_LABEL, PriorityIcon } from "./Priority";
 import { ModelPicker } from "./ModelPicker";
 import { draftKey, draftOf, moveDraft, setDraft } from "./newChatDrafts";
 import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
-import { useAgentThreads, useSetDefaultModel, useUpdateState } from "./queries";
+import { useAgentThreads, useSetDefaultModel } from "./queries";
 import type { Target } from "./target";
 import { Tip } from "./Tip";
 import { Avatar } from "./ui/Avatar";
@@ -51,14 +51,14 @@ interface NewChatProps {
   /** Files to send with the message, e.g. another agent's chat to go on with. */
   files?: FileUIPart[];
   /** Files dropped anywhere on the page. */
-  onAddFiles(files: FileUIPart[]): void;
-  onRemoveFile(file: FileUIPart): void;
+  onAddFiles: (files: FileUIPart[]) => void;
+  onRemoveFile: (file: FileUIPart) => void;
   /** Goes on with another agent's chat suggested here: it's attached. */
-  onContinue(thread: AgentThread): void;
-  onTargetChange(target: Target): void;
+  onContinue: (thread: AgentThread) => void;
+  onTargetChange: (target: Target) => void;
   /** Makes it, as the box says. */
-  onSubmit(target: Target, text: string, task: NewTask): Promise<void>;
-  onOpenSettings(): void;
+  onSubmit: (target: Target, text: string, task: NewTask) => Promise<void>;
+  onOpenSettings: () => void;
   /** Floats over the input box: the task's next step, in a task. */
   suggestion?: ReactNode;
 }
@@ -255,7 +255,7 @@ function JustMe({ onOff }: { onOff(): void }) {
 }
 
 /** The worktree's chats from other agents (Claude Code, Codex…), newest first, each to go on with in the new chat, attached. */
-function AgentChats({ target, onContinue }: { target: Target; onContinue(thread: AgentThread): void }) {
+function AgentChats({ target, onContinue }: { target: Target; onContinue: (thread: AgentThread) => void }) {
   const found = useAgentThreads(target.worktreePath ? target.projectId : null);
   const chats = found.filter((t) => t.worktreePath === target.worktreePath);
   if (chats.length === 0) return null;

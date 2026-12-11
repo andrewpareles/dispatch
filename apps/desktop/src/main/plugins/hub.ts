@@ -98,7 +98,7 @@ export class PluginHub {
   /** When each one last failed. */
   private readonly failedAt = new Map<string, number>();
   /** Packages' transports, whose processes stop as the app quits. */
-  private readonly running = new Set<{ close(): Promise<void> }>();
+  private readonly running = new Set<{ close: () => Promise<void> }>();
 
   constructor(
     private readonly store: PluginStore,
@@ -175,7 +175,7 @@ export class PluginHub {
    * with a plain initialize and no version discovery first (`legacy`): some (Mastra's docs server) take discovery as a
    * switch to the newest version, then refuse the rest.
    */
-  private async attempt(plugin: SavedPlugin, session: SignInSession | null, finish?: (transport: { finishAuth(code: string): Promise<void> }) => Promise<void>, sse = false, legacy = false): Promise<Attempt> {
+  private async attempt(plugin: SavedPlugin, session: SignInSession | null, finish?: (transport: { finishAuth: (code: string) => Promise<void> }) => Promise<void>, sse = false, legacy = false): Promise<Attempt> {
     let built: Built;
     try {
       built = await this.store.connection(plugin.id);
@@ -185,7 +185,7 @@ export class PluginHub {
     if (sse && built.transport.kind === "http") built = { ...built, transport: { kind: "sse", url: built.transport.url } };
     const oauth = built.transport.kind === "stdio" ? null : new PluginOAuth(plugin.id, this.store, session);
     let turnedAway = false;
-    let transport: { close(): Promise<void>; finishAuth?(code: string): Promise<void> } | undefined;
+    let transport: { close: () => Promise<void>; finishAuth?: (code: string) => Promise<void> } | undefined;
     try {
       if (built.transport.kind === "stdio") {
         const { StdioMCPTransport } = await import("@ai-sdk/mcp/mcp-stdio");
@@ -220,7 +220,7 @@ export class PluginHub {
       );
       return { client };
     } catch (error) {
-      const signing = transport?.finishAuth ? (transport as { finishAuth(code: string): Promise<void> }) : null;
+      const signing = transport?.finishAuth ? (transport as { finishAuth: (code: string) => Promise<void> }) : null;
       if (oauth?.needsSignIn && session && finish && signing) {
         // Sent to sign in: once the browser's back with its code, the code's exchanged for tokens, and the app connects with them.
         try {
@@ -359,7 +359,7 @@ export class PluginHub {
    * only reads and they haven't said otherwise. A plugin whose server isn't ready soon is left out of this reply. `release`
    * once the reply's done with them.
    */
-  async forReply(approve: Approver, signal: AbortSignal): Promise<{ tools: ToolSet; release(): void }> {
+  async forReply(approve: Approver, signal: AbortSignal): Promise<{ tools: ToolSet; release: () => void }> {
     const plugins = (await this.store.list()).filter((plugin) => this.worthTrying(plugin.id));
     const used: [string, Live][] = [];
     const tools: ToolSet = {};

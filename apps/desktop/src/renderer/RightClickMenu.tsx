@@ -10,7 +10,7 @@ import { usePopupBounds } from "./popups";
  * what it runs. One with `submenu` opens more beside it.
  */
 export type MenuEntry =
-  | { label: string; run(): void; key?: string; danger?: boolean; icon?: ReactNode; keep?: boolean; checked?: boolean }
+  | { label: string; run: () => void; key?: string; danger?: boolean; icon?: ReactNode; keep?: boolean; checked?: boolean }
   | { label: string; submenu: MenuEntry[] }
   | "separator";
 
@@ -91,7 +91,7 @@ export function RightClickMenu({
 }: {
   entries: MenuEntry[];
   disabled?: boolean;
-  onOpenChange?(open: boolean): void;
+  onOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }) {
   const menu = useEntries(entries, ContextMenu);
@@ -163,7 +163,7 @@ export function MenuOn({ entries, children }: { entries: () => MenuEntry[]; chil
  * A menu opening from what it wraps (a row: clicking it), or from elsewhere through `open` (New project's, opened by
  * double-clicking under the projects too); its entries as a ⋯ menu's.
  */
-export function AnchoredMenu({ entries, open, onOpenChange, children }: { entries: MenuEntry[]; open: boolean; onOpenChange(open: boolean): void; children: ReactNode }) {
+export function AnchoredMenu({ entries, open, onOpenChange, children }: { entries: MenuEntry[]; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
   const menu = useEntries(entries, DropdownMenu);
   return (
     <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>

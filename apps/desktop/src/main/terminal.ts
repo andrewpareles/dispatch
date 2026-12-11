@@ -1,10 +1,10 @@
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal as Screen } from "@xterm/headless";
-import { BrowserWindow, ipcMain } from "electron";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { spawn, type IPty } from "node-pty";
 import { adopt, release } from "./children";
+import { emit, type Handlers } from "./ipc";
 import { shellEnv, userShell } from "./shellEnv";
 
 interface Session {
@@ -23,10 +23,6 @@ interface Session {
 const sessions = new Map<string, Promise<Session>>();
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function broadcast(channel: string, ...args: unknown[]): void {
-  for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, ...args);
-}
 
 /**
  * Runs a shell's callback from node-pty, where an exception isn't caught but aborts the app (its
@@ -67,7 +63,7 @@ function session(cwd: string): Promise<Session> {
           s.lastOutput = Date.now();
           s.seq++;
           screen.write(data);
-          broadcast("terminal:data", cwd, data, s.seq);
+          emit("terminal:data", cwd, data, s.seq);
         }),
       );
       // A session's leader, its process group stopped with the app, as its terminal going would: by a hangup.
@@ -77,7 +73,7 @@ function session(cwd: string): Promise<Session> {
           release(shell.pid);
           sessions.delete(cwd);
           screen.dispose();
-          broadcast("terminal:exit", cwd);
+          emit("terminal:exit", cwd);
         }),
       );
       return s;
@@ -190,25 +186,24 @@ export function closeTerminal(cwd: string): void {
   );
 }
 
-function folder(value: unknown): string {
-  if (typeof value !== "string" || !path.isAbsolute(value) || !existsSync(value)) throw new Error("No such folder.");
+function folder(value: string): string {
+  if (!path.isAbsolute(value) || !existsSync(value)) throw new Error("No such folder.");
   return value;
 }
 
-export function registerTerminalIpc(): void {
-  ipcMain.handle("terminal:open", (_event, cwd: unknown) => openTerminal(folder(cwd)));
-  ipcMain.handle("terminal:run", async (_event, cwd: unknown, command: unknown) => {
-    if (typeof command !== "string" || !command.trim()) throw new Error("No command.");
+export const terminalHandlers = {
+  terminalOpen: (cwd) => openTerminal(folder(cwd)),
+  terminalRun: async (cwd, command) => {
+    if (!command.trim()) throw new Error("No command.");
     await type(folder(cwd), command);
-  });
-  ipcMain.on("terminal:input", (_event, cwd: unknown, data: unknown) => {
-    if (typeof data === "string") void session(folder(cwd)).then((s) => s.pty.write(data));
-  });
-  ipcMain.on("terminal:resize", (_event, cwd: unknown, cols: unknown, rows: unknown) => {
-    if (!Number.isInteger(cols) || !Number.isInteger(rows) || (cols as number) < 2 || (rows as number) < 2) return;
-    void sessions.get(String(cwd))?.then((s) => {
-      s.pty.resize(cols as number, rows as number);
-      s.screen.resize(cols as number, rows as number);
-    });
-  });
-}
+  },
+  terminalInput: async (cwd, data) => {
+    if (existsSync(cwd)) (await session(cwd)).pty.write(data);
+  },
+  terminalResize: async (cwd, cols, rows) => {
+    if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || rows < 2) return;
+    const s = await sessions.get(cwd);
+    s?.pty.resize(cols, rows);
+    s?.screen.resize(cols, rows);
+  },
+} satisfies Partial<Handlers>;

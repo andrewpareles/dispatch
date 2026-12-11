@@ -3,9 +3,9 @@ import { readJson, writeJson } from "./store";
 
 /** Turns a key into bytes that are safe to keep on disk, and back. */
 export interface Encryptor {
-  encrypt(plainText: string): Promise<Buffer>;
+  encrypt: (plainText: string) => Promise<Buffer>;
   /** `shouldReEncrypt` is set when the OS key changed; the value should then be saved again. */
-  decrypt(encrypted: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>;
+  decrypt: (encrypted: Buffer) => Promise<{ result: string; shouldReEncrypt: boolean }>;
 }
 
 /** Electron safeStorage: the macOS Keychain, Windows DPAPI or the Linux secret store. */

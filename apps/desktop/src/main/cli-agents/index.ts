@@ -51,7 +51,7 @@ export class CliAgents {
 
   constructor(
     dir: string,
-    private readonly options: { mock: boolean; env: () => Promise<Record<string, string>>; changed(): void },
+    private readonly options: { mock: boolean; env: () => Promise<Record<string, string>>; changed: () => void },
   ) {
     this.file = path.join(dir, "cli-agents.json");
   }

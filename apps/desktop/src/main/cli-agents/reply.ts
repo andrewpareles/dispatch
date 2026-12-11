@@ -27,7 +27,7 @@ export interface AgentReply {
   signal: AbortSignal;
   /** Asks the user before a call of the agent's own tools that changes their machine. */
   approve: AgentTurn["approve"];
-  write(chunk: UIMessageChunk): void;
+  write: (chunk: UIMessageChunk) => void;
 }
 
 /** A tool's description: its own, or (one made from the chat's context) what it gives with none. */
@@ -55,7 +55,7 @@ async function contentOf(tool: ToolSet[string], call: { toolCallId: string; inpu
 }
 
 /** The app's tools, as an MCP server's: each call written as the app's loop writes it, then run as it runs it. */
-async function mcpTools(tools: ToolSet, at: { write(chunk: UIMessageChunk): void; closeText(): void }): Promise<Record<string, Tool>> {
+async function mcpTools(tools: ToolSet, at: { write: (chunk: UIMessageChunk) => void; closeText: () => void }): Promise<Record<string, Tool>> {
   const { asSchema } = await import("ai");
   const served: Record<string, Tool> = {};
   for (const [name, tool] of Object.entries(tools)) {

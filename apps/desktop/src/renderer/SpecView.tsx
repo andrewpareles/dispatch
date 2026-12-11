@@ -26,9 +26,9 @@ interface SpecViewProps {
   replying: boolean;
   /** Tool calls in this chat waiting for the user. */
   requests: UserRequest[];
-  onAnswer(id: string, answer: RequestAnswer): void;
+  onAnswer: (id: string, answer: RequestAnswer) => void;
   /** Sends a message of the spec: an action on an item, or a reply to one. */
-  onSend(text: string): Promise<void>;
+  onSend: (text: string) => Promise<void>;
   /** Someone else's task, shared with the team: its items shown, nothing to mark, revoke or reply to. */
   readOnly?: boolean;
 }
@@ -88,7 +88,7 @@ const none: UserRequest[] = [];
 const callsIn = (messages: UIMessage[]) => new Map(messages.flatMap((m) => (m.role === "assistant" ? m.parts.filter(isTool) : [])).map((part) => [part.toolCallId, part as Part]));
 
 /** What waits on the user that's about no item (or suite, in tests mode): each where the chat has its call, else on its own (a subagent's). */
-export function Requests({ messages, requests, onAnswer }: { messages: UIMessage[]; requests: UserRequest[]; onAnswer(id: string, answer: RequestAnswer): void }) {
+export function Requests({ messages, requests, onAnswer }: { messages: UIMessage[]; requests: UserRequest[]; onAnswer: (id: string, answer: RequestAnswer) => void }) {
   const calls = useMemo(() => callsIn(messages), [messages]);
   return requests.map((request) => {
     const call = calls.get(request.id);
@@ -105,8 +105,8 @@ interface SpecRowProps {
   repliable: boolean;
   /** Someone else's: nothing to mark or revoke. */
   readOnly: boolean;
-  onAnswer(id: string, answer: RequestAnswer): void;
-  onSend(text: string): Promise<void>;
+  onAnswer: (id: string, answer: RequestAnswer) => void;
+  onSend: (text: string) => Promise<void>;
 }
 
 /**
@@ -231,7 +231,7 @@ function SpecRow({ item, replying, asks, repliable, readOnly, onAnswer, onSend }
   );
 }
 
-function ItemButton({ label, onClick, children }: { label: string; onClick(): void; children: ReactNode }) {
+function ItemButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
     <Tip label={label}>
       {/* Only a first click counts: a double click's second would land on what takes its place once this one's done. */}
@@ -291,7 +291,7 @@ function Past({ followup }: { followup: Followup }) {
  * Mark as done and a line to reply on under it; its questions, on a card; what it needs from them, on a card with a line to
  * reply on.
  */
-function Awaiting({ followup, onSend, onDone }: { followup: Followup; onSend?(text: string): Promise<void>; onDone?(): void }) {
+function Awaiting({ followup, onSend, onDone }: { followup: Followup; onSend?: (text: string) => Promise<void>; onDone?: () => void }) {
   if (followup.kind === "note") {
     return (
       <>
@@ -331,7 +331,7 @@ function Awaiting({ followup, onSend, onDone }: { followup: Followup; onSend?(te
 }
 
 /** What the agent needs from them, on a card as its questions are: in a few words, then in full (as an earlier version's has it, the few words alone), over a line to reply on. */
-function AskCard({ what, message, onSend }: { what: string; message?: string; onSend?(text: string): Promise<void> }) {
+function AskCard({ what, message, onSend }: { what: string; message?: string; onSend?: (text: string) => Promise<void> }) {
   const reply = useReply(onSend);
   return (
     <div className="spec-waiting">
@@ -358,7 +358,7 @@ function AskCard({ what, message, onSend }: { what: string; message?: string; on
  * A bar to reply on about an item: Enter sends what's typed (Shift+Enter is a new line). Under what the agent told them, Mark
  * as done at its left, in place of a reply. Opened by its Reply button, it closes once sent, or on Escape, or left empty.
  */
-function ReplyBar({ onSend, onDone, onClose }: { onSend(text: string): Promise<void>; onDone?(): void; onClose?(): void }) {
+function ReplyBar({ onSend, onDone, onClose }: { onSend: (text: string) => Promise<void>; onDone?: () => void; onClose?: () => void }) {
   const reply = useReply(async (text) => {
     await onSend(text);
     onClose?.();

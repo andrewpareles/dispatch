@@ -85,7 +85,7 @@ interface Task {
   /** null while it works; a command's exit code; a subagent's 0 once it's done, or 1, failed or stopped. */
   exitCode: number | null;
   done: Promise<void>;
-  stop(): void;
+  stop: () => void;
 }
 
 const tasks = new Map<string, Task>();

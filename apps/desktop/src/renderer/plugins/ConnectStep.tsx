@@ -16,7 +16,7 @@ const POPULAR = 6;
  * and goes on (`onDone`); with none checked, it just goes on. It fills the column it's in, its title and words as the flow's
  * other steps have theirs.
  */
-export function ConnectStep({ onDone }: { onDone(): void }) {
+export function ConnectStep({ onDone }: { onDone: () => void }) {
   const plugins = usePlugins();
   const found = useImportable();
   const registry = useRegistry("");

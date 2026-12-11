@@ -29,7 +29,7 @@ export const CLIENT_METADATA: OAuthClientMetadata = {
 export interface SignInSession {
   redirectUrl: string;
   state: string;
-  open(url: URL): Promise<void>;
+  open: (url: URL) => Promise<void>;
 }
 
 /**
@@ -119,7 +119,7 @@ export class SignInNeeded extends Error {
  * Listens on this computer for the browser coming back from signing in, on the first of the ports that's free. `code` resolves
  * to the authorization code it brings, with this sign-in's state; or rejects with the error it brings, or when `signal` aborts.
  */
-export async function listenForCallback(): Promise<{ redirectUrl: string; code(state: string, signal: AbortSignal): Promise<string>; close(): void }> {
+export async function listenForCallback(): Promise<{ redirectUrl: string; code: (state: string, signal: AbortSignal) => Promise<string>; close: () => void }> {
   let arrived: (url: URL) => void = () => {};
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");

@@ -19,7 +19,7 @@ interface Kind {
   /** Its files name their pipeline in a top-level `name`. */
   named?: boolean;
   /** Where its runs are, for `file`, on `branch`. */
-  runs?(remote: Remote, branch: string | null, file: string): string | undefined;
+  runs?: (remote: Remote, branch: string | null, file: string) => string | undefined;
 }
 
 const query = (key: string, value: string | null) => (value ? `?${key}=${encodeURIComponent(value)}` : "");
@@ -57,6 +57,7 @@ const KINDS: Kind[] = [
       const parts = r.path.split("/");
       if (r.host === "dev.azure.com" && parts.length >= 2) return `https://dev.azure.com/${parts[0]}/${parts[1]}/_build`;
       if (r.host === "ssh.dev.azure.com" && parts[0] === "v3" && parts.length >= 3) return `https://dev.azure.com/${parts[1]}/${parts[2]}/_build`;
+      return undefined;
     },
   },
   {

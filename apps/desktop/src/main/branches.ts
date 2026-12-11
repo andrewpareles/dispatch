@@ -10,6 +10,7 @@ import { pendingRequests } from "./requests";
 import type { Store } from "./store";
 import { clip } from "./tasks";
 import { exec } from "./children";
+import { emit } from "./ipc";
 import { origin } from "./origin";
 import { makeReviewer } from "./repoReviewers";
 import { messageReviewer, reviewersOf, runReviewers } from "./reviewers";
@@ -35,14 +36,14 @@ export interface BranchInfo {
 
 /** What a task's agent can do with its branches: each a worktree off its own, with an agent working there. */
 export interface BranchAccess {
-  start(title: string, prompt: string): Promise<{ branch: string; worktree: string; link: string }>;
+  start: (title: string, prompt: string) => Promise<{ branch: string; worktree: string; link: string }>;
   /** A reviewer agent of the task's, in its worktree, from what it checks. */
-  reviewer(instructions: string): Promise<{ link: string }>;
-  reviewers(): ReturnType<typeof reviewersOf>;
-  runReviewers(names: string[] | undefined, signal: AbortSignal, timeoutMs: number): ReturnType<typeof runReviewers>;
-  messageReviewer(name: string, text: string): Promise<void>;
-  list(): Promise<BranchInfo[]>;
-  message(branch: string, text: string): Promise<void>;
+  reviewer: (instructions: string) => Promise<{ link: string }>;
+  reviewers: () => ReturnType<typeof reviewersOf>;
+  runReviewers: (names: string[] | undefined, signal: AbortSignal, timeoutMs: number) => ReturnType<typeof runReviewers>;
+  messageReviewer: (name: string, text: string) => Promise<void>;
+  list: () => Promise<BranchInfo[]>;
+  message: (branch: string, text: string) => Promise<void>;
 }
 
 interface TaskOptions {
@@ -54,10 +55,10 @@ interface TaskOptions {
   /** The model the task's chat uses, for its branches' chats. */
   model: string | undefined;
   window: BrowserWindow | null;
-  replying(): string[];
+  replying: () => string[];
   /** Whether a chat's last reply failed. */
-  failed(threadId: string): boolean;
-  onChange(): void;
+  failed: (threadId: string) => boolean;
+  onChange: () => void;
 }
 
 /** Whether a worktree is a branch a task started: it can't start branches of its own. */
@@ -66,12 +67,12 @@ export async function isTaskBranch(store: Store, worktree: string): Promise<bool
 }
 
 /** A task's branches: started off its worktree's last commit, each with a chat whose agent works there. */
-export function taskBranches({ store, repo, task, projectId, model, window, replying, failed, onChange }: TaskOptions): BranchAccess {
+export function taskBranches({ store, repo, task, projectId, model, replying, failed, onChange }: TaskOptions): BranchAccess {
   const git = async (cwd: string, ...args: string[]) => (await exec("git", args, { cwd, maxBuffer: 16 * 1024 * 1024 })).stdout;
   /** The window replies in a chat as it's saved: the branch's first reply, or one to a message sent it. */
   const reply = (threadId: string) => {
     onChange();
-    if (window && !window.isDestroyed()) window.webContents.send("chat:reply", threadId);
+    emit("chat:reply", threadId);
   };
   const branches = async () => {
     const layout = await store.layout();

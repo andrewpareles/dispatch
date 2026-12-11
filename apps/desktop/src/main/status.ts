@@ -1,11 +1,10 @@
-import { BrowserWindow } from "electron";
 import { open, stat } from "node:fs/promises";
 import path from "node:path";
 import type { MergeState, PullRequestSummary, Worktree, WorktreeStatus } from "../shared/types";
 import { listWorktrees, symbolicRef } from "./git";
 import { repoPullRequests } from "./github";
 import { exec } from "./children";
-
+import { emit } from "./ipc";
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   const { stdout } = await exec("git", args, { cwd, maxBuffer: 64 * 1024 * 1024 });
@@ -14,7 +13,7 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
 
 /** Tells the windows an agent just ran tools in the worktree, so they look at its changes now rather than at their next look. */
 export function worktreeChanged(worktree: string): void {
-  for (const win of BrowserWindow.getAllWindows()) win.webContents.send("worktree:changed", worktree);
+  emit("worktree:changed", worktree);
 }
 
 /**

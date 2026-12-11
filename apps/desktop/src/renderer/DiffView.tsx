@@ -72,7 +72,7 @@ const keyOf = (file: FileData) => `${file.oldPath}\0${file.newPath}`;
  * it in the Files tab; its ⋯ (or right-click) menu does too, at the line right-clicked, and opens
  * it elsewhere or copies its path.
  */
-export function DiffView({ cwd, projectId, onEdit, onOpenPr }: { cwd: string; projectId: string | null; onEdit(file: string, line: number | null): void; onOpenPr(url: string): void }) {
+export function DiffView({ cwd, projectId, onEdit, onOpenPr }: { cwd: string; projectId: string | null; onEdit: (file: string, line: number | null) => void; onOpenPr: (url: string) => void }) {
   // The line right-clicked, for Edit file: its number in the file as it is now.
   const clicked = useRef<number | null>(null);
   const fileMenu = useFileMenu();
@@ -202,7 +202,7 @@ export function DiffView({ cwd, projectId, onEdit, onOpenPr }: { cwd: string; pr
  * Under the files, a tab each: which changes show (all the branch's, those not committed yet, or one
  * of its commits'), and the branch's pull requests, newest first, one clicked opening beside it.
  */
-function History({ commits, prs, scope, onShow, onOpenPr }: { commits: CommitSummary[]; prs: PullRequestSummary[]; scope: ChangesScope; onShow(scope: ChangesScope): void; onOpenPr(url: string): void }) {
+function History({ commits, prs, scope, onShow, onOpenPr }: { commits: CommitSummary[]; prs: PullRequestSummary[]; scope: ChangesScope; onShow: (scope: ChangesScope) => void; onOpenPr: (url: string) => void }) {
   const choice = (value: ChangesScope, label: string, detail?: string) => (
     <button key={value} type="button" className={clsx("review-scope", scope === value && "selected")} aria-pressed={scope === value} onClick={() => onShow(value)}>
       <span className="label">{label}</span>
@@ -250,14 +250,14 @@ interface ChangedFileProps {
   /** Under lines, by their change's key (react-diff-view's getChangeKey): their comments. */
   widgets?: Record<string, ReactNode>;
   /** Clicking a line's number, to comment on it. */
-  onLineClick?(change: ChangeData): void;
+  onLineClick?: (change: ChangeData) => void;
   /** Under its changes: e.g. comments on lines that have changed since. */
   footer?: ReactNode;
   /** At the right of its row: buttons for the file. */
   actions?: ReactNode;
   /** Whether its lines show, when what holds it decides (told when it's clicked); otherwise they do unless they're long. */
   open?: boolean;
-  onOpenChange?(open: boolean): void;
+  onOpenChange?: (open: boolean) => void;
   /** Whether its lines are drawn yet, when what holds it draws them as they near the view: until then, the room they take. */
   lines?: boolean;
 }

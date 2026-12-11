@@ -34,21 +34,21 @@ interface ThreadViewProps {
   /** What shows over the input: the chat, or its worktree's tests. */
   tab: MainTab;
   /** Shows the chat as its spec, on its Spec tab (what Refresh sends shows there). */
-  onSpec(): void;
+  onSpec: () => void;
   /** Tool calls in this chat waiting for the user. */
   requests: UserRequest[];
   /** Saves the user's message and its files; the reply is asked for after. */
-  onSend(text: string, files: FileUIPart[]): Promise<void>;
+  onSend: (text: string, files: FileUIPart[]) => Promise<void>;
   /** In spec mode: the user's words as a new item of the chat's spec, or an action on one or a reply to it; the agent gets it as soon as it can. */
-  onSendSpec(text: string, files: FileUIPart[]): Promise<void>;
-  onAnswer(id: string, answer: RequestAnswer): void;
+  onSendSpec: (text: string, files: FileUIPart[]) => Promise<void>;
+  onAnswer: (id: string, answer: RequestAnswer) => void;
   /** Runs a command from a reply in this chat's terminal; none without a folder. */
-  onRun?(command: string): void;
+  onRun?: (command: string) => void;
   /** Opens a file a reply linked, beside the chat. */
-  onOpenFile(file: string, line: number | null): void;
+  onOpenFile: (file: string, line: number | null) => void;
   /** This chat's replies come from `model` from now on. */
-  onModelChange(model: string): void;
-  onOpenSettings(): void;
+  onModelChange: (model: string) => void;
+  onOpenSettings: () => void;
   /** Floats over the input box: the task's next step. */
   suggestion?: ReactNode;
   /** In the input box, left of Send: the task's eye. */
@@ -58,10 +58,10 @@ interface ThreadViewProps {
   /** When the chat's reply going began (ms since the epoch): under its spec, how long it's been going. */
   since?: number;
   /** An agent no one's written to yet: made a reviewer agent instead. */
-  onMakeReviewer?(): void;
+  onMakeReviewer?: () => void;
 }
 
-export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, beside, agentsRunning = 0, since, onMakeReviewer }: ThreadViewProps) {
+export function ThreadView({ thread, mode, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, beside, agentsRunning = 0, since, onMakeReviewer }: ThreadViewProps) {
   // Rather than the conversation: in spec mode, what the user asked for, with how far the agent's got with each.
   /** The chat's shown as a spec. The input box sends a spec's items. */
   const specChat = mode === "spec";
@@ -473,10 +473,10 @@ export function MessageList({
   messages: UIMessage[];
   /** Tool calls waiting for the user, by id. */
   waiting?: ReadonlyMap<string, UserRequest>;
-  onAnswer?(id: string, answer: RequestAnswer): void;
+  onAnswer?: (id: string, answer: RequestAnswer) => void;
   /** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
-  onReply?(text: string): Promise<void>;
-  onRun?(command: string): void;
+  onReply?: (text: string) => Promise<void>;
+  onRun?: (command: string) => void;
   /** The checklist pinned under the chat (its tool call's ID), which isn't drawn where it was written too. */
   pinned?: string | null;
 }) {
@@ -513,9 +513,9 @@ const MessageItem = memo(function MessageItem({
 }: {
   message: UIMessage;
   waiting?: ReadonlyMap<string, UserRequest>;
-  onAnswer(id: string, answer: RequestAnswer): void;
-  onReply?(text: string): Promise<void>;
-  onRun?(command: string): void;
+  onAnswer: (id: string, answer: RequestAnswer) => void;
+  onReply?: (text: string) => Promise<void>;
+  onRun?: (command: string) => void;
   /** The checklist pinned under the chat, if it's this message's: not drawn here. */
   pinned: string | null;
 }) {

@@ -39,8 +39,8 @@ export interface AgentTurn {
   /** Not kept in the agent's history (a subagent's, which reports and is done). */
   ephemeral: boolean;
   /** Asks the user before a call of the agent's own tools that changes their machine: its ID (if the agent says), what it does ("Run command"), what it is. */
-  approve(ask: { id: string | null; tool: string; summary: string }): Promise<boolean>;
-  emit(event: AgentEvent): void;
+  approve: (ask: { id: string | null; tool: string; summary: string }) => Promise<boolean>;
+  emit: (event: AgentEvent) => void;
   /** Stops the turn: `run` settles soon after. */
   signal: AbortSignal;
   /** The user's environment, as their login shell has it. */
@@ -70,11 +70,11 @@ export interface Agent {
   /** How to sign in, for when it isn't found ("Run `claude auth login` in a terminal"). */
   signIn: string;
   /** Its program, if it's here and signed in. */
-  find(env: Record<string, string>): Promise<Found | null>;
+  find: (env: Record<string, string>) => Promise<Found | null>;
   /** The models it offers now, its default first. */
-  models(found: Found, env: Record<string, string>): Promise<AgentModel[]>;
+  models: (found: Found, env: Record<string, string>) => Promise<AgentModel[]>;
   /** One turn, to its end (or until stopped); rejects with an Error whose message is for the user. */
-  run(found: Found, turn: AgentTurn): Promise<void>;
+  run: (found: Found, turn: AgentTurn) => Promise<void>;
 }
 
 /** The user's environment less what would sign an agent in some other way than its own login: variables starting with any of `drop`. */

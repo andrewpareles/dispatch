@@ -1,4 +1,5 @@
 import { Notification, type BrowserWindow } from "electron";
+import { emit } from "./ipc";
 
 // Automated runs keep the window hidden and show no notifications, unless a check asks for them.
 const quiet = process.argv.includes("--hidden") && !process.env.DISPATCH_NOTIFICATIONS;
@@ -15,7 +16,7 @@ export function notifyWaiting(win: BrowserWindow | null, threadId: string, chat:
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
-    win.webContents.send("chat:open", threadId);
+    emit("chat:open", threadId);
   });
   notification.show();
 }

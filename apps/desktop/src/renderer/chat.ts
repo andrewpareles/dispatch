@@ -1,7 +1,7 @@
 import { Chat } from "@ai-sdk/react";
 import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
 import type { Thread } from "../shared/types";
-import { api, errorMessage } from "./api";
+import { api, errorMessage, on } from "./api";
 
 /**
  * The main process replies to the thread as saved (the user's message is saved before it
@@ -12,7 +12,7 @@ const transport: ChatTransport<UIMessage> = {
     let unsubscribe = () => {};
     const stream = new ReadableStream<UIMessageChunk>({
       start(controller) {
-        unsubscribe = api.onReplyChunk((threadId, chunk) => {
+        unsubscribe = on("ai:chunk", (threadId, chunk) => {
           if (threadId !== chatId) return;
           if (chunk) {
             controller.enqueue(chunk);

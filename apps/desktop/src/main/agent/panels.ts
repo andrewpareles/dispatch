@@ -1,6 +1,7 @@
 import type { BrowserWindow } from "electron";
 import { z } from "zod";
 import { click, consoleMessages, listTabs, navigate, openPage, screenshot, snapshot, type } from "../browser";
+import { emit } from "../ipc";
 import { readTerminal, runInTerminal } from "../terminal";
 import { approve, tool, type ToolContext, type WorktreeContext } from "./context";
 
@@ -13,7 +14,7 @@ export function terminalTools(ctx: WorktreeContext) {
       inputSchema: z.object({ command: z.string() }),
       execute: async ({ command }, { toolCallId }) => {
         await approve(ctx, toolCallId, "run_in_terminal", command);
-        if (ctx.window && !ctx.window.isDestroyed()) ctx.window.webContents.send("panel:show", "terminal", ctx.threadId);
+        emit("panel:show", "terminal", ctx.threadId);
         return { screen: await runInTerminal(ctx.cwd, command) };
       },
     }),

@@ -6,10 +6,10 @@ export const MERGE = "Merge branches";
 
 /** What a task's row's menu does, on its Kanban (the app's actions). */
 export interface TaskMenuActions {
-  mergeBranches(projectId: string, task: string): void;
-  archiveWorktree(projectId: string, worktreePath: string): void;
-  deleteWorktree(projectId: string, worktreePath: string): void;
-  remove(threadId: string): void;
+  mergeBranches: (projectId: string, task: string) => void;
+  archiveWorktree: (projectId: string, worktreePath: string) => void;
+  deleteWorktree: (projectId: string, worktreePath: string) => void;
+  remove: (threadId: string) => void;
 }
 
 /** The name of a chat's worktree to the clipboard: its folder's, as rows showed it before they showed their chats' names. */
@@ -27,7 +27,7 @@ interface WorktreeMenuOf {
   /** Its agents' branches with work it hasn't taken in yet. */
   unmerged: number;
   actions: TaskMenuActions;
-  onRename?(): void;
+  onRename?: () => void;
 }
 
 /**
@@ -36,7 +36,7 @@ interface WorktreeMenuOf {
  * chat, as the row shows it); archiving it (if it's Dispatch's own), deleting it (not the
  * repository's own checkout: that's the project's folder).
  */
-export function worktreeMenu(openIn: (target: string) => MenuEntry, { projectId, worktree, chats, unmerged, actions, onRename }: WorktreeMenuOf): MenuEntry[] {
+export function worktreeMenu(openIn: (target: string) => MenuEntry, { projectId, worktree, unmerged, actions, onRename }: WorktreeMenuOf): MenuEntry[] {
   const away: MenuEntry[] = [
     ...(worktree.own ? [{ label: "Archive", key: "a", run: () => actions.archiveWorktree(projectId, worktree.path) }] : []),
     ...(worktree.isMain ? [] : [{ label: "Delete…", key: "d", run: () => actions.deleteWorktree(projectId, worktree.path), danger: true }]),

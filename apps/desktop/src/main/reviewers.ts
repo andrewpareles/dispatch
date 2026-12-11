@@ -22,13 +22,13 @@ const DIFF_SHOWN = 60_000;
 
 interface Deps {
   store: Store;
-  updateThread(id: string, change: (thread: Thread) => void): Promise<void>;
+  updateThread: (id: string, change: (thread: Thread) => void) => Promise<void>;
   /** Says `text` in the chat, as a message of the user's, and has it replied to. */
-  say(threadId: string, text: string): Promise<void>;
+  say: (threadId: string, text: string) => Promise<void>;
   /** The chats with a reply going. */
-  replying(): string[];
+  replying: () => string[];
   /** Whether a chat's last reply failed. */
-  failed(threadId: string): boolean;
+  failed: (threadId: string) => boolean;
 }
 
 let deps: Deps | null = null;

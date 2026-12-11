@@ -1,6 +1,7 @@
-import { BrowserWindow, ipcMain, WebContentsView, type Rectangle, type WebContents } from "electron";
+import { BrowserWindow, WebContentsView, type Rectangle, type WebContents } from "electron";
 import path from "node:path";
 import type { BrowserState, SearchEngine } from "../shared/types";
+import { appWindow, emit, type Handlers } from "./ipc";
 import { handleShortcuts } from "./shortcuts";
 import { readJson, writeJson } from "./store";
 
@@ -64,7 +65,7 @@ export function openTab(win: BrowserWindow, owner: string | null): Tab {
   view.setBounds({ x: 0, y: 0, ...b.size });
   view.setVisible(false);
   win.contentView.addChildView(view);
-  handleShortcuts(win, view.webContents, true);
+  handleShortcuts(view.webContents, true);
   const tab: Tab = { id: `b${++opened}`, view, console: [], owner };
   const wc = view.webContents;
   wc.on("console-message", (details) => {
@@ -72,7 +73,7 @@ export function openTab(win: BrowserWindow, owner: string | null): Tab {
     if (tab.console.length > 200) tab.console.shift();
   });
   const update = () => {
-    if (!win.isDestroyed()) win.webContents.send("browser:state", tab.id, state(wc));
+    if (!win.isDestroyed()) emit("browser:state", tab.id, state(wc));
   };
   wc.on("did-start-loading", update);
   wc.on("did-stop-loading", update);
@@ -177,7 +178,7 @@ export async function openPage(win: BrowserWindow, threadId: string, url: string
   normalizeUrl(url); // a bad one is refused before a tab opens for it
   const tab = openTab(win, threadId);
   lastUsed.set(threadId, tab.id);
-  win.webContents.send("browser:opened", threadId, tab.id);
+  emit("browser:opened", threadId, tab.id);
   await load(tab.view.webContents, url);
   return page(tab);
 }
@@ -322,48 +323,49 @@ export function consoleMessages(win: BrowserWindow, threadId: string, id?: strin
   return agentTab(win, threadId, id).console.slice(-50);
 }
 
-function windowOf(sender: WebContents): BrowserWindow {
-  const win = BrowserWindow.fromWebContents(sender);
+const isEngine = (value: unknown): value is SearchEngine => typeof value === "string" && Object.hasOwn(ENGINES, value);
+
+function theWindow(): BrowserWindow {
+  const win = appWindow();
   if (!win) throw new Error("No window.");
   return win;
 }
 
 /** The browser's tabs, and the engine its address bar searches with (saved in `dir`). */
-export async function registerBrowserIpc(dir: string): Promise<void> {
+export async function browserHandlers(dir: string) {
   const file = path.join(dir, "browser.json");
-  const saved = await readJson<{ searchEngine?: string }>(file).catch(() => null);
-  if (saved?.searchEngine && Object.hasOwn(ENGINES, saved.searchEngine)) engine = saved.searchEngine as SearchEngine;
-  ipcMain.handle("search-engine:get", () => engine);
-  ipcMain.handle("search-engine:set", async (_event, next: unknown) => {
-    if (typeof next !== "string" || !Object.hasOwn(ENGINES, next)) throw new Error("Unknown search engine.");
-    engine = next as SearchEngine;
-    await writeJson(file, { searchEngine: engine });
-    return engine;
-  });
-
-  // A tab the user opened beside a chat (`owner`, its tab's key).
-  ipcMain.handle("browser:open", (event, owner: unknown) => openTab(windowOf(event.sender), typeof owner === "string" ? owner : null).id);
-  ipcMain.on("browser:close", (event, id: unknown) => closeTab(windowOf(event.sender), String(id)));
-  ipcMain.on("browser:bounds", (event, id: unknown, rect: unknown) => {
-    const b = browsers(windowOf(event.sender));
-    const r = rect as Rectangle | null;
-    if (r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0 && b.tabs.has(String(id))) {
-      // The box is in the app's page's pixels, which the window's are only at 100%: zoomed (⌘+, ⌘-), they're that many
-      // times as big. Zooming resizes the page, so the box comes again then.
-      const zoom = event.sender.getZoomFactor();
-      const [left, top, right, bottom] = [r.x, r.y, r.x + r.width, r.y + r.height].map((v) => Math.round(v * zoom));
-      const bounds = { x: left, y: top, width: right - left, height: bottom - top };
-      b.shown = { id: String(id), bounds };
-      b.size = { width: bounds.width, height: bounds.height };
-    } else if (b.shown?.id === id) {
-      b.shown = null;
-    }
-    place(b);
-  });
-  const tab = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, id: unknown) => tabOf(windowOf(event.sender), String(id)).view.webContents;
-  ipcMain.handle("browser:state", (event, id: unknown) => state(tab(event, id)));
-  ipcMain.handle("browser:navigate", (event, id: unknown, url: unknown) => load(tab(event, id), addressUrl(String(url))));
-  ipcMain.on("browser:back", (event, id: unknown) => tab(event, id).navigationHistory.goBack());
-  ipcMain.on("browser:forward", (event, id: unknown) => tab(event, id).navigationHistory.goForward());
-  ipcMain.on("browser:reload", (event, id: unknown) => tab(event, id).reload());
+  const saved = (await readJson<{ searchEngine?: unknown }>(file).catch(() => null))?.searchEngine;
+  if (isEngine(saved)) engine = saved;
+  const page = (id: string) => browsers(theWindow()).tabs.get(id)?.view.webContents;
+  return {
+    getSearchEngine: () => engine,
+    setSearchEngine: async (next) => {
+      engine = next;
+      await writeJson(file, { searchEngine: engine });
+      return engine;
+    },
+    // A tab the user opened beside a chat (`owner`, its tab's key).
+    browserOpen: (owner) => openTab(theWindow(), owner).id,
+    browserClose: (id) => closeTab(theWindow(), id),
+    browserBounds: (id, r) => {
+      const win = theWindow();
+      const b = browsers(win);
+      if (r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0 && b.tabs.has(id)) {
+        // The box is in the page's pixels, which the window's are only at 100%: zoomed (⌘+, ⌘-), they're that many times as big.
+        const zoom = win.webContents.getZoomFactor();
+        const [left, top, right, bottom] = [r.x, r.y, r.x + r.width, r.y + r.height].map((v) => Math.round(v * zoom));
+        const bounds = { x: left, y: top, width: right - left, height: bottom - top };
+        b.shown = { id, bounds };
+        b.size = { width: bounds.width, height: bounds.height };
+      } else if (b.shown?.id === id) {
+        b.shown = null;
+      }
+      place(b);
+    },
+    browserState: (id) => state(tabOf(theWindow(), id).view.webContents),
+    browserNavigate: (id, url) => load(tabOf(theWindow(), id).view.webContents, addressUrl(url)),
+    browserBack: (id) => page(id)?.navigationHistory.goBack(),
+    browserForward: (id) => page(id)?.navigationHistory.goForward(),
+    browserReload: (id) => page(id)?.reload(),
+  } satisfies Partial<Handlers>;
 }

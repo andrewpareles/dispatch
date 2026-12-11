@@ -15,20 +15,20 @@ import "./Welcome.css";
  * Step 3, AI connections: the Plugins page's ConnectStep (plugins/ConnectStep.tsx), where the app has it; it calls `onDone`
  * once what's chosen is brought over, or skipped. Found as the app's built: without it, the step's left out.
  */
-const connectStep = Object.values(import.meta.glob<{ ConnectStep: ComponentType<{ onDone(): void }> }>("../plugins/ConnectStep.tsx"))[0];
+const connectStep = Object.values(import.meta.glob<{ ConnectStep: ComponentType<{ onDone: () => void }> }>("../plugins/ConnectStep.tsx"))[0];
 
 /**
  * Getting started (docs/design.md, Layouts), before the app opens: over the cube in dots with the V through it, a step at a
  * time, each skipped once it's done. 1, a Dispatch account (signing up or logging in: Google, or an email and a password);
  * 2, GitHub (as the app signs in to it); 3, AI connections, where the app has them. Then the app.
  */
-export function Welcome({ state: first, onDone }: { state: SetupState; onDone(): void }) {
+export function Welcome({ state: first, onDone }: { state: SetupState; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLCanvasElement>(null);
   const copy = useRef<HTMLElement>(null);
   const [state, setState] = useState(first);
   const github = useQuery(accountQuery).data;
-  const [Connect, setConnect] = useState<ComponentType<{ onDone(): void }> | null>(null);
+  const [Connect, setConnect] = useState<ComponentType<{ onDone: () => void }> | null>(null);
   useEffect(() => {
     if (!connectStep || state.connectionsDone) return;
     // Not loaded, the step's skipped this time rather than holding up the rest.
@@ -139,7 +139,7 @@ const FAILED: Record<AccountView, string> = {
  * in, or signing up instead. A new account's email is confirmed with the code emailed to it, as is choosing a new password
  * once it's forgotten. Back, and Google's Cancel, go back to where they came from.
  */
-function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | null; onSignedIn(state: SetupState): void }) {
+function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | null; onSignedIn: (state: SetupState) => void }) {
   const [view, setView] = useState<AccountView>("log in");
   // Where Back (and Google's Cancel) go: the view the form was, signing up or logging in.
   const [form, setForm] = useState<"sign up" | "log in">("log in");

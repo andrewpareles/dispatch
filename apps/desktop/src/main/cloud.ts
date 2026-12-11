@@ -1,13 +1,13 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import type { UIMessage } from "ai";
-import type { BrowserWindow } from "electron";
-import { app, ipcMain } from "electron";
+import { app } from "electron";
 import path from "node:path";
 import { taskStatus, type TaskStatus } from "../shared/kanban";
-import { BOT_COLORS, type BotColor, type BotRun, type CloudState, type Message, type Team, type TeamMember, type PrBot, type RemoteChat, type RemoteTask, type Thread, type UserRequest, type WorktreeStatus } from "../shared/types";
+import { BOT_COLORS, type BotColor, type CloudState, type Message, type Team, type TeamMember, type PrBot, type RemoteChat, type RemoteTask, type Thread, type UserRequest, type WorktreeStatus } from "../shared/types";
 import { cloudClient, currentAccount, onAccountChange } from "./account";
 import { installId } from "./analytics";
 import { exec } from "./children";
+import { emit, type Handlers } from "./ipc";
 import { readJson, writeJson, type Store } from "./store";
 
 /**
@@ -28,15 +28,14 @@ interface Deps {
   store: Store;
   dir: string;
   /** Tells the windows the state changed: the teams, or others' tasks. */
-  changed(): void;
-  windows(): BrowserWindow[];
-  replying(): string[];
-  requests(): UserRequest[];
-  subagents(): Record<string, number>;
-  status(projectId: string): Promise<Record<string, WorktreeStatus>>;
-  liveReply(threadId: string): UIMessage | null;
+  changed: () => void;
+  replying: () => string[];
+  requests: () => UserRequest[];
+  subagents: () => Record<string, number>;
+  status: (projectId: string) => Promise<Record<string, WorktreeStatus>>;
+  liveReply: (threadId: string) => UIMessage | null;
   /** Changes a saved chat as main.ts does, serialized with its other writes. */
-  updateThread(id: string, change: (thread: Thread) => void): Promise<void>;
+  updateThread: (id: string, change: (thread: Thread) => void) => Promise<void>;
 }
 
 /** A task as the cloud keeps it (the `tasks` table), with its project's repository. */
@@ -384,7 +383,7 @@ async function upload(): Promise<void> {
 /** A shared task sent as it is here: its row, its chats (those gone here taken down) and their messages. */
 async function sendTask(
   task: LocalTask,
-  { replying, requests, subagents, statuses, statusOf }: { replying: Set<string>; requests: ReturnType<Deps["requests"]>; subagents: ReturnType<Deps["subagents"]>; statuses: Map<string, Record<string, WorktreeStatus>>; statusOf(projectId: string): Promise<Record<string, WorktreeStatus>> },
+  { replying, requests, subagents, statuses, statusOf }: { replying: Set<string>; requests: ReturnType<Deps["requests"]>; subagents: ReturnType<Deps["subagents"]>; statuses: Map<string, Record<string, WorktreeStatus>>; statusOf: (projectId: string) => Promise<Record<string, WorktreeStatus>> },
 ): Promise<void> {
   if (!client || !current) return;
   const { root } = task;
@@ -516,7 +515,7 @@ async function watch(taskId: string | null): Promise<void> {
   if (!client || !taskId || watched) return;
   const chats = ok(await client.from("task_chats").select("id").eq("task_id", taskId)) as { id: string }[];
   const told = () => {
-    for (const win of deps.windows()) if (!win.isDestroyed()) win.webContents.send("cloud:task-changed", taskId);
+    emit("cloud:task-changed", taskId);
   };
   const channel = client.channel(`task:${taskId}`);
   for (const { id } of chats) channel.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `chat_id=eq.${id}` }, told);
@@ -591,44 +590,14 @@ interface BotRow {
   system_prompt: string;
   enabled: boolean;
 }
-interface RunRow {
-  id: string;
-  bot_id: string;
-  pr_number: number;
-  pr_title: string | null;
-  head_sha: string;
-  status: BotRun["status"];
-  summary: string | null;
-  comment: string | null;
-  comment_url: string | null;
-  error: string | null;
-  queued_at: string;
-  finished_at: string | null;
-}
 const toBot = (r: BotRow): PrBot => ({ id: r.id, name: r.name, color: r.color, systemPrompt: r.system_prompt, enabled: r.enabled });
-const toRun = (r: RunRow): BotRun => ({
-  id: r.id,
-  botId: r.bot_id,
-  prNumber: r.pr_number,
-  prTitle: r.pr_title,
-  headSha: r.head_sha,
-  status: r.status,
-  summary: r.summary,
-  comment: r.comment,
-  commentUrl: r.comment_url,
-  error: r.error,
-  queuedAt: Date.parse(r.queued_at),
-  finishedAt: r.finished_at ? Date.parse(r.finished_at) : null,
-});
-
-/** Tells the windows a bot or a run changed: its project's badges and Review tabs, and its page, read again. */
 /** Bots or runs changed: the windows read them again, once for a burst of changes. */
 let botsTimer: ReturnType<typeof setTimeout> | null = null;
 function botsChanged(): void {
   if (botsTimer) return;
   botsTimer = setTimeout(() => {
     botsTimer = null;
-    for (const win of deps.windows()) if (!win.isDestroyed()) win.webContents.send("cloud:bots-changed");
+    emit("cloud:bots-changed");
   }, 500);
 }
 
@@ -660,57 +629,50 @@ const refreshTeams = (): Promise<void> =>
     else if (!same) deps.changed();
   });
 
-export function registerCloud(given: Deps): void {
+export function registerCloud(given: Deps) {
   deps = given;
   onAccountChange(() => void restart());
   void restart();
   setInterval(() => void tick(), EVERY);
   app.on("browser-window-focus", () => void refreshTeams().catch((err: unknown) => console.error("couldn't read the account's teams:", err instanceof Error ? err.message : err)));
 
-  ipcMain.handle("cloud:switch-team", async (_event, team: unknown) => {
-    if (!teams.some((o) => o.id === team)) throw new Error("You’re not in that team.");
-    await oneAtATime(() => pick(team as string));
-  });
-  // Another team, its maker its owner: shown from now on.
-  ipcMain.handle("cloud:create-team", async (_event, name: unknown): Promise<string> => {
-    const team = ok(await need().rpc("create_team", { name: String(name) })) as string;
-    await oneAtATime(async () => {
-      teams = await readTeams(need());
-      await pick(team);
-    });
-    return team;
-  });
-  ipcMain.handle("cloud:invite-link", async (_event, team: unknown) => JOIN + (ok(await need().rpc("invite_link", { org: team })) as string));
-  ipcMain.handle("cloud:reset-invite", async (_event, team: unknown) => JOIN + (ok(await need().rpc("reset_invite", { org: team })) as string));
-  ipcMain.handle("cloud:members", async (_event, team: unknown): Promise<TeamMember[]> => {
-    const rows = ok(await need().rpc("org_members_of", { org: team })) as { user_id: string; display_name: string | null; github_login: string | null; role: TeamMember["role"] }[];
-    return rows.map((r) => ({ userId: r.user_id, name: r.display_name || "Someone", githubLogin: r.github_login, role: r.role }));
-  });
-  ipcMain.handle("cloud:remove-member", async (_event, team: unknown, person: unknown) => {
-    ok(await need().rpc("remove_member", { org: team, person }));
-  });
-  ipcMain.handle("cloud:leave-team", async (_event, team: unknown) => {
-    ok(await need().rpc("leave_org", { org: team }));
-    await restart();
-  });
-  ipcMain.handle("cloud:rename-team", async (_event, team: unknown, name: unknown) => {
-    ok(await need().rpc("rename_org", { org: team, name }));
-    teams = teams.map((o) => (o.id === team ? { ...o, name: String(name) } : o));
-    deps.changed();
-  });
-  ipcMain.handle("cloud:task", (_event, taskId: unknown) => chatsOf(String(taskId)));
-  ipcMain.handle("cloud:watch", (_event, taskId: unknown) => watch(typeof taskId === "string" ? taskId : null));
-
-  // The project's PR reviewers, the team picked's (the runner on AWS reads them as a pull request opens), and their runs.
-  ipcMain.handle("cloud:bots", (_event, projectId: unknown) => botsOf(String(projectId)));
-  ipcMain.handle("cloud:save-bot", (_event, projectId: unknown, bot: Partial<PrBot>) => saveBot(String(projectId), bot));
-  ipcMain.handle("cloud:delete-bot", (_event, botId: unknown) => deleteBot(String(botId)));
-  ipcMain.handle("cloud:bot-runs", async (_event, botId: unknown): Promise<BotRun[]> =>
-    (ok(await need().from("pr_bot_runs").select("*").eq("bot_id", botId).order("queued_at", { ascending: false }).limit(50)) as RunRow[]).map(toRun),
-  );
-  ipcMain.handle("cloud:project-runs", async (_event, projectId: unknown): Promise<BotRun[]> => {
-    const project = await cloudProjectOf(String(projectId), false);
-    if (!project) return [];
-    return (ok(await client!.from("pr_bot_runs").select("*").eq("project_id", project.id).order("queued_at", { ascending: false }).limit(300)) as RunRow[]).map(toRun);
-  });
+  const rpc = async <T>(name: string, args: Record<string, unknown>): Promise<T> => ok(await need().rpc(name, args)) as T;
+  return {
+    switchTeam: async (team) => {
+      if (!teams.some((o) => o.id === team)) throw new Error("You’re not in that team.");
+      await oneAtATime(() => pick(team));
+    },
+    // Another team, its maker its owner: shown from now on.
+    createTeam: async (name) => {
+      const team = await rpc<string>("create_team", { name });
+      await oneAtATime(async () => {
+        teams = await readTeams(need());
+        await pick(team);
+      });
+      return team;
+    },
+    inviteLink: async (team) => JOIN + (await rpc<string>("invite_link", { org: team })),
+    resetInvite: async (team) => JOIN + (await rpc<string>("reset_invite", { org: team })),
+    teamMembers: async (team) => {
+      const rows = await rpc<{ user_id: string; display_name: string | null; github_login: string | null; role: TeamMember["role"] }[]>("org_members_of", { org: team });
+      return rows.map((r) => ({ userId: r.user_id, name: r.display_name || "Someone", githubLogin: r.github_login, role: r.role }));
+    },
+    removeMember: async (team, person) => {
+      await rpc("remove_member", { org: team, person });
+    },
+    leaveTeam: async (team) => {
+      await rpc("leave_org", { org: team });
+      await restart();
+    },
+    renameTeam: async (team, name) => {
+      await rpc("rename_org", { org: team, name });
+      teams = teams.map((o) => (o.id === team ? { ...o, name } : o));
+      deps.changed();
+    },
+    remoteTask: chatsOf,
+    watchRemoteTask: watch,
+    // The project's PR reviewers, the team picked's (the runner on AWS reads them as a pull request opens).
+    bots: botsOf,
+    deleteBot,
+  } satisfies Partial<Handlers>;
 }

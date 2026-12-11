@@ -19,7 +19,7 @@ import { SortableTabs, useSortableTab } from "./sortableTabs";
 import { TerminalView } from "./TerminalView";
 import { Tip } from "./Tip";
 
-export function CloseButton({ label, onClose }: { label: string; onClose(): void }) {
+export function CloseButton({ label, onClose }: { label: string; onClose: () => void }) {
   return (
     <Tip label={label}>
       <button type="button" className="icon-button pane-close" aria-label={label} onClick={onClose}>
@@ -30,12 +30,12 @@ export function CloseButton({ label, onClose }: { label: string; onClose(): void
 }
 
 export interface SideActions {
-  show(key: string): void;
-  update(change: (panes: Panes) => Panes): void;
+  show: (key: string) => void;
+  update: (change: (panes: Panes) => Panes) => void;
   /** Closes the tab, and a browser tab's page with it. */
-  close(key: string): void;
+  close: (key: string) => void;
   /** The new tab `key` becomes a browser tab with a page of its own. */
-  openBrowser(key: string): void;
+  openBrowser: (key: string) => void;
 }
 
 interface SidePanelProps {
@@ -191,7 +191,7 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
 }
 
 /** A tab in the column, dragged by any of it, with an × (a lone new tab's closes the column). */
-function SideTabItem({ tab, selected, onClose }: { tab: SideTab; selected: boolean; onClose?(): void }) {
+function SideTabItem({ tab, selected, onClose }: { tab: SideTab; selected: boolean; onClose?: () => void }) {
   const { label, icon: Icon } = useTabName(tab);
   const { ref, style, listeners, dragging } = useSortableTab(tab.key);
   return (
@@ -235,8 +235,8 @@ function NewTab({
   onChoose,
 }: {
   hasFolder: boolean;
-  onRead(kind: SingleKind | "browser" | "pr" | "files"): void;
-  onChoose(kind: SingleKind | "browser" | "pr" | "files"): void;
+  onRead: (kind: SingleKind | "browser" | "pr" | "files") => void;
+  onChoose: (kind: SingleKind | "browser" | "pr" | "files") => void;
 }) {
   const groups = NEW_TAB_GROUPS.map((group) => group.filter((kind) => hasFolder || kind === "browser" || kind === "pr")).filter((group) => group.length > 0);
   return (

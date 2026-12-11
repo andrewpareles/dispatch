@@ -41,20 +41,20 @@ interface Section {
 
 interface SettingsModalProps {
   open: boolean;
-  onOpenChange(open: boolean): void;
+  onOpenChange: (open: boolean) => void;
   /** The section shown; it stays put between openings. */
   section: SettingsSection;
-  onSectionChange(section: SettingsSection): void;
+  onSectionChange: (section: SettingsSection) => void;
   state: AppState;
-  onUnarchive(threadId: string): void;
-  onDelete(threadId: string): void;
+  onUnarchive: (threadId: string) => void;
+  onDelete: (threadId: string) => void;
   /** Puts an archived worktree back in the sidebar. */
-  onRestoreWorktree(projectId: string, worktreePath: string): void;
+  onRestoreWorktree: (projectId: string, worktreePath: string) => void;
   /** Deletes an archived worktree, once the user's sure. */
-  onDeleteWorktree(projectId: string, worktreePath: string): void;
-  onRenameProject(projectId: string, name: string): void;
+  onDeleteWorktree: (projectId: string, worktreePath: string) => void;
+  onRenameProject: (projectId: string, name: string) => void;
   /** Resolves to why the folder can't be the project's, if it can't. */
-  onSetProjectFolder(projectId: string, path?: string | null): Promise<string | undefined>;
+  onSetProjectFolder: (projectId: string, path?: string | null) => Promise<string | undefined>;
 }
 
 export function SettingsModal({
@@ -249,7 +249,7 @@ function SettingsPage({
 }: {
   sections: Section[];
   shown: SettingsSection;
-  onShownChange(section: SettingsSection): void;
+  onShownChange: (section: SettingsSection) => void;
   back: ReactNode;
 }) {
   const page = useRef<HTMLDivElement>(null);

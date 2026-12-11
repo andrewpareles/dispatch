@@ -12,7 +12,7 @@ const projectsKey = ["projects-folder"] as const;
 const worktreesKey = ["worktrees-folder"] as const;
 
 /** A folder Dispatch makes things in: its name and path, Reset (once another's chosen), and Choose folder…. */
-function FolderRow({ label, queryKey, get, set }: { label: string; queryKey: readonly string[]; get(): Promise<FolderSetting>; set(path?: string | null): Promise<FolderSetting> }) {
+function FolderRow({ label, queryKey, get, set }: { label: string; queryKey: readonly string[]; get: () => Promise<FolderSetting>; set: (path?: string | null) => Promise<FolderSetting> }) {
   const client = useQueryClient();
   const folder = useQuery({ queryKey, queryFn: get });
   const done = { onSuccess: (next: FolderSetting) => client.setQueryData(queryKey, next) };

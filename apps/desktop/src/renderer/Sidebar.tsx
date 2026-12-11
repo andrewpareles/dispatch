@@ -17,27 +17,27 @@ import { Tip } from "./Tip";
 
 export interface SidebarActions {
   /** A project's Kanban (null: No project's, the chats in none), its input box to start a task. */
-  openKanban(projectId: string | null): void;
+  openKanban: (projectId: string | null) => void;
   /** Takes the project out of the app; nothing on disk changes. */
-  removeProject(projectId: string): void;
-  reorder(kind: SortableKind, parent: string | null, ids: string[]): void;
-  openSettings(): void;
+  removeProject: (projectId: string) => void;
+  reorder: (kind: SortableKind, parent: string | null, ids: string[]) => void;
+  openSettings: () => void;
   /** Picks the team whose shared tasks show, and where tasks shared from now on go. */
-  switchTeam(teamId: string): void;
+  switchTeam: (teamId: string) => void;
   /** Settings, on Team. */
-  openShare(): void;
+  openShare: () => void;
   /** A new task (⌘N): the board of the project shown (else the first), its input box ready to type in. */
-  newTask(): void;
+  newTask: () => void;
   /** A new project, named: its row and its Kanban there at once, quiet while its folder (and GitHub repository) is made. */
-  createProject(name: string, how: NewProjectKind): void;
+  createProject: (name: string, how: NewProjectKind) => void;
   /** A project of a folder there is (a repository's, or a plain folder): `path`'s, else one picked in the system's folder picker. */
-  addExistingProject(path?: string): void;
+  addExistingProject: (path?: string) => void;
   /** A project still being made: its Kanban, quiet until it's there. */
-  openPendingProject(key: string): void;
-  openProjectSettings(projectId: string): void;
-  renameProject(projectId: string, name: string): void;
+  openPendingProject: (key: string) => void;
+  openProjectSettings: (projectId: string) => void;
+  renameProject: (projectId: string, name: string) => void;
   /** Every project's tasks, on one board. */
-  openAll(): void;
+  openAll: () => void;
 }
 
 interface SidebarProps {
@@ -56,7 +56,7 @@ interface Tree {
   actions: SidebarActions;
   /** The project whose name is being typed in place, its id. */
   renaming: string | null;
-  setRenaming(id: string | null): void;
+  setRenaming: (id: string | null) => void;
 }
 const TreeContext = createContext<Tree>(null!);
 
@@ -255,8 +255,8 @@ interface RowProps {
   icon?: ReactNode;
   label: string;
   selected?: boolean;
-  onClick?(): void;
-  onDoubleClick?(): void;
+  onClick?: () => void;
+  onDoubleClick?: () => void;
   /** Drag listeners and attributes from dnd-kit. */
   dragProps?: object;
   /** Always shown at the right end, just left of the hover buttons. */
@@ -266,7 +266,7 @@ interface RowProps {
   /** The right-click menu. */
   menu?: MenuEntry[];
   /** Its name, typed in place of its label. */
-  rename?: { value: string; placeholder?: string; onDone(next: string | null): void };
+  rename?: { value: string; placeholder?: string; onDone: (next: string | null) => void };
 }
 
 function Row({ menu, ...props }: RowProps) {
@@ -343,7 +343,7 @@ function Mark({ name }: { name: string }) {
  * account's teams (Owner beside those they own, the one picked checked) and Invite people…, which opens Settings › Team.
  * Only once there's an account with teams.
  */
-function TeamSwitcher({ cloud, onSwitch, onShare }: { cloud: CloudState; onSwitch(teamId: string): void; onShare(): void }) {
+function TeamSwitcher({ cloud, onSwitch, onShare }: { cloud: CloudState; onSwitch: (teamId: string) => void; onShare: () => void }) {
   const bounds = usePopupBounds();
   const team = cloud.teams.find((o) => o.id === cloud.currentTeam);
   if (!cloud.available || !team) return null;

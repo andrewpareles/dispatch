@@ -26,7 +26,7 @@ export function useChatBoxes(kept: string[]): Map<string, HTMLDivElement> {
  * chat of hundreds of messages takes to draw, and nothing of it flashes. After ChatPlace in the page, so its effects put the
  * shown chat's box in the page before the chat's own run, which measure it.
  */
-export function KeptChats({ boxes, kept, children }: { boxes: Map<string, HTMLDivElement>; kept: string[]; children(id: string): ReactNode }) {
+export function KeptChats({ boxes, kept, children }: { boxes: Map<string, HTMLDivElement>; kept: string[]; children: (id: string) => ReactNode }) {
   return <>{kept.map((id) => createPortal(children(id), boxes.get(id)!, id))}</>;
 }
 

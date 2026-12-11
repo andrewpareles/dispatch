@@ -1,5 +1,6 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app } from "electron";
 import type { AppUpdate } from "../shared/types";
+import { emit, type Handlers } from "./ipc";
 
 /** How often the app, while it's open, looks for a newer release. */
 const HOURLY = 60 * 60 * 1000;
@@ -14,7 +15,7 @@ let lookNow: (() => Promise<void>) | null = null;
 /** Tells the windows of the newer version found, as it is now. */
 function announce(update: AppUpdate): void {
   found = update;
-  for (const win of BrowserWindow.getAllWindows()) win.webContents.send("update:changed", found);
+  emit("update:changed", found);
 }
 
 /**
@@ -25,15 +26,18 @@ function announce(update: AppUpdate): void {
  * downloaded, and opens the app again as it; so does Settings' Update, where Check for updates looks at once. Run from source,
  * it never looks.
  */
-export async function keepUpdated(): Promise<void> {
-  ipcMain.handle("update:get", () => found);
-  ipcMain.handle("update:install", () => install?.());
+export const updateHandlers = {
+  appUpdate: () => found,
+  installUpdate: async () => install?.(),
   // Check for updates: a look now, unless one's found already; then what's found, if anything.
-  ipcMain.handle("update:check", async () => {
+  checkForUpdate: async () => {
     if (!found) await lookNow?.();
     return found;
-  });
-  ipcMain.handle("app:version", () => app.getVersion());
+  },
+  appVersion: () => app.getVersion(),
+} satisfies Partial<Handlers>;
+
+export async function keepUpdated(): Promise<void> {
   if (!app.isPackaged) return;
   // Only now, as it takes a while to load. Its autoUpdater is a getter, which isn't one of the names import() finds.
   const { autoUpdater } = (await import("electron-updater")).default;

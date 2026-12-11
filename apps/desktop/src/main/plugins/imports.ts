@@ -31,11 +31,11 @@ interface App {
   id: string;
   name: string;
   /** Its config file: the first of these that's there and parses. */
-  files(home: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[];
+  files: (home: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv) => string[];
   /** Its tables of servers by name, in that file. */
-  tables(config: Json): unknown[];
+  tables: (config: Json) => unknown[];
   /** A server from its entry in one; null for one that's turned off, or malformed. */
-  server(entry: unknown, env: NodeJS.ProcessEnv): Server | null;
+  server: (entry: unknown, env: NodeJS.ProcessEnv) => Server | null;
 }
 
 /** The apps, in the order their servers are listed. */

@@ -2,7 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useLayoutEffect, useRef } from "react";
-import { api } from "./api";
+import { api, on } from "./api";
 
 /**
  * A worktree's shell. It runs in the main process and keeps running when this view is
@@ -68,12 +68,12 @@ function keptTerminal(cwd: string, host: HTMLElement): Kept {
   // held back, and anything the snapshot already has is skipped.
   let shown: number | null = null;
   const early: { data: string; seq: number }[] = [];
-  api.onTerminalData((from, data, seq) => {
+  on("terminal:data", (from, data, seq) => {
     if (from !== cwd) return;
     if (shown === null) early.push({ data, seq });
     else if (seq > shown) term.write(data);
   });
-  api.onTerminalExit((from) => {
+  on("terminal:exit", (from) => {
     if (from !== cwd) return;
     term.write("\r\n\x1b[2m[The shell exited. Type to start a new one.]\x1b[0m\r\n");
     if (shown !== null) shown = 0; // the next shell counts its output from 1 again

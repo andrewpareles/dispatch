@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { ImportableServer, PluginInfo } from "../../shared/types";
-import { api } from "../api";
+import { api, on } from "../api";
 
 export const pluginsKey = ["plugins"] as const;
 export const importableKey = ["plugins-importable"] as const;
@@ -9,7 +9,7 @@ export const importableKey = ["plugins-importable"] as const;
 /** The plugins added, each as it is now: read again whenever one changes (connected, signing in, failed, taken out). */
 export function usePlugins(): PluginInfo[] | undefined {
   const client = useQueryClient();
-  useEffect(() => api.onPluginsChanged(() => void client.invalidateQueries({ queryKey: pluginsKey })), [client]);
+  useEffect(() => on("plugins:changed", () => void client.invalidateQueries({ queryKey: pluginsKey })), [client]);
   return useQuery({ queryKey: pluginsKey, queryFn: api.plugins }).data;
 }
 

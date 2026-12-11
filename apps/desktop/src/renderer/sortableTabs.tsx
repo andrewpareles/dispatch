@@ -23,7 +23,7 @@ function dropClick() {
 }
 
 /** A row of tabs, `ids` in its order, each of which can be dragged to another place in it: `onMove` puts the one dragged where the one it's over is. */
-export function SortableTabs({ ids, onMove, children }: { ids: string[]; onMove(from: string, to: string): void; children: ReactNode }) {
+export function SortableTabs({ ids, onMove, children }: { ids: string[]; onMove: (from: string, to: string) => void; children: ReactNode }) {
   const sensors = useSensors(useSensor(PointerSensor, DRAG));
   return (
     <DndContext

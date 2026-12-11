@@ -19,7 +19,7 @@ interface PullRequestViewProps {
   /** null until one's chosen. */
   url: string | null;
   projectId: string | null;
-  onChoose(url: string): void;
+  onChoose: (url: string) => void;
 }
 
 /** A pull request's tab: choosing one, then the pull request much as GitHub shows it, with comments to write on its lines. */
@@ -28,7 +28,7 @@ export function PullRequestView({ url, projectId, onChoose }: PullRequestViewPro
 }
 
 /** A pull request by its number or URL, or one of the project's newest. */
-function ChoosePullRequest({ projectId, onChoose }: { projectId: string | null; onChoose(url: string): void }) {
+function ChoosePullRequest({ projectId, onChoose }: { projectId: string | null; onChoose: (url: string) => void }) {
   const client = useQueryClient();
   const prs = useQuery({ queryKey: ["prs", projectId], queryFn: () => api.listPullRequests(projectId!), enabled: projectId !== null }).data;
   const [ref, setRef] = useState("");
@@ -266,7 +266,7 @@ interface PullRequestFileProps {
   pending: PendingComment[];
   /** A comment being written on one of its lines. */
   draft: Spot | null;
-  onDraft(spot: Spot | null): void;
+  onDraft: (spot: Spot | null) => void;
 }
 
 const PullRequestFile = memo(function PullRequestFile({ file, path, url, comments, pending, draft, onDraft }: PullRequestFileProps) {
@@ -333,7 +333,7 @@ function PendingNote({ url, comment }: { url: string; comment: PendingComment })
   );
 }
 
-function CommentEditor({ url, spot, onDone }: { url: string; spot: Spot; onDone(): void }) {
+function CommentEditor({ url, spot, onDone }: { url: string; spot: Spot; onDone: () => void }) {
   const client = useQueryClient();
   const [text, setText] = useState("");
   const add = useMutation({
