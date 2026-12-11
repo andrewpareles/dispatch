@@ -141,8 +141,17 @@ function SpecRow({ item, replying, asks, repliable, readOnly, onAnswer, onSend }
   // revoked one's: it takes no replies, until it's taken back.
   const revoked = item.state === "revoked";
   const send = !repliable || revoked ? undefined : (text: string) => onSend(callText(id !== null ? { name: "text", id, text } : { name: "reply", text }));
-  // Marked done (what the agent told them seen), from its buttons or from under what it told them. Done, a reply opens it again.
-  const done = id === null || readOnly ? undefined : () => void onSend(callText({ name: "done", id })).catch(() => {});
+  // Marked done (what the agent told them seen), from its buttons or from under what it told them: it closes as it's pressed,
+  // its followups too, though it was done already (the agent marked it so, and only what it told them waited). Done, a reply
+  // opens it again.
+  const done =
+    id === null || readOnly
+      ? undefined
+      : () => {
+          setOpen(false);
+          setReplyOpen(false);
+          void onSend(callText({ name: "done", id })).catch(() => {});
+        };
   // Done (they marked it so, or the agent did), it closes: its words to a line, its followups and its bar to reply on gone.
   const finished = item.state === "done";
   useEffect(() => {

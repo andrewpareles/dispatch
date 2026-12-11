@@ -335,14 +335,32 @@ const status = (id, state) => ["item_status", { id, status: state }];
       "what the agent told the user waits under its item, which shows an orange dot though it's done, over the bar to reply on, Mark as done beside it",
       waiting,
     );
+    // Opened first (its words, and its followups), as it's read.
+    await item(3).locator(".spec-text").click();
+    const openedFirst = (await item(3).locator(".spec-text").getAttribute("aria-expanded")) === "true";
     await item(3).locator(".spec-reply").getByRole("button", { name: "Mark as done" }).click();
     await until(() => userTexts().at(-1) === "[done 3]", 5000);
     const startedForDone = await until(replying, 2000);
     await until(async () => (await shownState(3)).label === "Done", 3000);
-    const marked = { sent: userTexts().at(-1), started: startedForDone, shows: await shownState(3), under: await under(3), green: await item(3).locator("svg.spec-state.lucide-check").count() };
+    const folded = await until(async () => (await item(3).locator(".spec-followups").evaluate((el) => el.getBoundingClientRect().height)) === 0, 3000);
+    const marked = {
+      sent: userTexts().at(-1),
+      started: startedForDone,
+      shows: await shownState(3),
+      under: await under(3),
+      green: await item(3).locator("svg.spec-state.lucide-check").count(),
+      openedFirst,
+      expanded: await item(3).locator(".spec-text").getAttribute("aria-expanded"),
+      folded,
+    };
     check(
       marked.sent === "[done 3]" && !marked.started && marked.shows.label === "Done" && marked.green === 1 && same(marked.under, ["spec-followups"]),
       "Mark as done sends [done 3], and no reply starts: the item's done, a check, and what it told them is no longer under it but in its followups",
+      marked,
+    );
+    check(
+      marked.openedFirst && marked.expanded === "false" && marked.folded === true,
+      "open as it's marked done (done already, the agent's, only what it told them waiting), it closes, its followups folded",
       marked,
     );
     // By its buttons: done, it has no Mark as not done; a reply opens it again for the agent (a reply starts), and Mark as

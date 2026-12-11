@@ -259,7 +259,8 @@ What folds has a caret (`ui/Caret.tsx`): a chevron 12 wide in `--faint`, pointin
 it's open, after its name (the Kanban's Done). In a chat, what opens (a run of tool calls, the system prompt) has the
 same chevron before its words, turning down as it opens. A spec's item has its chevron at its very right, pointing
 down, turning up as it opens; opening shows all its words and its followups (no line of their own), its height growing to
-theirs in 0.15s, and closing shrinks it back the same way.
+theirs in 0.15s, and closing shrinks it back the same way. Mark as done closes it as it's pressed, its followups with it
+(though the agent had marked it done already), as does its turning done.
 
 ### Section label — `.section-label`
 
