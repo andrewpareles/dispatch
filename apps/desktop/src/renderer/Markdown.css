@@ -1,5 +1,3 @@
-/* Assistant replies, rendered from Markdown */
-
 .markdown {
   font-size: var(--text-lg);
   line-height: var(--leading-lg);
@@ -104,7 +102,6 @@
   border-top: 1px solid var(--border);
 }
 
-/* Single-line shell blocks get a button that runs them in the chat's terminal. */
 .code-block {
   position: relative;
 }
@@ -144,7 +141,7 @@
   color: inherit;
 }
 
-/* A chat a reply links (Markdown's ChatLink), a link (.link): the sidebar's icon for it (Bot, 12) 4 before its words. */
+/* A chat a reply links, a link (.link): the sidebar's icon for it (Bot, 12) 4 before its words. */
 .chat-link {
   display: inline;
   font: inherit;

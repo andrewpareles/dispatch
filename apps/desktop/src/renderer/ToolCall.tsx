@@ -1,430 +1,258 @@
 import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
 import clsx from "clsx";
-import {
-  Bot,
-  Camera,
-  Check,
-  ChevronRight,
-  Circle,
-  CircleCheck,
-  CircleX,
-  FilePen,
-  FileText,
-  GitBranch,
-  Globe,
-  Hourglass,
-  KeyRound,
-  ListTodo,
-  LoaderCircle,
-  MessageCircleQuestion,
-  MessagesSquare,
-  MousePointerClick,
-  ScrollText,
-  Search,
-  Shapes,
-  SquareTerminal,
-  Timer,
-  Type,
-  Wrench,
-  type LucideIcon,
-} from "lucide-react";
+import { Bot, Camera, Check, ChevronRight, Circle, CircleCheck, CircleX, FilePen, FileText, GitBranch, Globe, Hourglass, KeyRound, ListTodo, LoaderCircle } from "lucide-react";
+import { MessageCircleQuestion, MessagesSquare, MousePointerClick, ScrollText, Search, Shapes, SquareTerminal, Timer, Type, Wrench, type LucideIcon } from "lucide-react";
 import { Checkbox, Collapsible, RadioGroup } from "radix-ui";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactElement } from "react";
 import type { Question, RequestAnswer, UserRequest } from "../shared/types";
 import { MenuOn, type MenuEntry } from "./RightClickMenu";
 import "./ToolCall.css";
 
 export type Part = ToolUIPart | DynamicToolUIPart;
 type Input = Record<string, unknown>;
+export type OnAnswer = (id: string, answer: RequestAnswer) => void;
+/** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
+export type Reply = (text: string) => Promise<void>;
 
-const str = (value: unknown) => (typeof value === "string" ? value : "");
-/** On one line, and at most `max` characters: cut short with an ellipsis. */
+export const isRecord = (value: unknown): value is Input => typeof value === "object" && value !== null;
+const isString = (value: unknown): value is string => typeof value === "string";
+const str = (value: unknown) => (isString(value) ? value : "");
+export const inputOf = (part: Part): Input => (isRecord(part.input) ? part.input : {});
+export const running = (part: Part) => part.state === "input-streaming" || part.state === "input-available";
+/** The first of `keys` the input has: the app's and other agents' tools name the same thing differently. */
+const pick = (i: Input, keys: string) => str(keys.split(" ").map((key) => i[key]).find((value) => value !== undefined && value !== null));
 const clip = (text: string, max = 40) => {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 };
-/** A path's last part: a file's or a folder's name. */
+const short = (text: string) => clip(text, 30);
 const baseName = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) || path;
-/** A link's site: "example.com" for https://www.example.com/a/b. */
-const site = (url: string) => {
-  try {
-    return new URL(url).host.replace(/^www\./, "") || clip(url);
-  } catch {
-    return clip(url);
-  }
-};
+const site = (url: string) => URL.parse(url)?.host.replace(/^www\./, "") || clip(url);
 
-/** Words a command's program comes after: `sudo`, `time`, an `if`'s. */
-const LEADING = new Set(["sudo", "env", "time", "nohup", "exec", "command", "builtin", "noglob", "if", "elif", "then", "else", "do", "while", "until", "!", "{"]);
-/** What only sets up for a command's program, or tests for it: `cd`, `export`, `source`, `[`. */
-const SETUP = new Set(["cd", "pushd", "popd", "export", "unset", "set", "source", ".", "for", "done", "fi", "esac", "}", "[", "[[", "true", "false", ":"]);
+/** Words a command's program comes after (`sudo`, an `if`'s), and what only sets up for it (`cd`, `export`, `[`). */
+const LEADING = new Set("sudo env time nohup exec command builtin noglob if elif then else do while until ! {".split(" "));
+const SETUP = new Set("cd pushd popd export unset set source . for done fi esac } [ [[ true false :".split(" "));
 
-/** The program a command runs, by its name: "npm" for `cd app && FOO=1 npm test`. */
-export function programOf(command: string): string {
+/** "npm" for `cd app && FOO=1 npm test`. */
+function programOf(command: string): string {
   for (const step of command.split(/&&|\|\||[;|&\n]/)) {
-    const words = step
-      .trim()
-      .split(/\s+/)
-      .map((w) => w.replace(/^[("']+|[)"']+$/g, ""))
-      .filter(Boolean);
-    const word = words.find((w) => !LEADING.has(w) && !/^[A-Za-z_]\w*=/.test(w));
-    if (word && !SETUP.has(word)) return clip(baseName(word), 30);
+    const word = step.trim().split(/\s+/).map((w) => w.replace(/^[("']+|[)"']+$/g, "")).find((w) => w && !LEADING.has(w) && !/^[A-Za-z_]\w*=/.test(w));
+    if (word && !SETUP.has(word)) return short(baseName(word));
   }
-  return clip(command, 30);
+  return short(command);
 }
 
-/** Each verb a step's line can start with, as asked for; then as it's under way, and once it's done. */
+/** Each verb a call's line starts with, asked for: under way, and done. */
 const VERBS = {
-  Run: ["Running", "Ran"],
-  Start: ["Starting", "Started"],
-  Read: ["Reading", "Read"],
-  Write: ["Writing", "Wrote"],
-  Edit: ["Editing", "Edited"],
-  Delete: ["Deleting", "Deleted"],
-  "Search for": ["Searching for", "Searched for"],
-  "Search the web": ["Searching the web", "Searched the web"],
-  "Look for": ["Looking for", "Looked for"],
-  List: ["Listing", "Listed"],
-  Open: ["Opening", "Opened"],
-  "Go to": ["Going to", "Went to"],
-  Click: ["Clicking", "Clicked"],
-  "Type into": ["Typing into", "Typed into"],
-  Take: ["Taking", "Took"],
-  Check: ["Checking", "Checked"],
-  Stop: ["Stopping", "Stopped"],
-  "Wait for": ["Waiting for", "Waited for"],
-  Message: ["Messaging", "Messaged"],
-  Update: ["Updating", "Updated"],
+  Run: ["Running", "Ran"], Start: ["Starting", "Started"], Read: ["Reading", "Read"], Write: ["Writing", "Wrote"], Edit: ["Editing", "Edited"],
+  Delete: ["Deleting", "Deleted"], "Search for": ["Searching for", "Searched for"], "Search the web": ["Searching the web", "Searched the web"],
+  "Look for": ["Looking for", "Looked for"], List: ["Listing", "Listed"], Open: ["Opening", "Opened"], "Go to": ["Going to", "Went to"],
+  Click: ["Clicking", "Clicked"], "Type into": ["Typing into", "Typed into"], Take: ["Taking", "Took"], Check: ["Checking", "Checked"],
+  Stop: ["Stopping", "Stopped"], "Wait for": ["Waiting for", "Waited for"], Message: ["Messaging", "Messaged"], Update: ["Updating", "Updated"],
 } as const;
 type Verb = keyof typeof VERBS;
 
-/**
- * What a call does, for its line: a verb, and what it does it to, short (a command's program, a
- * file's name, a link's site); `full`, all of it (the whole command, the path), for when the user's
- * asked to allow it. With no verb, `what` is the whole line.
- */
-interface Step {
-  icon: LucideIcon;
-  verb?: Verb;
-  what: string;
-  full?: string;
-}
+/** A verb and what it's done to: short for the line (`what`), whole for the user to allow (`full`). With no verb, the line. */
+type Step = { icon: LucideIcon; verb: Verb | null; what: string; full: string };
+type Describe = (i: Input) => Step;
+const step = (icon: LucideIcon, verb: Verb, what: string, full = what): Step => ({ icon, verb, what, full });
+const named = (icon: LucideIcon, line: string): Step => ({ icon, verb: null, what: clip(line, 60), full: line });
+const on = (icon: LucideIcon, verb: Verb, of: (i: Input) => string, cut: (whole: string) => string): Describe => (i) => step(icon, verb, cut(of(i)), of(i));
 
-const step = (icon: LucideIcon, verb: Verb, what: string, full?: string): Step => ({ icon, verb, what, full });
-const named = (icon: LucideIcon, line: string): Step => ({ icon, what: clip(line, 60), full: line });
-
-// What a call is given, under the names the app's and other agents' tools use.
-const file = (i: Input) =>
-  str(i.path ?? i.file_path ?? i.filePath ?? i.targetFile ?? i.target_file ?? i.relativeWorkspacePath ?? i.targetDirectory ?? i.target_directory);
-const command = (i: Input) => (Array.isArray(i.command) ? str(i.command.at(-1)) : str(i.command ?? i.cmd));
-const pattern = (i: Input) => str(i.pattern ?? i.query ?? i.globPattern ?? i.glob_pattern);
-
-const run = (i: Input) => step(SquareTerminal, "Run", programOf(command(i)), command(i));
-const read = (i: Input) => step(FileText, "Read", baseName(file(i)), file(i));
-const write = (i: Input) => step(FilePen, "Write", baseName(file(i)), file(i));
-const edit = (i: Input) => step(FilePen, "Edit", baseName(file(i)), file(i));
-const remove = (i: Input) => step(FilePen, "Delete", baseName(file(i)), file(i));
-const listDir = (i: Input) => step(Search, "List", baseName(file(i)), file(i));
-const findFiles = (i: Input) => step(Search, "Look for", clip(pattern(i)), pattern(i));
-const searchFor = (i: Input) => step(Search, "Search for", clip(pattern(i)), pattern(i));
-const readPage = (i: Input) => step(Globe, "Read", site(str(i.url)), str(i.url));
-const subagent = (i: Input) => named(Bot, `Subagent: ${str(i.description ?? i.task_name)}`);
-/** The steps of a checklist an agent keeps (todo_write, Claude Code's TodoWrite, OpenCode's todowrite). */
-export const todosOf = (i: Input): { content: string; status: string }[] =>
-  (Array.isArray(i.todos) ? (i.todos as Input[]) : []).map((t) => ({ content: str(t.content), status: str(t.status) }));
-const todos = (i: Input) => {
-  const steps = todosOf(i);
-  return named(ListTodo, `Plan · ${steps.filter((t) => t.status === "completed").length} of ${steps.length} done`);
+const file = (i: Input) => pick(i, "path file_path filePath targetFile target_file relativeWorkspacePath targetDirectory target_directory");
+const command = (i: Input) => (Array.isArray(i.command) ? str(i.command.at(-1)) : pick(i, "command cmd"));
+const pattern = (i: Input) => pick(i, "pattern query globPattern glob_pattern");
+const field = (key: string) => (i: Input) => str(i[key]);
+const run = (verb: Verb) => on(SquareTerminal, verb, command, programOf);
+const read = on(FileText, "Read", file, baseName);
+const write = on(FilePen, "Write", file, baseName);
+const edit = on(FilePen, "Edit", file, baseName);
+const webSearch = (query: string) => step(Search, "Search the web", query && `for ${clip(query)}`, query && `for ${query}`);
+const todosOf = (i: Input) => (Array.isArray(i.todos) ? i.todos : []).filter(isRecord).map((t) => ({ content: str(t.content), status: str(t.status) }));
+const plan: Describe = (i) => {
+  const todos = todosOf(i);
+  return named(ListTodo, `Plan · ${todos.filter((t) => t.status === "completed").length} of ${todos.length} done`);
 };
-/** Tools whose calls are checklists, shown as such. */
-export const TODO_TOOLS = new Set(["todo_write", "TodoWrite", "todowrite"]);
-/** ask_user_options' first question, and how many more. */
-const firstQuestion = (i: Input) => {
-  const questions = Array.isArray(i.questions) ? (i.questions as Input[]) : [];
-  const first = str(questions[0]?.question) || "Asked you something";
-  return questions.length > 1 ? `${first} (+${questions.length - 1} more)` : first;
+const questions: Describe = (i) => {
+  const all = Array.isArray(i.questions) ? i.questions.filter(isRecord) : [];
+  const first = str(all.at(0)?.question) || "Asked you something";
+  return named(MessageCircleQuestion, all.length > 1 ? `${first} (+${all.length - 1} more)` : first);
 };
-const askOptions = (i: Input) => named(MessageCircleQuestion, firstQuestion(i));
-const askText = (i: Input) => named(Hourglass, `Waiting for you: ${str(i.awaiting)}`);
-const askSecret = (i: Input) => named(KeyRound, `Asked for ${str(i.name)}`);
-const webSearch = (query: string) => (query ? step(Search, "Search the web", `for ${clip(query)}`, `for ${query}`) : step(Search, "Search the web", ""));
-
-/** What each tool's calls do, from what they're given. */
-const tools: Record<string, (input: Input) => Step> = {
-  bash: (i) => ({ ...run(i), verb: i.run_in_background ? "Start" : "Run" }),
-  read_file: read,
-  write_file: write,
-  edit_file: edit,
-  // Anthropic's text editor: view, create, str_replace or insert.
-  str_replace_based_edit_tool: (i) => (i.command === "view" ? read(i) : i.command === "create" ? write(i) : edit(i)),
-  glob: findFiles,
-  grep: searchFor,
-  task_output: (i) => step(Timer, "Check", clip(str(i.id), 30), str(i.id)),
-  task_stop: (i) => step(Timer, "Stop", clip(str(i.id), 30), str(i.id)),
-  run_in_terminal: (i) => step(SquareTerminal, "Run", `${programOf(command(i))} in the terminal`, `${command(i)} in the terminal`),
-  read_terminal: () => step(SquareTerminal, "Read", "the terminal"),
-  browser_open: (i) => step(Globe, "Open", `${site(str(i.url))} in a new tab`, `${str(i.url)} in a new tab`),
-  browser_navigate: (i) => step(Globe, "Go to", site(str(i.url)), str(i.url)),
-  browser_tabs: () => step(Globe, "List", "the browser tabs"),
-  browser_snapshot: () => step(Globe, "Read", "the page"),
-  browser_click: (i) => step(MousePointerClick, "Click", clip(str(i.ref), 30), str(i.ref)),
-  browser_type: (i) => step(Type, "Type into", clip(str(i.ref), 30), str(i.ref)),
-  browser_screenshot: () => step(Camera, "Take", "a screenshot"),
-  browser_console: () => step(ScrollText, "Read", "the console"),
-  list_chats: (i) => (i.query ? step(MessagesSquare, "Look for", `chats about ${clip(str(i.query))}`, `chats about ${str(i.query)}`) : step(MessagesSquare, "List", "chats")),
-  read_chat: () => step(MessagesSquare, "Read", "a chat"),
-  agent: subagent,
-  // A task's: each branch a worktree with an agent of its own.
-  start_branch: (i) => named(GitBranch, `Branch: ${str(i.title)}`),
-  list_branches: () => step(GitBranch, "Check", "on the branches"),
-  wait_for_branches: () => step(Hourglass, "Wait for", "the branches"),
-  message_branch: (i) => step(MessagesSquare, "Message", clip(str(i.branch)), str(i.branch)),
-  ask_user_text: askText,
-  // Spec mode's: what it's doing with an item (as an earlier version had it too: working, and irrelevant, done with).
-  item_status: (i) => {
-    const done = i.status === "done" || i.status === "irrelevant";
-    return named(done ? CircleCheck : LoaderCircle, `Item ${String(i.id ?? "")} ${done ? "done" : "in progress"}`);
-  },
-  ask_user_options: askOptions,
-  show_widget: () => named(Shapes, "Visual"),
-  ask_user_env_var: askSecret,
-  // As an earlier version named them.
-  wait_for_user: askText,
-  ask_user: askOptions,
-  request_env_var: askSecret,
-  // Claude Code's
-  Bash: run,
-  Read: read,
-  Write: write,
-  Edit: edit,
-  MultiEdit: edit,
-  Glob: findFiles,
-  Grep: searchFor,
-  WebFetch: readPage,
-  WebSearch: (i) => webSearch(str(i.query)),
-  Task: subagent,
-  Agent: subagent,
-  TodoWrite: todos,
-  // Codex's
-  exec_command: run,
-  shell: run,
-  shell_command: run,
-  // Codex's gives a patch; Cursor's, the file.
-  apply_patch: (i) => {
-    const files = [...str(i.input).matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1]);
-    return files.length ? step(FilePen, "Edit", clip(files.map(baseName).join(", ")), files.join(", ")) : edit(i);
-  },
-  exec: () => step(SquareTerminal, "Run", "code"),
-  update_plan: () => step(ListTodo, "Update", "the plan"),
-  spawn_agent: subagent,
-  // OpenCode's
-  read,
-  write,
-  edit,
-  list: listDir,
-  webfetch: readPage,
-  task: subagent,
-  todowrite: todos,
-  // Cursor's
-  read_file_v2: read,
-  run_terminal_cmd: run,
-  run_terminal_command_v2: run,
-  edit_file_v2: edit,
-  search_replace: edit,
-  delete_file: remove,
-  rg: searchFor,
-  ripgrep_raw_search: searchFor,
-  grep_search: searchFor,
-  codebase_search: searchFor,
-  semantic_search_full: searchFor,
-  file_search: findFiles,
-  glob_file_search: findFiles,
-  list_dir: listDir,
-  list_dir_v2: listDir,
-  read_lints: () => step(ScrollText, "Check", "for errors"),
-  // Cursor's, and this app's: the provider's search (OpenAI's names no query), and reading a page.
-  web_search: (i) => webSearch(str(i.searchTerm ?? i.search_term) || pattern(i)),
-  web_fetch: readPage,
-  task_v2: subagent,
-  todo_write: todos,
+const itemStatus: Describe = (i) => {
+  const done = i.status === "done" || i.status === "irrelevant";
+  return named(done ? CircleCheck : LoaderCircle, `Item ${typeof i.id === "number" ? i.id : str(i.id)} ${done ? "done" : "in progress"}`);
+};
+/** Codex's gives a patch; Cursor's, the file. */
+const patch: Describe = (i) => {
+  const files = [...str(i.input).matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => str(m[1]));
+  return files.length ? step(FilePen, "Edit", clip(files.map(baseName).join(", ")), files.join(", ")) : edit(i);
 };
 
-const running = (part: Part) => part.state === "input-streaming" || part.state === "input-available";
+/** What each tool's calls do: the app's, and Claude Code's, Codex's, OpenCode's and Cursor's (and earlier versions' names). */
+const TOOLS: [string, Describe][] = [
+  ["bash", (i) => run(i.run_in_background ? "Start" : "Run")(i)],
+  ["Bash exec_command shell shell_command run_terminal_cmd run_terminal_command_v2", run("Run")],
+  ["read_file Read read read_file_v2", read],
+  ["write_file Write write", write],
+  ["edit_file Edit MultiEdit edit edit_file_v2 search_replace", edit],
+  ["str_replace_based_edit_tool", (i) => (i.command === "view" ? read : i.command === "create" ? write : edit)(i)],
+  ["apply_patch", patch],
+  ["delete_file", on(FilePen, "Delete", file, baseName)],
+  ["list list_dir list_dir_v2", on(Search, "List", file, baseName)],
+  ["glob Glob file_search glob_file_search", on(Search, "Look for", pattern, clip)],
+  ["grep Grep rg ripgrep_raw_search grep_search codebase_search semantic_search_full", on(Search, "Search for", pattern, clip)],
+  ["WebFetch webfetch web_fetch", on(Globe, "Read", field("url"), site)],
+  ["WebSearch", (i) => webSearch(str(i.query))],
+  // The provider's search: OpenAI's names no query.
+  ["web_search", (i) => webSearch(pick(i, "searchTerm search_term") || pattern(i))],
+  ["agent Task Agent spawn_agent task task_v2", (i) => named(Bot, `Subagent: ${pick(i, "description task_name")}`)],
+  ["todo_write TodoWrite todowrite", plan],
+  ["ask_user_options ask_user", questions],
+  ["ask_user_text wait_for_user", (i) => named(Hourglass, `Waiting for you: ${str(i.awaiting)}`)],
+  ["ask_user_env_var request_env_var", (i) => named(KeyRound, `Asked for ${str(i.name)}`)],
+  ["item_status", itemStatus],
+  ["show_widget", () => named(Shapes, "Visual")],
+  ["task_output", on(Timer, "Check", field("id"), short)],
+  ["task_stop", on(Timer, "Stop", field("id"), short)],
+  ["run_in_terminal", (i) => step(SquareTerminal, "Run", `${programOf(command(i))} in the terminal`, `${command(i)} in the terminal`)],
+  ["read_terminal", () => step(SquareTerminal, "Read", "the terminal")],
+  ["exec", () => step(SquareTerminal, "Run", "code")],
+  ["browser_open", (i) => step(Globe, "Open", `${site(str(i.url))} in a new tab`, `${str(i.url)} in a new tab`)],
+  ["browser_navigate", on(Globe, "Go to", field("url"), site)],
+  ["browser_tabs", () => step(Globe, "List", "the browser tabs")],
+  ["browser_snapshot", () => step(Globe, "Read", "the page")],
+  ["browser_click", on(MousePointerClick, "Click", field("ref"), short)],
+  ["browser_type", on(Type, "Type into", field("ref"), short)],
+  ["browser_screenshot", () => step(Camera, "Take", "a screenshot")],
+  ["browser_console", () => step(ScrollText, "Read", "the console")],
+  ["read_lints", () => step(ScrollText, "Check", "for errors")],
+  ["list_chats", (i) => {
+    const query = str(i.query);
+    return query ? step(MessagesSquare, "Look for", `chats about ${clip(query)}`, `chats about ${query}`) : step(MessagesSquare, "List", "chats");
+  }],
+  ["read_chat", () => step(MessagesSquare, "Read", "a chat")],
+  ["start_branch", (i) => named(GitBranch, `Branch: ${str(i.title)}`)],
+  ["list_branches", () => step(GitBranch, "Check", "on the branches")],
+  ["wait_for_branches", () => step(Hourglass, "Wait for", "the branches")],
+  ["message_branch", on(MessagesSquare, "Message", field("branch"), clip)],
+  ["update_plan", () => step(ListTodo, "Update", "the plan")],
+];
+const tools = new Map(TOOLS.flatMap(([names, describe]) => names.split(" ").map((name) => [name, describe] as const)));
 
 /**
- * A call's icon and line, short, as far as it's got: "Running npm", "Ran npm" ("Run npm" if it
- * failed). `whole`: what it asks to do, all of it ("Run npm test --watch"), for the user to allow.
- * From the table, else in the agent's own words (`title`), else the tool's name.
+ * A call's icon and line, as far as it's got: "Running npm", "Ran npm" ("Run npm" if it failed); from the table, else in the
+ * agent's own words (`title`), else the tool's name. `whole`: all it asks to do ("Run npm test --watch"), for the user to allow.
  */
 export function describeCall(part: Part, whole = false): [LucideIcon, string] {
   const name = getToolName(part);
-  const { icon, verb, what, full } = tools[name]?.((part.input ?? {}) as Input) ?? named(Bot, part.title || name);
-  const object = whole ? (full ?? what) : what;
-  if (!verb) return [icon, object];
-  const [doing, done] = VERBS[verb];
-  const said = whole ? verb : running(part) ? doing : part.state === "output-available" ? done : verb;
-  return [icon, `${said} ${object}`.trim()];
+  const { icon, verb, what, full } = tools.get(name)?.(inputOf(part)) ?? named(Bot, part.title || name);
+  if (!verb) return [icon, whole ? full : what];
+  const said = whole ? verb : running(part) ? VERBS[verb][0] : part.state === "output-available" ? VERBS[verb][1] : verb;
+  return [icon, `${said} ${whole ? full : what}`.trim()];
 }
 
-export { toldText } from "../shared/specState";
+/** A checklist an agent keeps; one it got wrong shows as a failed call instead. */
+export const isTodo = (part: Part) => tools.get(getToolName(part)) === plan && part.state !== "output-error";
 
-interface ToolGroupProps {
-  /** Tool calls in a row in a reply, with no text between them. */
-  calls: Part[];
-  /** Tool calls waiting for the user, by id. */
-  waiting?: ReadonlyMap<string, UserRequest>;
-  onAnswer: (id: string, answer: RequestAnswer) => void;
-  /** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
-  onReply?: (text: string) => Promise<void>;
-}
-
-/**
- * Tool calls in a row, as one quiet line, "Ran tools" (a single call says what it does); opened,
- * a line per call. A call waiting for the user shows on its own either way.
- */
-export function ToolGroup({ calls, waiting, onAnswer, onReply }: ToolGroupProps) {
-  // Until it has what it asked for: once it has, it's a line, even before the request's gone.
-  const asks = (call: Part) => running(call) && !!waiting?.has(call.toolCallId);
-  const quiet = calls.filter((call) => !asks(call));
-  const asking = calls.filter(asks);
-  const busy = quiet.some(running);
+/** Tool calls in a row, as one quiet line, "Ran tools" (a single call, its own); opened, a line each. One waiting for the user shows on its own. */
+export function ToolGroup({ calls, waiting, onAnswer, onReply }: { calls: Part[]; waiting: ReadonlyMap<string, UserRequest>; onAnswer: OnAnswer; onReply?: Reply | undefined }) {
   const [open, setOpen] = useState(false);
+  // Until it has what it asked for: once it has, it's a line, even before the request's gone.
+  const asks = (call: Part) => running(call) && waiting.has(call.toolCallId);
+  const quiet = calls.filter((call) => !asks(call));
+  const first = quiet.at(0);
+  const busy = quiet.some(running);
   return (
     <>
-      {quiet.length === 1 ? (
-        <ToolCall part={quiet[0]} onAnswer={onAnswer} />
+      {quiet.length > 1 ? (
+        <Collapsible.Root className="tool-group" open={open} onOpenChange={setOpen}>
+          <Collapsible.Trigger className="tool-group-head">
+            {busy ? <LoaderCircle size={13} className="spin" /> : <Wrench size={13} />}
+            <span className="tool-group-title">{busy ? "Running tools" : "Ran tools"}</span>
+            <ChevronRight size={12} className="tool-call-chevron" />
+          </Collapsible.Trigger>
+          {/* Closed, no body, rather than Radix's hidden one: a long chat has hundreds of groups. */}
+          {open && (
+            <Collapsible.Content className="tool-group-body">
+              {quiet.map((call) => <ToolCall key={call.toolCallId} part={call} onAnswer={onAnswer} />)}
+            </Collapsible.Content>
+          )}
+        </Collapsible.Root>
       ) : (
-        quiet.length > 1 && (
-          <Collapsible.Root className="tool-group" open={open} onOpenChange={setOpen}>
-            <Collapsible.Trigger className="tool-group-head">
-              {busy ? <LoaderCircle size={13} className="spin" /> : <Wrench size={13} />}
-              <span className="tool-group-title">{busy ? "Running tools" : "Ran tools"}</span>
-              <ChevronRight size={12} className="tool-call-chevron" />
-            </Collapsible.Trigger>
-            {/* Closed, it has no body, rather than Radix's hidden one: a long chat has hundreds of groups. */}
-            {open && (
-              <Collapsible.Content className="tool-group-body">
-                {quiet.map((call) => (
-                  <ToolCall key={call.toolCallId} part={call} onAnswer={onAnswer} />
-                ))}
-              </Collapsible.Content>
-            )}
-          </Collapsible.Root>
-        )
+        first && <ToolCall part={first} onAnswer={onAnswer} />
       )}
-      {asking.map((call) => (
-        <ToolCall key={call.toolCallId} part={call} request={waiting?.get(call.toolCallId)} onAnswer={onAnswer} onReply={onReply} />
-      ))}
+      {calls.filter(asks).map((call) => <ToolCall key={call.toolCallId} part={call} request={waiting.get(call.toolCallId)} onAnswer={onAnswer} onReply={onReply} />)}
     </>
   );
 }
 
-interface ToolCallProps {
-  part: Part;
-  /** Set while the call waits for the user. */
-  request?: UserRequest;
-  onAnswer: (id: string, answer: RequestAnswer) => void;
-  /** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
-  onReply?: (text: string) => Promise<void>;
-}
-
 /**
- * One tool call: a quiet line saying what it does. It opens only to what came back that reads as
- * itself (an image, links, answers, a file by its name, an error); its input and output as raw
- * text aren't shown, and right-clicking it copies them. A card while it waits for the user.
+ * A quiet line saying what the call does, which opens only to what came back that reads as itself, or its error; its input
+ * and output are copied from its right-click menu. A card while it waits for the user.
  */
-export function ToolCall({ part, request, onAnswer, onReply }: ToolCallProps) {
-  // Waiting for the user to allow it, all of what it would do.
+export function ToolCall({ part, request, onAnswer, onReply }: { part: Part; request?: UserRequest | undefined; onAnswer: OnAnswer; onReply?: Reply | undefined }) {
   const [Icon, title] = describeCall(part, !!request);
-  const shown = part.state === "output-error" ? <p className="tool-call-error">{part.errorText}</p> : part.state === "output-available" ? <Output output={part.output} /> : null;
-  const opens = part.state === "output-error" || (part.state === "output-available" && readsAsItself(part.output));
-  const copy = (text: string) => void navigator.clipboard.writeText(text);
-  const entries = (): MenuEntry[] => [
-    { label: "Copy input", run: () => copy(JSON.stringify(part.input ?? {}, null, 2)) },
-    ...(part.state === "output-available" ? [{ label: "Copy output", run: () => copy(outputText(part.output)) }] : []),
-    ...(part.state === "output-error" ? [{ label: "Copy error", run: () => copy(part.errorText ?? "") }] : []),
-  ];
+  const body = part.state === "output-error" ? <p className="tool-call-error">{part.errorText}</p> : part.state === "output-available" ? shownOutput(part.output) : null;
+  const input = () => JSON.stringify(part.input ?? {}, null, 2);
+  const copy = (label: string, text: () => string): MenuEntry => ({ label, run: () => void navigator.clipboard.writeText(text()) });
+  const output =
+    part.state === "output-available" ? copy("Copy output", () => outputText(part.output)) : part.state === "output-error" && copy("Copy error", () => part.errorText);
   const head = (
     <>
       {running(part) && !request ? <LoaderCircle size={13} className="spin" /> : <Icon size={13} />}
       <span className="tool-call-title">{title}</span>
-      {opens && <ChevronRight size={12} className="tool-call-chevron" />}
+      {body && <ChevronRight size={12} className="tool-call-chevron" />}
     </>
   );
   return (
-    <MenuOn entries={entries}>
+    <MenuOn entries={() => [copy("Copy input", input), ...(output ? [output] : [])]}>
       <Collapsible.Root className={clsx("tool-call", request && "asking", part.state === "output-error" && "failed")}>
-        {opens ? <Collapsible.Trigger className="tool-call-head">{head}</Collapsible.Trigger> : <div className="tool-call-head">{head}</div>}
+        {body ? <Collapsible.Trigger className="tool-call-head">{head}</Collapsible.Trigger> : <div className="tool-call-head">{head}</div>}
         {/* A plugin's tool, asking: what it's to be given, to judge it by. */}
-        {request?.kind === "approval" && request.always && <pre className="code tool-call-input">{JSON.stringify(part.input ?? {}, null, 2)}</pre>}
+        {request?.kind === "approval" && request.always && <pre className="code tool-call-input">{input()}</pre>}
         {request && <Answer request={request} onAnswer={onAnswer} onReply={onReply} />}
-        {opens && <Collapsible.Content className="tool-call-body">{shown}</Collapsible.Content>}
+        {body && <Collapsible.Content className="tool-call-body">{body}</Collapsible.Content>}
       </Collapsible.Root>
     </MenuOn>
   );
 }
 
 /** For a tool call that isn't in the reply shown: a subagent's approval. */
-export function RequestCard({ request, onAnswer }: { request: UserRequest; onAnswer: (id: string, answer: RequestAnswer) => void }) {
+export function RequestCard({ request, onAnswer }: { request: UserRequest; onAnswer: OnAnswer }) {
   if (request.kind !== "approval") return null;
-  const { icon: Icon, verb } = tools[request.tool]?.({}) ?? { icon: Bot };
+  const { icon: Icon, verb } = tools.get(request.tool)?.({}) ?? named(Bot, "");
+  const label = request.always ? "A subagent wants to use this:" : `A subagent wants to ${verb?.toLowerCase() ?? request.tool}:`;
   return (
     <div className="tool-call asking">
-      <div className="tool-call-head">
-        <Icon size={13} />
-        <span className="tool-call-title">{request.summary}</span>
-      </div>
-      <Answer request={request} onAnswer={onAnswer} label={request.always ? "A subagent wants to use this:" : `A subagent wants to ${verb?.toLowerCase() ?? request.tool}:`} />
+      <div className="tool-call-head"><Icon size={13} /><span className="tool-call-title">{request.summary}</span></div>
+      <Answer request={request} onAnswer={onAnswer} label={label} />
     </div>
   );
 }
 
-/**
- * What the user answers a waiting tool call with: Allow (or, a plugin's tool, Always allow: from then on) or Deny, the
- * questions' answers, or the secret. `onReply` says something to the agent: a secret's card has a line to reply on in place
- * of Skip, whose reply goes to it instead.
- */
-export function Answer({
-  request,
-  onAnswer,
-  label,
-  onReply,
-}: {
-  request: UserRequest;
-  onAnswer: (id: string, answer: RequestAnswer) => void;
-  label?: string;
-  onReply?: (text: string) => Promise<void>;
-}) {
-  if (request.kind === "questions") return <Questions questions={request.questions} onAnswer={(answer) => onAnswer(request.id, answer)} />;
-  if (request.kind === "env") return <Secret name={request.name} reason={request.reason} onAnswer={(answer) => onAnswer(request.id, answer)} onReply={onReply} />;
+/** Allow (a plugin's tool, Always allow too) or Deny, the questions' answers, or the secret. */
+export function Answer({ request, onAnswer, label = "Allow this?", onReply }: { request: UserRequest; onAnswer: OnAnswer; label?: string; onReply?: Reply | undefined }) {
+  const answer = (value: RequestAnswer) => onAnswer(request.id, value);
+  if (request.kind === "questions") return <Questions questions={request.questions} onAnswer={answer} />;
+  if (request.kind === "env") return <Secret name={request.name} reason={request.reason} onAnswer={answer} onReply={onReply} />;
   return (
     <div className="approval">
-      <span className="approval-label">{label ?? "Allow this?"}</span>
-      <button type="button" className="button primary" onClick={() => onAnswer(request.id, true)}>
-        Allow
-      </button>
-      {request.always && (
-        <button type="button" className="button" onClick={() => onAnswer(request.id, "always")}>
-          Always allow
-        </button>
-      )}
-      <button type="button" className="button" onClick={() => onAnswer(request.id, false)}>
-        Deny
-      </button>
+      <span className="approval-label">{label}</span>
+      <button type="button" className="button primary" onClick={() => answer(true)}>Allow</button>
+      {request.always && <button type="button" className="button" onClick={() => answer("always")}>Always allow</button>}
+      <button type="button" className="button" onClick={() => answer(false)}>Deny</button>
     </div>
   );
 }
 
-/**
- * Each question with its options (one, or several for multiSelect), and a box to type an
- * answer of one's own: for a single choice it stands in for the option picked.
- */
+/** Each question with its options (one, or several for multiSelect), and a box for an answer of one's own: for one choice, it stands in for the option. */
 export function Questions({ questions, onAnswer }: { questions: Question[]; onAnswer: (answer: RequestAnswer) => void }) {
-  const [picked, setPicked] = useState<Record<string, string[]>>({});
-  const [typed, setTyped] = useState<Record<string, string>>({});
-  const answerTo = (q: Question) => [...(picked[q.question] ?? []), ...(typed[q.question]?.trim() ? [typed[q.question].trim()] : [])].join(", ");
-  const ready = questions.every((q) => answerTo(q));
+  const [picked, setPicked] = useState<Partial<Record<string, string[]>>>({});
+  const [typed, setTyped] = useState<Partial<Record<string, string>>>({});
+  const answerTo = (q: Question) => [...(picked[q.question] ?? []), typed[q.question]?.trim() ?? ""].filter(Boolean).join(", ");
+  const ready = questions.every(answerTo);
   const pick = (q: Question, labels: string[]) => setPicked((all) => ({ ...all, [q.question]: labels }));
+  const type = (q: Question, text: string) => setTyped((all) => ({ ...all, [q.question]: text }));
   return (
     <form
       className="questions"
@@ -435,57 +263,36 @@ export function Questions({ questions, onAnswer }: { questions: Question[]; onAn
     >
       {questions.map((q) => {
         const chosen = picked[q.question] ?? [];
-        const option = (o: Question["options"][number], control: ReactNode) => (
+        const options = q.options.map((o) => (
           <label key={o.label} className="question-option">
-            {control}
+            {q.multiSelect ? (
+              <Checkbox.Root
+                className="checkbox"
+                checked={chosen.includes(o.label)}
+                onCheckedChange={(on) => pick(q, on === true ? [...chosen, o.label] : chosen.filter((l) => l !== o.label))}
+              >
+                <Checkbox.Indicator><Check size={11} strokeWidth={3} /></Checkbox.Indicator>
+              </Checkbox.Root>
+            ) : (
+              <RadioGroup.Item className="radio" value={o.label}><RadioGroup.Indicator className="radio-dot" /></RadioGroup.Item>
+            )}
             <span className="question-option-text">
               <span className="question-option-label">{o.label}</span>
               {o.description && <span className="question-option-description">{o.description}</span>}
             </span>
           </label>
-        );
+        ));
+        const choose = (label: string) => {
+          pick(q, [label]);
+          type(q, "");
+        };
         return (
           <div key={q.question} className="question" role="group" aria-label={q.question}>
-            <p className="question-text">
-              <span className="question-header">{q.header}</span>
-              <span>{q.question}</span>
-            </p>
+            <p className="question-text"><span className="question-header">{q.header}</span><span>{q.question}</span></p>
             {q.multiSelect ? (
-              <div className="question-options">
-                {q.options.map((o) =>
-                  option(
-                    o,
-                    <Checkbox.Root
-                      className="checkbox"
-                      checked={chosen.includes(o.label)}
-                      onCheckedChange={(on) => pick(q, on === true ? [...chosen, o.label] : chosen.filter((l) => l !== o.label))}
-                    >
-                      <Checkbox.Indicator>
-                        <Check size={11} strokeWidth={3} />
-                      </Checkbox.Indicator>
-                    </Checkbox.Root>,
-                  ),
-                )}
-              </div>
+              <div className="question-options">{options}</div>
             ) : (
-              <RadioGroup.Root
-                className="question-options"
-                aria-label={q.question}
-                value={chosen[0] ?? ""}
-                onValueChange={(label) => {
-                  pick(q, [label]);
-                  setTyped((all) => ({ ...all, [q.question]: "" }));
-                }}
-              >
-                {q.options.map((o) =>
-                  option(
-                    o,
-                    <RadioGroup.Item className="radio" value={o.label}>
-                      <RadioGroup.Indicator className="radio-dot" />
-                    </RadioGroup.Item>,
-                  ),
-                )}
-              </RadioGroup.Root>
+              <RadioGroup.Root className="question-options" aria-label={q.question} value={chosen.at(0) ?? ""} onValueChange={choose}>{options}</RadioGroup.Root>
             )}
             <input
               className="question-other"
@@ -493,40 +300,27 @@ export function Questions({ questions, onAnswer }: { questions: Question[]; onAn
               placeholder="Something else…"
               value={typed[q.question] ?? ""}
               onChange={(e) => {
-                const text = e.target.value;
-                setTyped((all) => ({ ...all, [q.question]: text }));
-                if (!q.multiSelect && text.trim()) pick(q, []);
+                type(q, e.target.value);
+                if (!q.multiSelect && e.target.value.trim()) pick(q, []);
               }}
             />
           </div>
         );
       })}
       <div className="request-buttons">
-        <button type="submit" className="button primary" disabled={!ready}>
-          Submit
-        </button>
-        <button type="button" className="button" onClick={() => onAnswer(null)}>
-          Skip
-        </button>
+        <button type="submit" className="button primary" disabled={!ready}>Submit</button>
+        <button type="button" className="button" onClick={() => onAnswer(null)}>Skip</button>
       </div>
     </form>
   );
 }
 
 /**
- * A secret typed into a hidden field; it goes to the main process only, which keeps it encrypted. With `onReply`, a line
- * to reply on under it in place of Skip: the reply goes to the agent, then the call ends with no secret, so the agent
- * has it as it goes on.
+ * A secret typed into a hidden field: it goes to the main process only, which keeps it encrypted. With `onReply`, a line to
+ * reply on in place of Skip: the reply goes to the agent, then the call ends with no secret, so the agent has it as it goes on.
  */
-function Secret({ name, reason, onAnswer, onReply }: { name: string; reason: string; onAnswer: (answer: RequestAnswer) => void; onReply?: (text: string) => Promise<void> }) {
+function Secret({ name, reason, onAnswer, onReply }: { name: string; reason: string; onAnswer: (answer: RequestAnswer) => void; onReply?: Reply | undefined }) {
   const [value, setValue] = useState("");
-  const reply = useReply(
-    onReply &&
-      (async (text) => {
-        await onReply(text);
-        onAnswer(null);
-      }),
-  );
   return (
     <div className="secret">
       <p className="secret-reason">{reason}</p>
@@ -547,38 +341,18 @@ function Secret({ name, reason, onAnswer, onReply }: { name: string; reason: str
           spellCheck={false}
           onChange={(e) => setValue(e.target.value)}
         />
-        <button type="submit" className="button primary" disabled={!value}>
-          Save
-        </button>
-        {!onReply && (
-          <button type="button" className="button" onClick={() => onAnswer(null)}>
-            Skip
-          </button>
-        )}
+        <button type="submit" className="button primary" disabled={!value}>Save</button>
+        {!onReply && <button type="button" className="button" onClick={() => onAnswer(null)}>Skip</button>}
       </form>
       <p className="secret-note">Encrypted on your computer. The AI never sees this key.</p>
-      {onReply && <ReplyField {...reply} />}
+      {onReply && <ReplyField onSend={(text) => onReply(text).then(() => onAnswer(null))} />}
     </div>
   );
 }
 
-/** What's typed on a line to reply on, and sending it: it's cleared as it goes, and back if it fails. */
-export function useReply(onSend?: (text: string) => Promise<void>) {
+/** A line to reply to the agent on, as tall as what's typed: Enter sends it, cleared as it goes, back if it fails. `onCancel`: Escape closes it, as leaving it empty does. */
+export function ReplyField({ onSend, autoFocus, onCancel }: { onSend: Reply; autoFocus?: boolean; onCancel?: (() => void) | undefined }) {
   const [text, setText] = useState("");
-  const send = () => {
-    const typed = text.trim();
-    if (!typed || !onSend) return;
-    setText("");
-    void onSend(typed).catch(() => setText(typed));
-  };
-  return { text, setText, send };
-}
-
-/**
- * A line to reply to the agent on: one line at first, then as tall as what's typed. Enter sends it; Shift+Enter is a new
- * line. With `onCancel`, Escape closes it, as leaving it empty does.
- */
-export function ReplyField({ text, setText, send, autoFocus, onCancel }: ReturnType<typeof useReply> & { autoFocus?: boolean; onCancel?: () => void }) {
   return (
     <textarea
       autoFocus={autoFocus}
@@ -592,110 +366,70 @@ export function ReplyField({ text, setText, send, autoFocus, onCancel }: ReturnT
         if (e.key === "Escape" && onCancel) return onCancel();
         if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
         e.preventDefault();
-        send();
+        const typed = text.trim();
+        if (!typed) return;
+        setText("");
+        void onSend(typed).catch(() => setText(typed));
       }}
       onBlur={() => !text.trim() && onCancel?.()}
     />
   );
 }
 
-/**
- * A checklist an agent keeps: a line saying how far it's got, which opens to its steps; the one
- * pinned under the chat open at first.
- */
+/** A checklist an agent keeps: a line saying how far it's got, which opens to its steps; the one pinned under the chat open at first. */
 export function TodoList({ part, pinned = false }: { part: Part; pinned?: boolean }) {
-  const [opened, setOpened] = useState<boolean | null>(null);
-  const title = todos((part.input ?? {}) as Input).what;
+  const [open, setOpen] = useState(pinned);
   return (
-    <Collapsible.Root className={clsx("todo", pinned && "pinned")} open={opened ?? pinned} onOpenChange={setOpened}>
+    <Collapsible.Root className="todo" open={open} onOpenChange={setOpen}>
       <Collapsible.Trigger className="tool-call-head">
         <ListTodo size={13} />
-        <span className="tool-call-title">{title}</span>
+        <span className="tool-call-title">{plan(inputOf(part)).what}</span>
         <ChevronRight size={12} className="tool-call-chevron" />
       </Collapsible.Trigger>
-      <Collapsible.Content>
-        <PlanSteps part={part} />
-      </Collapsible.Content>
+      <Collapsible.Content><PlanSteps part={part} /></Collapsible.Content>
     </Collapsible.Root>
   );
 }
 
-/** A checklist's steps, in a box: each with its state, the one being done a spinner, done ones checked. */
+const STEP_ICONS: Partial<Record<string, [LucideIcon, string?]>> = { completed: [CircleCheck], in_progress: [LoaderCircle, "spin"], cancelled: [CircleX] };
+
 export function PlanSteps({ part }: { part: Part }) {
   return (
     <ul className="todo-list">
-      {todosOf((part.input ?? {}) as Input).map((step, i) => {
-        const Icon = step.status === "completed" ? CircleCheck : step.status === "in_progress" ? LoaderCircle : step.status === "cancelled" ? CircleX : Circle;
-        return (
-          <li key={i} className={clsx("todo-step", step.status)}>
-            <Icon size={14} className={clsx(Icon === LoaderCircle && "spin")} />
-            <span>{step.content}</span>
-          </li>
-        );
+      {todosOf(inputOf(part)).map((todo, i) => {
+        const [Icon, spin] = STEP_ICONS[todo.status] ?? [Circle];
+        return <li key={i} className={clsx("todo-step", todo.status)}><Icon size={14} className={clsx(spin)} /><span>{todo.content}</span></li>;
       })}
     </ul>
   );
 }
 
-/** A tool's output as text, to copy: its text where it has one, else all of it. */
+/** Its text where it has one, else all of it. */
 function outputText(output: unknown): string {
-  if (typeof output === "string") return output;
-  const o = (output ?? {}) as Record<string, unknown>;
-  const text = [o.output, o.content, o.screen, o.report, o.matches, o.transcript].find((v) => typeof v === "string");
-  return typeof text === "string" ? text : JSON.stringify(output, null, 2);
+  const o = isRecord(output) ? output : {};
+  return [output, o.output, o.content, o.screen, o.report, o.matches, o.transcript].find(isString) ?? JSON.stringify(output, null, 2);
 }
 
-/** Whether a tool's output reads as itself in the chat (an image, links, answers, a file by its name), rather than as raw text. */
-function readsAsItself(output: unknown): boolean {
-  if (typeof output !== "object" || output === null) return false;
-  const o = output as Record<string, unknown>;
-  const results = Array.isArray(output) ? output : Array.isArray(o.sources) ? o.sources : null;
-  return (
-    (typeof o.data === "string" && typeof o.mediaType === "string") ||
-    !!(results?.length && results.every((r) => typeof (r as Input | null)?.url === "string")) ||
-    !!(o.answers && typeof o.answers === "object") ||
-    typeof o.image === "string"
-  );
-}
+const isLink = (value: unknown): value is { url: string; title?: unknown } => isRecord(value) && isString(value.url);
 
-/** What a tool's output shows as, opened: only what reads as itself (see readsAsItself). */
-function Output({ output }: { output: unknown }) {
-  if (!readsAsItself(output)) return null;
-  const o = output as Record<string, unknown>;
-  // A file the agent read as itself: an image shows; a PDF, by its name.
-  if (typeof o.data === "string" && typeof o.mediaType === "string") {
-    return o.mediaType.startsWith("image/") ? (
-      <img className="tool-call-image" alt={str(o.path) || "Image"} src={`data:${o.mediaType};base64,${o.data}`} />
-    ) : (
-      <p className="tool-call-note">{`${str(o.path ?? o.url)} (${o.mediaType})`}</p>
-    );
+/** What reads as itself in a call's output, opened: a file it read (an image; else by its name), a search's links, answers, a screenshot. */
+function shownOutput(output: unknown): ReactElement | null {
+  if (!isRecord(output)) return null;
+  const { data, mediaType, sources, answers, image } = output;
+  if (isString(data) && isString(mediaType)) {
+    if (mediaType.startsWith("image/")) return <img className="tool-call-image" alt={str(output.path) || "Image"} src={`data:${mediaType};base64,${data}`} />;
+    return <p className="tool-call-note">{`${str(output.path ?? output.url)} (${mediaType})`}</p>;
   }
-  // Web search results: links to them.
-  const results = Array.isArray(output) ? output : Array.isArray(o.sources) ? o.sources : null;
-  if (results?.length && results.every((r) => typeof (r as Input | null)?.url === "string")) {
+  const links: unknown[] = Array.isArray(output) ? output : Array.isArray(sources) ? sources : [];
+  if (links.length > 0 && links.every(isLink)) {
     return (
       <ul className="tool-call-links">
-        {(results as Input[]).map((r, i) => (
-          <li key={i}>
-            <a className="link" href={str(r.url)} target="_blank" rel="noreferrer">
-              {str(r.title) || str(r.url)}
-            </a>
-          </li>
-        ))}
+        {links.map((r, i) => <li key={i}><a className="link" href={r.url} target="_blank" rel="noreferrer">{str(r.title) || r.url}</a></li>)}
       </ul>
     );
   }
-  if (o.answers && typeof o.answers === "object") {
-    return (
-      <dl className="tool-call-answers">
-        {Object.entries(o.answers as Record<string, unknown>).map(([question, answer]) => (
-          <div key={question}>
-            <dt>{question}</dt>
-            <dd>{str(answer)}</dd>
-          </div>
-        ))}
-      </dl>
-    );
+  if (isRecord(answers)) {
+    return <dl className="tool-call-answers">{Object.entries(answers).map(([question, answer]) => <div key={question}><dt>{question}</dt><dd>{str(answer)}</dd></div>)}</dl>;
   }
-  return <img className="tool-call-image" alt="Screenshot" src={`data:${str(o.mediaType) || "image/png"};base64,${str(o.image)}`} />;
+  return isString(image) ? <img className="tool-call-image" alt="Screenshot" src={`data:${str(mediaType) || "image/png"};base64,${image}`} /> : null;
 }

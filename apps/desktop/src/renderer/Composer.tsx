@@ -1,103 +1,62 @@
 import type { FileUIPart } from "ai";
 import clsx from "clsx";
 import { CircleArrowUp, FileText, LoaderCircle, Square, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 import { platform } from "./api";
-import { useOpenAttachment } from "./attachmentFiles";
+import { OpenAttachment } from "./attachmentFiles";
 import { useErrorPopup } from "./ui/ErrorPopups";
 
 interface ComposerProps {
   placeholder: string;
+  text: string;
+  onTextChange: (text: string) => void;
   /** Resolves when sent; rejects to keep the text (the caller shows the error). */
   onSubmit: (text: string) => Promise<void>;
-  busy?: boolean;
-  canSubmit?: boolean;
-  initialText?: string;
-  /** Sends `initialText` as soon as the composer mounts. */
-  autoSubmit?: boolean;
-  /** Shows a stop button instead of the send button. */
-  onStop?: () => void;
-  /** Controls under the bar at the left, e.g. project and worktree pickers. */
-  children?: ReactNode;
-  /** Controls under the bar at the right, e.g. the model picker. */
-  trailing?: ReactNode;
-  /** Files going with the message, over its text; with one, the text can be empty. */
-  files?: FileUIPart[];
-  onRemoveFile?: (file: FileUIPart) => void;
-  /** Files are being dragged over the chat, to go here. */
-  dropping?: boolean;
-  /** Floats over the box, centered: a next step to suggest, such as the task's Create PR. */
+  /** ⌘Enter (Ctrl+Enter off a Mac): the task box's adds the task to its Backlog. */
+  onSubmitAlt?: ((text: string) => Promise<void>) | undefined;
+  /** Sends what's typed as soon as it's drawn. */
+  autoSubmit?: boolean | undefined;
+  busy: boolean;
+  /** While a reply's going: Stop, in place of Send. */
+  onStop?: (() => void) | undefined;
+  /** Why what was sent (or dropped in) didn't go, until something's typed. */
+  error: string | null;
+  onClearError: () => void;
+  /** With one, the text can be empty. */
+  files?: FileUIPart[] | undefined;
+  onRemoveFile: (file: FileUIPart) => void;
+  dropping: boolean;
+  /** Floats over the box: a next step, such as the task's Create PR. */
   suggestion?: ReactNode;
-  /** Why what was sent (or dropped in) didn't go: in the box, over what's typed, until something's typed. */
-  error?: string | null;
-  onClearError?: () => void;
-  /** What's typed, when the caller keeps it (a new chat's page keeps it for each place), with what changes it; else the box keeps it, from `initialText`. */
-  text?: string;
-  onTextChange?: (text: string) => void;
-  /** ⌘Enter (Ctrl+Enter off a Mac), where it sends another way: the Kanban's adds the task to Unassigned. */
-  onSubmitAlt?: (text: string) => Promise<void>;
-  /** In the box, left of Send: the eye. */
-  beside?: ReactNode;
-  /** Atop the box, a line of its own: a new task's title, the box opened out. */
+  /** The task box's, opened out: atop the box, its title; along its bottom, left of Send, its pickers (`props`) and Just me (`beside`). */
   head?: ReactNode;
-  /** Along the box's bottom, left of Send: a new task's priority, and who's making it. */
   props?: ReactNode;
+  beside?: ReactNode;
   /** Opened out, folding back: its head and props shrinking away, still there till they've gone. */
   closing?: boolean;
+  /** Under the box, at its left (pickers) and at its right (the model's). */
+  children?: ReactNode;
+  trailing: ReactNode;
 }
 
-const noFiles: FileUIPart[] = [];
-
-export function Composer({
-  placeholder,
-  onSubmit,
-  busy = false,
-  canSubmit = true,
-  initialText = "",
-  autoSubmit = false,
-  onStop,
-  children,
-  trailing,
-  files = noFiles,
-  onRemoveFile,
-  dropping = false,
-  suggestion,
-  error = null,
-  onClearError,
-  text: kept,
-  onTextChange,
-  onSubmitAlt,
-  beside,
-  head,
-  props,
-  closing = false,
-}: ComposerProps) {
+export function Composer(composer: ComposerProps) {
+  const { placeholder, text, onTextChange, onSubmit, onSubmitAlt = onSubmit, autoSubmit = false, busy, onStop, error, onClearError, files = [] } = composer;
+  const { onRemoveFile, dropping, suggestion, head, props, beside, closing = false, children, trailing } = composer;
   useErrorPopup(error, "That didn’t work");
-  const [own, setOwn] = useState(initialText);
-  const text = kept ?? own;
-  const setText = onTextChange ?? setOwn;
   const input = useRef<HTMLTextAreaElement>(null);
-  const ready = canSubmit && !busy && (text.trim().length > 0 || files.length > 0);
-
-  async function submit(send = onSubmit) {
-    if (!ready) return;
-    try {
-      await send(text.trim());
-      setText("");
-    } catch {
-      // keep the text so nothing is lost
-    }
-  }
-
-  // On mount only. The ref stops StrictMode's second effect run from sending it again.
+  const ready = !busy && (text.trim().length > 0 || files.length > 0);
+  const submit = async (send = onSubmit) => {
+    // Rejected, the text stays, so nothing is lost.
+    if (ready) await send(text.trim()).then(() => onTextChange(""), () => {});
+  };
+  // Once: the ref stops StrictMode's second run sending it again.
   const autoSubmitted = useRef(false);
+  const autoSend = useEffectEvent(() => void submit());
   useEffect(() => {
-    if (autoSubmit && !autoSubmitted.current) {
-      autoSubmitted.current = true;
-      void submit();
-    }
-  }, []);
-
+    if (!autoSubmit || autoSubmitted.current) return;
+    autoSubmitted.current = true;
+    autoSend();
+  }, [autoSubmit]);
   return (
     <form
       className="composer"
@@ -107,9 +66,9 @@ export function Composer({
       }}
     >
       {suggestion && <div className="composer-suggestion">{suggestion}</div>}
-      {/* Clicking around the text still puts the cursor in it. */}
       <div
         className={clsx("composer-box", dropping && "dropping", head && "opened", closing && "closing")}
+        // Clicking around the text still puts the cursor in it.
         onMouseDown={(e) => {
           if (e.target !== e.currentTarget) return;
           e.preventDefault();
@@ -117,13 +76,7 @@ export function Composer({
         }}
       >
         {head && <div className="composer-head">{head}</div>}
-        {files.length > 0 && (
-          <div className="composer-files">
-            {files.map((file, i) => (
-              <FileChip key={i} file={file} onRemove={onRemoveFile && (() => onRemoveFile(file))} />
-            ))}
-          </div>
-        )}
+        {files.length > 0 && <div className="composer-files">{files.map((file, i) => <FileChip key={i} file={file} onRemove={() => onRemoveFile(file)} />)}</div>}
         <textarea
           ref={input}
           rows={1}
@@ -132,8 +85,8 @@ export function Composer({
           autoFocus
           readOnly={busy}
           onChange={(e) => {
-            setText(e.target.value);
-            if (error) onClearError?.();
+            onTextChange(e.target.value);
+            onClearError();
           }}
           onKeyDown={(e) => {
             if (e.key === "Escape" && onStop) {
@@ -141,15 +94,14 @@ export function Composer({
               onStop();
             } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              const alt = onSubmitAlt && (platform === "darwin" ? e.metaKey : e.ctrlKey);
-              void submit(alt ? onSubmitAlt : onSubmit);
+              void submit((platform === "darwin" ? e.metaKey : e.ctrlKey) ? onSubmitAlt : onSubmit);
             }
           }}
         />
         {props && <div className="composer-props">{props}</div>}
         {beside}
-        {/* While a reply's going, Stop; Send instead once something's typed where more can go meanwhile (a spec), and as it
-            goes: neither the click that sent it nor a double-click's second stops the reply. */}
+        {/* While a reply goes, Stop; Send once something's typed (more can go meanwhile), and as it goes: neither the click
+            that sent it nor a double-click's second stops the reply. */}
         {onStop && !ready && !busy ? (
           <button type="button" className="send" aria-label="Stop" onClick={(e) => e.detail <= 1 && onStop()}>
             <Square size={12} fill="currentColor" strokeWidth={0} />
@@ -160,20 +112,17 @@ export function Composer({
           </button>
         )}
       </div>
-      {(children || trailing) && (
-        <div className="composer-footer">
-          <div className="composer-options">{children}</div>
-          {trailing}
-        </div>
-      )}
+      <div className="composer-footer">
+        <div className="composer-options">{children}</div>
+        {trailing}
+      </div>
     </form>
   );
 }
 
-/** A file sent with a message, by name (an image with a small preview over it); in the composer, with an × to take it off. */
+/** A file sent with a message, by name (an image with a small preview over it); clicked, it opens in the Files tab beside the chat. */
 export function FileChip({ file, onRemove }: { file: FileUIPart; onRemove?: () => void }) {
-  // Clicked, it opens in the Files tab beside the chat.
-  const open = useOpenAttachment();
+  const open = useContext(OpenAttachment);
   const name = (
     <>
       <FileText size={14} />
@@ -182,18 +131,8 @@ export function FileChip({ file, onRemove }: { file: FileUIPart; onRemove?: () =
   );
   const chip = (
     <span className="file-chip">
-      {open ? (
-        <button type="button" className="file-chip-open" onClick={() => open(file)}>
-          {name}
-        </button>
-      ) : (
-        name
-      )}
-      {onRemove && (
-        <button type="button" className="file-chip-remove" aria-label="Remove" onClick={onRemove}>
-          <X size={12} />
-        </button>
-      )}
+      {open ? <button type="button" className="file-chip-open" onClick={() => open(file)}>{name}</button> : name}
+      {onRemove && <button type="button" className="file-chip-remove" aria-label="Remove" onClick={onRemove}><X size={12} /></button>}
     </span>
   );
   if (!file.mediaType.startsWith("image/")) return chip;

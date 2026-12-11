@@ -56,11 +56,9 @@ export function RemoteTaskPage({ task, crumb }: { task: RemoteTask; crumb: React
       </header>
       <header className="bar main-header">
         <MainTabs
-          tabs={[{ view: "spec" }]}
+          mode="spec"
           view={shown && shown !== manager ? agentTabValue(shown.id) : "spec"}
           onChange={() => setShownId(null)}
-          onClose={noop}
-          onMove={noop}
           agents={agents.map((chat, i) => ({ key: chat.id, label: `Agent ${i + 1}`, onPick: () => setShownId(chat.id) }))}
         />
       </header>

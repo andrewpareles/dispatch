@@ -64,7 +64,7 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggest
                 type="button"
                 className="button large"
                 disabled={!data}
-                onClick={() => data && void chatFile(thread, data.messages).then(onContinue)}
+                onClick={() => data && onContinue(chatFile(thread, data.messages))}
               >
                 Continue in Dispatch
               </button>

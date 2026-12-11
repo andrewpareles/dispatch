@@ -7,7 +7,7 @@ import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import type { AgentThread, AiSettings, AppCommand, NewProjectKind, AppState, BrowserState, ChatMode, Priority, Project, RequestAnswer, SkillId, SortableKind, Suggestion, Thread, UserRequest, Visibility, Worktree, WorktreeStatus } from "../shared/types";
 import { api, platform, on } from "./api";
-import { agentKey, agentTabValue, MainTabs, NEW_TAB, placeTabs, useMainTabOrder, type AgentTab, type MainTab, type MainView, type Tab } from "./ChatTabs";
+import { agentKey, agentTabValue, MainTabs, NEW_TAB, placeTabs, type AgentTab, type MainTab, type MainView, type Tab } from "./ChatTabs";
 import type { MenuEntry } from "./RightClickMenu";
 import { Kanban, type Scope } from "./Kanban";
 import { RemoteTaskPage } from "./RemoteTask";
@@ -147,7 +147,6 @@ export function App() {
   /** The mode new chats start in: Spec, unless the app's is still Chat from before. */
   const appMode: ChatMode = aiSettings?.mode ?? "spec";
   /** The header's tabs' order, as dragged. */
-  const [tabOrder, moveTab] = useMainTabOrder();
   /**
    * Whose column beside the chat shows, by its key (sideKey: a task's, else a chat's; NEW_TAB, the new-chat page's): each
    * closed, with no tabs, until it's opened there, then as it was left, for as long as the app's open.
@@ -1071,8 +1070,6 @@ export function App() {
   // While one of a task's agents shows, its Swarm manager and Chat tabs are its first chat's.
   const headerChat = shownAgent && taskRoot ? taskRoot : thread;
   const headerMode: ChatMode = headerChat ? modeOf(headerChat) : shownMode;
-  // One tab for the chat, its mode's view (named Swarm manager either way, but over another agent's chat).
-  const headerTabs = tabOrder.filter((tab) => tab === (headerMode === "spec" ? "spec" : "chat")).map((tab) => ({ view: tab }));
   /**
    * The board a page goes back to (docs/design.md, Bar): any page in a project but its board goes to its project's; a chat in
    * no project, to No project's. Its name is before the page's title, and clicking it (or its row in the sidebar) goes there.
@@ -1164,11 +1161,6 @@ export function App() {
     const mode = tab === "spec" ? "spec" : "legacy";
     if (!thread || modeOf(thread) === mode) return;
     pickMode(thread, mode);
-  };
-  /** A chat as its spec, on its Spec tab: what's sent to it there (Refresh's message, say) shows. */
-  const showSpec = (chat: Thread) => {
-    setMainTabs((tabs) => new Map(tabs).set(chat.id, "chat"));
-    if (modeOf(chat) !== "spec") pickMode(chat, "spec");
   };
   /** Over a task with one of its agents shown: Swarm manager or Chat shows its first chat, as picked. */
   const pickTaskTab = (tab: MainView) => {
@@ -1324,11 +1316,9 @@ export function App() {
                 <header className="bar main-header">
                   <MainTabs
                     manager
-                    tabs={[{ view: starting.get(view.key)?.spec === false ? "chat" : "spec" }]}
+                    mode={starting.get(view.key)?.spec === false ? "chat" : "spec"}
                     view={starting.get(view.key)?.spec === false ? "chat" : "spec"}
                     onChange={() => {}}
-                    onClose={() => {}}
-                    onMove={() => {}}
                   />
                 </header>
                 <div className="page-loading" role="status" aria-label="Starting it">
@@ -1360,13 +1350,11 @@ export function App() {
                       <header className="bar main-header">
                         <MainTabs
                           manager={!!headerChat || !agentThread}
-                          tabs={headerTabs}
+                          mode={headerMode === "spec" ? "spec" : "chat"}
                           view={shownAgent ? agentTabValue(shownAgent.key) : shownMode === "spec" ? "spec" : "chat"}
                           // Right-clicked, the chat's tab switches it to its other mode.
-                          menus={modeMenu ? { spec: modeMenu, chat: modeMenu } : undefined}
+                          menu={modeMenu}
                           onChange={pickTaskTab}
-                          onClose={() => {}}
-                          onMove={moveTab}
                           agents={agentTabs}
                           onAddAgent={agentTabs ? addAgent : undefined}
                         />
@@ -1423,8 +1411,6 @@ export function App() {
                         <ThreadView
                           thread={kept}
                           mode={modeOf(kept)}
-                          tab={mainTabs.get(kept.id) ?? "chat"}
-                          onSpec={() => showSpec(kept)}
                           requests={shown ? threadRequests : noRequests}
                           agentsRunning={shown ? agentsRunning : 0}
                           since={state.replyingSince[kept.id]}
