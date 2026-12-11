@@ -1097,9 +1097,17 @@ button.link {
   padding-right: var(--inset-row);
 }
 
-/* A picker's choice's keys, before where its check goes. */
-.select-menu .menu-item:has(.menu-key) {
-  padding-right: 28px;
+/* A picker that shows the one picked by its background, not a check (the task box's): --selected; the one pointed at, --hover. */
+.select-menu.shaded .menu-item {
+  padding-right: var(--inset-row);
+}
+
+.select-menu.shaded .menu-item[data-highlighted] {
+  background: var(--hover);
+}
+
+.select-menu.shaded .menu-item[data-state="checked"] {
+  background: var(--selected);
 }
 
 .menu-item.danger .menu-key {

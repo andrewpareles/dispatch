@@ -409,13 +409,18 @@ tall with its icon (14) and words in `--muted`.
   (`--text-md`): one line at first. ⇧↩ (a second line) or its arrows (`Maximize2`, two at an angle, at the bottom left under it; its tooltip
   "Title, priority and more ⇧↩") opens it out, growing into place: a title atop (`--text-lg` 600; its placeholder the
   description's first line, which it's named after unless one's typed), the description a few lines at least, and along
-  its bottom by Send its Priority (a pill, Priority icon, "Priority" till one's picked) and who's making it (You, your
-  Avatar; only to read). Its arrows, turned in (`Minimize2`), close it; sending closes it, its title and priority cleared. Under the
-  box: the arrow, its Worktree picker (in a repository), what it makes (Makes: Runs now, `Play`, a setting's name, not a button's; Backlog, `CircleDashed`;
-  PR reviewer, `Search`, signed in to a team in a GitHub repository: a reviewer saved to the repo that runs on every pull
-  request, the title its name, the description what it checks; Recurring, `Repeat`, then How often: Every hour, day or week), the model and
-  permissions. Its menu shows the keys by them: ↩ by the one picked, ⌘↩ by Backlog. Enter makes it as picked: Runs now starts a task and opens it; Backlog adds it to the board's Backlog (⌘Enter
-  does, whatever's picked); a PR reviewer or a recurring task opens the project's settings, which list them. A recurring
+  its bottom by Send: what it makes (Makes: Run mode, `Play`, at first; Backlog, `CircleDashed`; PR reviewer, `Search`,
+  signed in to a team in a GitHub repository: a reviewer saved to the repo that runs on every pull request, the title its
+  name, the description what it checks; Recurring, `Repeat`, then How often: Every hour, day or week; its menu shows the
+  keys by them: ↩ by the one picked, ⌘↩ by Backlog), its Priority (a pill, Priority icon, "Priority" till one's picked),
+  who sees it (Shared, `Users`, or Just me, `User`: the board's ⋯ › Just me) and who's making it (You, your Avatar; only
+  to read). Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
+  at), no check. Its arrows, turned in (`Minimize2`), close it; sending closes it, its title, priority and what it makes
+  cleared. Under the box: its arrows, its Worktree picker (in a repository), the model and permissions; nothing says what
+  it makes (Run mode, till it's opened out). No project's board has the same box: its who-sees-it Just me, only to read
+  (nothing in no project is shared), and no Recurring (a recurring task's listed in its project's settings). Enter makes it as picked: Run mode starts a task and opens it; Backlog adds it
+  to the board's Backlog (⌘Enter does, whatever's picked); a PR reviewer or a recurring task opens the project's
+  settings, which list them. A recurring
   task is made now, as a task started, then again each hour, day or week while the app's open (one missed while it was
   closed, once, within a minute of it opening). ⌘W on a task's page goes back to its board, closing nothing.
 - **A project's settings** (`ProjectSettingsModal`, Settings… from its board's ⋯ or its sidebar row's): a modal, its name

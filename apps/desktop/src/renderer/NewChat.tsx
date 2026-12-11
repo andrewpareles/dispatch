@@ -1,5 +1,5 @@
 import type { FileUIPart } from "ai";
-import { CircleDashed, CornerDownRight, GitBranch, Maximize2, Minimize2, Play, Plus, Repeat, Search } from "lucide-react";
+import { CircleDashed, CornerDownRight, GitBranch, Maximize2, Minimize2, Play, Plus, Repeat, Search, User, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { PRIORITIES, type AgentThread, type AppState, type Every, type Priority, type Visibility } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
@@ -7,7 +7,7 @@ import { api, errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
 import { agentKey } from "./ChatTabs";
 import { Composer } from "./Composer";
-import { isIncognito, setIncognito } from "./incognito";
+import { isIncognito, setIncognito, useIncognito } from "./incognito";
 import { PRIORITY_LABEL, PriorityIcon } from "./Priority";
 import { ModelPicker } from "./ModelPicker";
 import { draftKey, draftOf, moveDraft, setDraft } from "./newChatDrafts";
@@ -23,10 +23,15 @@ const NEW_WORKTREE = "__new_worktree__";
 /** What a new task's box makes of what's typed: a task started now, or on the board for later; a PR reviewer; a recurring task. */
 type Kind = "run" | "backlog" | "reviewer" | "recurring";
 const KINDS: { value: Kind; label: string; icon: ReactNode }[] = [
-  { value: "run", label: "Run now", icon: <Play size={14} /> },
+  { value: "run", label: "Run mode", icon: <Play size={14} /> },
   { value: "backlog", label: "Backlog", icon: <CircleDashed size={14} /> },
   { value: "reviewer", label: "PR reviewer", icon: <Search size={14} /> },
   { value: "recurring", label: "Recurring", icon: <Repeat size={14} /> },
+];
+/** Who sees it: the team, or (Just me, as the board's ⋯ › Just me) only you. */
+const SEEN = [
+  { value: "shared", label: "Shared", icon: <Users size={14} /> },
+  { value: "private", label: "Just me", icon: <User size={14} /> },
 ];
 const PRIORITY_OPTIONS = [
   { value: "none", label: "No priority", icon: <PriorityIcon priority={undefined} /> },
@@ -72,8 +77,8 @@ interface NewChatProps {
 /**
  * The box at the bottom of a project's board that makes a task. One line at first, which makes a task run now (↩), or kept in
  * Backlog (⌘↩); ⇧↩ (a second line) or the arrows at its bottom left open it out to a title (its first line's, unless one's
- * typed), a description, what it makes (Run now at first; Backlog, a PR reviewer or a recurring task), a priority and who's
- * making it.
+ * typed), a description, what it makes (Run mode at first; Backlog, a PR reviewer or a recurring task), a priority, who sees it
+ * (Shared, or Just me) and who's making it.
  */
 export function NewChat({ state, target, initialText, autoSubmit, files, onAddFiles, onRemoveFile, onContinue, onTargetChange, onSubmit, onOpenSettings, onOpenProjectSettings, suggestion }: NewChatProps) {
   const setDefaultModel = useSetDefaultModel();
@@ -82,8 +87,8 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
   const [error, setError] = useState<string | null>(null);
   const { dropProps, dragging } = useFileDrop(onAddFiles, setError);
   const project = state.projects.find((p) => p.id === target?.projectId);
-  // A new task, in a project, on its board (not a chat in a task's worktree).
-  const newTask = !!project && target?.worktreePath === null;
+  // A new task, on a board (a project's, or No project's), not a chat in a task's worktree: the same box either way.
+  const newTask = target?.worktreePath === null;
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<Priority | undefined>(undefined);
@@ -104,8 +109,9 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
     setKind("run");
     setOpen(false);
   }
-  // What it can make here: a PR reviewer only in a repository, signed in to a team. Picked in the box opened out; else Run now.
-  const kinds = KINDS.filter((k) => k.value !== "reviewer" || (!!project?.git && state.cloud.available));
+  // What it can make here: a PR reviewer only in a repository, signed in to a team; a recurring task in a project (its settings
+  // list them). Picked in the box opened out; else Run mode.
+  const kinds = KINDS.filter((k) => (k.value !== "reviewer" || (!!project?.git && state.cloud.available)) && (k.value !== "recurring" || !!project));
   const opened = newTask && open;
   const making = (opened && kinds.find((k) => k.value === kind)) || KINDS[0];
   const type = (typed: string) => {
@@ -146,6 +152,7 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
   };
 
   const me = state.cloud.me?.name ?? "You";
+  const justMe = useIncognito(project?.id);
   return (
     <div className="new-chat" {...dropProps}>
       <div className="new-chat-box">
@@ -178,15 +185,19 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
               <>
                 <Picker
                   label="Makes"
+                  picked="shade"
                   icon={making.icon}
                   value={making.value}
                   // Its keys by each: ↩ makes what's picked; ⌘↩ adds it to Backlog, whatever's picked.
                   options={kinds.map((k) => (k.value === making.value ? { ...k, keys: "↩" } : k.value === "backlog" ? { ...k, keys: "⌘↩" } : k))}
                   onChange={(value) => setKind(KINDS.find((k) => k.value === value)?.value ?? "run")}
                 />
-                {making.value === "recurring" && <Picker label="How often" value={every} options={EVERY} onChange={(value) => setEvery(EVERY.find((e) => e.value === value)?.value ?? "day")} />}
+                {making.value === "recurring" && (
+                  <Picker label="How often" picked="shade" value={every} options={EVERY} onChange={(value) => setEvery(EVERY.find((e) => e.value === value)?.value ?? "day")} />
+                )}
                 <Picker
                   label="Priority"
+                  picked="shade"
                   icon={<PriorityIcon priority={priority} />}
                   // None picked, it says Priority.
                   value={priority ?? ""}
@@ -194,6 +205,22 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
                   options={PRIORITY_OPTIONS}
                   onChange={(value) => setPriority(PRIORITIES.find((p) => p === value))}
                 />
+                {project ? (
+                  <Picker
+                    label="Who sees it"
+                    picked="shade"
+                    icon={justMe ? <User size={14} /> : <Users size={14} />}
+                    value={justMe ? "private" : "shared"}
+                    options={SEEN}
+                    onChange={(value) => setIncognito(project.id, value === "private")}
+                  />
+                ) : (
+                  // In no project, nothing's shared: only to read.
+                  <span className="pill static" aria-label="Who sees it">
+                    <User size={14} />
+                    <span className="pill-label">Just me</span>
+                  </span>
+                )}
                 <span className="pill static" aria-label="Made by you">
                   <Avatar name={me} />
                   <span className="pill-label">You</span>

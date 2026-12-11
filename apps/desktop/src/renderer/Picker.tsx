@@ -14,6 +14,8 @@ export interface Option {
 
 interface PickerProps {
   label: string;
+  /** How its list shows the one picked: a check by it, or (`shade`) its background, darker than the one pointed at's. */
+  picked?: "check" | "shade";
   icon?: ReactNode;
   value: string;
   placeholder?: string;
@@ -26,7 +28,7 @@ interface PickerProps {
 }
 
 /** A pill-shaped dropdown. */
-export function Picker({ label, icon, value, placeholder, options = [], groups = [], onChange, align = "start" }: PickerProps) {
+export function Picker({ label, picked = "check", icon, value, placeholder, options = [], groups = [], onChange, align = "start" }: PickerProps) {
   const shown = groups.filter((g) => g.options.length > 0);
   const bounds = usePopupBounds();
   return (
@@ -41,17 +43,17 @@ export function Picker({ label, icon, value, placeholder, options = [], groups =
         </Select.Icon>
       </Select.Trigger>
       <Select.Portal>
-        <Select.Content className="menu select-menu" position="popper" side="bottom" align={align} sideOffset={6} {...bounds}>
+        <Select.Content className={picked === "shade" ? "menu select-menu shaded" : "menu select-menu"} position="popper" side="bottom" align={align} sideOffset={6} {...bounds}>
           <Select.Viewport>
             {options.map((o) => (
-              <PickerItem key={o.value} {...o} />
+              <PickerItem key={o.value} {...o} check={picked === "check"} />
             ))}
             {shown.map((g, i) => (
               <Select.Group key={g.label}>
                 {(options.length > 0 || i > 0) && <Select.Separator className="menu-separator" />}
                 <Select.Label className="menu-label">{g.label}</Select.Label>
                 {g.options.map((o) => (
-                  <PickerItem key={o.value} {...o} />
+                  <PickerItem key={o.value} {...o} check={picked === "check"} />
                 ))}
               </Select.Group>
             ))}
@@ -62,7 +64,7 @@ export function Picker({ label, icon, value, placeholder, options = [], groups =
   );
 }
 
-function PickerItem({ value, label, icon, keys }: Option) {
+function PickerItem({ value, label, icon, keys, check }: Option & { check: boolean }) {
   return (
     <Select.Item value={value} className="menu-item">
       {icon}
@@ -75,9 +77,11 @@ function PickerItem({ value, label, icon, keys }: Option) {
           {keys}
         </kbd>
       )}
-      <Select.ItemIndicator className="menu-check">
-        <Check size={12} />
-      </Select.ItemIndicator>
+      {check && (
+        <Select.ItemIndicator className="menu-check">
+          <Check size={12} />
+        </Select.ItemIndicator>
+      )}
     </Select.Item>
   );
 }

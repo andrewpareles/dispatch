@@ -499,6 +499,21 @@ const savedThreads = () =>
     "the No project row opens its Kanban, No project: each chat in no project a task, newest first, nothing marked (nothing's shared from it); no ⋯ (no settings, no Just me); its row the selected one",
     noProject,
   );
+  // Its box is a project's: opened out, what it makes, a priority, who sees it and you (nothing in no project is shared; a
+  // recurring task's listed in its project's settings, so none here).
+  await page.locator(".kanban .composer-more").click();
+  await page.locator(".kanban .composer-title").waitFor({ timeout: 3000 });
+  const noProjectBox = { props: (await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts()).map((t) => t.trim()) };
+  await page.locator('.kanban .pill[aria-label="Makes"]').click();
+  noProjectBox.makes = await page.locator(".select-menu .menu-item .label").allInnerTexts();
+  await page.keyboard.press("Escape");
+  await page.locator(".select-menu").waitFor({ state: "detached" });
+  await page.locator(".kanban .composer-more").click();
+  check(
+    same(noProjectBox, { props: ["Run mode", "Priority", "Just me", "You"], makes: ["Run mode", "Backlog"] }),
+    "No project's box is a project's: opened out, what it makes (Run mode or Backlog), a priority, Just me (only to read: nothing in no project is shared) and you",
+    noProjectBox,
+  );
   await shot("no-project.png", { x: 0, y: 0, width: 1200, height: 780 });
   await taskRow("Sketch an idea").click();
   const looseShown = await titleIs("Sketch an idea");

@@ -178,7 +178,7 @@ const byId = (id) => saved().find((t) => t.id === id);
     title: await page.locator(".kanban .composer-title").getAttribute("placeholder"),
     pills: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts(),
   });
-  check(!!box && box.title === "Add a receipt page" && same(box.pills.map((p) => p.trim()), ["Run now", "Priority", "You"]), "11. The task box, ⇧↩: a title (its first line's), a description, what it makes (Run now), a priority, and You", box);
+  check(!!box && box.title === "Add a receipt page" && same(box.pills.map((p) => p.trim()), ["Run mode", "Priority", "Shared", "You"]), "11. The task box, ⇧↩: a title (its first line's), a description, what it makes (Run mode), a priority, who sees it, and You", box);
   const arrow = await page.evaluate(() => {
     const first = document.querySelector(".kanban .composer-footer .composer-options")?.firstElementChild;
     return { arrow: first?.classList.contains("composer-more") ?? false, open: first?.querySelector("svg")?.getAttribute("class") ?? null };
@@ -201,11 +201,39 @@ const byId = (id) => saved().find((t) => t.id === id);
   const makes = (await page.locator('.kanban .pill[aria-label="Makes"] .pill-label').innerText()).trim();
   await page.locator('.kanban .pill[aria-label="Makes"]').click();
   const kinds = await page.locator(".select-menu .menu-item").evaluateAll((items) => items.map((i) => [i.querySelector(".label")?.textContent, i.querySelector(".menu-key")?.textContent ?? null]));
+  // The one picked shown by its background, darker than the one pointed at's; no check.
+  await page.locator(".select-menu .menu-item", { hasText: "Backlog" }).hover();
+  const shades = await page.evaluate(() => {
+    const bg = (q) => (document.querySelector(q) ? getComputedStyle(document.querySelector(q)).backgroundColor : null);
+    return { checks: document.querySelectorAll(".select-menu .menu-check").length, picked: bg('.select-menu .menu-item[data-state="checked"]'), pointed: bg(".select-menu .menu-item[data-highlighted]") };
+  });
   await page.keyboard.press("Escape");
   check(
-    makes === "Run now" && arrow.makesClosed === 0 && same(kinds, [["Run now", "↩"], ["Backlog", "⌘↩"], ["Recurring", null]]),
-    "13. What it makes, in the box opened out (not under it; Run now till then): Run now, Backlog, Recurring (PR reviewer too, signed in to a team, in a GitHub repository); its menu shows their keys: ↩, ⌘↩",
+    makes === "Run mode" && arrow.makesClosed === 0 && same(kinds, [["Run mode", "↩"], ["Backlog", "⌘↩"], ["Recurring", null]]),
+    "13. What it makes, in the box opened out (not under it; Run mode till then): Run mode, Backlog, Recurring (PR reviewer too, signed in to a team, in a GitHub repository); its menu shows their keys: ↩, ⌘↩",
     { makes, makesClosed: arrow.makesClosed, kinds },
+  );
+  check(
+    shades.checks === 0 && !!shades.picked && shades.picked !== "rgba(0, 0, 0, 0)" && !!shades.pointed && shades.pointed !== shades.picked,
+    "42. Its menu shows the one picked by a darker background, not a check",
+    shades,
+  );
+  // Who sees it, in the box: as the board's ⋯ › Just me.
+  const seen = async () => ({ pill: (await page.locator('.kanban .pill[aria-label="Who sees it"] .pill-label').innerText()).trim(), tinted: await page.locator(".app.incognito").count() });
+  const pickSeen = async (option) => {
+    await page.locator('.kanban .pill[aria-label="Who sees it"]').click();
+    await page.locator(".select-menu .menu-item", { hasText: option }).click();
+    await page.locator(".select-menu").waitFor({ state: "detached" });
+  };
+  const sharedFirst = await seen();
+  await pickSeen("Just me");
+  const justMe = await seen();
+  await pickSeen("Shared");
+  const sharedAgain = await seen();
+  check(
+    sharedFirst.pill === "Shared" && sharedFirst.tinted === 0 && justMe.pill === "Just me" && justMe.tinted === 1 && sharedAgain.pill === "Shared" && sharedAgain.tinted === 0,
+    "41. Just me in the box opened out: Shared, or Just me (the board's ⋯ › Just me: the window tinted while it's on)",
+    { sharedFirst, justMe, sharedAgain },
   );
   await page.fill(".kanban .composer textarea", "");
 
