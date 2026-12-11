@@ -159,8 +159,8 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   let message = await ask(T, "/system");
   check(message.text.includes("This chat is a task, and you lead it") && message.text.includes("start_branch"), "a worktree's chat is a task: its agent leads it, told of start_branch", message.text.slice(-700));
   check(
-    message.text.includes("its work goes to subagents by default") && message.text.includes("(dispatch://chat/…)"),
-    "its work goes to subagents by default, and it links them as start_branch and list_branches give them",
+    message.text.includes("its work goes to its branches by default") && message.text.includes("(dispatch://chat/…)") && message.text.includes("A branch's agent and a subagent aren't the same"),
+    "its work goes to its branches by default (each an agent in a tab), linked as start_branch and list_branches give them; a subagent told apart from a branch's agent",
     message.text.slice(-1400),
   );
 
