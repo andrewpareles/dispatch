@@ -1,381 +1,327 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { MCPClient } from "@ai-sdk/mcp";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { ListToolsResult, MCPClient, MCPTransport } from "@ai-sdk/mcp";
+import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Tool, ToolSet } from "ai";
-import type { PluginInfo, PluginStatus, PluginTool, ToolPermission } from "../../shared/types";
-import { listenForCallback, PluginOAuth, type SignInSession } from "./auth";
+import { shell } from "electron";
+import type { PluginInfo, PluginStatus, ToolPermission } from "../../shared/types";
+import { emit } from "../ipc";
+import { shellEnv } from "../shellEnv";
+import { cancelled, listenForCallback, pluginOAuth, type SignInSession } from "./auth";
 import type { Built } from "./registry";
 import type { PluginStore, SavedPlugin } from "./store";
 
-/** A tool as its server lists it, as far as the app reads it. */
-interface ToolDefinition {
-  name: string;
-  title?: string;
-  description?: string;
-  annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean };
-}
+const mock = process.argv.includes("--mock-ai");
+const CLOSE_UNUSED_AFTER = 5 * 60_000;
+/** A reply goes on without a server not ready by then; it keeps connecting, for the next. */
+const REPLY_WAITS = 10_000;
+/** A package's first run downloads it. */
+const CONNECT_TIMEOUT = { remote: 30_000, package: 180_000 };
+const RETRY_FAILED_AFTER = 60_000;
 
-/** A plugin's server, connected: its tools, and the replies using it. */
+type Definition = ListToolsResult["tools"][number];
+/** The MCP SDK's transports are the client's too, but for how each SDK types what the other leaves out. */
+type Transport = Pick<MCPTransport, "start" | "send" | "close">;
+
 interface Live {
   client: MCPClient;
-  definitions: ToolDefinition[];
-  /** The AI SDK's tools made from them, by their names. */
-  tools: ToolSet;
+  definitions: Definition[];
+  tools: Map<string, ReturnType<MCPClient["toolsFromDefinitions"]>[string]>;
+  /** The replies using it: with none, it's closed once it's gone unused a while. */
   users: number;
-  /** With no reply using it, when it's closed. */
-  idle: NodeJS.Timeout | null;
+  idle?: NodeJS.Timeout;
 }
 
-/** How long a server's kept connected with no reply using it. */
-const IDLE = 5 * 60_000;
-/** How long a reply waits for a plugin's server before it goes on without it (it keeps connecting, for the next). */
-const READY_WAIT = 10_000;
-/** How long connecting may take: a package's first run downloads it. */
-const CONNECT_TIMEOUT = { remote: 30_000, package: 180_000 };
-/** How long after failing a plugin's left out of replies before one tries it again. */
-const RETRY_AFTER = 60_000;
+/** How a plugin is (PluginStatus), with what's held while it's so. */
+type Conn =
+  | { state: "connecting"; pending: Promise<Live | null> }
+  | { state: "connected"; live: Live }
+  | { state: "signing-in"; abort: AbortController }
+  | Extract<PluginStatus, { state: "sign-in" | "keys" }>
+  | { state: "failed"; error: string; at: number };
 
-/** Asks the user whether a plugin's tool call may run: no, yes, or from now on ("always"). */
+type SigningIn = { session: SignInSession; code: () => Promise<string> };
+type Opened = { transport: Transport; finishAuth?: (code: string) => Promise<void> };
+type Outcome = { state: "ready"; client: MCPClient } | Extract<Conn, { state: "sign-in" | "keys" | "failed" }>;
+
+/** Asks whether a plugin's tool call may run: no, yes, or from now on ("always"). */
 export type Approver = (toolCallId: string, tool: string, summary: string) => Promise<boolean | "always">;
 
-/** What one try at connecting came to. */
-type Attempt = { client: MCPClient } | { signIn: true } | { turnedAway: true } | { error: string };
-
+const failed = (error: string): Extract<Conn, { state: "failed" }> => ({ state: "failed", error, at: Date.now() });
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const isAbort = (error: unknown): error is Error => error instanceof Error && error.name === "AbortError";
+/** "ENOENT", say, or an HTTP status: the error's code and its cause's. */
+const codesOf = (error: unknown) =>
+  [error, error instanceof Error ? error.cause : null].map((e) => (typeof e === "object" && e !== null && "code" in e ? String(e.code) : "")).join(" ");
 /** Unless the user's chosen, a tool runs without asking only if it says it only reads. */
-const defaultPermission = (tool: ToolDefinition): ToolPermission => (tool.annotations?.readOnlyHint === true ? "allow" : "ask");
+const defaultPermission = (tool: Definition): ToolPermission => (tool.annotations?.readOnlyHint === true ? "allow" : "ask");
+const titleOf = (tool: Definition) => tool.title || tool.annotations?.title || tool.name;
+/** A package runs with the user's shell's environment; checks (--mock-ai) give theirs. */
+const env = async () => (mock ? Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined)) : shellEnv());
 
-const titleOf = (tool: ToolDefinition) => tool.title || tool.annotations?.title || tool.name;
-
-/** A tool's name for the model: its plugin's and its own, in what providers take (64 of letters, digits, _ and -). */
-export function modelName(pluginId: string, tool: string): string {
+/** Its plugin's and its own name, in what providers take: 64 of letters, digits, _ and -. */
+function modelName(pluginId: string, tool: string): string {
   const name = `mcp__${pluginId}__${tool}`.replace(/[^A-Za-z0-9_-]/g, "_");
-  if (name.length <= 64) return name;
-  return `${name.slice(0, 57)}_${createHash("sha1").update(name).digest("hex").slice(0, 6)}`;
+  return name.length <= 64 ? name : `${name.slice(0, 57)}_${createHash("sha1").update(name).digest("hex").slice(0, 6)}`;
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, onTimeout?: () => void): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      onTimeout?.();
-      reject(Object.assign(new Error("It took too long to answer."), { name: "TimeoutError" }));
-    }, ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
-
-/** Why connecting failed, in a line: what the error says, made plain where it's one of the usual ones. */
-function reason(error: unknown, built: Built): string {
-  const err = error as { code?: string; message?: string; cause?: unknown } | undefined;
-  const cause = (err?.cause ?? null) as { code?: string; message?: string } | null;
-  const code = err?.code ?? cause?.code;
-  const message = String(err?.message ?? error);
-  if (built.transport.kind === "stdio" && (code === "ENOENT" || /ENOENT/.test(message))) return `${built.transport.command} isn’t installed on this computer.`;
-  if (built.transport.kind !== "stdio") {
-    const host = new URL(built.transport.url).host;
-    if (code === "ECONNREFUSED" || code === "ENOTFOUND" || /fetch failed|ECONNREFUSED|ENOTFOUND/.test(message)) return `Couldn’t reach ${host}.`;
-  }
-  if (/connection closed|closed before|not connected/i.test(message) && built.transport.kind === "stdio") return "Its command stopped before it was ready. Run it in a terminal to see why.";
+/** Why connecting failed, in a line: made plain where it's one of the usual ones. */
+function reason(error: unknown, { transport }: Built): string {
+  const message = messageOf(error);
+  const said = `${codesOf(error)} ${message}`;
+  if (/timed out after/.test(message)) return "It took too long to answer.";
+  if (transport.kind === "stdio") {
+    if (said.includes("ENOENT")) return `${transport.command} isn’t installed on this computer.`;
+    if (/connection closed|closed before|not connected/i.test(message)) return "Its command stopped before it was ready. Run it in a terminal to see why.";
+  } else if (/fetch failed|ECONNREFUSED|ENOTFOUND/.test(said)) return `Couldn’t reach ${new URL(transport.url).host}.`;
   return message.replace(/^MCP(?:Client)?Error: /, "") || "It couldn’t be reached.";
 }
 
 /**
- * The plugins' servers: connecting to them (signing in, if they ask, in the browser), keeping each connected while replies
- * use it and a while after, and their tools for a reply, each asking the user first unless it's allowed.
+ * Another try past a refusal: an address that doesn't take streamable HTTP, with SSE, as other apps' settings don't always say
+ * which it takes; a refused protocol version, with a plain initialize and no version discovery first, as some servers (Mastra's
+ * docs server) take discovery as a switch to the newest version, then refuse the rest.
+ */
+function retry(error: unknown, { transport }: Built, sse: boolean, legacy: boolean): [sse: boolean, legacy: boolean] | null {
+  const message = messageOf(error);
+  const notFound = /\b40[45]\b/.test(codesOf(error)) || /HTTP 40[45]|Not Found|Method Not Allowed/.test(message);
+  if (!sse && transport.kind === "http" && notFound) return [true, false];
+  return !legacy && /protocol version/i.test(message) ? [sse, true] : null;
+}
+
+/**
+ * The plugins' servers: connected to (signing in, if they ask, in the browser), kept connected while replies use them and a while
+ * after, and their tools for a reply, each asking the user first unless it's allowed.
  */
 export class PluginHub {
-  private readonly live = new Map<string, Live>();
-  private readonly pending = new Map<string, Promise<Live | null>>();
-  private readonly statuses = new Map<string, PluginStatus>();
-  private readonly signIns = new Map<string, AbortController>();
-  /** When each one last failed. */
-  private readonly failedAt = new Map<string, number>();
-  /** Packages' transports, whose processes stop as the app quits. */
+  private readonly conns = new Map<string, Conn>();
+  /** Packages' processes, connected or not yet: stopped at once as the app quits. */
   private readonly running = new Set<{ close: () => Promise<void> }>();
 
-  constructor(
-    private readonly store: PluginStore,
-    /** Tells the windows a plugin changed. */
-    private readonly changed: () => void,
-    /** Opens a page in the user's browser. */
-    private readonly openBrowser: (url: string) => Promise<void>,
-    /** The environment a package's command runs with: the user's shell's. */
-    private readonly env: () => Promise<Record<string, string>>,
-  ) {}
+  constructor(private readonly store: PluginStore) {}
 
-  private setStatus(id: string, status: PluginStatus | null): void {
-    if (status) this.statuses.set(id, status);
-    else this.statuses.delete(id);
-    if (status?.state === "failed") this.failedAt.set(id, Date.now());
-    this.changed();
+  private set(id: string, conn: Conn): void {
+    this.conns.set(id, conn);
+    emit("plugins:changed");
   }
 
-  /**
-   * Whether a reply tries it: not while it waits on the user (to sign in, or for keys), nor for a while after it failed, so
-   * one that's broken doesn't hold every reply up.
-   */
-  private worthTrying(id: string): boolean {
-    if (this.live.has(id)) return true;
-    const state = this.statuses.get(id)?.state;
-    if (state === "sign-in" || state === "signing-in" || state === "keys") return false;
-    return state !== "failed" || Date.now() - (this.failedAt.get(id) ?? 0) > RETRY_AFTER;
+  private liveOf(id: string): Live | undefined {
+    const conn = this.conns.get(id);
+    return conn?.state === "connected" ? conn.live : undefined;
   }
 
-  /** As the Plugins page shows it. */
-  info(plugin: SavedPlugin): PluginInfo {
-    const live = this.live.get(plugin.id);
-    const status: PluginStatus = live
-      ? {
-          state: "connected",
-          tools: live.definitions.map((tool): PluginTool => ({ name: tool.name, title: titleOf(tool), description: tool.description ?? "", permission: plugin.tools[tool.name] ?? defaultPermission(tool) })),
-        }
-      : (this.statuses.get(plugin.id) ?? { state: "connecting" });
-    return { id: plugin.id, name: plugin.name, title: plugin.title, description: plugin.description, icon: plugin.icon, kind: plugin.kind, where: plugin.where, status };
+  info({ id, name, title, description, icon, kind, where, tools: chosen }: SavedPlugin): PluginInfo {
+    const conn = this.conns.get(id);
+    const tool = (t: Definition) => ({ name: t.name, title: titleOf(t), description: t.description ?? "", permission: chosen[t.name] ?? defaultPermission(t) });
+    const status: PluginStatus =
+      conn?.state === "connected"
+        ? { state: "connected", tools: conn.live.definitions.map(tool) }
+        : !conn || conn.state === "connecting" || conn.state === "signing-in"
+          ? { state: conn?.state ?? "connecting" }
+          : conn;
+    return { id, name, title, description, icon, kind, where, status };
   }
 
-  /** Whether it's been tried since the app started (or since it last changed). */
+  /** Since the app started, or since it was last closed. */
   tried(id: string): boolean {
-    return this.live.has(id) || this.pending.has(id) || this.statuses.has(id);
+    return this.conns.has(id);
   }
 
-  /** Its server connected, from before or now; null if it can't be, its status saying why. */
+  /** Null if it can't be, its status saying why. */
   connect(plugin: SavedPlugin): Promise<Live | null> {
-    const live = this.live.get(plugin.id);
-    if (live) return Promise.resolve(live);
+    const conn = this.conns.get(plugin.id);
+    if (conn?.state === "connected") return Promise.resolve(conn.live);
+    if (conn?.state === "connecting") return conn.pending;
     // Being signed in to: that connects it.
-    if (this.signIns.has(plugin.id)) return Promise.resolve(null);
-    let pending = this.pending.get(plugin.id);
-    if (!pending) {
-      if (!this.signIns.has(plugin.id)) this.setStatus(plugin.id, { state: "connecting" });
-      pending = this.attempt(plugin, null)
-        .then((attempt) => this.settle(plugin, attempt))
-        .finally(() => this.pending.delete(plugin.id));
-      this.pending.set(plugin.id, pending);
-    }
+    if (conn?.state === "signing-in") return Promise.resolve(null);
+    const pending = this.attempt(plugin).then((outcome) => this.settle(plugin, outcome));
+    this.set(plugin.id, { state: "connecting", pending });
     return pending;
   }
 
-  /** Closes it, if it's connected, and tries again. */
   async reconnect(plugin: SavedPlugin): Promise<Live | null> {
     await this.close(plugin.id);
-    this.statuses.delete(plugin.id);
     return this.connect(plugin);
   }
 
-  /**
-   * A try at connecting, signing in (`session`) or not. An address that doesn't take streamable HTTP is tried with SSE
-   * (`sse`), as other apps' settings don't always say which it takes; a server that refuses the protocol version asked for,
-   * with a plain initialize and no version discovery first (`legacy`): some (Mastra's docs server) take discovery as a
-   * switch to the newest version, then refuse the rest.
-   */
-  private async attempt(plugin: SavedPlugin, session: SignInSession | null, finish?: (transport: { finishAuth: (code: string) => Promise<void> }) => Promise<void>, sse = false, legacy = false): Promise<Attempt> {
-    let built: Built;
+  /** Signing in, a server that wants the user to sign in has its page opened in the browser, and the code that comes back exchanged. */
+  private async attempt(plugin: SavedPlugin, signingIn?: SigningIn, sse = false, legacy = false): Promise<Outcome> {
+    const built = await this.store.connection(plugin.id).catch(messageOf);
+    if (typeof built === "string") return failed(built);
+    const oauth = pluginOAuth(plugin.id, this.store, signingIn?.session);
+    const seen = { turnedAway: false };
+    let finishAuth: ((code: string) => Promise<void>) | undefined;
     try {
-      built = await this.store.connection(plugin.id);
-    } catch (error) {
-      return { error: (error as Error).message };
-    }
-    if (sse && built.transport.kind === "http") built = { ...built, transport: { kind: "sse", url: built.transport.url } };
-    const oauth = built.transport.kind === "stdio" ? null : new PluginOAuth(plugin.id, this.store, session);
-    let turnedAway = false;
-    let transport: { close: () => Promise<void>; finishAuth?: (code: string) => Promise<void> } | undefined;
-    try {
-      if (built.transport.kind === "stdio") {
-        const { StdioMCPTransport } = await import("@ai-sdk/mcp/mcp-stdio");
-        const { command, args, cwd } = built.transport;
-        const stdio = new StdioMCPTransport({ command, args, cwd, env: { ...(await this.env()), ...built.env }, stderr: "ignore" });
-        const close = stdio.close.bind(stdio);
-        stdio.close = () => (this.running.delete(stdio), close());
-        this.running.add(stdio);
-        transport = stdio;
-      } else {
-        const url = new URL(built.transport.url);
-        // Its server's own 401s: it turned the app away (with no sign-in that works, its keys are wanted).
-        const watched = async (to: string | URL, init?: RequestInit) => {
-          const response = await fetch(to, init);
-          if (response.status === 401 && new URL(String(to)).href === url.href) turnedAway = true;
-          return response;
-        };
-        const options = { authProvider: oauth ?? undefined, requestInit: { headers: built.headers }, fetch: watched };
-        if (built.transport.kind === "sse") {
-          const { SSEClientTransport } = await import("@modelcontextprotocol/sdk/client/sse.js");
-          transport = new SSEClientTransport(url, options);
-        } else {
-          const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-          transport = new StreamableHTTPClientTransport(url, options);
-        }
-      }
+      const opened = await this.open(built, oauth, sse, seen);
+      finishAuth = opened.finishAuth;
       const { createMCPClient } = await import("@ai-sdk/mcp");
-      const client = await withTimeout(
-        createMCPClient({ transport: transport as Parameters<typeof createMCPClient>[0]["transport"], clientName: "Dispatch", onUncaughtError: () => {}, protocolVersionDiscovery: !legacy }),
-        CONNECT_TIMEOUT[plugin.kind],
-        () => void transport?.close().catch(() => {}),
-      );
-      return { client };
+      const client = await createMCPClient({
+        transport: opened.transport,
+        clientName: "Dispatch",
+        onUncaughtError: () => {},
+        protocolVersionDiscovery: !legacy,
+        initializationOptions: { timeout: CONNECT_TIMEOUT[plugin.kind] },
+      });
+      return { state: "ready", client };
     } catch (error) {
-      const signing = transport?.finishAuth ? (transport as { finishAuth: (code: string) => Promise<void> }) : null;
-      if (oauth?.needsSignIn && session && finish && signing) {
-        // Sent to sign in: once the browser's back with its code, the code's exchanged for tokens, and the app connects with them.
-        try {
-          await finish(signing);
-        } catch (failed) {
-          if ((failed as Error).name === "AbortError") throw failed;
-          return { error: reason(failed, built) };
-        } finally {
-          await transport?.close().catch(() => {});
-        }
-        return this.attempt(plugin, null);
+      if (oauth.needsSignIn && signingIn && finishAuth) {
+        const exchanged = await signingIn.code().then(finishAuth).then(() => null, (failure: unknown) => failure);
+        if (isAbort(exchanged)) throw exchanged;
+        return exchanged ? failed(reason(exchanged, built)) : this.attempt(plugin);
       }
-      if (oauth?.needsSignIn) return { signIn: true };
-      if (turnedAway) return { turnedAway: true };
-      const status = (error as { code?: unknown; cause?: { code?: unknown } }).code ?? (error as { cause?: { code?: unknown } }).cause?.code;
-      if (!sse && built.transport.kind === "http" && (status === 404 || status === 405 || /HTTP (404|405)|Not Found|Method Not Allowed/.test(String((error as Error).message)))) return this.attempt(plugin, session, finish, true);
-      if (!legacy && /protocol version/i.test(String((error as Error).message))) return this.attempt(plugin, session, finish, sse, true);
-      return { error: reason(error, built) };
+      if (oauth.needsSignIn) return { state: "sign-in" };
+      if (seen.turnedAway) return this.turnedAway(plugin);
+      const next = retry(error, built, sse, legacy);
+      return next ? this.attempt(plugin, signingIn, ...next) : failed(reason(error, built));
     }
   }
 
-  /** What an attempt comes to: connected, with its tools listed; or its status saying why not. */
-  private async settle(plugin: SavedPlugin, attempt: Attempt): Promise<Live | null> {
-    if ("client" in attempt) {
-      try {
-        return await this.adopt(plugin, attempt.client);
-      } catch (error) {
-        await attempt.client.close().catch(() => {});
-        this.setStatus(plugin.id, { state: "failed", error: `It connected, but its tools couldn’t be listed: ${(error as Error).message}` });
-        return null;
-      }
+  /** Its command run here, or its address reached; `finishAuth` exchanges the code the browser brings back from signing in. */
+  private async open(built: Built, oauth: OAuthClientProvider, sse: boolean, seen: { turnedAway: boolean }): Promise<Opened> {
+    if (built.transport.kind === "stdio") {
+      const { StdioMCPTransport } = await import("@ai-sdk/mcp/mcp-stdio");
+      const stdio = new StdioMCPTransport({ ...built.transport, env: { ...(await env()), ...built.env }, stderr: "ignore" });
+      const close = stdio.close.bind(stdio);
+      stdio.close = () => (this.running.delete(stdio), close());
+      this.running.add(stdio);
+      return { transport: stdio };
     }
-    if ("signIn" in attempt) this.setStatus(plugin.id, { state: "sign-in" });
-    else if ("turnedAway" in attempt) {
-      // No sign-in it offers works for the app: keys it takes, if it says it takes any; else it only signs in apps registered
-      // with it, which Dispatch isn't.
-      const keys = plugin.inputs.filter((input) => input.secret && !input.id.startsWith("env:"));
-      const given = JSON.parse((await this.store.read(plugin.id, "values")) ?? "{}") as Record<string, string>;
-      this.setStatus(
-        plugin.id,
-        keys.length > 0
-          ? { state: "keys", inputs: keys, ...(keys.some((key) => given[key.id]) && { error: "Its server didn’t take the key given." }) }
-          : { state: "failed", error: "Its server turned Dispatch away: its sign-in only takes apps registered with it." },
-      );
-    } else this.setStatus(plugin.id, { state: "failed", error: attempt.error });
-    return null;
+    const url = new URL(built.transport.url);
+    // Its server's own 401s: it turned the app away (with no sign-in that works, its keys are wanted).
+    const watched = async (to: string | URL, init?: RequestInit) => {
+      const response = await fetch(to, init);
+      if (response.status === 401 && new URL(to).href === url.href) seen.turnedAway = true;
+      return response;
+    };
+    const options = { authProvider: oauth, requestInit: { headers: built.headers }, fetch: watched };
+    const [{ SSEClientTransport }, { StreamableHTTPClientTransport }] = await Promise.all([
+      import("@modelcontextprotocol/sdk/client/sse.js"),
+      import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
+    ]);
+    const http = sse || built.transport.kind === "sse" ? new SSEClientTransport(url, options) : new StreamableHTTPClientTransport(url, options);
+    return { transport: http, finishAuth: (code) => http.finishAuth(code) };
   }
 
-  private async adopt(plugin: SavedPlugin, client: MCPClient): Promise<Live> {
-    const definitions: ToolDefinition[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await client.listTools(cursor ? { params: { cursor } } : undefined);
-      definitions.push(...(page.tools as ToolDefinition[]));
-      cursor = page.nextCursor;
-    } while (cursor && definitions.length < 1000);
-    const tools = client.toolsFromDefinitions({ tools: definitions } as Parameters<MCPClient["toolsFromDefinitions"]>[0]) as ToolSet;
-    await this.close(plugin.id);
-    const live: Live = { client, definitions, tools, users: 0, idle: null };
-    this.live.set(plugin.id, live);
-    this.release(plugin.id, live, 0);
-    this.setStatus(plugin.id, null);
-    return live;
+  /** Turned away, with no sign-in that works for Dispatch: the keys it takes, if it says it takes any. */
+  private async turnedAway(plugin: SavedPlugin): Promise<Outcome> {
+    const inputs = plugin.inputs.filter((input) => input.secret && !input.id.startsWith("env:"));
+    if (inputs.length === 0) return failed("Its server turned Dispatch away: its sign-in only takes apps registered with it.");
+    const given = await this.store.values(plugin.id);
+    return { state: "keys", inputs, ...(inputs.some((input) => given[input.id]) && { error: "Its server didn’t take the key given." }) };
   }
 
-  /** One use of it fewer: with none left, it's closed once it's gone unused a while. */
+  /** Connected, its tools listed; or how it is, saying why not. */
+  private async settle(plugin: SavedPlugin, outcome: Outcome): Promise<Live | null> {
+    if (outcome.state !== "ready") {
+      this.set(plugin.id, outcome);
+      return null;
+    }
+    const { client } = outcome;
+    try {
+      const definitions: Definition[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await client.listTools(cursor ? { params: { cursor } } : undefined);
+        definitions.push(...page.tools);
+        cursor = page.nextCursor;
+      } while (cursor && definitions.length < 1000);
+      const live: Live = { client, definitions, tools: new Map(Object.entries(client.toolsFromDefinitions({ tools: definitions }))), users: 0 };
+      await this.close(plugin.id);
+      this.set(plugin.id, { state: "connected", live });
+      this.release(plugin.id, live, 0);
+      return live;
+    } catch (error) {
+      await client.close().catch(() => {});
+      this.set(plugin.id, failed(`It connected, but its tools couldn’t be listed: ${messageOf(error)}`));
+      return null;
+    }
+  }
+
   private release(id: string, live: Live, uses = 1): void {
     live.users -= uses;
     if (live.users > 0) return;
-    if (live.idle) clearTimeout(live.idle);
+    clearTimeout(live.idle);
     live.idle = setTimeout(() => {
-      if (this.live.get(id) === live && live.users <= 0) void this.close(id);
-    }, IDLE);
-    live.idle.unref?.();
+      if (this.liveOf(id) === live && live.users <= 0) void this.close(id);
+    }, CLOSE_UNUSED_AFTER).unref();
   }
 
-  /** Closes its connection (and, a package, stops it). */
+  /** A package's process stops with it. */
   async close(id: string): Promise<void> {
-    const live = this.live.get(id);
+    const live = this.liveOf(id);
     if (!live) return;
-    this.live.delete(id);
-    if (live.idle) clearTimeout(live.idle);
+    this.conns.delete(id);
+    clearTimeout(live.idle);
     await live.client.close().catch(() => {});
   }
 
-  /** As the app quits: sign-ins stopped, and packages' processes, at once; then the connections closed. */
+  /** As the app quits: sign-ins and packages' processes stopped at once, then the connections closed. */
   async closeAll(): Promise<void> {
-    for (const controller of this.signIns.values()) controller.abort();
-    for (const transport of [...this.running]) void transport.close().catch(() => {});
-    await Promise.all([...this.live.keys()].map((id) => this.close(id)));
+    for (const conn of this.conns.values()) if (conn.state === "signing-in") conn.abort.abort();
+    for (const transport of this.running) void transport.close().catch(() => {});
+    await Promise.all([...this.conns.keys()].map((id) => this.close(id)));
   }
 
-  /** It's been taken out: closed, and forgotten. */
   async forget(id: string): Promise<void> {
-    this.signIns.get(id)?.abort();
+    this.cancelSignIn(id);
     await this.close(id);
-    this.statuses.delete(id);
-  }
-
-  /**
-   * Signs in to its server: its authorization server's page opens in the browser, which comes back to the app with a code
-   * that's exchanged for tokens (kept, and refreshed as they run out). Resolves once it's connected; rejects with an
-   * AbortError if it's cancelled.
-   */
-  async signIn(plugin: SavedPlugin): Promise<void> {
-    this.signIns.get(plugin.id)?.abort();
-    const controller = new AbortController();
-    this.signIns.set(plugin.id, controller);
-    await this.close(plugin.id);
-    this.setStatus(plugin.id, { state: "signing-in" });
-    let callback: Awaited<ReturnType<typeof listenForCallback>> | null = null;
-    try {
-      callback = await listenForCallback();
-      const session: SignInSession = { redirectUrl: callback.redirectUrl, state: randomUUID(), open: (url) => this.openBrowser(url.href) };
-      const back = callback;
-      const attempt = await this.attempt(plugin, session, async (transport) => transport.finishAuth(await back.code(session.state, controller.signal)));
-      if (controller.signal.aborted) throw Object.assign(new Error("Signing in was cancelled."), { name: "AbortError" });
-      const live = await this.settle(plugin, attempt);
-      if (!live) throw new Error(this.statuses.get(plugin.id)?.state === "failed" ? (this.statuses.get(plugin.id) as { error: string }).error : "Couldn’t sign in.");
-    } catch (error) {
-      if ((error as Error).name === "AbortError") this.setStatus(plugin.id, { state: "sign-in" });
-      else if (this.statuses.get(plugin.id)?.state === "signing-in") this.setStatus(plugin.id, { state: "failed", error: (error as Error).message });
-      throw error;
-    } finally {
-      callback?.close();
-      if (this.signIns.get(plugin.id) === controller) this.signIns.delete(plugin.id);
-    }
+    this.conns.delete(id);
   }
 
   cancelSignIn(id: string): void {
-    this.signIns.get(id)?.abort();
+    const conn = this.conns.get(id);
+    if (conn?.state === "signing-in") conn.abort.abort();
   }
 
   /**
-   * The plugins' tools for a reply, each named for its plugin, asking first (`approve`) unless the user allowed it, or it
-   * only reads and they haven't said otherwise. A plugin whose server isn't ready soon is left out of this reply. `release`
-   * once the reply's done with them.
+   * Its authorization server's page opens in the browser, which comes back to the app with a code that's exchanged for tokens
+   * (kept, and refreshed as they run out). Resolves once it's connected; rejects with an AbortError if it's cancelled.
    */
+  async signIn(plugin: SavedPlugin): Promise<void> {
+    this.cancelSignIn(plugin.id);
+    const abort = new AbortController();
+    await this.close(plugin.id);
+    this.set(plugin.id, { state: "signing-in", abort });
+    let callback: Awaited<ReturnType<typeof listenForCallback>> | undefined;
+    try {
+      callback = await listenForCallback();
+      const { redirectUrl, code } = callback;
+      const state = randomUUID();
+      const session = { redirectUrl, state, open: (url: URL) => shell.openExternal(url.href) };
+      const outcome = await this.attempt(plugin, { session, code: () => code(state, abort.signal) });
+      if (abort.signal.aborted) throw cancelled();
+      if (!(await this.settle(plugin, outcome))) throw new Error("Couldn’t sign in.");
+    } catch (error) {
+      if (isAbort(error)) this.set(plugin.id, { state: "sign-in" });
+      else if (this.conns.get(plugin.id)?.state === "signing-in") this.set(plugin.id, failed(messageOf(error)));
+      throw error;
+    } finally {
+      callback?.close();
+    }
+  }
+
+  /** Each named for its plugin, asking first (`approve`) unless allowed; `release` them once the reply's done. */
   async forReply(approve: Approver, signal: AbortSignal): Promise<{ tools: ToolSet; release: () => void }> {
-    const plugins = (await this.store.list()).filter((plugin) => this.worthTrying(plugin.id));
+    // Not one waiting on the user (to sign in, or for keys), nor, a while, one that failed: they'd hold every reply up.
+    const plugins = (await this.store.list()).filter((plugin) => {
+      const conn = this.conns.get(plugin.id);
+      return !conn || conn.state === "connected" || conn.state === "connecting" || (conn.state === "failed" && Date.now() - conn.at > RETRY_FAILED_AFTER);
+    });
     const used: [string, Live][] = [];
     const tools: ToolSet = {};
     await Promise.all(
       plugins.map(async (plugin) => {
-        const live = await withTimeout(this.connect(plugin), READY_WAIT).catch(() => null);
+        const live = await Promise.race([this.connect(plugin), sleep(REPLY_WAITS, null)]).catch(() => null);
         if (!live || signal.aborted) return;
         live.users++;
-        if (live.idle) clearTimeout(live.idle);
+        clearTimeout(live.idle);
         used.push([plugin.id, live]);
         for (const definition of live.definitions) {
-          const original = live.tools[definition.name] as Tool<unknown, unknown> | undefined;
-          if (!original?.execute) continue;
-          const run = original.execute;
+          const original = live.tools.get(definition.name);
+          if (!original) continue;
           const title = `${plugin.title}: ${titleOf(definition)}`;
           const name = modelName(plugin.id, definition.name);
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- @ai-sdk/mcp types its tools with its own copy of ai's provider-utils
           tools[name] = {
             ...original,
             title,
@@ -388,10 +334,10 @@ export class PluginHub {
                 if (answer === "always") await this.setPermission(plugin.id, definition.name, "allow");
               }
               try {
-                return await run(input, options);
+                return await original.execute(input, options);
               } catch (error) {
                 // The connection broke (a tool's own failure comes back as its result): the next reply connects again.
-                if (this.live.get(plugin.id) === live && (error as Error).name !== "AbortError") void this.close(plugin.id).then(() => this.setStatus(plugin.id, null));
+                if (this.liveOf(plugin.id) === live && !isAbort(error)) void this.close(plugin.id).then(() => emit("plugins:changed"));
                 throw error;
               }
             },
@@ -403,9 +349,7 @@ export class PluginHub {
   }
 
   async setPermission(id: string, tool: string, permission: ToolPermission): Promise<void> {
-    await this.store.update(id, (plugin) => {
-      plugin.tools[tool] = permission;
-    });
-    this.changed();
+    await this.store.setTool(id, tool, permission);
+    emit("plugins:changed");
   }
 }

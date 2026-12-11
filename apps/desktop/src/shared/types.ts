@@ -926,8 +926,8 @@ export interface PluginInput {
   required: boolean;
 }
 
-/** An MCP server the registry lists that can be added. */
-export interface RegistryServer {
+/** An MCP server the registry lists that can be added: connected to on the web, or installed (a package run here, by `command`). */
+export type RegistryServer = {
   /** Its name in the registry, e.g. "io.github.upstash/context7": what it's added by. */
   name: string;
   /** What it's called: its title, else its name's last part. */
@@ -935,13 +935,9 @@ export interface RegistryServer {
   description: string;
   /** Its icon's address, if it has one (see pluginIcon). */
   icon: string | null;
-  /** Connected to on the web (a remote), or installed: a package run on this computer, by `command`. */
-  add: "remote" | "package";
   /** What it needs given before it's added. */
   inputs: PluginInput[];
-  /** A package's: the command that runs it, as it will run. */
-  command?: string;
-}
+} & ({ add: "remote" } | { add: "package"; command: string });
 
 export interface RegistryPage {
   servers: RegistryServer[];

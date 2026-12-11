@@ -5,10 +5,7 @@ import type { AppState } from "../shared/types";
 import { AccountSettings } from "./settings/AccountSettings";
 import { ShareSettings } from "./settings/ShareSettings";
 import { ChatSettings, ProviderSettings } from "./settings/AiSettings";
-import { AppearanceSettings } from "./settings/AppearanceSettings";
-import { BrowserSettings } from "./settings/BrowserSettings";
-import { PrivacySettings } from "./settings/PrivacySettings";
-import { UpdateSettings } from "./settings/UpdateSettings";
+import { AppearanceSettings, BrowserSettings, PrivacySettings, UpdateSettings } from "./settings/ConfigurationSettings";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { SkillsSettings } from "./settings/SkillsSettings";
 import { ProjectsSettings } from "./settings/ProjectsSettings";
@@ -96,7 +93,7 @@ export function SettingsModal({
       label: "Plugins",
       content: (
         <Suspense fallback={null}>
-          <PluginsPage inSettings />
+          <PluginsPage />
         </Suspense>
       ),
     },
