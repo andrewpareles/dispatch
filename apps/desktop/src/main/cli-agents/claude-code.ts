@@ -4,8 +4,9 @@ import path from "node:path";
 import type { CanUseTool, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { exec } from "../children";
-import { findProgram, within } from "./rpc";
 import { asText, parseAs } from "../json";
+import { isProgram, pathDirs } from "../which";
+import { within } from "./rpc";
 import { agentEnv, messageOf, type Agent, type AgentModel, type AgentTurn, type Found } from "./types";
 
 /**
@@ -15,37 +16,27 @@ import { agentEnv, messageOf, type Agent, type AgentModel, type AgentTurn, type 
 
 /** What keeps Claude Code from signing in as itself: API keys, and a host Claude Code session's variables. */
 const DROP = ["ANTHROPIC_", "CLAUDE"];
-const FALLBACK: AgentModel[] = [
-  { id: "default", label: "Default" },
-  { id: "opus", label: "Opus" },
-  { id: "sonnet", label: "Sonnet" },
-  { id: "haiku", label: "Haiku" },
-];
+const FALLBACK: AgentModel[] = [{ id: "default", label: "Default" }, { id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" }, { id: "haiku", label: "Haiku" }];
 const ASK_MS = 20_000;
 const DAY_MS = 86_400_000;
 const STDERR_KEPT = 50;
 const STDERR_SHOWN = 3;
 const Status = z.object({ loggedIn: z.boolean(), authMethod: z.string().optional(), subscriptionType: z.string().optional() });
 const Listed = z.array(
-  z.object({
-    value: z.string(),
-    displayName: z.string(),
-    resolvedModel: z.string().optional(),
-    supportsEffort: z.boolean().optional(),
-    supportedEffortLevels: z.array(z.string()).optional(),
-  }),
+  z.object({ value: z.string(), displayName: z.string(), resolvedModel: z.string().optional(), supportsEffort: z.boolean().optional(), supportedEffortLevels: z.array(z.string()).optional() }),
 );
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 type Effort = (typeof EFFORTS)[number];
+const isEffort = (effort: string | null): effort is Effort => EFFORTS.some((e) => e === effort);
 
 /** Every model it offers, in its own picker's order, the default named for the model it is now: "Default (Opus 5.5)". */
 function labels(listed: z.infer<typeof Listed>): AgentModel[] {
-  const named = (m: z.infer<typeof Listed>[number]) => listed.find((o) => o.value !== m.value && o.resolvedModel === m.resolvedModel)?.displayName;
   return listed.map((m) => {
-    const efforts = m.supportsEffort ? (m.supportedEffortLevels ?? []).filter((e) => (EFFORTS as readonly string[]).includes(e)) : [];
+    const efforts = m.supportsEffort ? (m.supportedEffortLevels ?? []).filter(isEffort) : [];
+    const same = listed.find((o) => o.value !== m.value && o.resolvedModel === m.resolvedModel)?.displayName;
     return {
       id: m.value,
-      label: m.value === "default" ? `Default (${named(m) ?? "recommended"})` : m.displayName || m.value,
+      label: m.value === "default" ? `Default (${same ?? "recommended"})` : m.displayName || m.value,
       ...(efforts.length > 0 && { efforts, defaultEffort: efforts.includes("high") ? "high" : efforts[0] }),
     };
   });
@@ -61,10 +52,10 @@ function bundledClaude(): string | null {
   }
 }
 
-function candidates(env: Record<string, string>): string[] {
+function candidates(env: Record<string, string>): (string | null)[] {
   const home = os.homedir();
-  const onPath = (env.PATH ?? "").split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, "claude"));
-  return [bundledClaude() ?? "", ...onPath, path.join(home, ".local/bin/claude"), path.join(home, ".claude/local/claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"].filter(Boolean);
+  const onPath = pathDirs(env.PATH).map((dir) => path.join(dir, "claude"));
+  return [bundledClaude(), ...onPath, path.join(home, ".local/bin/claude"), path.join(home, ".claude/local/claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"];
 }
 
 /** mcp__server__tool → its server and tool. */
@@ -73,7 +64,6 @@ function splitName(name: string): { name: string; server: string | null } {
   return { name: match?.[2] ?? name, server: match?.[1] ?? null };
 }
 
-/** A tool result's content as text, its images left out. */
 function resultText(content: unknown): string {
   const blocks = z.array(z.object({ type: z.string(), text: z.string().optional() })).safeParse(content);
   return blocks.success ? blocks.data.map((b) => (b.type === "image" ? "[image]" : (b.text ?? ""))).join("\n") : asText(content);
@@ -81,30 +71,28 @@ function resultText(content: unknown): string {
 
 /** The app's tools ask the user themselves, as they do for any model; anything else of Claude Code's is refused (none should be there). */
 function permissions(turn: AgentTurn): CanUseTool {
-  return async (...[tool, input]: Parameters<CanUseTool>) => {
-    const ours = turn.mcp !== null && splitName(tool).server === turn.mcp.name;
-    return ours ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "Use this app's tools (the dispatch MCP server's)." };
-  };
+  return async (tool, input) =>
+    turn.mcp !== null && splitName(tool).server === turn.mcp.name ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "Use this app's tools (the dispatch MCP server's)." };
 }
 
 function options(found: Found, turn: AgentTurn & { stderr: string[]; abort: AbortController }): Options {
-  const effort = (EFFORTS as readonly string[]).includes(turn.effort ?? "") ? (turn.effort as Effort) : undefined;
+  const { mcp } = turn;
   return {
     cwd: turn.cwd,
     pathToClaudeCodeExecutable: found.path,
     env: agentEnv(turn.env, DROP),
     ...(turn.model === "default" || !turn.model ? {} : { model: turn.model }),
-    ...(effort && { effort }),
+    ...(isEffort(turn.effort) && { effort: turn.effort }),
     ...(turn.session ? { resume: turn.session } : {}),
     // The app's system prompt and tools in place of Claude Code's; none of the user's Claude Code settings (their hooks,
     // permissions or CLAUDE.md: the app's prompt has the worktree's instructions already).
     systemPrompt: turn.system,
     tools: [],
     settingSources: [],
-    ...(turn.mcp ? { mcpServers: { [turn.mcp.name]: { type: "http", url: turn.mcp.url, headers: turn.mcp.headers, timeout: DAY_MS } }, strictMcpConfig: true } : {}),
+    ...(mcp ? { mcpServers: { [mcp.name]: { type: "http", url: mcp.url, headers: { Authorization: `Bearer ${mcp.token}` }, timeout: DAY_MS } }, strictMcpConfig: true } : {}),
     ...(turn.ephemeral ? { persistSession: false } : {}),
     // A Claude Code older than the SDK's own can't take MCP servers over its input.
-    ...(turn.mcp && found.path !== bundledClaude() ? { mcpServersDelivery: "argv" } : {}),
+    ...(mcp && found.path !== bundledClaude() ? { mcpServersDelivery: "argv" } : {}),
     permissionMode: "default",
     canUseTool: permissions(turn),
     includePartialMessages: true,
@@ -123,15 +111,10 @@ class ClaudeTurn {
   /** Tool calls of a subagent (Task), which show only as the Task call. */
   private readonly inner = new Set<string>();
   failure: string | null = null;
-  private finish: () => void = () => undefined;
-  /** Settles with the turn's result. */
+  finish: () => void = () => undefined;
   readonly finished = new Promise<void>((resolve) => (this.finish = resolve));
 
   constructor(private readonly turn: AgentTurn) {}
-
-  end(): void {
-    this.finish();
-  }
 
   handle(message: SDKMessage): void {
     if (message.type === "system") this.turn.emit({ type: "session", id: message.session_id });
@@ -150,10 +133,8 @@ class ClaudeTurn {
 
   private streamEvent(event: Extract<SDKMessage, { type: "stream_event" }>["event"]): void {
     if (event.type === "message_start") this.messageId = event.message.id;
-    if (event.type !== "content_block_delta") return;
-    if (event.delta.type === "text_delta") this.turn.emit({ type: "text", delta: event.delta.text });
-    else if (event.delta.type === "thinking_delta") this.turn.emit({ type: "reasoning", delta: event.delta.thinking });
-    else return;
+    if (event.type !== "content_block_delta" || event.delta.type !== "text_delta") return;
+    this.turn.emit({ type: "text", delta: event.delta.text });
     this.streamed.add(`${this.messageId}:${String(event.index)}`);
   }
 
@@ -195,14 +176,13 @@ async function runTurn(found: Found, turn: AgentTurn): Promise<void> {
   } catch (error) {
     if (!turn.signal.aborted) claude.failure ??= messageOf(error);
   } finally {
-    claude.end();
+    claude.finish();
     turn.signal.removeEventListener("abort", onAbort);
     q.close();
   }
   if (!turn.signal.aborted && claude.failure) throw failure(claude.failure, stderr);
 }
 
-/** A failed turn's error, for the user: what Claude Code said, and the end of what it printed. */
 function failure(said: string, stderr: string[]): Error {
   if (/authenticat|log ?in|OAuth|expired/i.test(said)) return new Error(`Claude Code isn't signed in: run \`claude auth login\` in a terminal, then try again. (${said})`);
   const tail = stderr.join("").trim().split("\n").slice(-STDERR_SHOWN).join("\n");
@@ -234,7 +214,7 @@ export const claudeCode: Agent = {
   name: "Claude Code",
   signIn: "Run `claude auth login` in a terminal (it signs in with your Claude plan), then connect it again.",
   async find(env) {
-    const file = findProgram(candidates(env));
+    const file = candidates(env).find(isProgram);
     if (!file) return null;
     const said = await exec(file, ["auth", "status"], { env: agentEnv(env, DROP), timeout: ASK_MS }).then((done) => done.stdout, () => "");
     const status = parseAs(said, Status);

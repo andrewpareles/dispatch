@@ -2,28 +2,27 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { AcpTurn } from "./acp-turn";
+import { asText, parseAs } from "../json";
+import { conductorCopies, isProgram, pathDirs } from "../which";
 import { stdioServer } from "./bridge";
-import { findProgram, newestFirst, RpcProcess, within, type Json } from "./rpc";
-import { agentEnv, messageOf, type Agent, type AgentModel, type AgentTurn, type Found } from "./types";
+import { notHandled, RpcProcess, within, type Json, type Said } from "./rpc";
+import { agentEnv, messageOf, saidBy, type Agent, type AgentModel, type AgentTurn, type Found } from "./types";
 
 /**
- * Agents that speak the Agent Client Protocol (agentclientprotocol.com), as the ACP registry, Conductor and Paradev run
- * them: the program the user installed and signed in to, started as its ACP server, one per turn, in the chat's worktree.
- * The app's system prompt goes before the conversation's first message (in its system prompt, where the agent takes one),
- * its tools are an MCP server of the session's, and each of the agent's own asks before a change goes to the user. Its own
- * tools stay: ACP has no way to turn them off.
+ * Agents that speak the Agent Client Protocol (agentclientprotocol.com has it all), as the ACP registry, Conductor and
+ * Paradev run them: the program the user installed and signed in to, started as its ACP server, one per turn, in the
+ * chat's worktree. Its own tools stay: ACP has no way to turn them off.
  */
 
-export interface AcpSpec {
+interface AcpSpec {
   id: string;
   name: string;
-  /** Its program's names, looked for on PATH and where installers put programs. */
+  /** Looked for on PATH and where installers put programs. */
   programs: string[];
   /** What starts its ACP server. */
   args: string[];
-  /** More places its program might be (Conductor's copies, say), newest first. */
-  places?: (home: string) => string[];
+  /** More places its program might be (Conductor's copies), newest first. */
+  places?: () => string[];
   /** How it's signed in, for Settings ("Google account"). */
   how: string;
   signIn: string;
@@ -35,6 +34,7 @@ export interface AcpSpec {
 const OTHERS = ["CLAUDE", "ANTHROPIC_", "CODEX_"];
 const ASK_MS = 30_000;
 const CANCEL_MS = 3000;
+const EDITS = new Set(["edit", "delete", "move"]);
 
 const Capabilities = z.object({
   loadSession: z.boolean().optional(),
@@ -51,6 +51,28 @@ const Session = z.object({
   models: z.object({ availableModels: z.array(z.object({ modelId: z.string(), name: z.string().optional() })).default([]), currentModelId: z.string().optional() }).nullish(),
 });
 type Session = z.infer<typeof Session>;
+const Text = z.object({ type: z.string(), text: z.string().optional() });
+const ToolCall = z.object({
+  toolCallId: z.string(),
+  name: z.string().optional(),
+  title: z.string().optional(),
+  kind: z.string().optional(),
+  status: z.string().optional(),
+  rawInput: z.unknown().optional(),
+  args: z.unknown().optional(),
+  rawOutput: z.unknown().optional(),
+  content: z.array(z.object({ type: z.string(), content: Text.optional(), path: z.string().optional() })).nullish(),
+});
+type ToolCall = z.infer<typeof ToolCall>;
+const Update = z.discriminatedUnion("sessionUpdate", [
+  z.object({ sessionUpdate: z.literal("agent_message_chunk"), content: Text }),
+  ToolCall.extend({ sessionUpdate: z.literal("tool_call") }),
+  ToolCall.extend({ sessionUpdate: z.literal("tool_call_update") }),
+]);
+const SessionUpdate = z.object({ sessionId: z.string(), update: Update });
+const Permission = z.object({ toolCall: ToolCall, options: z.array(z.object({ optionId: z.string(), kind: z.string().optional() })) });
+const Fields = z.record(z.string(), z.unknown()).catch({});
+type Fields = z.infer<typeof Fields>;
 
 function server(spec: AcpSpec, at: { found: Found; cwd: string; env: Record<string, string> }): RpcProcess {
   return new RpcProcess({ name: spec.name, file: at.found.path, args: at.found.args ?? spec.args, cwd: at.cwd, env: agentEnv(at.env, [...OTHERS, ...(spec.drop ?? [])]) });
@@ -63,25 +85,18 @@ async function initialize(acp: RpcProcess): Promise<Capabilities> {
 
 const modelOption = (session: Session) => session.configOptions.find((o) => o.category === "model" || o.id === "model");
 
-/** The session: the turn's, resumed (without its history replayed) or loaded; else, or if the agent no longer has it, a new one. */
+/** The turn's session, resumed (without its history replayed) or loaded; else, or if the agent no longer has it, a new one. */
 async function openSession(acp: RpcProcess, at: { spec: AcpSpec; turn: AgentTurn; capabilities: Capabilities; settings: Record<string, Json> }): Promise<{ id: string; session: Session; fresh: boolean }> {
   const id = at.turn.session;
-  const ways = id ? [at.capabilities.sessionCapabilities?.resume ? "session/resume" : "", at.capabilities.loadSession ? "session/load" : ""].filter(Boolean) : [];
-  for (const way of ways) {
-    const session = await acp.request({ method: way, params: { sessionId: id, ...at.settings }, schema: Session.nullable() }).catch((cause: unknown) => (acp.failure ? Promise.reject(acp.failure) : new Error(messageOf(cause))));
-    if (id && !(session instanceof Error)) return { id, session: session ?? Session.parse({}), fresh: false };
+  if (id) {
+    for (const way of [at.capabilities.sessionCapabilities?.resume ? "session/resume" : "", at.capabilities.loadSession ? "session/load" : ""].filter(Boolean)) {
+      const session = await acp.request({ method: way, params: { sessionId: id, ...at.settings }, schema: Session.nullable() }).catch((cause: unknown) => (acp.failure ? Promise.reject(acp.failure) : new Error(messageOf(cause))));
+      if (!(session instanceof Error)) return { id, session: session ?? Session.parse({}), fresh: false };
+    }
   }
   const session = await acp.request({ method: "session/new", params: at.settings, schema: Session });
   if (!session.sessionId) throw new Error(`${at.spec.name} didn't start a conversation.`);
   return { id: session.sessionId, session, fresh: true };
-}
-
-/** The request that picks the model, if the session offers it. */
-function modelCall(at: { sessionId: string; session: Session; model: string }): { method: string; params: Record<string, Json> } | null {
-  const option = modelOption(at.session);
-  if (option?.options.some((o) => o.value === at.model)) return { method: "session/set_config_option", params: { sessionId: at.sessionId, configId: option.id, value: at.model } };
-  if (at.session.models?.availableModels.some((m) => m.modelId === at.model)) return { method: "session/set_model", params: { sessionId: at.sessionId, modelId: at.model } };
-  return null;
 }
 
 /** Picks the turn's model: a config option of the session's, or one of its models. */
@@ -89,23 +104,21 @@ async function pickModel(acp: RpcProcess, at: { spec: AcpSpec; sessionId: string
   const option = modelOption(at.session);
   const models = at.session.models;
   if (!at.model || option?.currentValue === at.model || models?.currentModelId === at.model) return;
-  const call = modelCall(at);
-  if (!call && (option ?? models)) throw new Error(`${at.spec.name} doesn't offer the model ${at.model} to this account now: pick another one.`);
-  if (call) await acp.request({ ...call, schema: z.unknown() });
+  if (option?.options.some((o) => o.value === at.model)) {
+    await acp.request({ method: "session/set_config_option", params: { sessionId: at.sessionId, configId: option.id, value: at.model }, schema: z.unknown() });
+  } else if (models?.availableModels.some((m) => m.modelId === at.model)) {
+    await acp.request({ method: "session/set_model", params: { sessionId: at.sessionId, modelId: at.model }, schema: z.unknown() });
+  } else if (option ?? models) {
+    throw new Error(`${at.spec.name} doesn't offer the model ${at.model} to this account now: pick another one.`);
+  }
 }
 
-/**
- * The session's settings: where it works, the app's MCP server (over HTTP where the agent takes that, else through a
- * small program of the app's that carries it over stdio), and its system prompt, where the agent takes one.
- */
+/** Where it works, the app's MCP server (over HTTP where the agent takes that, else carried over stdio), and its system prompt, where it takes one. */
 function sessionSettings(turn: AgentTurn, capabilities: Capabilities): { settings: Record<string, Json>; inSystemPrompt: boolean } {
   const inSystemPrompt = capabilities._meta?.antigravity?.systemPrompt?.append === true;
-  const mcp = turn.mcp;
-  const mcpServers: Json[] = !mcp
-    ? []
-    : capabilities.mcpCapabilities?.http
-      ? [{ type: "http", name: mcp.name, url: mcp.url, headers: Object.entries(mcp.headers).map(([name, value]) => ({ name, value })) }]
-      : [{ name: mcp.name, ...stdioServer(mcp) }];
+  const { mcp } = turn;
+  const http = capabilities.mcpCapabilities?.http;
+  const mcpServers: Json[] = !mcp ? [] : [http ? { type: "http", name: mcp.name, url: mcp.url, headers: [{ name: "Authorization", value: `Bearer ${mcp.token}` }] } : { name: mcp.name, ...stdioServer(mcp) }];
   return { inSystemPrompt, settings: { cwd: turn.cwd, mcpServers, _meta: inSystemPrompt ? { antigravity: { systemPrompt: { append: turn.system } } } : null } };
 }
 
@@ -113,54 +126,148 @@ function userError(spec: AcpSpec, cause: unknown): Error {
   const message = messageOf(cause);
   if (/authenticat|not logged in|sign in|log in/i.test(message)) return new Error(`${spec.name} isn't signed in. ${spec.signIn} (${message})`);
   if (/quota|resource.?exhausted|rate.?limit|usage limit/i.test(message)) return new Error(`You've hit your plan's ${spec.name} limit: ${message}`);
-  return new Error(message.startsWith(spec.name) || message.startsWith("Couldn't") ? message : `${spec.name}: ${message}`);
+  return new Error(saidBy(spec.name, message));
 }
 
-/** Opens the session, picks the model, and sends the prompt: its answer ends the turn. */
-async function converse(acp: RpcProcess, at: { spec: AcpSpec; turn: AgentTurn; acpTurn: AcpTurn }): Promise<void> {
-  const { spec, turn, acpTurn } = at;
-  const capabilities = await initialize(acp);
-  const { settings, inSystemPrompt } = sessionSettings(turn, capabilities);
-  const { id, session, fresh } = await openSession(acp, { spec, turn, capabilities, settings });
-  acpTurn.sessionId = id;
-  if (!turn.ephemeral) turn.emit({ type: "session", id });
-  await pickModel(acp, { spec, sessionId: id, session, model: turn.model });
-  // Where its system prompt can't take it, the app's goes before the conversation's first message.
-  const preface = fresh && !inSystemPrompt && turn.system ? [{ type: "text", text: `<system-instructions>\n${turn.system}\n</system-instructions>` }] : [];
-  acpTurn.live = true;
-  await acp.request({ method: "session/prompt", params: { sessionId: id, prompt: [...preface, { type: "text", text: turn.prompt }] }, schema: z.unknown() });
+interface Described {
+  name: string;
+  server: string | null;
+  input: Fields;
 }
 
-async function runTurn(spec: AcpSpec, found: Found, turn: AgentTurn): Promise<void> {
-  turn.signal.throwIfAborted();
-  const acp = server(spec, { found, cwd: turn.cwd, env: turn.env });
-  const acpTurn = new AcpTurn(turn);
-  acp.onNotification = (said) => {
-    acpTurn.updated(said);
-  };
-  acp.onRequest = (said) => acpTurn.permission(said);
-  // Cancelled, the agent ends the turn; if it doesn't soon, or it hasn't started, it's stopped.
-  const onAbort = () => {
-    if (acpTurn.sessionId && acpTurn.live) acp.notify({ method: "session/cancel", params: { sessionId: acpTurn.sessionId } });
-    setTimeout(() => void acp.stop(), acpTurn.live ? CANCEL_MS : 0).unref();
-  };
-  turn.signal.addEventListener("abort", onAbort, { once: true });
-  try {
-    await converse(acp, { spec, turn, acpTurn });
-    acpTurn.endAll(turn.signal.aborted ? "Stopped." : "Done.");
-  } catch (error) {
-    acpTurn.endAll(turn.signal.aborted ? "Stopped." : "Failed.");
-    if (!turn.signal.aborted) throw userError(spec, error);
-  } finally {
-    turn.signal.removeEventListener("abort", onAbort);
-    await acp.stop();
+const str = (value: unknown) => (typeof value === "string" ? value : "");
+/** Antigravity names the tool; others' titles do ("Run mcp_dispatch_run_tests"). */
+const toolName = (call: ToolCall) => call.name ?? /^Run (\S+)$/.exec(call.title ?? "")?.[1] ?? call.title ?? call.kind ?? "tool";
+
+/** A call's tool (an MCP tool's without its `mcp_<server>_` prefix, or one called through call_mcp_tool), its server and arguments. */
+function describe(call: ToolCall, mcp: string | null): Described {
+  const name = toolName(call);
+  const input = Object.fromEntries(Object.entries(Fields.parse(call.rawInput ?? call.args)).filter(([key]) => key !== "toolSummary"));
+  if (name === "call_mcp_tool") {
+    const args = str(input.Arguments);
+    return { name: str(input.ToolName), server: str(input.ServerName), input: parseAs(args || "{}", Fields) ?? { arguments: args } };
+  }
+  const ours = mcp && `mcp_${mcp.replace(/[^A-Za-z0-9_]/g, "_")}_`;
+  if (ours && name.startsWith(ours)) return { name: name.slice(ours.length), server: mcp, input };
+  const [, server = null, tool = name] = /^mcp_([^_]+)_(.+)$/.exec(name) ?? [];
+  return { name: tool, server, input };
+}
+
+/** What a finished call gave back: its text, else what it did to files, else its raw output. */
+function outputOf(call: ToolCall): string {
+  const parts = (call.content ?? []).map((part) => (part.type === "diff" && part.path ? `Edited ${part.path}` : (part.content?.text ?? "")));
+  return parts.filter(Boolean).join("\n") || asText(call.rawOutput) || (call.status === "failed" ? "Failed." : "Done.");
+}
+
+function askFor(call: ToolCall, described: Described): { tool: string; summary: string } {
+  if (described.server) return { tool: "Use tool", summary: `${described.server}: ${described.name}` };
+  const tool = call.kind === "execute" ? "Run command" : EDITS.has(call.kind ?? "") ? "Edit files" : described.name;
+  return { tool, summary: str(described.input.CommandLine) || (call.title ?? described.name) };
+}
+
+const failed = (call: ToolCall) => {
+  const exit = Fields.parse(call.rawOutput).exit_code;
+  return call.status === "failed" || (typeof exit === "number" && exit !== 0);
+};
+
+/** One turn on its own server: the session's updates into events, its asks to the user. */
+class AcpTurn {
+  private sessionId: string | null = null;
+  /** Updates before the prompt (a loaded session's history, replayed) aren't this turn's. */
+  private live = false;
+  private readonly started = new Map<string, Described>();
+  private readonly ended = new Set<string>();
+  private readonly acp: RpcProcess;
+
+  constructor(
+    private readonly spec: AcpSpec,
+    found: Found,
+    private readonly turn: AgentTurn,
+  ) {
+    this.acp = server(spec, { found, cwd: turn.cwd, env: turn.env });
+    this.acp.onNotification = (said) => this.updated(said);
+    this.acp.onRequest = (said) => this.permission(said);
+  }
+
+  async run(): Promise<void> {
+    const { acp, turn } = this;
+    // Cancelled, the agent ends the turn; if it doesn't soon, or it hasn't started, it's stopped.
+    const onAbort = () => {
+      if (this.sessionId && this.live) acp.notify({ method: "session/cancel", params: { sessionId: this.sessionId } });
+      setTimeout(() => void acp.stop(), this.live ? CANCEL_MS : 0).unref();
+    };
+    turn.signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      await this.converse();
+      this.endAll(turn.signal.aborted ? "Stopped." : "Done.");
+    } catch (error) {
+      this.endAll(turn.signal.aborted ? "Stopped." : "Failed.");
+      if (!turn.signal.aborted) throw userError(this.spec, error);
+    } finally {
+      turn.signal.removeEventListener("abort", onAbort);
+      await acp.stop();
+    }
+  }
+
+  /** Opens the session, picks the model, and sends the prompt: its answer ends the turn. */
+  private async converse(): Promise<void> {
+    const { acp, spec, turn } = this;
+    const capabilities = await initialize(acp);
+    const { settings, inSystemPrompt } = sessionSettings(turn, capabilities);
+    const { id, session, fresh } = await openSession(acp, { spec, turn, capabilities, settings });
+    this.sessionId = id;
+    if (!turn.ephemeral) turn.emit({ type: "session", id });
+    await pickModel(acp, { spec, sessionId: id, session, model: turn.model });
+    // Where its system prompt can't take it, the app's goes before the conversation's first message.
+    const preface = fresh && !inSystemPrompt && turn.system ? [{ type: "text", text: `<system-instructions>\n${turn.system}\n</system-instructions>` }] : [];
+    this.live = true;
+    await acp.request({ method: "session/prompt", params: { sessionId: id, prompt: [...preface, { type: "text", text: turn.prompt }] }, schema: z.unknown() });
+  }
+
+  private updated(said: Said): void {
+    const note = SessionUpdate.safeParse(said.params);
+    if (said.method !== "session/update" || !note.success || !this.live || note.data.sessionId !== this.sessionId) return;
+    const update = note.data.update;
+    if (update.sessionUpdate === "agent_message_chunk") return this.turn.emit({ type: "text", delta: update.content.text ?? "" });
+    this.start(update);
+    this.end(update);
+  }
+
+  /** Reports a call's start, once; gives what it is. */
+  private start(call: ToolCall): Described {
+    const known = this.started.get(call.toolCallId);
+    if (known) return known;
+    const described = describe(call, this.turn.mcp?.name ?? null);
+    this.started.set(call.toolCallId, described);
+    this.turn.emit({ type: "tool-start", id: call.toolCallId, ...described });
+    return described;
+  }
+
+  private end(call: ToolCall): void {
+    if (this.ended.has(call.toolCallId) || (call.status !== "completed" && call.status !== "failed")) return;
+    this.ended.add(call.toolCallId);
+    this.turn.emit({ type: "tool-end", id: call.toolCallId, output: outputOf(call), error: failed(call) });
+  }
+
+  /** Ends the calls still under way as the turn ends. */
+  private endAll(output: string): void {
+    for (const id of this.started.keys()) if (!this.ended.has(id)) this.turn.emit({ type: "tool-end", id, output, error: output !== "Done." });
+    this.started.clear();
+  }
+
+  private async permission(said: Said): Promise<Json> {
+    if (said.method !== "session/request_permission") throw notHandled(said.method);
+    const { toolCall, options } = Permission.parse(said.params);
+    const described = this.start(toolCall);
+    // The app's own tools ask the user themselves.
+    const allowed = described.server === this.turn.mcp?.name || (await this.turn.approve({ id: toolCall.toolCallId, ...askFor(toolCall, described) }));
+    const [once, always] = allowed ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
+    const option = this.turn.signal.aborted ? undefined : (options.find((o) => o.kind === once) ?? options.find((o) => o.kind === always));
+    return { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } };
   }
 }
 
-/**
- * What a new session offers the account: its models, its default first. Throws when the program isn't this agent's ACP
- * server, or the account isn't signed in.
- */
+/** What a new session offers the account: its models, its default first. Throws when the program isn't this agent's ACP server, or isn't signed in. */
 async function probe(spec: AcpSpec, found: Found, env: Record<string, string>): Promise<AgentModel[]> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `dispatch-${spec.id}-`));
   const acp = server(spec, { found, cwd: dir, env });
@@ -180,19 +287,19 @@ async function probe(spec: AcpSpec, found: Found, env: Record<string, string>): 
 /** Where its program might be: on PATH, where installers put programs, and the spec's own places. */
 function candidates(spec: AcpSpec, env: Record<string, string>): string[] {
   const home = os.homedir();
-  const dirs = [...(env.PATH ?? "").split(path.delimiter).filter(Boolean), path.join(home, ".local/bin"), path.join(home, ".npm-global/bin"), path.join(home, ".bun/bin"), "/opt/homebrew/bin", "/usr/local/bin"];
-  return [...spec.programs.flatMap((name) => dirs.map((dir) => path.join(dir, name))), ...(spec.places?.(home) ?? [])];
+  const dirs = [...pathDirs(env.PATH), path.join(home, ".local/bin"), path.join(home, ".npm-global/bin"), path.join(home, ".bun/bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  return [...spec.programs.flatMap((name) => dirs.map((dir) => path.join(dir, name))), ...(spec.places?.() ?? [])];
 }
 
 /** An ACP agent: found where its program is installed and a session can be started with the user's login. */
-export function acpAgent(spec: AcpSpec): Agent {
+function acpAgent(spec: AcpSpec): Agent {
   const probed = new Map<string, Promise<AgentModel[]>>();
   return {
     id: spec.id,
     name: spec.name,
     signIn: spec.signIn,
     async find(env) {
-      for (const file of [...new Set(candidates(spec, env))].filter((f) => findProgram([f]))) {
+      for (const file of [...new Set(candidates(spec, env))].filter(isProgram)) {
         const found: Found = { path: file, how: spec.how };
         const models = probe(spec, found, env);
         // A program of the same name that isn't the agent, or one signed out: the next place, else not here.
@@ -208,52 +315,58 @@ export function acpAgent(spec: AcpSpec): Agent {
       probed.delete(found.path);
       return (kept ?? probe(spec, found, env)).catch(() => [{ id: "", label: "Default" }]);
     },
-    run: (found, turn) => runTurn(spec, found, turn),
+    async run(found, turn) {
+      turn.signal.throwIfAborted();
+      await new AcpTurn(spec, found, turn).run();
+    },
   };
 }
 
-const conductor = (home: string, agent: string, file: string) => newestFirst(path.join(home, "Library/Application Support/com.conductor.app/agent-binaries", agent)).map((dir) => path.join(dir, file));
+const run = (command: string, then = "and sign in") => `Run \`${command}\` in a terminal ${then}, then connect it again.`;
+const login = (command: string) => `Run \`${command}\` in a terminal, then connect it again.`;
 const installed = (name: string) => `Install ${name}, sign in to it in a terminal, then connect it again.`;
 
 /** Every agent in the ACP registry (and Conductor's and Paradev's) that runs from a program the user installs. */
-export const ACP_AGENTS: AcpSpec[] = [
+const SPECS: AcpSpec[] = [
   {
     id: "antigravity",
     name: "Antigravity",
     programs: ["agy", "antigravity"],
     // A worker process per session, which HTTP MCP servers need.
     args: ["acp", "--process-per-session"],
-    places: (home) => newestFirst(path.join(home, "Library/Application Support/com.conductor.app/agent-binaries/acp-providers/antigravity")).map((dir) => path.join(dir, `${process.platform}-${process.arch}`, "antigravity")),
+    places: () => conductorCopies("acp-providers/antigravity", `${process.platform}-${process.arch}/antigravity`),
     how: "Google account",
-    signIn: "Run `agy` in a terminal and sign in with your Google account, then connect it again.",
+    signIn: run("agy", "and sign in with your Google account"),
     drop: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_"],
   },
-  { id: "gemini-cli", name: "Gemini CLI", programs: ["gemini"], args: ["--acp"], how: "Gemini CLI's sign-in", signIn: "Run `gemini` in a terminal and sign in with Google, then connect it again." },
-  { id: "copilot-cli", name: "GitHub Copilot", programs: ["copilot"], args: ["--acp"], how: "GitHub Copilot plan", signIn: "Run `copilot` in a terminal and sign in with GitHub (`/login`), then connect it again." },
-  { id: "cursor-agent", name: "Cursor", programs: ["cursor-agent"], args: ["acp"], how: "Cursor plan", signIn: "Run `cursor-agent login` in a terminal, then connect it again." },
-  { id: "opencode-cli", name: "OpenCode", programs: ["opencode"], args: ["acp"], places: (home) => conductor(home, "opencode", "opencode"), how: "OpenCode's providers", signIn: "Run `opencode auth login` in a terminal, then connect it again." },
-  { id: "muse-code", name: "Muse Code", programs: ["muse"], args: ["acp"], places: (home) => conductor(home, "muse", "muse"), how: "Meta account", signIn: "Run `muse` in a terminal and sign in with Meta, then connect it again." },
-  { id: "droid", name: "Factory Droid", programs: ["droid"], args: ["exec", "--output-format", "acp-daemon"], how: "Factory account", signIn: "Run `droid` in a terminal and sign in, then connect it again." },
-  { id: "amp-cli", name: "Amp", programs: ["amp-acp"], args: [], how: "Amp account", signIn: `${installed("Amp's ACP server (amp-acp)")}` },
-  { id: "qwen-code", name: "Qwen Code", programs: ["qwen"], args: ["--acp"], how: "Qwen Code's sign-in", signIn: "Run `qwen` in a terminal and sign in, then connect it again." },
-  { id: "kimi-cli", name: "Kimi Code", programs: ["kimi"], args: ["acp"], how: "Kimi account", signIn: "Run `kimi` in a terminal and sign in, then connect it again." },
-  { id: "kiro-cli", name: "Kiro", programs: ["kiro-cli"], args: ["acp"], how: "Kiro account", signIn: "Run `kiro-cli login` in a terminal, then connect it again." },
-  { id: "goose", name: "goose", programs: ["goose"], args: ["acp"], how: "goose's providers", signIn: "Run `goose configure` in a terminal, then connect it again." },
-  { id: "cline", name: "Cline", programs: ["cline"], args: ["--acp"], how: "Cline account", signIn: "Run `cline auth` in a terminal, then connect it again." },
-  { id: "mistral-vibe", name: "Mistral Vibe", programs: ["vibe-acp"], args: [], how: "Mistral account", signIn: "Run `vibe` in a terminal and sign in, then connect it again." },
-  { id: "grok-cli", name: "Grok Build", programs: ["grok"], args: ["agent", "stdio"], how: "xAI account", signIn: "Run `grok` in a terminal and sign in, then connect it again." },
-  { id: "devin", name: "Devin", programs: ["devin"], args: ["acp"], how: "Devin account", signIn: "Run `devin` in a terminal and sign in, then connect it again." },
+  { id: "gemini-cli", name: "Gemini CLI", programs: ["gemini"], args: ["--acp"], how: "Gemini CLI's sign-in", signIn: run("gemini", "and sign in with Google") },
+  { id: "copilot-cli", name: "GitHub Copilot", programs: ["copilot"], args: ["--acp"], how: "GitHub Copilot plan", signIn: run("copilot", "and sign in with GitHub (`/login`)") },
+  { id: "cursor-agent", name: "Cursor", programs: ["cursor-agent"], args: ["acp"], how: "Cursor plan", signIn: login("cursor-agent login") },
+  { id: "opencode-cli", name: "OpenCode", programs: ["opencode"], args: ["acp"], places: () => conductorCopies("opencode", "opencode"), how: "OpenCode's providers", signIn: login("opencode auth login") },
+  { id: "muse-code", name: "Muse Code", programs: ["muse"], args: ["acp"], places: () => conductorCopies("muse", "muse"), how: "Meta account", signIn: run("muse", "and sign in with Meta") },
+  { id: "droid", name: "Factory Droid", programs: ["droid"], args: ["exec", "--output-format", "acp-daemon"], how: "Factory account", signIn: run("droid") },
+  { id: "amp-cli", name: "Amp", programs: ["amp-acp"], args: [], how: "Amp account", signIn: installed("Amp's ACP server (amp-acp)") },
+  { id: "qwen-code", name: "Qwen Code", programs: ["qwen"], args: ["--acp"], how: "Qwen Code's sign-in", signIn: run("qwen") },
+  { id: "kimi-cli", name: "Kimi Code", programs: ["kimi"], args: ["acp"], how: "Kimi account", signIn: run("kimi") },
+  { id: "kiro-cli", name: "Kiro", programs: ["kiro-cli"], args: ["acp"], how: "Kiro account", signIn: login("kiro-cli login") },
+  { id: "goose", name: "goose", programs: ["goose"], args: ["acp"], how: "goose's providers", signIn: login("goose configure") },
+  { id: "cline", name: "Cline", programs: ["cline"], args: ["--acp"], how: "Cline account", signIn: login("cline auth") },
+  { id: "mistral-vibe", name: "Mistral Vibe", programs: ["vibe-acp"], args: [], how: "Mistral account", signIn: run("vibe") },
+  { id: "grok-cli", name: "Grok Build", programs: ["grok"], args: ["agent", "stdio"], how: "xAI account", signIn: run("grok") },
+  { id: "devin", name: "Devin", programs: ["devin"], args: ["acp"], how: "Devin account", signIn: run("devin") },
   { id: "pi-cli", name: "Pi", programs: ["pi-acp"], args: [], how: "Pi's providers", signIn: installed("Pi and its ACP server (pi-acp)") },
-  { id: "auggie", name: "Auggie", programs: ["auggie"], args: ["--acp"], how: "Augment account", signIn: "Run `auggie login` in a terminal, then connect it again." },
-  { id: "junie", name: "Junie", programs: ["junie"], args: ["--acp=true"], how: "JetBrains account", signIn: "Run `junie` in a terminal and sign in, then connect it again." },
-  { id: "qoder-cli", name: "Qoder", programs: ["qodercli"], args: ["--acp"], how: "Qoder account", signIn: "Run `qodercli` in a terminal and sign in, then connect it again." },
-  { id: "kilo-cli", name: "Kilo", programs: ["kilocode", "kilo"], args: ["acp"], how: "Kilo account", signIn: "Run `kilocode` in a terminal and sign in, then connect it again." },
-  { id: "codebuddy", name: "CodeBuddy", programs: ["codebuddy"], args: ["--acp"], how: "CodeBuddy account", signIn: "Run `codebuddy` in a terminal and sign in, then connect it again." },
-  { id: "gitlab-duo", name: "GitLab Duo", programs: ["duo"], args: ["acp"], how: "GitLab account", signIn: "Run `duo` in a terminal and sign in, then connect it again." },
-  { id: "cortex-code", name: "Cortex Code", programs: ["cortex"], args: ["acp", "serve"], how: "Snowflake account", signIn: "Run `cortex` in a terminal and sign in, then connect it again." },
-  { id: "poolside-cli", name: "Poolside", programs: ["pool"], args: ["acp"], how: "Poolside account", signIn: "Run `pool` in a terminal and sign in, then connect it again." },
-  { id: "stakpak", name: "Stakpak", programs: ["stakpak"], args: ["acp"], how: "Stakpak account", signIn: "Run `stakpak` in a terminal and sign in, then connect it again." },
-  { id: "vtcode", name: "VT Code", programs: ["vtcode"], args: ["acp"], how: "VT Code's providers", signIn: "Run `vtcode` in a terminal and set it up, then connect it again." },
-  { id: "hermes", name: "Hermes", programs: ["hermes"], args: ["acp"], how: "Hermes account", signIn: "Run `hermes` in a terminal and sign in, then connect it again." },
-  { id: "openhands", name: "OpenHands", programs: ["openhands"], args: ["acp"], how: "OpenHands' providers", signIn: "Run `openhands` in a terminal and set it up, then connect it again." },
+  { id: "auggie", name: "Auggie", programs: ["auggie"], args: ["--acp"], how: "Augment account", signIn: login("auggie login") },
+  { id: "junie", name: "Junie", programs: ["junie"], args: ["--acp=true"], how: "JetBrains account", signIn: run("junie") },
+  { id: "qoder-cli", name: "Qoder", programs: ["qodercli"], args: ["--acp"], how: "Qoder account", signIn: run("qodercli") },
+  { id: "kilo-cli", name: "Kilo", programs: ["kilocode", "kilo"], args: ["acp"], how: "Kilo account", signIn: run("kilocode") },
+  { id: "codebuddy", name: "CodeBuddy", programs: ["codebuddy"], args: ["--acp"], how: "CodeBuddy account", signIn: run("codebuddy") },
+  { id: "gitlab-duo", name: "GitLab Duo", programs: ["duo"], args: ["acp"], how: "GitLab account", signIn: run("duo") },
+  { id: "cortex-code", name: "Cortex Code", programs: ["cortex"], args: ["acp", "serve"], how: "Snowflake account", signIn: run("cortex") },
+  { id: "poolside-cli", name: "Poolside", programs: ["pool"], args: ["acp"], how: "Poolside account", signIn: run("pool") },
+  { id: "stakpak", name: "Stakpak", programs: ["stakpak"], args: ["acp"], how: "Stakpak account", signIn: run("stakpak") },
+  { id: "vtcode", name: "VT Code", programs: ["vtcode"], args: ["acp"], how: "VT Code's providers", signIn: run("vtcode", "and set it up") },
+  { id: "hermes", name: "Hermes", programs: ["hermes"], args: ["acp"], how: "Hermes account", signIn: run("hermes") },
+  { id: "openhands", name: "OpenHands", programs: ["openhands"], args: ["acp"], how: "OpenHands' providers", signIn: run("openhands", "and set it up") },
 ];
+
+export const ACP_AGENTS: Agent[] = SPECS.map(acpAgent);

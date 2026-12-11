@@ -552,7 +552,7 @@ export interface ConnectField {
   optional?: boolean;
   placeholder?: string;
   /** What it starts as: found in the environment or the provider's own config, say. */
-  value?: string;
+  value?: string | undefined;
   /** To pick from (AWS profiles, say); anything else can be typed too. */
   options?: string[];
 }
@@ -574,7 +574,7 @@ export interface ProviderChoice {
   popular?: boolean;
   /** A coding agent run as its own program, on the user's own plan (Claude Code, Codex, an ACP agent): listed with those. */
   agent?: true;
-  methods: ConnectOption[];
+  methods: [ConnectOption, ...ConnectOption[]];
 }
 
 /** A provider replies can come from now. */
@@ -611,7 +611,7 @@ export interface AiSettings {
   /** Commands and file changes run without asking first. */
   autoApprove: boolean;
   /** The effort picked for each model, by its ID; one not picked uses its default. */
-  efforts: Record<string, Effort>;
+  efforts: Partial<Record<string, Effort>>;
   /** How chats work. */
   mode: ChatMode;
 }

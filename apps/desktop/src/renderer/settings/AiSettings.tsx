@@ -3,7 +3,7 @@ import { Command } from "cmdk";
 import { ChevronLeft, X } from "lucide-react";
 import { RadioGroup, Switch } from "radix-ui";
 import { useEffect, useState } from "react";
-import type { ConnectMethod, ProviderChoice, AiSettings as Settings } from "../../shared/types";
+import type { ConnectField, ConnectMethod, ProviderChoice, AiSettings as Settings } from "../../shared/types";
 import { api, errorMessage } from "../api";
 import { useErrorPopup } from "../ui/ErrorPopups";
 import { Picker } from "../Picker";
@@ -24,25 +24,21 @@ function useAiSettingsChange() {
   return { settings: query.data, change };
 }
 
-/**
- * Settings › Providers: those replies can come from (connected here, found in the environment, or
- * running on this computer), and connecting another, as OpenCode does: any of models.dev's
- * providers, each in its ways of signing in, or any OpenAI-compatible API. While one's being
- * connected, Escape steps back out of it (`onEscapeChange`), not out of Settings.
- */
-export function ProviderSettings({
-  onUnsavedChange,
-  onEscapeChange,
-}: {
+/** While a provider's being connected, what Escape does in Settings instead of closing it (stepping back out); null once there's none. */
+interface Steps {
   onUnsavedChange: (unsaved: boolean) => void;
-  /** What Escape does in Settings instead of closing it, while there's that; null once there isn't. */
   onEscapeChange: (escape: (() => void) | null) => void;
-}) {
+}
+
+/**
+ * Settings › Providers: those replies can come from (connected here, found in the environment, or running on this
+ * computer), and connecting another, as OpenCode does: any of models.dev's providers, each in its ways of signing in, or
+ * any OpenAI-compatible API.
+ */
+export function ProviderSettings({ onUnsavedChange, onEscapeChange }: Steps) {
   const { settings, change } = useAiSettingsChange();
   const [connecting, setConnecting] = useState(false);
   if (!settings) return null;
-  // With none yet, straight to the list.
-  const listing = connecting || settings.providers.length === 0;
   const done = () => {
     setConnecting(false);
     onUnsavedChange(false);
@@ -53,12 +49,13 @@ export function ProviderSettings({
         <div key={p.id} className="setting">
           <span className="setting-label">{p.name}</span>
           <span className="provider-how">{p.how}</span>
-          <button type="button" className="button" aria-label={`Disconnect ${p.name}`} onClick={() => change.mutateAsync(() => api.disconnectProvider(p.id)).catch(() => {})}>
+          <button type="button" className="button" aria-label={`Disconnect ${p.name}`} onClick={() => void change.mutateAsync(() => api.disconnectProvider(p.id)).catch(() => {})}>
             Disconnect
           </button>
         </div>
       ))}
-      {listing ? (
+      {/* With none yet, straight to the list. */}
+      {connecting || settings.providers.length === 0 ? (
         <ConnectProvider
           onConnect={(id, method, values) => change.mutateAsync(() => api.connectProvider(id, method, values)).then(done)}
           onCancel={settings.providers.length > 0 ? done : undefined}
@@ -74,18 +71,13 @@ export function ProviderSettings({
   );
 }
 
-interface ConnectProviderProps {
+interface ConnectProviderProps extends Steps {
   onConnect: (id: string, method: ConnectMethod, values: Record<string, string>) => Promise<void>;
   /** Back to the providers connected; none with none connected. */
-  onCancel?: () => void;
-  onUnsavedChange: (unsaved: boolean) => void;
-  onEscapeChange: (escape: (() => void) | null) => void;
+  onCancel?: (() => void) | undefined;
 }
 
-/**
- * The providers to connect, searched, popular ones first, × at the search's right (as Escape) going back to those
- * connected; then the one picked's ways of signing in.
- */
+/** The providers to connect, searched, popular ones first, × at the search's right (as Escape) going back to those connected; then the one picked's ways of signing in. */
 function ConnectProvider({ onConnect, onCancel, onUnsavedChange, onEscapeChange }: ConnectProviderProps) {
   const choices = useQuery({ queryKey: ["provider-choices"], queryFn: api.providerChoices });
   useErrorPopup(choices.error, "Couldn’t load the providers");
@@ -111,10 +103,14 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange, onEscapeChange 
       />
     );
   }
-  const item = (c: ProviderChoice) => (
-    <Command.Item key={c.id} value={c.id} keywords={[c.name]} className="menu-item" onSelect={() => setChosen(c)}>
-      <span className="label">{c.name}</span>
-    </Command.Item>
+  const group = (heading: string, shown: (c: ProviderChoice) => boolean) => (
+    <Command.Group heading={heading}>
+      {choices.data?.filter(shown).map((c) => (
+        <Command.Item key={c.id} value={c.id} keywords={[c.name]} className="menu-item" onSelect={() => setChosen(c)}>
+          <span className="label">{c.name}</span>
+        </Command.Item>
+      ))}
+    </Command.Group>
   );
   return (
     <div className="connect">
@@ -133,9 +129,9 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange, onEscapeChange 
           {choices.isPending ? <Command.Loading>Loading providers…</Command.Loading> : <Command.Empty className="command-empty">No providers found</Command.Empty>}
           {choices.data && (
             <>
-              <Command.Group heading="Coding agents, on your own plan">{choices.data.filter((c) => c.agent).map(item)}</Command.Group>
-              <Command.Group heading="Popular">{choices.data.filter((c) => !c.agent && c.popular).map(item)}</Command.Group>
-              <Command.Group heading="All providers">{choices.data.filter((c) => !c.agent && !c.popular).map(item)}</Command.Group>
+              {group("Coding agents, on your own plan", (c) => !!c.agent)}
+              {group("Popular", (c) => !c.agent && !!c.popular)}
+              {group("All providers", (c) => !c.agent && !c.popular)}
             </>
           )}
         </Command.List>
@@ -144,52 +140,48 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange, onEscapeChange 
   );
 }
 
-interface ConnectFormProps {
+interface ConnectFormProps extends Steps {
   choice: ProviderChoice;
   onConnect: (method: ConnectMethod, values: Record<string, string>) => Promise<void>;
   onBack: () => void;
-  onUnsavedChange: (unsaved: boolean) => void;
-  onEscapeChange: (escape: (() => void) | null) => void;
 }
 
-/**
- * A provider's ways of signing in (when it has more than one), and what the one picked takes; its back button (as Escape)
- * goes back to the list, what was typed dropped.
- */
+/** A provider's ways of signing in (when it has more than one), and what the one picked takes; its back button (as Escape) goes back to the list, what was typed dropped. */
 function ConnectForm({ choice, onConnect, onBack, onUnsavedChange, onEscapeChange }: ConnectFormProps) {
   useEffect(() => {
     onEscapeChange(onBack);
     return () => onEscapeChange(null);
   }, [onBack, onEscapeChange]);
-  const [method, setMethod] = useState(choice.methods[0].method);
-  const option = choice.methods.find((m) => m.method === method) ?? choice.methods[0];
+  const [option, setOption] = useState(choice.methods[0]);
   // What's typed, by field; a field starts as what was found for it.
-  const [typed, setTyped] = useState<Record<string, string>>({});
-  const values = Object.fromEntries(option.fields.map((f) => [f.name, typed[f.name] ?? f.value ?? ""]));
+  const [typed, setTyped] = useState<Partial<Record<string, string>>>({});
+  const valueOf = (f: ConnectField) => typed[f.name] ?? f.value ?? "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useErrorPopup(error, `Couldn’t connect ${choice.name}`);
-  const unsaved = Object.values(typed).some((v) => v.trim());
+  const unsaved = Object.values(typed).some((v) => v?.trim());
   useEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange]);
   // Gone (Settings closed, say), nothing of it is unsaved.
   useEffect(() => () => onUnsavedChange(false), [onUnsavedChange]);
-  const missing = option.fields.some((f) => !f.optional && !values[f.name].trim());
+  const missing = option.fields.some((f) => !f.optional && !valueOf(f).trim());
+  const submit = () => {
+    setBusy(true);
+    setError(null);
+    onConnect(option.method, Object.fromEntries(option.fields.map((f) => [f.name, valueOf(f)]))).then(
+      () => setTyped({}),
+      (err: unknown) => {
+        setError(errorMessage(err));
+        setBusy(false);
+      },
+    );
+  };
   return (
     <form
       className="connect"
       aria-label={`Connect ${choice.name}`}
       onSubmit={(e) => {
         e.preventDefault();
-        if (missing || busy) return;
-        setBusy(true);
-        setError(null);
-        onConnect(method, values).then(
-          () => setTyped({}),
-          (err) => {
-            setError(errorMessage(err));
-            setBusy(false);
-          },
-        );
+        if (!missing && !busy) submit();
       }}
     >
       <div className="connect-head">
@@ -199,7 +191,7 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange, onEscapeChang
         <span className="connect-title">{choice.name}</span>
       </div>
       {choice.methods.length > 1 && (
-        <RadioGroup.Root className="connect-methods" aria-label="Sign in with" value={method} onValueChange={(m) => setMethod(m as ConnectMethod)}>
+        <RadioGroup.Root className="connect-methods" aria-label="Sign in with" value={option.method} onValueChange={(m) => setOption(choice.methods.find((o) => o.method === m) ?? option)}>
           {choice.methods.map((m) => (
             <label key={m.method} className="connect-method">
               <RadioGroup.Item className="radio" value={m.method}>
@@ -217,24 +209,7 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange, onEscapeChang
             {f.label}
             {f.optional && <span className="setting-optional"> (optional)</span>}
           </span>
-          {f.options && f.options.length > 0 ? (
-            <Picker
-              label={`${choice.name} ${f.label}`}
-              value={values[f.name]}
-              options={f.options.map((o) => ({ value: o, label: o }))}
-              onChange={(v) => setTyped((all) => ({ ...all, [f.name]: v }))}
-            />
-          ) : (
-            <input
-              type={f.secret ? "password" : "text"}
-              aria-label={`${choice.name} ${f.label}`}
-              placeholder={f.placeholder ?? ""}
-              value={values[f.name]}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(e) => setTyped((all) => ({ ...all, [f.name]: e.target.value }))}
-            />
-          )}
+          <FieldInput label={`${choice.name} ${f.label}`} field={f} value={valueOf(f)} onChange={(v) => setTyped((all) => ({ ...all, [f.name]: v }))} />
         </div>
       ))}
       <div className="connect-buttons">
@@ -243,6 +218,22 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange, onEscapeChang
         </button>
       </div>
     </form>
+  );
+}
+
+/** A field to type in, or (with options found, like AWS profiles) to pick in. */
+function FieldInput({ label, field, value, onChange }: { label: string; field: ConnectField; value: string; onChange: (value: string) => void }) {
+  if (field.options?.length) return <Picker label={label} value={value} options={field.options.map((o) => ({ value: o, label: o }))} onChange={onChange} />;
+  return (
+    <input
+      type={field.secret ? "password" : "text"}
+      aria-label={label}
+      placeholder={field.placeholder ?? ""}
+      value={value}
+      autoComplete="off"
+      spellCheck={false}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
 }
 
@@ -270,11 +261,7 @@ export function ChatSettings() {
       )}
       <label className="setting setting-switch">
         <span>Ask before running commands or changing files</span>
-        <Switch.Root
-          className="switch"
-          checked={!settings.autoApprove}
-          onCheckedChange={(ask) => void change.mutateAsync(() => api.setAutoApprove(!ask)).catch(() => {})}
-        >
+        <Switch.Root className="switch" checked={!settings.autoApprove} onCheckedChange={(ask) => void change.mutateAsync(() => api.setAutoApprove(!ask)).catch(() => {})}>
           <Switch.Thumb className="switch-thumb" />
         </Switch.Root>
       </label>
