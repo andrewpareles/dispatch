@@ -6,6 +6,7 @@ import { useConfirm, type Confirmation } from "../ConfirmDialog";
 import { NameInput } from "../NameInput";
 import { showError } from "../ui/ErrorPopups";
 import { Avatar } from "../ui/Avatar";
+import { CopyField } from "../ui/CopyField";
 import { stateKey } from "../queries";
 import { NameSetting } from "./ProjectSettings";
 import "./Settings.css";
@@ -24,8 +25,6 @@ function TeamSettings({ team, me }: { team: Team; me: string | undefined }) {
   const owner = team.role === "owner";
   const link = useQuery({ queryKey: ["invite-link", team.id], queryFn: () => api.inviteLink(team.id), staleTime: Infinity }).data;
   const members = useQuery({ queryKey: ["team-members", team.id], queryFn: () => api.teamMembers(team.id) }).data ?? [];
-  const [copied, setCopied] = useState(false);
-  const [naming, setNaming] = useState(false);
   const attempt = (failed: string, action: () => Promise<unknown>) => void action().catch((err: unknown) => showError(failed, err));
   const asked = (question: Confirmation, failed: string, action: () => Promise<unknown>) => void confirm(question).then((yes) => yes && attempt(failed, action));
   const reset = () =>
@@ -42,21 +41,6 @@ function TeamSettings({ team, me }: { team: Team; me: string | undefined }) {
       await api.leaveTeam(team.id);
       await client.invalidateQueries({ queryKey: stateKey });
     });
-  const copy = (text: string) =>
-    attempt("Couldn’t copy the link", async () => {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  const create = (name: string | null) => {
-    setNaming(false);
-    if (name) {
-      attempt("Couldn’t make the team", async () => {
-        await api.createTeam(name);
-        await client.invalidateQueries({ queryKey: stateKey });
-      });
-    }
-  };
   return (
     <>
       {owner ? (
@@ -72,10 +56,7 @@ function TeamSettings({ team, me }: { team: Team; me: string | undefined }) {
       )}
       <div className="setting">
         <span className="setting-label">Invite link</span>
-        <span className="setting-value share-link">{link ?? ""}</span>
-        <button type="button" className="button" disabled={!link} onClick={() => link && copy(link)}>
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <CopyField value={link} label="Invite link" />
         {owner && (
           <button type="button" className="button ghost" disabled={!link} onClick={reset}>
             New link
@@ -98,16 +79,33 @@ function TeamSettings({ team, me }: { team: Team; me: string | undefined }) {
           )}
         </div>
       ))}
-      <div className="setting share-new">
-        <span className="setting-label" />
-        {naming ? (
-          <NameInput className="share-new-name" label="New team’s name" placeholder="New team’s name" value="" onDone={create} />
-        ) : (
-          <button type="button" className="button ghost" onClick={() => setNaming(true)}>
-            Create a team
-          </button>
-        )}
-      </div>
+      <CreateTeam />
     </>
+  );
+}
+
+/** Create a team: its name typed in place of the button; made, it's the team picked, its maker its owner. */
+function CreateTeam() {
+  const client = useQueryClient();
+  const [naming, setNaming] = useState(false);
+  const create = (name: string | null) => {
+    setNaming(false);
+    if (!name) return;
+    void (async () => {
+      await api.createTeam(name);
+      await client.invalidateQueries({ queryKey: stateKey });
+    })().catch((err: unknown) => showError("Couldn’t make the team", err));
+  };
+  return (
+    <div className="setting share-new">
+      <span className="setting-label" />
+      {naming ? (
+        <NameInput className="share-new-name" label="New team’s name" placeholder="New team’s name" value="" onDone={create} />
+      ) : (
+        <button type="button" className="button ghost" onClick={() => setNaming(true)}>
+          Create a team
+        </button>
+      )}
+    </div>
   );
 }

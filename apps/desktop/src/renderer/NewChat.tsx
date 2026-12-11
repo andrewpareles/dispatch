@@ -1,7 +1,7 @@
 import type { FileUIPart } from "ai";
-import { CircleDashed, CornerDownRight, GitBranch, Maximize2, Minimize2, Play, Plus, Repeat, Search, User, X } from "lucide-react";
+import { CircleDashed, CornerDownRight, Folder, GitBranch, Maximize2, Minimize2, Play, Plus, Repeat, Search, User, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { PRIORITIES, type AgentThread, type AppState, type Every, type Priority, type Visibility } from "../shared/types";
+import type { AgentThread, AppState, Every, Project, Visibility } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
 import { errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
@@ -10,15 +10,17 @@ import { Composer } from "./Composer";
 import { setIncognito, useIncognito } from "./incognito";
 import { ModelPicker } from "./ModelPicker";
 import { draftKey, draftOf, moveDraft, setDraft } from "./newChatDrafts";
+import { askNewProject } from "./newProject";
 import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
-import { PRIORITY_LABEL, PriorityIcon } from "./Priority";
 import { useAgentThreads, useSetDefaultModel } from "./queries";
 import type { Target } from "./target";
 import { Tip } from "./Tip";
 import { Avatar } from "./ui/Avatar";
 
 const NEW_WORKTREE = "__new_worktree__";
+const NO_PROJECT = "__no_project__";
+const NEW_PROJECT = "__new_project__";
 /** How long the box opened out takes to fold back (styles.css, .composer-box.closing). */
 const FOLD_MS = 200;
 
@@ -32,13 +34,8 @@ const KIND: Record<Kind, { label: string; icon: ReactNode }> = {
 const isKind = (value: string): value is Kind => Object.hasOwn(KIND, value);
 const EVERY: Record<Every, string> = { hour: "Every hour", day: "Every day", week: "Every week" };
 const isEvery = (value: string): value is Every => Object.hasOwn(EVERY, value);
-const PRIORITY_OPTIONS = [
-  { value: "none", label: "No priority", icon: <PriorityIcon priority={undefined} /> },
-  ...PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p], icon: <PriorityIcon priority={p} /> })),
-];
-
-/** What the box sends: what it makes, its name (blank, the model names it), priority and who sees it. */
-export type NewTask = { title: string; priority?: Priority; visibility: Visibility } & ({ kind: "run" | "backlog" | "reviewer" } | { kind: "recurring"; every: Every });
+/** What the box sends: what it makes and who sees it. Its name's the model's, a moment after it's made (main.ts nameByModel). */
+export type NewTask = { visibility: Visibility } & ({ kind: "run" | "backlog" | "reviewer" } | { kind: "recurring"; every: Every });
 
 export const firstLine = (text: string) => text.replace(/\n[\s\S]*/, "").trim().slice(0, 80);
 
@@ -53,6 +50,8 @@ interface NewChatProps {
   onRemoveFile: (file: FileUIPart) => void;
   onContinue: (thread: AgentThread) => void;
   onTargetChange: (target: Target) => void;
+  /** On every project's board, its project picker, right of the worktree's: the target's project, or no project. */
+  projectPicker?: boolean;
   onSubmit: (target: Target, text: string, task: NewTask) => Promise<void>;
   onOpenSettings: () => void;
   suggestion: ReactNode;
@@ -60,11 +59,11 @@ interface NewChatProps {
 
 /**
  * The box at the bottom of every board, the same on each, that makes a task: one line at first (↩ runs it, ⌘↩ adds it to
- * Backlog); ⇧↩ (a second line) or the arrows at its bottom left open it out to a title (left blank, the model names it), a
- * description, what it makes, a priority and who's making it. While Just me's on (only the board's ⋯ turns it on), it says
+ * Backlog); ⇧↩ (a second line) or the arrows at its bottom left open it out to a few lines, what it makes and who's making
+ * it. No name's asked for: the model names each task a moment after it's made, its name typing itself in. While Just me's on (only the board's ⋯ turns it on), it says
  * so, its × turning it off.
  */
-export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, onContinue, onTargetChange, onSubmit, onOpenSettings, suggestion }: NewChatProps) {
+export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, onContinue, onTargetChange, projectPicker = false, onSubmit, onOpenSettings, suggestion }: NewChatProps) {
   const setDefaultModel = useSetDefaultModel();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,8 +78,6 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
     setClosing(true);
     window.setTimeout(() => setClosing(false), FOLD_MS);
   };
-  const [title, setTitle] = useState("");
-  const [priority, setPriority] = useState<Priority | undefined>(undefined);
   const [kind, setKind] = useState<Kind>("run");
   const [every, setEvery] = useState<Every>("day");
 
@@ -91,23 +88,40 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
     setTypedFor(key);
     setText(key ? draftOf(key) : "");
     setError(null);
-    setTitle("");
-    setPriority(undefined);
     setKind("run");
     setOpen(false);
   }
   const opened = open || closing;
-  // Its description grows and shrinks with its text eased (a line typed, ⇧↩'s), not at once: from the height it had. On
-  // .new-chat-box: react-dropzone's ref on .new-chat would win over this one.
+  // Its description grows and shrinks eased, never at once, whatever moves it (opened out, folded back, a line typed): one
+  // animation, from the height it shows to the one it's now laid out at (its own taken off to see that). A render mid-way
+  // that moves nothing picks the one going up where it was. On .new-chat-box: react-dropzone's ref on
+  // .new-chat would win over this one.
   const area = useRef<HTMLDivElement>(null);
   const height = useRef(0);
+  const growing = useRef<Keyframe[]>([]);
   useLayoutEffect(() => {
     const textarea = area.current?.querySelector("textarea");
-    const to = textarea?.getBoundingClientRect().height ?? 0;
-    if (textarea && height.current && height.current !== to) textarea.animate([{ height: `${height.current}px` }, { height: `${to}px` }], { duration: FOLD_MS, easing: "ease" });
+    if (!textarea) return;
+    // As it shows: mid-way through its animation, or (none going) as it was last laid out.
+    const [going] = textarea.getAnimations();
+    const shown = going ? textarea.getBoundingClientRect().height : height.current;
+    const at = going?.currentTime ?? null;
+    going?.cancel();
+    const to = textarea.getBoundingClientRect().height;
+    if (height.current && to !== height.current) {
+      growing.current = [{ height: `${shown}px`, minHeight: `${shown}px` }, { height: `${to}px`, minHeight: `${to}px` }];
+      textarea.animate(growing.current, { duration: FOLD_MS, easing: "ease" });
+    } else if (going && at !== null) {
+      textarea.animate(growing.current, { duration: FOLD_MS, easing: "ease" }).currentTime = at;
+    }
     height.current = to;
   });
   const making: Kind = opened ? kind : "run";
+  /** Another place picked for it (a worktree, or a project on every project's board): what's typed goes with it. */
+  const move = (moved: Target) => {
+    if (key) moveDraft(key, draftKey(moved));
+    onTargetChange(moved);
+  };
   const type = (typed: string) => {
     if (typed.includes("\n") && !text.includes("\n")) setOpen(true);
     setText(typed);
@@ -118,12 +132,10 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
   const submit = (how: Kind) => async (typed: string) => {
     setBusy(true);
     setError(null);
-    const task = { title: title.trim(), visibility: justMe ? "private" : "shared", ...(priority && { priority }) } as const;
+    const task = { visibility: justMe ? "private" : "shared" } as const;
     try {
       await onSubmit(target, typed, how === "recurring" ? { ...task, kind: how, every } : { ...task, kind: how });
       if (justMe) setIncognito(justMe.id, false);
-      setTitle("");
-      setPriority(undefined);
       setKind("run");
       fold();
     } catch (err) {
@@ -151,7 +163,7 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
           dropping={dragging}
           suggestion={suggestion}
           closing={closing && !open}
-          head={opened && <input className="composer-title" aria-label="Title" value={title} placeholder="Title, or AI will name it" onChange={(e) => setTitle(e.target.value)} />}
+          opened={opened}
           props={
             opened && (
               <>
@@ -167,16 +179,6 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
                 {making === "recurring" && (
                   <Picker label="How often" picked="shade" value={every} options={Object.entries(EVERY).map(([value, label]) => ({ value, label }))} onChange={(value) => isEvery(value) && setEvery(value)} />
                 )}
-                <Picker
-                  label="Priority"
-                  picked="shade"
-                  icon={<PriorityIcon priority={priority} />}
-                  // None picked, it says Priority.
-                  value={priority ?? ""}
-                  placeholder="Priority"
-                  options={PRIORITY_OPTIONS}
-                  onChange={(value) => setPriority(PRIORITIES.find((p) => p === value))}
-                />
                 <span className="pill static" aria-label="Made by you">
                   <Avatar name={state.cloud.me?.name ?? "You"} />
                   <span className="pill-label">You</span>
@@ -195,7 +197,7 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
           onSubmit={submit(making)}
           onSubmitAlt={submit("backlog")}
         >
-          <Tip label={open ? "Fewer details" : "Title, priority and more  ⇧↩"}>
+          <Tip label={open ? "Fewer details" : "More details  ⇧↩"}>
             <button type="button" className="icon-button composer-more" aria-label={open ? "Fewer details" : "More details"} aria-expanded={open} onClick={() => (open ? fold() : setOpen(true))}>
               {open ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
@@ -213,18 +215,35 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
                 ]),
               { value: NEW_WORKTREE, label: "New worktree", icon: <Plus size={14} /> },
             ]}
-            onChange={(value) => {
-              const moved = { projectId: target.projectId, worktreePath: value === NEW_WORKTREE ? null : value };
-              if (key) moveDraft(key, draftKey(moved));
-              onTargetChange(moved);
-            }}
+            onChange={(value) => move({ projectId: target.projectId, worktreePath: value === NEW_WORKTREE ? null : value })}
           />
+          {projectPicker && <ProjectPicker projects={state.projects} target={target} onPick={move} />}
         </Composer>
       </div>
       <div className="new-chat-under">
         <AgentChats target={target} onContinue={onContinue} />
       </div>
     </div>
+  );
+}
+
+/**
+ * On every project's board, right of the worktree's: the project what's sent goes in (its projects, No project, New project:
+ * its menu, as the sidebar's + opens it); at first the one a message was last sent in.
+ */
+function ProjectPicker({ projects, target, onPick }: { projects: Project[]; target: Target; onPick: (target: Target) => void }) {
+  return (
+    <Picker
+      label="Project"
+      icon={target.projectId === null ? <X size={14} /> : <Folder size={14} />}
+      value={target.projectId ?? NO_PROJECT}
+      options={[
+        ...projects.map((p) => ({ value: p.id, label: p.name, icon: <Folder size={14} /> })),
+        { value: NO_PROJECT, label: "No project", icon: <X size={14} /> },
+        { value: NEW_PROJECT, label: "New project", icon: <Plus size={14} /> },
+      ]}
+      onChange={(value) => (value === NEW_PROJECT ? askNewProject() : onPick({ projectId: value === NO_PROJECT ? null : value, worktreePath: null }))}
+    />
   );
 }
 

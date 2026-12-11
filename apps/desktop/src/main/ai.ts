@@ -220,9 +220,6 @@ function byWords(task: string, choices: Choice[]): string | null {
 export const pickSwarm = (task: string, swarms: Choice[]) =>
   pick("You put a task from a software project's backlog into the swarm it belongs to: a task being worked on now. Pick the one whose work it's part of (the same feature, page or area), or none if none clearly fits.", task, swarms);
 
-export const pickProject = (task: string, projects: Choice[]) =>
-  pick("You put a new task into the software project it's for, by the project's name and what its tasks are about. Pick none if it's for none of them.", task, projects);
-
 /** The checks' environment for finding providers: never the developer's own keys. */
 function checksEnv(): Record<string, string> {
   const parsed: unknown = JSON.parse(process.env.DISPATCH_PROVIDER_ENV || "{}");

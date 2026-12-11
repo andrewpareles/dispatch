@@ -36,6 +36,8 @@ export type TaskRow = {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  /** Where it is on its board, as the team dragged it (Thread's rank); null, not dragged yet. Set only by set_task_ranks. */
+  rank: string | null;
 };
 type Member = { user_id: string; display_name: string | null; github_login: string | null; role: Team["role"] };
 type Device = ReturnType<typeof device>;
@@ -65,6 +67,7 @@ type Database = {
       rename_org: Rpc<{ org: string; name: string }, undefined>;
       link_github: Rpc<Nothing, string | null>;
       device_seen: Rpc<Device, undefined>;
+      set_task_ranks: Rpc<{ ranks: { id: string; rank: string }[] }, undefined>;
     };
     Enums: Nothing;
     CompositeTypes: Nothing;

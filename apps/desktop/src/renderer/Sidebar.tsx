@@ -5,11 +5,12 @@ import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
 import { Check, ChevronsUpDown, Download, Folder, FolderPlus, LoaderCircle, Plus, Settings, SquarePen } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { memo, useMemo, useState, type ComponentProps, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useState, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import type { AppState, CloudState, NewProjectKind, Project } from "../shared/types";
 import { api } from "./api";
 import type { Scope } from "./Kanban";
 import { NameInput } from "./NameInput";
+import { useNewProjectAsked } from "./newProject";
 import { usePopupBounds } from "./popups";
 import { useAppUpdate, useSuggestions } from "./queries";
 import { AnchoredMenu, MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
@@ -47,6 +48,8 @@ const VERTICAL = [restrictToVerticalAxis];
 export const Sidebar = memo(function Sidebar({ state, shown, pending, pendingShown, actions }: SidebarProps) {
   const [naming, setNaming] = useState<NewProjectKind | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  // The task box's New project (on every project's board) opens this menu, as the + does.
+  useNewProjectAsked(useCallback(() => setNewOpen(true), []));
   /** Existing GitHub Repo chosen: New project lists the repositories suggested instead, until it closes. */
   const [picking, setPicking] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);

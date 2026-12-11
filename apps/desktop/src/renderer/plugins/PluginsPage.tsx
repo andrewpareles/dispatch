@@ -10,6 +10,7 @@ import { Picker } from "../Picker";
 import { MoreMenu } from "../RightClickMenu";
 import { Caret } from "../ui/Caret";
 import { showError, useErrorPopup } from "../ui/ErrorPopups";
+import { SearchField } from "../ui/SearchField";
 import { LOGOS } from "./logos";
 import "./Plugins.css";
 
@@ -314,6 +315,12 @@ export function PluginsPage() {
   const found = useImportable();
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
+  const searchField = useRef<HTMLInputElement>(null);
+  /** Clear: nothing typed, the search still there to type in. */
+  const clear = () => {
+    setTyped("");
+    searchField.current?.focus();
+  };
   useEffect(() => {
     const timer = setTimeout(() => setSearch(typed.trim()), 250);
     return () => clearTimeout(timer);
@@ -325,15 +332,17 @@ export function PluginsPage() {
   return (
     <div className="plugins-page">
       <div className="plugins-scroll">
-        <input
-          className="input"
-          type="search"
-          placeholder="Search plugins"
-          aria-label="Search plugins"
-          spellCheck={false}
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-        />
+        <SearchField close={typed ? { label: "Clear", onClick: clear } : null}>
+          <input
+            ref={searchField}
+            className="command-input"
+            placeholder="Search plugins"
+            aria-label="Search plugins"
+            spellCheck={false}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </SearchField>
         <List title="Added" rows={added.map((plugin) => <AddedRow key={plugin.id} plugin={plugin} adding={adding} />)} />
         <List
           title="In your other apps"

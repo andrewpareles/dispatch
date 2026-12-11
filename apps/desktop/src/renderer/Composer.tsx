@@ -28,11 +28,11 @@ interface ComposerProps {
   dropping: boolean;
   /** Floats over the box: a next step, such as the task's Create PR. */
   suggestion?: ReactNode;
-  /** The task box's, opened out: atop the box, its title; along its bottom, left of Send, its pickers (`props`) and Just me (`beside`). */
-  head?: ReactNode;
+  /** The task box's, opened out (`opened`): a few lines; along its bottom, left of Send, its pickers (`props`); Just me (`beside`). */
+  opened?: boolean;
   props?: ReactNode;
   beside?: ReactNode;
-  /** Opened out, folding back: its head and props shrinking away, still there till they've gone. */
+  /** Opened out, folding back: its props shrinking away, still there till they've gone. */
   closing?: boolean;
   /** Under the box, at its left (pickers) and at its right (the model's). */
   children?: ReactNode;
@@ -41,7 +41,7 @@ interface ComposerProps {
 
 export function Composer(composer: ComposerProps) {
   const { placeholder, text, onTextChange, onSubmit, onSubmitAlt = onSubmit, autoSubmit = false, busy, onStop, error, onClearError, files = [] } = composer;
-  const { onRemoveFile, dropping, suggestion, head, props, beside, closing = false, children, trailing } = composer;
+  const { onRemoveFile, dropping, suggestion, opened = false, props, beside, closing = false, children, trailing } = composer;
   useErrorPopup(error, "That didn’t work");
   const input = useRef<HTMLTextAreaElement>(null);
   const ready = !busy && (text.trim().length > 0 || files.length > 0);
@@ -67,7 +67,7 @@ export function Composer(composer: ComposerProps) {
     >
       {suggestion && <div className="composer-suggestion">{suggestion}</div>}
       <div
-        className={clsx("composer-box", dropping && "dropping", head && "opened", closing && "closing")}
+        className={clsx("composer-box", dropping && "dropping", opened && "opened", closing && "closing")}
         // Clicking around the text still puts the cursor in it.
         onMouseDown={(e) => {
           if (e.target !== e.currentTarget) return;
@@ -75,7 +75,6 @@ export function Composer(composer: ComposerProps) {
           input.current?.focus();
         }}
       >
-        {head && <div className="composer-head">{head}</div>}
         {files.length > 0 && <div className="composer-files">{files.map((file, i) => <FileChip key={i} file={file} onRemove={() => onRemoveFile(file)} />)}</div>}
         <textarea
           ref={input}

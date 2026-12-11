@@ -310,8 +310,11 @@ export interface Thread {
   mode?: ChatMode;
   /** Added to its project's Kanban with ⌘Enter, not started: no worktree and no reply yet, until it's started (Unassigned). */
   unassigned?: true;
-  /** How soon it's wanted; unset, no priority. */
-  priority?: Priority;
+  /**
+   * Where it is on its board, as it was dragged there: a fractional index (fractional-indexing's), compared as text; unset,
+   * not dragged yet (it shows over those that have been, newest first). A shared task's is its team's, in the cloud too.
+   */
+  rank?: string;
   /** Shared with the team (the eye open) or kept on this Mac (crossed); unset, from before tasks could be shared: kept here. */
   visibility?: Visibility;
   /** Who made it, as its Kanban row names them: their Dispatch account, and the name shown for it. Never changes. */
@@ -337,10 +340,6 @@ export interface Thread {
   messages: Message[];
 }
 
-/** How soon a task's wanted, most first, as Linear has it; a task without one has none. */
-export type Priority = "urgent" | "high" | "medium" | "low";
-export const PRIORITIES: readonly Priority[] = ["urgent", "high", "medium", "low"];
-
 /** How often a recurring task is made again. */
 export type Every = "hour" | "day" | "week";
 
@@ -350,7 +349,6 @@ export interface Recurring {
   projectId: string;
   title: string;
   text: string;
-  priority?: Priority;
   visibility: Visibility;
   every: Every;
   /** When it's next made (ms since the epoch). */
@@ -418,6 +416,8 @@ export interface RemoteTask {
   prNumber: number | null;
   prUrl: string | null;
   updatedAt: number;
+  /** Where it is on its board, as the team dragged it (Thread's rank); null, not dragged yet. */
+  rank: string | null;
 }
 
 /** A PR reviewer's color: its robot's, its badges', and its comments' tag ("[red-bot]: …"), one bot to a color in a project. */
@@ -528,7 +528,6 @@ export interface CreateThreadInput {
   visibility?: Visibility;
   /** Its name; else its message's first line. */
   title?: string;
-  priority?: Priority;
 }
 
 /**
@@ -639,10 +638,9 @@ export interface Api {
   createThread: (input: CreateThreadInput) => Promise<{ state: AppState; threadId: string }>;
   /** Starts a backlog task: into the swarm it belongs to, else its own worktree. */
   startThread: (threadId: string) => Promise<AppState>;
-  /** The project a task typed on every project's board is for: the model's pick; null, none. */
-  pickProject: (text: string) => Promise<string | null>;
   setThreadVisibility: (threadId: string, visibility: Visibility) => Promise<AppState>;
-  setPriority: (threadId: string, priority: Priority | null) => Promise<AppState>;
+  /** Where tasks are on their boards, as they were dragged (by a chat's id, or a shared task's): theirs here, and the team's in the cloud. */
+  setTaskRanks: (ranks: { id: string; rank: string }[]) => Promise<AppState>;
   /** Made now, then again every hour, day or week while the app's open. */
   addRecurring: (recurring: Omit<Recurring, "id" | "nextAt">) => Promise<AppState>;
   deleteRecurring: (id: string) => Promise<AppState>;

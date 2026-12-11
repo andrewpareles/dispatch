@@ -84,6 +84,7 @@
     "cmdk": "^1.1.1",
     "electron": "^45.2.3",
     "electron-builder": "^26.8.1",
+    "fractional-indexing": "^4.0.0",
     "lucide-react": "^1.69.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",

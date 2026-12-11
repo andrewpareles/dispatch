@@ -150,6 +150,63 @@ textarea.input {
   color: var(--faint);
 }
 
+/*
+ * A value to copy, in a field (a team's invite link): read-only, cut short at its end, Copy (a small icon button) inside it
+ * at its right, as far in from its end as from its top and bottom (2), what's shown stopping short of it. A click on either
+ * copies it: its words picked out, Copy a check in --added for 1.5s.
+ */
+.copy-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.copy-field > .input {
+  padding-right: calc(var(--control-sm) + 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+
+.copy-field > .icon-button {
+  position: absolute;
+  top: calc((var(--control-md) - var(--control-sm)) / 2);
+  right: calc((var(--control-md) - var(--control-sm)) / 2);
+}
+
+/* Copied: a check, then "Copied", in --added, over the field's end (what's under it hidden), its background as the field's. */
+.copy-field > .icon-button.done,
+.copy-field > .icon-button.done:hover {
+  display: flex;
+  gap: 4px;
+  width: auto;
+  padding: 0 6px;
+  background: var(--input);
+  color: var(--added);
+  font-size: var(--text-sm);
+}
+
+/*
+ * A name changed where it shows (a task's, named by the model a moment after it's made: NameIn): typed in, its letters left
+ * to right, 25ms a letter (0.8s at most). Not where motion's turned down.
+ */
+.name-in {
+  animation: name-in min(calc(var(--letters) * 25ms), 0.8s) steps(var(--letters), end);
+}
+
+@keyframes name-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .name-in {
+    animation: none;
+  }
+}
+
 /* A field with its name over it, and what it's for under that: in a dialog asking for keys. */
 .field {
   display: flex;
@@ -313,6 +370,11 @@ textarea.input {
   font-weight: var(--weight-medium);
 }
 
+/* Back, at the very left of the bar under a page's title bar (a task opened from its board), before its tabs. */
+.bar-back {
+  flex: none;
+}
+
 /*
  * A page's project before its title (dispatch › Fix the login), as Linear has it: its name just as its board's title bar
  * has it, in the same place, the same size and color; pointed at, a rounded --hover behind it, as it goes back to its
@@ -356,17 +418,19 @@ textarea.input {
 }
 
 /*
- * A task on its project's board: a row 36 tall, every row the same columns: its priority; its title (its pull request's
- * number after it; its state is its group's heading's); who sees it (the team, or just them), who made it (their face) and
- * when it last changed; Start (a backlog task's) and its ⋯ at its end, on hover.
+ * A task on its project's board: a row 36 tall (its background 34), as wide as its group's heading, its title in where that
+ * heading's name is (--title-in); every row the same columns: its title (its pull request's number after it; its state is
+ * its group's heading's); who sees it (the team, or just them), who made it (their face) and when it last changed; Start (a
+ * backlog task's) and its ⋯ at its end, on hover, as far in from its end as from its background's top and bottom (5).
  */
 .list-item.task-row {
+  --row-bg: 34px;
   display: grid;
-  grid-template-columns: var(--control-sm) minmax(0, 1fr) 14px 20px 32px 76px;
+  grid-template-columns: minmax(0, 1fr) 14px 20px 32px 76px;
   gap: 10px;
   height: auto;
   min-height: 36px;
-  padding: 0 6px 0 4px;
+  padding: 0 0 0 var(--title-in, var(--inset-row));
   border-radius: var(--radius-md);
   font-size: var(--text-md);
 }
@@ -397,21 +461,17 @@ textarea.input {
   font-size: var(--text-sm);
 }
 
-/* Its priority, a button its menu opens from, its icon where a group's caret is. */
-.task-priority {
-  position: relative;
-  display: grid;
-  place-items: center;
-  align-self: stretch;
+/* A subtask's, under its task's row: in past its task's title, a branch from under that title down and across to its own. */
+.list-item.task-row.sub {
+  padding-left: calc(var(--title-in, var(--inset-row)) + 20px);
 }
 
-/* A subtask's, under its task's row: a branch from that row's priority down and across to its title. */
-.task-row.sub > .task-priority::before {
+.task-row.sub::after {
   content: "";
   position: absolute;
   top: -1px;
-  left: 50%;
-  width: 11px;
+  left: calc(var(--title-in, var(--inset-row)) + 6px);
+  width: 9px;
   height: 50%;
   border-bottom: 1px solid var(--border);
   border-left: 1px solid var(--border);
@@ -453,24 +513,6 @@ textarea.input {
 .task-time {
   position: relative;
   top: -1px;
-}
-
-/* A priority (Priority.tsx): arrows up for higher, down for lower, = between, in --muted; urgent's red, high's orange; none faint. */
-.priority-icon {
-  flex: none;
-  color: var(--muted);
-}
-
-.priority-icon[data-priority="urgent"] {
-  color: var(--danger);
-}
-
-.priority-icon[data-priority="high"] {
-  color: var(--busy);
-}
-
-.priority-icon[data-priority="none"] {
-  color: var(--faint);
 }
 
 /*
@@ -560,6 +602,11 @@ textarea.input {
   font-size: var(--text-2xs);
   font-weight: var(--weight-bold);
   line-height: 1;
+}
+
+/* Everyone, none picked (the board's who-made-them filter): its E on green, so it's never taken for someone's face. */
+.avatar.everyone {
+  background: var(--added);
 }
 
 /* Tabs: words (and an icon) in --muted, --text when pointed at or shown; the shown one underlined 2px. In a bar they're
@@ -670,6 +717,19 @@ textarea.input {
 
 .list-item.task-row:is(:hover, :focus-visible, [data-state="open"], :has(.row-button[aria-expanded="true"]))::before {
   background: var(--hover);
+}
+
+/* Picked (⌘ or ⇧ clicked), to drag with others: --selected, hovered or not. */
+.list-item.task-row[data-selected]::before {
+  background: var(--selected);
+}
+
+/*
+ * A task being dragged (its copy goes with the pointer: .drag-stack), its subtasks with it, dimmed where it'll land; those
+ * picked with it dimmed where they are, till it's let go, when they go with it.
+ */
+.task-drag.moving {
+  opacity: 0.4;
 }
 
 .list-item:is(.selected, [aria-selected="true"], [data-state="active"]) {

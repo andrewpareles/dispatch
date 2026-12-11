@@ -133,9 +133,19 @@ it was (pointing at a thing, or its tooltip showing, never darkens it: not a row
 
 28 tall, `--radius-sm`, outlined in `--border` on `--input`, 8 in, `--text-md`; its placeholder `--faint`; its outline
 `--accent` while it's typed in. Growing to more lines, its padding keeps one line 28 tall. `.large` (32 tall, 10 in) beside
-a large button. A list's search that closes the list (`.command-search`: a provider's, in Settings) has its × inside it
-at its right (a small icon button, 12, "Cancel" its tooltip), as far in from its end as from its top and bottom (2), what's
-typed stopping short of it; no Cancel button besides.
+a large button. A list's search (`SearchField`, `.command-search` around a `.command-input`: a provider's and the
+plugins', in Settings; a model picker's) is one field everywhere: its outline stays `--border` while it's typed in (it's
+what's typed in, on its list), and its × is inside it at its right (a small icon button, 12), as far in from its end as from
+its top and bottom (2), what's typed stopping short of it: Cancel where the search closes its list (a provider's), Clear
+while something's typed (the plugins'). Never the browser's own search ×; no Cancel button besides.
+
+### Copy field — `CopyField`, `.copy-field`
+
+A value to copy (a team's invite link), as shadcn's input group with a copy button has it: a read-only Field, cut short at
+its end, Copy inside it at its right (a small icon button, 14, "Copy" its tooltip), as far in from its end as from its top
+and bottom (2), what's shown stopping short of it; over the field, the text cursor. A click on the field or on Copy copies
+it: its words picked out, Copy a check then "Copied" (`--text-sm`, 4 apart, 6 in) in `--added` for 1.5s, over the field's
+end. No Copy button besides.
 
 ### Labeled field — `.field`
 
@@ -177,12 +187,14 @@ window.
 
 ### Project › title — `.crumb`
 
-A page opened from another in the main area (a task from its project's board) has no Back button: its title bar starts
+A page opened from another in the main area (a task from its project's board) has Back at the very left of the bar under
+its title bar (`.bar-back`): an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a
+chat in no project's, "Back to No project"). Its title bar starts
 with its project's name (`.crumb`; No project's chats, "No project") just as its board's title bar has it, in the same
 place, the same size and color (as Linear has a project's name over an issue), a rounded `--hover` behind it when pointed
 at, as it's clicked; then a chevron (`ChevronRight`, 14, `--faint`), then its title, cut short with an ellipsis before
-the project's name is. Clicking the project's name, or its row in the sidebar (or ⌘W), goes back to its board. The tab bar under it
-starts with the page's tabs.
+the project's name is. Back, the project's name, or its row in the sidebar (or ⌘W) goes back to its board. The tab bar
+under it starts with Back, then the page's tabs.
 
 ### Spec note — `.spec-note`
 
@@ -225,38 +237,42 @@ nothing to open); `--selected` when it's the one shown. Rows in a list are 2 apa
 
 A row's ⋯ (and the other small buttons at its end: a changed file's Edit file, a plugin's Retry): 24 square, shown on
 hover (and while its menu is open), their space kept while hidden. The last one is as far in from the row's end as from
-the top and bottom of the row's background: (its height − 24) / 2, so 2 in a sidebar row's (28) or a changed file's
-header or a Kanban task's row, and 4 in a plugin's (32).
+the top and bottom of the row's background: (its height − 24) / 2, so 4 in a sidebar row's (32: Projects' + too), 5 in a
+Kanban task's (34), 2 in a changed file's header (28) and 4 in a plugin's (32). An icon alone at a row's end (the team
+switcher's chevron) is placed by the same rule, its middle on the ⋯' column.
 
 ### Avatar — `Avatar`, `.avatar`
 
 A person, where it says who (a board task's maker, its name its tooltip; a face in a facepile): their initials, one or two (`--text-2xs`
 600, in white), on a circle 20 across in a soft color picked by their name (`hsl(hue 45% 55%)`), so the same name always
-has the same one.
+has the same one. Everyone, where a person could be picked and none is (the board's who-made-them filter): E on
+`--added`, green, never anyone's color.
 
 ### Task row — `.task-row`
 
-A task on its project's board, as Linear has one: a row 36 tall at least (`--text-md`), every row's columns the same, 10
-apart: its priority (a button 24 wide, its icon, Priority icon; clicked, its menu: No priority, Urgent, High, Medium, Low,
-checked as it is; someone else's task's, empty), its group's icon (14, its color), its title, cut short, then its pull
-request's number (`.tag`); nothing says why it waits on you (its group does, Needs you). Then who sees it (14: Just me),
+A task on its project's board, as Linear has one: a row 36 tall at least (`--text-md`), as wide as its group's heading,
+its title in where that heading's name is, its ⋯ as far in from its end as from its background's top and bottom (Hover
+buttons), every row's columns the same, 10 apart: its title, cut short, then its pull request's number (`.tag`); nothing says why it waits on you, nor where it is
+(its group's heading does: Needs you). Then who sees it (14: Just me),
 who made it (their Avatar alone, their name its tooltip), when it last changed (32, at its right, `--text-sm` in
 `--faint`: "now", "5m", "3h", "2d"), and Start (a backlog task's: `Play`, its tooltip only "Start") and its ⋯, at its right,
-shown on hover only. A task's subtasks are rows of their own right under it, whatever group theirs would be: a branch (1px
-`--border`, rounded) from its row down and across, where a task's priority is, then their own state's icon. Its
-background (`--hover`, `--radius-md`) is 1 in from its top and bottom, the rows touching. In its group, the most urgent
-first, then the newest. Clicking it opens the task; right-clicking it, or its ⋯, gives its menu: Priority (its menu, as
-the icon's), Merge branches (while its agents' branches have work it hasn't), Open in (the editors installed, then
-Finder; never the system's default app), Copy worktree name, then Rename (its name typed in place), then Archive,
-Delete…; a chat's with no worktree (and a subtask's): Priority, Rename, Delete…. Nothing is read or unread. Start puts a
+shown on hover only. A task's subtasks are rows of their own right under it, whatever group theirs would be, 20 past its title: a
+branch (1px `--border`, rounded) from under its title down and across, then their own state's icon where it isn't their
+group's. Its background (`--hover`, `--radius-md`) is 1 in from its top and bottom, the rows touching. In its group, in
+the order the team dragged them into (each task's rank; a shared one's in the cloud, the same for everyone), those not
+dragged yet first, newest first. Dragged by its row (5 along first, so a click still opens it), a copy of its row goes
+along its group with the pointer, lifted over the rows it passes (`--bg`, a `--border` line, `--shadow-sm`), while it,
+its subtasks with it, waits dimmed (0.4) where it'll land; let go, it stays there. ⌘-click picks a task (or takes it
+back), ⇧-click every one from the last picked, in one group, `--selected` behind them; dragging one of them takes them
+all: the copy is a stack, the one held first, then up to two more picked with it, as their rows are, and "+N more" under
+them (`--muted`, where their titles start) for the rest; those picked dimmed where they were till it's let go. Esc, or a click elsewhere on
+the board, lets them go. A click with neither opens the task; right-clicking it, or its ⋯, gives its menu: Merge
+branches (while its agents' branches have work it hasn't), Open in (the editors installed, then Finder; never the
+system's default app), Copy worktree name, then Rename (its name typed in place), then Archive, Delete…; a chat's with no
+worktree (and a subtask's): Rename, Delete…. Nothing is read or unread. Start puts a
 backlog task into the swarm it belongs to (the task going on in its project whose title and spec it's most like: the
 model's pick, else the most words they share, two at least), as a subtask; with none like it, a task of its own, in a
 new worktree. Either way its agent starts on it.
-
-### Priority icon — `PriorityIcon`, `.priority-icon`
-
-A task's priority as Linear draws it, 14 square, `--muted`: none, three short dashes (half seen); Low, Medium, High, one,
-two or three of three rising bars lit (the rest at 0.3); Urgent, a filled rounded square with "!" in `--bg`, in `--busy`.
 
 ### Segmented — `.segmented`
 
@@ -267,7 +283,8 @@ on in `--selected` and `--text`; clicking the one on turns it off. Each has its 
 
 People as up to three faces (Avatar), the first on top, each tucked 5 under the one before it with a 2px ring of `--bg`,
 then "+N" (`--text-sm`) for the rest: a button, `--hover` when pointed at or open, its menu everyone (Everyone, then each
-one, scrolling past 420), the one picked checked; while one's picked, the other faces are faded (0.35).
+one, scrolling past 420), the one picked checked; while none's picked, Everyone's Avatar (E) alone, so it's never
+taken for your own face; while one's picked, their face first, the others faded (0.35).
 
 ### Page loading — `.page-loading`
 
@@ -277,9 +294,9 @@ taken 0.4s (most don't), fading in over 0.3s; no words, and nothing else on the 
 ### Caret — `Caret`
 
 What folds has a caret (`ui/Caret.tsx`): a chevron 12 wide in `--faint`, pointing right while it's folded and down while
-it's open, after its name (the Kanban's Done). In a chat, what opens (a run of tool calls, a compaction) has the
-same chevron before its words, turning down as it opens. A spec's item has its chevron at its very right, pointing
-down, turning up as it opens; opening shows all its words and its followups (no line of their own), its height growing to
+it's open, after its name. In a chat, what opens (a run of tool calls, a compaction) has the
+same chevron before its words, turning down as it opens, as has a group's heading on the board, at its left. A spec's
+item has its chevron at its very right, pointing down, turning up as it opens; opening shows all its words and its followups (no line of their own), its height growing to
 theirs in 0.15s, and closing shrinks it back the same way. Mark as done closes it as it's pressed, its followups with it
 (though the agent had marked it done already), as does its turning done.
 
@@ -381,8 +398,11 @@ tall with its icon (14) and words in `--muted`.
   Invite people…) and New task (⌘N, shown on hover at its right: the board of the project shown, else the first, its
   box ready to type in). Then Projects, a heading that's a row of its own, as tall as a project's (its words `--text-xs`, `--faint`, in
   capitals, where the projects' names start; the whole row a button but its +: clicked, every project's tasks on one
-  board, "All projects", each row with its project's name, and the task box as every board has it (what's sent there
-  goes in the project it's for: the default model's pick, by each one's name and tasks; else in none); the row's `--hover` behind it pointed at,
+  board, "All projects", each row with its project's name, and the task box as every board has it, with a project picker
+  right of its worktree's (a pill, as that is, `Folder` and its name, or `X` and No project; its list the projects, each
+  with `Folder`, then No project, then New project, `+`, which opens New project's menu, as Projects' + does): at first the
+  project a message was last sent in (else No project), what's sent there going in the one picked; picking one keeps the
+  board, and the worktree picker lists its worktrees; the row's `--hover` behind it pointed at,
   `--selected` and its words `--text` while that board shows, as a project's row) with + at its right (New
   project's menu: Existing GitHub Repo, New GitHub Repo, Local), and under it a row per project: its name alone (no letter,
   where the heading's words start), nothing under it (its tasks are on its board); clicked, its
@@ -402,27 +422,28 @@ tall with its icon (14) and words in `--muted`.
   projects'; not No project's): who sees them (Segmented: `Users`, only
   what's shared with the team; `User`, only what's just yours), then who made them (Facepile; its menu, Everyone and each
   one who made a task there); with none left, "No tasks match". Under it, scrolled, a column at most 1100 wide in the middle
-  (28 in at least), its tasks (Task row) from the top, in groups, each its name over them on the board's own background,
-  no bar (32 tall, 8 over it; none on hover either), a button that folds or opens it: its state's icon (14, its color; a row has none
-  of its own) in a column of its own, its name (500), its count (`--faint`), and its caret hanging in the margin at its
-  left; its rows in under its name, their priorities' icons starting where it does: Needs you (`CircleAlert`, `--busy`), Working
+  (28 in at least), its tasks (Task row) from the top, in groups, each its heading over them, a row as they are (36 tall,
+  as wide, its background 1 in from its top and bottom, `--hover` pointed at; 16 under the group before it, right on its
+  rows), a button that folds or opens it, nothing of it out in the column's margin: 8 in, its caret (Caret: right while
+  it's folded, down while open), its state's icon (14, its color; a row has none of its own), its name (500) and its count
+  (`--faint`); its rows' titles start where its name does: Needs you (`CircleAlert`, `--busy`), Working
   (`LoaderCircle`, turning, `--busy`), Ready (`CircleCheck`, `--added`), In PR (`GitPullRequest`, `--pr-open`), Backlog
   (`CircleDashed`, `--faint`), Done (`GitMerge`, `--pr-merged`; folded at first). No column names, no tabs; the column
   beside it doesn't show. With none, "No tasks yet". Under the column, kept at the bottom, the task box, as wide
   (`--text-md`): one line at first. ⇧↩ (a second line) or its arrows (`Maximize2`, two at an angle, at the bottom left under it; its tooltip
-  "Title, priority and more ⇧↩") opens it out, growing up into place, nothing in it jumping (one grid either way: the
-  title grows in atop, the description to a few lines, the choices in along its bottom; Send stays at its bottom right; the
-  description as wide either way), and folds back the same way: a title atop (`--text-lg` 600; its placeholder "Title, or
-  AI will name it": left blank, the task's named by the default model (a coding agent's in a turn with no tools), its first
-  line till then; one typed is kept), the description a few lines at least, and along
+  "More details ⇧↩") opens it out, growing up into place, nothing in it jumping (one grid either way: the description to a
+  few lines, the choices in along its bottom; Send stays at its bottom right; the description as wide either way), and folds
+  back the same way. No name's asked for: a task's made at once, its first line its name, and a moment later the default
+  model's (two to six words, a coding agent's in a turn with no tools) takes its place, typing itself in where it shows (its
+  row, its page's title: left to right, 25ms a letter, 0.8s at most; none where motion's turned down); a name typed since
+  (Rename) is kept. Opened out: the description a few lines at least, and along
   its bottom by Send: what it makes (Makes: Run mode, `Play`, at first; Backlog, `CircleDashed`; PR reviewer, `Search`,
-  signed in to a team in a GitHub repository: a reviewer saved to the repo that runs on every pull request, the title its
-  name, the description what it checks; Recurring, `Repeat`, then How often: Every hour, day or week; its menu shows the
-  keys by them: ↩ by the one picked, ⌘↩ by Backlog), its Priority (a pill, Priority icon, "Priority" till one's picked)
-  and who's making it (You, your Avatar; only to read). Just me isn't a choice here: only while it's on (the board's ⋯
+  signed in to a team in a GitHub repository: a reviewer saved to the repo that runs on every pull request, the first line
+  of the description its name, the description what it checks; Recurring, `Repeat`, then How often: Every hour, day or week; its menu shows the
+  keys by them: ↩ by the one picked, ⌘↩ by Backlog) and who's making it (You, your Avatar; only to read). Just me isn't a choice here: only while it's on (the board's ⋯
   turns it on, a little hidden, as it's not for most tasks) the box says so, a pill (`User`, "Just me", an × that turns it
   off: "Share it with your team"), left of Send one line, with the choices opened out. Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
-  at), no check. Its arrows, turned in (`Minimize2`), close it; sending closes it, its title, priority and what it makes
+  at), no check. Its arrows, turned in (`Minimize2`), close it; sending closes it, what it makes
   cleared. Under the box: its arrows, its Worktree picker (in a repository), the model and permissions; nothing says what
   it makes (Run mode, till it's opened out). Every board has the same box, every choice in it (where one can't be made, sending says why:
   a PR reviewer or a recurring task is a project's, a PR reviewer needs a GitHub repository and a team). Enter makes it as picked: Run mode starts a task and opens it; Backlog adds it
@@ -497,12 +518,12 @@ tall with its icon (14) and words in `--muted`.
   › Team, Create a team), as its owner. An invite link joins the team it's for, as a member; a team joined in the browser
   is the one shown once the window's back.
 - **The team switcher**: once there's an account, at the sidebar's top, a row with the team picked's letter (`.mark`) and
-  name, and `ChevronsUpDown` (14, `--muted`: as the Projects heading's +, on the same line, 14 in from the row's end) at its right; it opens a menu of the account's teams (Owner, `--faint`, beside
+  name, and `ChevronsUpDown` (14, `--muted`: as the Projects heading's +, on the same line, 9 in from the row's end, as from its background's top and bottom) at its right; it opens a menu of the account's teams (Owner, `--faint`, beside
   those they own; the one picked checked, at the item's right) and, after a separator, Invite people…, which opens Settings
   › Team. The team picked is whose shared tasks the Kanban shows, where tasks shared from then on go, and the one its
   invite link joins.
 - **Settings › Team**: its rows as every setting's: Name (an input for its owners, saved on Enter or leaving it; else its
-  name, and Leave, which asks first), Invite link (the link, Copy, and for its owners New link, which asks first), then a
+  name, and Leave, which asks first), Invite link (a Copy field, and for its owners New link, which asks first), then a
   row per member, Members the first one's label (their Avatar and name, then their GitHub login and Owner, `--faint`;
   Remove, for its owners, which asks first); last, a little apart, Create a team (ghost), which becomes an input for its
   name: Enter makes it, theirs, and shows it. Dispatch's servers out of reach (no teams read): a line, `.empty`, Teams

@@ -393,10 +393,6 @@
   user-select: text;
 }
 
-.share-link {
-  user-select: text;
-}
-
 .share-person {
   display: flex;
   align-items: center;

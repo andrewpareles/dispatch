@@ -36,10 +36,12 @@ type Earlier = Thread & {
   orgId?: string;
   /** Before chats had roles. */
   reviewer?: boolean;
+  /** Before tasks were dragged into order (rank): how soon one was wanted. */
+  priority?: string;
 };
 
 function current(thread: Earlier): Thread {
-  const { spec, orgId, reviewer, ...now } = thread;
+  const { spec, orgId, reviewer, priority: _priority, ...now } = thread;
   let last = Math.max(0, ...itemIds(now.messages));
   for (const item of spec ?? []) {
     if (item.started) continue;

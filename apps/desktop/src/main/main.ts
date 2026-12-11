@@ -7,9 +7,9 @@ import type { FileUIPart } from "ai";
 import { hasSpec, type AppState, type CreateThreadInput, type Project, type Thread, type Worktree } from "../shared/types";
 import { findAgentThreads, readAgentThread } from "./chats";
 import { exec, startReaper, stopChildren } from "./children";
-import { defaultChatMode, interrupt, isModel, liveReply, nameTask, onReplyEnded, pickProject, pickSwarm, registerAiIpc, replyFailed, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
+import { defaultChatMode, interrupt, isModel, liveReply, nameTask, onReplyEnded, pickSwarm, registerAiIpc, replyFailed, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
 import { registerReviews, replyEnded, userWrote } from "./reviewers";
-import { cloudState, registerCloud, remoteTasks } from "./cloud";
+import { cloudState, registerCloud, remoteTasks, setRanks } from "./cloud";
 import { firstRun, registerAccount, registerSetup } from "./account";
 import { flushAnalytics, messageKind, newInstall, registerAnalytics, track } from "./analytics";
 import { appearance, windowBackground } from "./appearance";
@@ -213,7 +213,6 @@ async function createThread(input: CreateThreadInput): Promise<string> {
     ...(unassigned ? { unassigned: true as const } : {}),
     // Shared with the team, or not: a project's task's (one in no project never is).
     ...(project && input.visibility ? { visibility: input.visibility } : {}),
-    ...(input.priority ? { priority: input.priority } : {}),
     ...(await origin()),
     messages: [userMessage(text, files, now, [])],
   };
@@ -468,7 +467,7 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
   repoReviewers = new RepoReviewers(store, updateThread);
   recurring = new RecurringTasks(path.join(store.dir, "recurring.json"), async (r) => {
     const spec = (await defaultChatMode()) === "spec";
-    const threadId = await createThread({ projectId: r.projectId, worktreePath: null, text: r.text, title: r.title, visibility: r.visibility, spec, ...(r.priority ? { priority: r.priority } : {}) });
+    const threadId = await createThread({ projectId: r.projectId, worktreePath: null, text: r.text, title: r.title, visibility: r.visibility, spec });
     if (!spec) replyTo(threadId);
     stateChanged();
   });
@@ -595,12 +594,6 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
       return { state: await loadState(), threadId };
     },
     // A backlog task, started (Start, or a message sent to it): a subtask in the swarm it belongs to, else in its own worktree.
-    // The project a task typed on every project's board is for: the model's pick, by each one's name and tasks; null, none.
-    pickProject: async (text) => {
-      const [projects, threads] = await Promise.all([store.projects(), store.threads()]);
-      const about = (projectId: string) => threads.filter((t) => t.projectId === projectId && !t.role).slice(-20).map((t) => t.title);
-      return pickProject(text, projects.filter((p) => !p.removedAt).map((p) => ({ id: p.id, about: [p.name, ...about(p.id)].join(". ") })));
-    },
     startThread: async (threadId) => {
       const thread = await requireThread(threadId);
       if (!thread.unassigned) return loadState();
@@ -672,7 +665,15 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
       track("message_sent", { mode: spec ? "spec" : "chat", kind: spec ? messageKind(message.text, items) : "message", with_files: files.length > 0 });
       return loadState();
     },
-    setPriority: (threadId, priority) => changeThread(threadId, (thread) => (priority ? void (thread.priority = priority) : delete thread.priority)),
+    // This computer's chats keep theirs; the shared ones' (and the team's others') go to the cloud too.
+    setTaskRanks: (ranks) =>
+      stated(
+        (async () => {
+          const here = new Set((await store.threads()).map((t) => t.id));
+          for (const { id, rank } of ranks) if (here.has(id)) await updateThread(id, (thread) => void (thread.rank = rank));
+          await setRanks(ranks);
+        })(),
+      ),
     setThreadVisibility: (threadId, visibility) => changeThread(threadId, (thread) => void (thread.visibility = visibility)),
     renameThread: (threadId, value) => {
       const title = oneLine(value);
