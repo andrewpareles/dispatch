@@ -189,8 +189,8 @@
   padding-right: 6px;
 }
 
-.side-tab:is(:hover, :focus-within) .side-tab-close,
-.main-tab-item:is(:hover, :focus-within) .main-tab-close {
+.side-tab:is(:hover, :focus-within, [data-state="open"]) .side-tab-close,
+.main-tab-item:is(:hover, :focus-within, [data-state="open"]) .main-tab-close {
   opacity: 1;
 }
 

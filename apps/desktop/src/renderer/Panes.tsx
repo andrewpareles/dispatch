@@ -17,17 +17,6 @@ import { openWhenRead, useBrowserState } from "./queries";
 import { chooseSide, choosePullRequest, closeFile, openFile, openSide, showFile, type Panes, type SideTab, type SingleKind } from "./sideTabs";
 import { SortableTabs, useSortableTab } from "./sortableTabs";
 import { TerminalView } from "./TerminalView";
-import { Tip } from "./Tip";
-
-export function CloseButton({ label, onClose }: { label: string; onClose(): void }) {
-  return (
-    <Tip label={label}>
-      <button type="button" className="icon-button pane-close" aria-label={label} onClick={onClose}>
-        <X size={14} />
-      </button>
-    </Tip>
-  );
-}
 
 export interface SideActions {
   show(key: string): void;
@@ -178,13 +167,11 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
           ))}
         </SortableTabs>
       </Tabs.List>
-      <Tip label="New tab">
-        <button type="button" className="icon-button tab-add" aria-label="New tab" onClick={() => actions.update((p) => openSide(p, "new"))}>
-          <span className="tab-add-look">
-            <Plus size={12} />
-          </span>
-        </button>
-      </Tip>
+      <button type="button" className="icon-button tab-add" aria-label="New tab" onClick={() => actions.update((p) => openSide(p, "new"))}>
+        <span className="tab-add-look">
+          <Plus size={12} />
+        </span>
+      </button>
       {toggles}
     </Tabs.Root>
   );

@@ -134,8 +134,8 @@ interface KanbanProps {
   onStart(chat: Thread): void;
   /** Someone else's task's row clicked, shared with the team: it, to read. */
   onOpenRemote(task: RemoteTask): void;
-  /** The project's settings, from its ⋯. */
-  onOpenSettings(projectId: string): void;
+  /** Settings, from its ⋯: its project's, else the app's. */
+  onOpenSettings(projectId: string | null): void;
   /** Its name, double-clicked and typed in place. */
   onRenameProject(projectId: string, name: string): void;
   /** What a task's row's menu does. */
@@ -256,29 +256,19 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
             {project ? project.name : scope.kind === "all" ? "All projects" : "No project"}
           </span>
         )}
-        {incognito && (
-          <Tip label="Just me: the next task isn't shared with your team">
-            <span className="board-ghost" role="img" aria-label="Just me">
-              <User size={14} />
-            </span>
-          </Tip>
-        )}
       </header>
-      {/* Its filters and a project's ⋯, at the top right of its column, kept there as its tasks scroll. */}
-      {scope.kind !== "none" && (
-        <div className="board-tools">
-          <Filters filter={filter} people={people} onChange={setFilter} />
-          {project && (
-            <MoreMenu
-              className="icon-button board-more"
-              entries={[
-                { label: "Settings…", run: () => onOpenSettings(project.id) },
-                { label: "Just me", checked: incognito, run: () => setIncognito(project.id, !incognito) },
-              ]}
-            />
-          )}
-        </div>
-      )}
+      {/* Its filters (where tasks are shared) and ⋯, at the top right of its column on every board, kept there as its tasks
+          scroll: Settings… (a project's, else the app's), and a project's Just me. */}
+      <div className="board-tools">
+        {scope.kind !== "none" && <Filters filter={filter} people={people} onChange={setFilter} />}
+        <MoreMenu
+          className="icon-button board-more"
+          entries={[
+            { label: "Settings…", run: () => onOpenSettings(project?.id ?? null) },
+            ...(project ? [{ label: "Just me", checked: incognito, run: () => setIncognito(project.id, !incognito) }] : []),
+          ]}
+        />
+      </div>
       <div className="kanban-scroll">
         <div className="kanban-tasks">
           {groups.length === 0 && <p className="empty">{rows.length > 0 ? "No tasks match" : "No tasks yet"}</p>}
@@ -320,8 +310,8 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
 function Filters({ filter, people, onChange }: { filter: Filter; people: string[]; onChange(filter: Filter): void }) {
   const bounds = usePopupBounds();
   const seen = [
-    { id: "shared", label: "Only shared with your team", icon: Users },
-    { id: "private", label: "Only just you", icon: User },
+    { id: "shared", label: "Shared with team", icon: Users },
+    { id: "private", label: "Only you", icon: User },
   ] as const;
   const faces = filter.person ? [filter.person, ...people.filter((p) => p !== filter.person)] : people;
   const pick = (person: string | null) => onChange({ ...filter, person });
@@ -337,9 +327,9 @@ function Filters({ filter, people, onChange }: { filter: Filter; people: string[
         ))}
       </div>
       {people.length > 0 && <DropdownMenu.Root>
-        <Tip label="Who made them">
+        <Tip label="Filter by person">
           <DropdownMenu.Trigger asChild>
-            <button type="button" className="facepile" aria-label="Who made them" data-filtered={filter.person ? "" : undefined}>
+            <button type="button" className="facepile" aria-label="Filter by person" data-filtered={filter.person ? "" : undefined}>
               {faces.slice(0, 3).map((name, i) => (
                 // The first on top, the others tucked under it.
                 <span key={name} className={clsx("facepile-face", filter.person && name !== filter.person && "faded")} style={{ zIndex: 3 - i }}>
@@ -431,8 +421,8 @@ function TaskRow({
       </span>
       <span className="task-share">
         {row.shared !== null && (
-          <Tip label={row.shared ? "Shared with your team" : "Just you: not shared with your team"}>
-            <span className="task-share-icon" role="img" aria-label={row.shared ? "Shared with your team" : "Just you"}>
+          <Tip label={row.shared ? "Shared with team" : "Only you"}>
+            <span className="task-share-icon" role="img" aria-label={row.shared ? "Shared with team" : "Only you"}>
               {row.shared ? <Users size={14} /> : <User size={14} />}
             </span>
           </Tip>

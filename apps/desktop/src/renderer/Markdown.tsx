@@ -104,12 +104,10 @@ export const Markdown = memo(function Markdown({ text, onRun }: MarkdownProps) {
 /** A chat a reply links (a task's subagent's, say), the sidebar's icon for it before its words: clicking it opens it, as its row would. */
 function ChatLink({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <Tip label="Open its chat">
-      <button type="button" className="chat-link link" onClick={() => window.dispatchEvent(new CustomEvent("dispatch:open-chat", { detail: id }))}>
-        <Bot size={12} />
-        {children}
-      </button>
-    </Tip>
+    <button type="button" className="chat-link link" onClick={() => window.dispatchEvent(new CustomEvent("dispatch:open-chat", { detail: id }))}>
+      <Bot size={12} />
+      {children}
+    </button>
   );
 }
 

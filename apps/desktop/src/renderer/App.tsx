@@ -1300,7 +1300,7 @@ export function App() {
                 onOpen={(chat) => actions.openChat(chat.id)}
                 onStart={startTask}
                 onOpenRemote={(task) => setView({ kind: "remote", taskId: task.id })}
-                onOpenSettings={actions.openProjectSettings}
+                onOpenSettings={(projectId) => (projectId ? actions.openProjectSettings(projectId) : actions.openSettings())}
                 onRenameProject={actions.renameProject}
                 actions={actions}
               />

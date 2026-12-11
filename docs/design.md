@@ -129,14 +129,15 @@ still be pointed at.
 28 square (`.small`: 24), `--radius-sm`, its icon in `--muted`; `--hover` behind it when pointed at, its icon's color as
 it was (pointing at a thing, or its tooltip showing, never darkens it: not a row's ⋯, nor a tab's or a chip's ×);
 `--selected` while pressed (`.on`, its icon then `--text`) or its menu's open; off (disabled, or aria-disabled when its
-tooltip says why), its icon `--faint`, nothing behind it. Always named by a tooltip (`Tip`).
+tooltip says why), its icon `--faint`, nothing behind it. Named by a tooltip (`Tip`) only where its icon doesn't say
+what it does: × and a bin don't need one, nor the browser's Back, Forward and Reload, nor a + by tabs.
 
 ### Field — `.input`
 
 28 tall, `--radius-sm`, outlined in `--border` on `--input`, 8 in, `--text-md`; its placeholder `--faint`; its outline
 `--accent` while it's typed in. Growing to more lines, its padding keeps one line 28 tall. `.large` (32 tall, 10 in) beside
 a large button. A list's search that closes the list (`.command-search`: a provider's, in Settings) has its × inside it
-at its right (a small icon button, 12, "Cancel" its tooltip), as far in from its end as from its top and bottom (2), what's
+at its right (a small icon button, 12), as far in from its end as from its top and bottom (2), what's
 typed stopping short of it; no Cancel button besides.
 
 ### Labeled field — `.field`
@@ -194,16 +195,15 @@ it is: its height its text's (`--text-md`), up to 240, then scrolling; "What it 
 it's left (a click elsewhere, or Escape), and the agent told the lines that changed, as a save in the user's editor tells
 it; while it's written in, the file's changes don't overwrite it.
 
-### Just me — `.board-ghost`, `.task-share`
+### Just me — `.task-share`
 
 Every task is shared with the team, unless it's made in Just me (not "incognito" or "private": nothing's deleted or kept
 from anything, it's only not shared): a project's board's ⋯ has Just me (checked while it's on), for the next task sent
 from its board: sending it turns Just me off again. While its board shows in Just me, the whole window is violet
 (`.app.incognito`: the page, the sidebar a shade deeper, the lines, the input box, hover and picked rows all of that hue,
-nothing plain white or black) and a person (`User`, 14, `--muted`) is after its name, its tooltip saying the next task
-isn't shared with the team. Each task's row says who sees it, quietly, after its title (`.task-share`, 14 wide,
-`--faint`): the team (`Users`, "Shared with your team"), or just them (`User`, "Just you: not shared with your team"); a
-chat in no project, nothing (those are never shared).
+nothing plain white or black) and the task box says it (its Just me pill); nothing at the board's top does. Each task's
+row says who sees it, quietly, after its title (`.task-share`, 14 wide, `--faint`): the team (`Users`, "Shared with
+team"), or just them (`User`, "Only you"); a chat in no project, nothing (those are never shared).
 
 ### Tabs — `.tab`, `.tab-bar`
 
@@ -271,7 +271,8 @@ another's).
 ### Segmented — `.segmented`
 
 Icon toggles joined in one quiet frame (1px `--border`, `--radius-sm`), as a filter: each 22 square, `--faint`; the one
-on in `--selected` and `--text`; clicking the one on turns it off. Each has its tooltip.
+on in `--selected` and `--text`; clicking the one on turns it off. Each has its tooltip (a board's: "Shared with team",
+"Only you").
 
 ### Facepile — `.facepile`
 
@@ -325,7 +326,10 @@ label). An item can lead to more in the menu's own place (its entries change, it
 
 ### Tooltip — `.tooltip`
 
-`--text-sm` on `--tooltip`, 4 by 8 in, `--radius-sm`, no shadow (Elevation); a shortcut after its words at 60%.
+`--text-sm` on `--tooltip`, 4 by 8 in, `--radius-sm`, no shadow (Elevation); a shortcut after its words at 60%. Only
+where a thing doesn't say what it does by itself (a word button, a link, Projects: none). Its words are few and plain:
+no apostrophes, colons or commas ("Expand ⇧↩", "Only you", "Filter by person"). It shows while its thing is pointed at,
+or focused from the keyboard; never when a menu its thing opened closes and gives it focus back.
 
 ### Dialog — `.alert`, `.modal`
 
@@ -405,10 +409,11 @@ tall with its icon (14) and words in `--muted`.
 - **The board** (`Kanban`): a project's home in the main area, which its row in the sidebar opens, as Linear's is. Its
   title bar as a task's (`.page-title`, 44 over its line, its words level with the window's buttons): its name (No
   project's: "No project", `--text-md` 500) where a task's title bar has its project's, as big; double-clicked, typed in
-  place; while Just me's on, a person after it and the window violet; nothing at its right; that bar moves the window.
-  Under it, at the top right of its column (as far in as its tasks), kept there as they scroll: its filters, quiet, then
-  ⋯ (Settings…: the project's own settings; Just me, checked while it's on). The filters (a project's board's and All
-  projects'; not No project's): who sees them (Segmented: `Users`, only
+  place; while Just me's on, the window violet (the task box says it; nothing up here does); nothing at its right; that
+  bar moves the window. Under it, at the top right of its column (as far in as its tasks), kept there as they scroll, the
+  same on every board so nothing moves between them: its filters, quiet, then ⋯ (Settings…: its project's, else the
+  app's; a project's Just me, checked while it's on). The filters (where tasks are shared: a project's board and All
+  projects; not No project's, where nothing is, the ⋯ where every board's is): who sees them (Segmented: `Users`, only
   what's shared with the team; `User`, only what's just yours), then who made them (Facepile; its menu, Everyone and each
   one who made a task there); with none left, "No tasks match". Under it, scrolled, a column at most 1100 wide in the middle
   (28 in at least), its tasks (Task row) from the top, in groups, each its name over them on the board's own background,
@@ -423,8 +428,7 @@ tall with its icon (14) and words in `--muted`.
   board shows each as one of these. No column names, no tabs; the column
   beside it doesn't show. With none, "No tasks yet". Under the column, kept at the bottom, the task box, as wide
   (`--text-md`): one line at first. It's opened out, everything shown, while what's typed is more than a line (⇧↩ adds
-  one) or once its arrows open it (`Maximize2`, two at an angle, at the bottom left under it; its tooltip "Title, priority
-  and more ⇧↩"); nothing else opens or folds it. Opening, it grows up into place, nothing in it jumping (one grid either
+  one) or once its arrows open it (`Maximize2`, two at an angle, at the bottom left under it; its tooltip "Expand ⇧↩"); nothing else opens or folds it. Opening, it grows up into place, nothing in it jumping (one grid either
   way: the title grows in atop, the description to a few lines and the box's whole width, as wide as the title, its
   scrollbar at the box's right; the choices in along its bottom; Send stays at its bottom right); nothing else in it eases (folded, typed in, or narrowed by Just me, it's as
   it'll be at once): a title atop (`--text-lg` 600; its placeholder "Title,
@@ -436,7 +440,7 @@ tall with its icon (14) and words in `--muted`.
   on every pull request, the title its name, the description what it checks; Recurring, `Repeat`, with How often before
   it: Every hour, day or week; its menu shows the keys by them: ↩ by the one picked, ⌘↩ by Backlog). Just me isn't a choice here: only while it's on (the board's ⋯
   turns it on, a little hidden, as it's not for most tasks) the box says so, a pill (`User`, "Just me", an × that turns it
-  off: "Share it with your team"), right by Send one line, left of what it makes (and How often) opened out. Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
+  off: "Share with team"), right by Send one line, left of what it makes (and How often) opened out. Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
   at), no check. Its arrows, turned in (`Minimize2`), fold it, but not while it's more than a line (they're off then);
   sending folds it, its title, priority and what it makes cleared. Under the box: its arrows, its Worktree picker (in a repository), the model and permissions; nothing says what
   it makes (Run mode, till it's opened out). Every board has the same box, every choice in it (where one can't be made, sending says why:

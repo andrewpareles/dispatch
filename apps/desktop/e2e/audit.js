@@ -164,7 +164,7 @@ const byId = (id) => saved().find((t) => t.id === id);
     };
   });
   check(
-    same(placed.seen, ["Only shared with your team", "Only just you"]) && placed.inTitleBar === 0 && placed.under === 0 && Math.abs(placed.right) <= 1,
+    same(placed.seen, ["Shared with team", "Only you"]) && placed.inTitleBar === 0 && placed.under === 0 && Math.abs(placed.right) <= 1,
     "4. Filters (shared, or just you) and the project's ⋯ at the top right of the board, under its title bar, not in it",
     placed,
   );
@@ -183,10 +183,24 @@ const byId = (id) => saved().find((t) => t.id === id);
   await sleep(300);
   const after = (await style(".kanban", "backgroundColor")).backgroundColor;
   check(!!tidy && tidy.visibility === "private" && tidy.unassigned === true && after === plain.page, "7. Sent in Just me: that task alone not shared, Just me off again; ⌘↩ adds it to the board's Backlog", { visibility: tidy?.visibility, after });
-  check((await row("Tidy the footer").locator('.task-share-icon[aria-label="Just you"]').count()) === 1 && (await row("Build the checkout page").locator('.task-share-icon[aria-label="Shared with your team"]').count()) === 1, "8. Each row says who sees it, at its right: the team, or just you");
+  check((await row("Tidy the footer").locator('.task-share-icon[aria-label="Only you"]').count()) === 1 && (await row("Build the checkout page").locator('.task-share-icon[aria-label="Shared with team"]').count()) === 1, "8. Each row says who sees it, at its right: the team, or just you");
   const text = await words();
   check(!/Read a note/.test(text) && (await page.locator(".task-why").count()) === 0, "9. No “Read a note” on a row");
   check(!/\borgs?\b/i.test(text), "10. No “org” on the board (team, everywhere)", text.match(/.{0,30}\borgs?\b.{0,30}/i)?.[0]);
+
+  // A button's tooltip shows while it's pointed at, or focused from the keyboard: not when focus comes back to it after a
+  // click (as it does when a menu it opened closes).
+  await page.mouse.click(700, 300);
+  await page.locator(".kanban .composer-more").evaluate((el) => el.focus());
+  await sleep(700);
+  const afterClick = await page.locator(".tooltip").count();
+  await page.locator(".kanban .composer-more").evaluate((el) => el.blur());
+  await page.locator(".kanban .composer textarea").focus();
+  await page.keyboard.press("Shift+Tab");
+  const fromKeys = await page.locator(".tooltip").first().waitFor({ timeout: 3000 }).then(() => true, () => false);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(700, 300);
+  check(afterClick === 0, "50. Focus coming back to a button after a click (a menu it opened closing) doesn't bring its tooltip back", { afterClick, fromKeys });
 
   // ---- The task box
   await page.fill(".kanban .composer textarea", "Add a receipt page");
@@ -278,7 +292,7 @@ const byId = (id) => saved().find((t) => t.id === id);
   await page.locator(".kanban .composer-more").click();
   await until(async () => (await page.locator(".kanban .composer-title").count()) === 0);
   const oneLine = { chip: await chip().count() };
-  await chip().locator('button[aria-label="Share it with your team"]').click();
+  await chip().locator('button[aria-label="Share with team"]').click();
   await until(async () => (await chip().count()) === 0, 3000);
   const removed = { chip: await chip().count(), tinted: await page.locator(".app.incognito").count() };
   await page.locator(".kanban .composer-more").click();
@@ -321,7 +335,7 @@ const byId = (id) => saved().find((t) => t.id === id);
       await page.locator(".board-more").click();
       await page.locator(".menu .menu-item", { hasText: "Just me" }).click();
     }),
-    justMeOff: await heightsWhile(() => chip().locator('button[aria-label="Share it with your team"]').click()),
+    justMeOff: await heightsWhile(() => chip().locator('button[aria-label="Share with team"]').click()),
   };
   check(
     eases.opening.length >= 5 && eases.typing.length <= 3 && eases.justMeOn.length <= 2 && eases.justMeOff.length <= 2,

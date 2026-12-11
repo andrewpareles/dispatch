@@ -41,7 +41,8 @@
   text-align: left;
 }
 
-.review-file:hover {
+/* Pointed at, or while a menu it opened is open. */
+.review-file:is(:hover, [data-state="open"], :has([aria-expanded="true"])) {
   background: var(--hover);
 }
 

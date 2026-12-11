@@ -206,8 +206,8 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
           // ⌘↩ adds it to Backlog, whatever's picked in the box.
           onSubmitAlt={send("backlog")}
         >
-          <Tip label={open ? "Fewer details" : "Title, priority and more  ⇧↩"}>
-            <button type="button" className="icon-button composer-more" aria-label={open ? "Fewer details" : "More details"} aria-expanded={open} disabled={multiline} onClick={() => setArrowsOpen(!open)}>
+          <Tip label={open ? "Collapse" : <>Expand<span className="tip-keys">⇧↩</span></>}>
+            <button type="button" className="icon-button composer-more" aria-label={open ? "Collapse" : "Expand"} aria-expanded={open} disabled={multiline} onClick={() => setArrowsOpen(!open)}>
               {open ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           </Tip>
@@ -246,8 +246,8 @@ function JustMe({ onOff }: { onOff(): void }) {
     <span className="pill static just-me">
       <User size={14} />
       <span className="pill-label">Just me</span>
-      <Tip label="Share it with your team">
-        <button type="button" className="pill-remove" aria-label="Share it with your team" onClick={onOff}>
+      <Tip label="Share with team">
+        <button type="button" className="pill-remove" aria-label="Share with team" onClick={onOff}>
           <X size={12} />
         </button>
       </Tip>

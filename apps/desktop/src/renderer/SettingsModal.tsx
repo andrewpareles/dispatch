@@ -131,11 +131,9 @@ export function SettingsModal({
                     <Undo2 size={14} />
                   </button>
                 </Tip>
-                <Tip label="Delete">
-                  <button type="button" className="icon-button small" aria-label={`Delete ${t.title}`} onClick={() => onDelete(t.id)}>
-                    <Trash2 size={14} />
-                  </button>
-                </Tip>
+                <button type="button" className="icon-button small" aria-label={`Delete ${t.title}`} onClick={() => onDelete(t.id)}>
+                  <Trash2 size={14} />
+                </button>
               </li>
             ))}
           </ul>
@@ -158,11 +156,9 @@ export function SettingsModal({
                     <ArchiveRestore size={14} />
                   </button>
                 </Tip>
-                <Tip label="Delete">
-                  <button type="button" className="icon-button small" aria-label={`Delete ${worktree.label}`} onClick={() => onDeleteWorktree(project.id, worktree.path)}>
-                    <Trash2 size={14} />
-                  </button>
-                </Tip>
+                <button type="button" className="icon-button small" aria-label={`Delete ${worktree.label}`} onClick={() => onDeleteWorktree(project.id, worktree.path)}>
+                  <Trash2 size={14} />
+                </button>
               </li>
             ))}
           </ul>
@@ -214,7 +210,7 @@ export function SettingsModal({
             shown={shown}
             onShownChange={onSectionChange}
             back={
-              <TipIf label={unsaved ? "Save or cancel your changes first" : undefined}>
+              <TipIf label={unsaved ? "Save or cancel first" : undefined}>
                 <Dialog.Close asChild>
                   <button type="button" className="page-back" aria-disabled={unsaved || undefined}>
                     <ArrowLeft size={14} />

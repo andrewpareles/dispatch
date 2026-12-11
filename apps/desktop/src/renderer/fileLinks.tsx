@@ -81,7 +81,7 @@ export function FileLink({ file, line, target, children }: { file: FoundFile; li
   return (
     <MenuOn entries={() => fileMenu(file.path, file.relative)}>
       <span className="file-link-wrap">
-        <Tip label={`Open ${file.path}`}>
+        <Tip label={file.path}>
           {/* In the Files tab beside the chat; ⌘-clicked (Ctrl, off a Mac), in the app the system opens it with. */}
           <button
             type="button"

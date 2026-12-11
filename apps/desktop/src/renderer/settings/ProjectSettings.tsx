@@ -7,7 +7,6 @@ import type { Every, Project } from "../../shared/types";
 import { api } from "../api";
 import { useAppState, useUpdateState } from "../queries";
 import { showError } from "../ui/ErrorPopups";
-import { Tip } from "../Tip";
 import { folderName } from "../target";
 import "./Settings.css";
 
@@ -89,11 +88,9 @@ export function ProjectSettings({ project, onRename, onSetFolder }: ProjectSetti
             <Folder size={14} />
             <span className="folder-name">{folderName(project.path)}</span>
             <span className="folder-path">{project.path}</span>
-            <Tip label="Remove folder">
-              <button type="button" className="icon-button" aria-label="Remove folder" onClick={() => setFolder(null)}>
-                <X size={14} />
-              </button>
-            </Tip>
+            <button type="button" className="icon-button" aria-label="Remove folder" onClick={() => setFolder(null)}>
+              <X size={14} />
+            </button>
           </span>
         ) : (
           <button type="button" className="button" onClick={() => setFolder()}>
@@ -184,11 +181,9 @@ function ListSetting({ label, items, empty = "None", mono = false }: { label: st
               {item.icon}
               <span className={clsx("setting-list-name", mono && "mono")}>{item.name}</span>
               {item.detail && <span className="setting-list-detail">{item.detail}</span>}
-              <Tip label="Remove">
-                <button type="button" className="icon-button" aria-label={`Remove ${item.name}`} onClick={item.onRemove}>
-                  <X size={14} />
-                </button>
-              </Tip>
+              <button type="button" className="icon-button" aria-label={`Remove ${item.name}`} onClick={item.onRemove}>
+                <X size={14} />
+              </button>
             </li>
           ))}
         </ul>

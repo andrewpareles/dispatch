@@ -100,11 +100,11 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
 
   // ---- the filters: who sees a task (the team's, or just yours), who made it
   const all = await shown();
-  await page.locator('.board-filters .segmented button[aria-label="Only just you"]').click();
-  check(same(await shown(), ["Private chore"]), "Only just you: the task made in Just me alone", await shown());
-  await page.locator('.board-filters .segmented button[aria-label="Only shared with your team"]').click();
+  await page.locator('.board-filters .segmented button[aria-label="Only you"]').click();
+  check(same(await shown(), ["Private chore"]), "Only you: the task made in Just me alone", await shown());
+  await page.locator('.board-filters .segmented button[aria-label="Shared with team"]').click();
   check(!(await shown()).includes("Private chore") && (await shown()).length === all.length - 1, "Only shared: every task but it", await shown());
-  await page.locator('.board-filters .segmented button[aria-label="Only shared with your team"]').click();
+  await page.locator('.board-filters .segmented button[aria-label="Shared with team"]').click();
   check(same(await shown(), all), "clicked again, off: every task", await shown());
   const faces = await page.locator(".board-filters .facepile .avatar").allInnerTexts();
   await page.locator(".board-filters .facepile").click();

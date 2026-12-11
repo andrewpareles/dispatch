@@ -139,7 +139,8 @@
   border-radius: var(--radius-sm);
 }
 
-.setting-list li:hover {
+/* Pointed at, or while a menu in it is open. */
+.setting-list li:is(:hover, :has([aria-expanded="true"])) {
   background: var(--hover);
 }
 

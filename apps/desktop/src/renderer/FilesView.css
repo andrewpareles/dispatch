@@ -31,7 +31,8 @@
   cursor: default;
 }
 
-.file-node:hover {
+/* Pointed at, or while its right-click menu is open. */
+.file-node:is(:hover, [data-state="open"]) {
   background: var(--hover);
 }
 
@@ -172,7 +173,7 @@
 }
 
 /* A tab's ×: nothing behind it, pointed at or not. */
-.file-tab:is(:hover, :focus-within) .file-tab-close {
+.file-tab:is(:hover, :focus-within, [data-state="open"]) .file-tab-close {
   opacity: 1;
 }
 

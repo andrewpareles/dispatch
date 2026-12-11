@@ -322,11 +322,9 @@ function PendingNote({ url, comment }: { url: string; comment: PendingComment })
     <div className="pr-comment pending">
       <div className="pr-comment-head">
         <span className="pr-pending-badge">Pending</span>
-        <Tip label="Delete comment">
-          <button type="button" className="icon-button pr-comment-delete" aria-label="Delete comment" disabled={remove.isPending} onClick={() => remove.mutate()}>
-            <X size={13} />
-          </button>
-        </Tip>
+        <button type="button" className="icon-button pr-comment-delete" aria-label="Delete comment" disabled={remove.isPending} onClick={() => remove.mutate()}>
+          <X size={13} />
+        </button>
       </div>
       <Markdown text={comment.body} />
     </div>

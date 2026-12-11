@@ -203,7 +203,8 @@ textarea,
   border-radius: 7px;
 }
 
-.sidebar-head:hover::before {
+/* Pointed at, or while its +'s menu is open. */
+.sidebar-head:is(:hover, :has([aria-expanded="true"]))::before {
   background: var(--hover);
 }
 
@@ -680,12 +681,6 @@ textarea,
   font-weight: var(--weight-medium);
   field-sizing: content;
   user-select: text;
-}
-
-.board-ghost {
-  display: inline-flex;
-  flex: none;
-  color: var(--muted);
 }
 
 /*

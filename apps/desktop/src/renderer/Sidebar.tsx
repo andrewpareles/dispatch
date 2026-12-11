@@ -126,11 +126,9 @@ export const Sidebar = memo(function Sidebar({ state, shown, pending, pendingSho
         {/* Projects, and + for a new one: its menu (a new one's name typed in a row under the projects). */}
         <div className="sidebar-head">
           {/* The row, all but its +: clicked, every project's tasks on one board; picked out while it shows. */}
-          <Tip label="Every project’s tasks">
-            <button type="button" className="sidebar-head-label" aria-pressed={shown?.kind === "all"} onClick={actions.openAll}>
-              Projects
-            </button>
-          </Tip>
+          <button type="button" className="sidebar-head-label" aria-pressed={shown?.kind === "all"} onClick={actions.openAll}>
+            Projects
+          </button>
           <AnchoredMenu
             entries={shownNew}
             open={newOpen}

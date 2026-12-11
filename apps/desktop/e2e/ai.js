@@ -197,7 +197,7 @@ async function replyFailed(page, words) {
   await page.hover(".page-back");
   const why = page.getByRole("tooltip").filter({ hasText: "Save or cancel" });
   await why.waitFor({ timeout: 5000 });
-  check((await why.textContent()) === "Save or cancel your changes first", "with a tooltip saying why", await why.textContent());
+  check((await why.textContent()) === "Save or cancel first", "with a tooltip saying why", await why.textContent());
   await shot(app, "3b-settings-unsaved.png");
   // Escape (its tooltip gone first: it'd close that) steps back out of the provider, to the list, not out of Settings.
   await page.mouse.move(700, 600);

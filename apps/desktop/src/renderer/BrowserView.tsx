@@ -2,7 +2,6 @@ import { ArrowLeft, ArrowRight, LoaderCircle, RotateCw } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { useBrowserState } from "./queries";
-import { Tip } from "./Tip";
 import { EmptyState } from "./ui/EmptyState";
 
 const blank = (url: string | undefined) => !url || url === "about:blank";
@@ -92,10 +91,8 @@ export function BrowserView({ id, visible }: { id: string; visible: boolean }) {
 
 function BarButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick(): void; children: ReactNode }) {
   return (
-    <Tip label={label}>
-      <button type="button" className="icon-button" aria-label={label} disabled={disabled} onClick={onClick}>
-        {children}
-      </button>
-    </Tip>
+    <button type="button" className="icon-button" aria-label={label} disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
   );
 }

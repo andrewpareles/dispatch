@@ -492,11 +492,12 @@ const savedThreads = () =>
     title: document.querySelector(".kanban .board-title")?.textContent,
     tasks: [...document.querySelectorAll(".kanban .task-row")].map((r) => `${r.dataset.title}: ${r.querySelector(".task-share-icon") ? "who sees it" : "none"}`),
     menu: document.querySelectorAll(".kanban .board-more").length,
+    filters: document.querySelectorAll(".kanban .board-filters").length,
     selected: [...document.querySelectorAll(".sidebar .row.selected .label")].map((l) => l.textContent),
   }));
   check(
-    same(noProject, { title: "No project", tasks: ["Call the bank: none", "Sketch an idea: none"], menu: 0, selected: ["No project"] }),
-    "the No project row opens its Kanban, No project: each chat in no project a task, newest first, nothing marked (nothing's shared from it); no ⋯ (no settings, no Just me); its row the selected one",
+    same(noProject, { title: "No project", tasks: ["Call the bank: none", "Sketch an idea: none"], menu: 1, filters: 0, selected: ["No project"] }),
+    "the No project row opens its Kanban, No project: each chat in no project a task, newest first, nothing marked (nothing's shared from it, so no filters); its ⋯ where every board's is; its row the selected one",
     noProject,
   );
   // Its box is a project's: opened out, what it makes, a priority, who sees it and you (nothing in no project is shared; a

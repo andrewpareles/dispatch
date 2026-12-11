@@ -118,7 +118,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     };
   });
   check(
-    home.title === "demo" && home.more === 1 && home.tabs === 0 && home.toggles === 0 && home.boxAtBottom && JSON.stringify(home.under) === JSON.stringify(["More details", "Worktree"]) && home.makes === undefined && home.eye === 0,
+    home.title === "demo" && home.more === 1 && home.tabs === 0 && home.toggles === 0 && home.boxAtBottom && JSON.stringify(home.under) === JSON.stringify(["Expand", "Worktree"]) && home.makes === undefined && home.eye === 0,
     "the board: the project's name and ⋯, no tabs or column, the box at the bottom; under it, its arrows and its worktree (what it makes is in the box opened out); nothing to say where a task goes",
     home,
   );
@@ -154,9 +154,10 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   const offMenu = await boardMenu();
   check(JSON.stringify(offMenu) === JSON.stringify(["Settings…", "Just me"]), "the board's ⋯: Settings…, and Just me (off)", offMenu);
   await page.locator(".menu .menu-item", { hasText: "Just me" }).click();
-  const ghosted = await page.locator(".kanban .board-ghost").waitFor({ timeout: 5000 }).then(() => true, () => false);
+  const said = await page.locator(".kanban .composer .just-me").waitFor({ timeout: 5000 }).then(() => true, () => false);
+  const top = await page.locator(".kanban .board-bar svg").count();
   const tinted = await background();
-  check(ghosted && tinted !== plain && tinted !== "rgba(0, 0, 0, 0)", "Just me on: a person by the board's name, the board tinted", { plain, tinted });
+  check(said && top === 0 && tinted !== plain && tinted !== "rgba(0, 0, 0, 0)", "Just me on: the task box says it (nothing at the board's top), the board tinted", { said, top, plain, tinted });
   const onMenu = await boardMenu();
   check(JSON.stringify(onMenu) === JSON.stringify(["Settings…", "Just me ✓"]), "Just me is checked in the ⋯ while it's on", onMenu);
   await page.keyboard.press("Escape");
@@ -167,11 +168,11 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   await row("Private chore").waitFor({ timeout: 5000 }).catch(() => {});
   const sees = (title) => row(title).locator(".task-share-icon").getAttribute("aria-label");
   const ghosts = { chore: await sees("Private chore"), docs: await sees("Write the docs") };
-  check(ghosts.chore === "Just you" && ghosts.docs === "Shared with your team", "who sees it, at its row's right: just you; a shared one's, the team", ghosts);
-  const unghosted = await page.locator(".kanban .board-ghost").waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);
+  check(ghosts.chore === "Only you" && ghosts.docs === "Shared with team", "who sees it, at its row's right: just you; a shared one's, the team", ghosts);
+  const unghosted = await page.locator(".kanban .composer .just-me").waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);
   check(
     unghosted && (await background()) === plain && (await page.evaluate(() => localStorage.getItem("task-visibility:p-demo"))) === "shared",
-    "sent, Just me's off again: no person by the name, the board's own background",
+    "sent, Just me's off again: the box no longer says it, the board's own background",
   );
   check(JSON.stringify(await boardMenu()) === JSON.stringify(["Settings…", "Just me"]), "and unchecked in the ⋯");
   // ⋯ › Settings…: the project's own settings in a modal, not the app's Settings.
@@ -318,7 +319,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   // ---- back on the board: the task from before tasks could be shared says just you (it isn't shared)
   await page.locator(".page-title .crumb").click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
-  check((await row(T.title).locator(".task-share-icon").getAttribute("aria-label")) === "Just you", "the task from before tasks were shared: just you (it isn't shared)");
+  check((await row(T.title).locator(".task-share-icon").getAttribute("aria-label")) === "Only you", "the task from before tasks were shared: just you (it isn't shared)");
 
   // ---- back on the first task: its column as it was left there, open
   await row("Add a footer").click();

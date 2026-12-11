@@ -8,7 +8,6 @@ import { api, errorMessage } from "../api";
 import { useErrorPopup } from "../ui/ErrorPopups";
 import { Picker } from "../Picker";
 import { aiSettingsKey as settingsKey } from "../queries";
-import { Tip } from "../Tip";
 import "./Settings.css";
 
 /** The AI settings, and the one way to change them: every change answers with the new settings. */
@@ -122,11 +121,9 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange, onEscapeChange 
         <div className="command-search">
           <Command.Input className="command-input" placeholder="Search providers" autoFocus />
           {onCancel && (
-            <Tip label="Cancel">
-              <button type="button" className="icon-button small" aria-label="Cancel" onClick={onCancel}>
-                <X size={12} />
-              </button>
-            </Tip>
+            <button type="button" className="icon-button small" aria-label="Cancel" onClick={onCancel}>
+              <X size={12} />
+            </button>
           )}
         </div>
         <Command.List className="command-list">
