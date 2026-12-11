@@ -1,162 +1,132 @@
-import { BrowserWindow } from "electron";
-import { open, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import path from "node:path";
-import type { MergeState, PullRequestSummary, Worktree, WorktreeStatus } from "../shared/types";
-import { listWorktrees, symbolicRef } from "./git";
+import type { ChangesScope, CommitSummary, PullRequestSummary, Worktree, WorktreeStatus } from "../shared/types";
+import { ExecError } from "./children";
+import { readStart } from "./files";
+import { git, listWorktrees, symbolicRef } from "./git";
 import { repoPullRequests } from "./github";
-import { exec } from "./children";
+import { emit } from "./ipc";
 
-
-async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await exec("git", args, { cwd, maxBuffer: 64 * 1024 * 1024 });
-  return stdout;
-}
-
-/** Tells the windows an agent just ran tools in the worktree, so they look at its changes now rather than at their next look. */
+/** An agent just ran tools in the worktree: the page looks at its changes now rather than at its next look. */
 export function worktreeChanged(worktree: string): void {
-  for (const win of BrowserWindow.getAllWindows()) win.webContents.send("worktree:changed", worktree);
+  emit("worktree:changed", worktree);
 }
 
-/**
- * Uncommitted changes and merge state of each worktree, keyed by path, and the pull requests
- * its branch has had since the worktree was made.
- */
+/** Each worktree's uncommitted lines and merge state, and the pull requests its branch has had since it was made. */
 export async function projectStatus(repo: string, worktrees: Worktree[]): Promise<Record<string, WorktreeStatus>> {
-  const [defaultBranch, prs] = await Promise.all([defaultBranchOf(repo), pullRequestsByBranch(repo)]);
+  const [defaultBranch, prs] = await Promise.all([defaultBranchOf(repo), repoPullRequests(repo)]);
   const statuses = await Promise.all(
-    worktrees.map(async (w) => {
+    worktrees.map(async (w): Promise<[string, WorktreeStatus][]> => {
       const folder = await stat(w.path).catch(() => null);
-      if (!folder?.isDirectory()) return null;
+      if (!folder?.isDirectory()) return [];
+      const branch = w.branch !== defaultBranch ? w.branch : null;
+      // Newest first; its branch's name may have had some before this worktree was made.
+      const own = prs.filter((pr) => pr.headRefName === branch);
+      const since = folder.birthtimeMs || 0;
       // A task's branches started off it, so they have its commits: they don't count as having taken them in.
-      const branches = worktrees.flatMap((b) => (b.task === w.path && b.branch ? [b.branch] : []));
-      const [changes, merge, committedAt] = await Promise.all([
+      const taskBranches = worktrees.flatMap((b) => (b.task === w.path && b.branch ? [b.branch] : []));
+      const [lines, merge, committedAt] = await Promise.all([
         uncommittedLines(w.path),
-        mergeState(repo, w, defaultBranch, prs, branches),
+        mergeState(repo, branch, own[0], taskBranches),
         git(w.path, "log", "-1", "--format=%ct").then((out) => Number(out.trim()) * 1000 || 0, () => 0),
       ]);
-      // Its branch's name may have had pull requests before this worktree was made.
-      const since = folder.birthtimeMs || 0;
-      const own = (w.branch && w.branch !== defaultBranch ? (prs.get(w.branch) ?? []) : []).filter((pr) => pr.createdAt >= since);
-      return [w.path, { ...changes, ...merge, prs: own, activeAt: Math.max(committedAt, since) }] as const;
+      return [[w.path, { ...lines, ...merge, prs: own.filter((pr) => pr.createdAt >= since), activeAt: Math.max(committedAt, since) }]];
     }),
   );
-  return Object.fromEntries(statuses.filter((s) => s !== null));
+  return Object.fromEntries(statuses.flat());
 }
 
-/** The repository's pull requests by branch, newest first. */
-async function pullRequestsByBranch(repo: string): Promise<Map<string, PullRequestSummary[]>> {
-  const byBranch = new Map<string, PullRequestSummary[]>();
-  for (const pr of await repoPullRequests(repo)) byBranch.set(pr.headRefName, [...(byBranch.get(pr.headRefName) ?? []), pr]);
-  return byBranch;
-}
+const untracked = async (dir: string) => (await git(dir, "ls-files", "--others", "--exclude-standard", "-z").catch(() => "")).split("\0").filter(Boolean).slice(0, 500);
 
-/** Lines added/removed vs HEAD, counting untracked files as added. */
+/** Lines added and removed since HEAD, untracked files' counted as added (as far as 8 MB of them). */
 async function uncommittedLines(dir: string): Promise<{ added: number; removed: number }> {
   let added = 0;
   let removed = 0;
-  const numstat = await git(dir, "diff", "HEAD", "--numstat", "-z").catch(() => "");
-  for (const record of numstat.split("\0")) {
-    const m = /^(\d+)\t(\d+)\t/.exec(record); // binary files show "-\t-" and are skipped
-    if (m) {
-      added += Number(m[1]);
-      removed += Number(m[2]);
-    }
+  // A binary file's counts are "-\t-".
+  for (const [, plus = 0, minus = 0] of (await git(dir, "diff", "HEAD", "--numstat", "-z").catch(() => "")).split("\0").map((record) => /^(\d+)\t(\d+)\t/.exec(record) ?? [])) {
+    added += Number(plus);
+    removed += Number(minus);
   }
-  const untracked = await git(dir, "ls-files", "--others", "--exclude-standard", "-z").catch(() => "");
-  let budget = 8 * 1024 * 1024; // don't read more than this much untracked content per worktree
-  for (const file of untracked.split("\0").filter(Boolean).slice(0, 500)) {
+  let budget = 8 * 1024 * 1024;
+  for (const file of await untracked(dir)) {
     if (budget <= 0) break;
-    const { lines, bytes } = await countLines(path.join(dir, file), Math.min(budget, 1024 * 1024));
-    added += lines;
-    budget -= bytes;
+    const text = (await readStart(path.join(dir, file), Math.min(budget, 1024 * 1024)).catch(() => Buffer.alloc(0))).toString("latin1");
+    budget -= text.length;
+    if (text && !text.includes("\0")) added += text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
   }
   return { added, removed };
 }
 
-// Plain unified diffs whatever the user's git config says (colors, external diff tools, prefixes).
-export const PATCH = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
+/** A unified diff, plain whatever the user's git config says (colors, external diff tools, prefixes), its paths as they are. */
+const patch = (cwd: string, command: "diff" | "show", ...args: string[]) =>
+  git(cwd, "-c", "core.quotePath=false", command, "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", ...args);
 
-/**
- * The changes since a commit, committed or not, as a unified diff: tracked files as they are vs
- * then, then untracked files. Since HEAD, the same changes as `uncommittedLines` counts.
- */
+/** The changes since a commit, committed or not: tracked files against it, then untracked files, as new. */
 export async function diffSince(dir: string, since: string): Promise<string> {
-  const tracked = await git(dir, "-c", "core.quotePath=false", "diff", since, ...PATCH).catch(() => "");
-  const untracked = await git(dir, "ls-files", "--others", "--exclude-standard", "-z").catch(() => "");
-  const files = untracked.split("\0").filter(Boolean).slice(0, 500);
+  const tracked = await patch(dir, "diff", since).catch(() => "");
+  const files = await untracked(dir);
   const added: string[] = [];
   for (let i = 0; i < files.length; i += 8) {
-    added.push(...(await Promise.all(files.slice(i, i + 8).map((file) => newFileDiff(dir, file)))));
+    // `git diff --no-index` exits with 1 when the two differ.
+    const diffs = files.slice(i, i + 8).map((file) => patch(dir, "diff", "--no-index", "--", "/dev/null", file).catch((err: unknown) => (err instanceof ExecError && err.code === 1 ? err.stdout : "")));
+    added.push(...(await Promise.all(diffs)));
   }
   return tracked + added.join("");
 }
 
-/** An untracked file as a diff from nothing. `git diff --no-index` exits with 1 when the two differ. */
-async function newFileDiff(dir: string, file: string): Promise<string> {
-  try {
-    return await git(dir, "-c", "core.quotePath=false", "diff", "--no-index", ...PATCH, "--", "/dev/null", file);
-  } catch (err) {
-    return (err as { code?: number; stdout?: string }).code === 1 ? ((err as { stdout?: string }).stdout ?? "") : "";
-  }
-}
-
-async function countLines(file: string, limit: number): Promise<{ lines: number; bytes: number }> {
-  try {
-    const handle = await open(file, "r");
-    try {
-      const buffer = Buffer.alloc(limit);
-      const { bytesRead } = await handle.read(buffer, 0, limit, 0);
-      const data = buffer.subarray(0, bytesRead);
-      if (data.includes(0)) return { lines: 0, bytes: bytesRead }; // binary
-      let lines = 0;
-      for (const byte of data) if (byte === 10) lines++;
-      if (bytesRead > 0 && data[bytesRead - 1] !== 10) lines++;
-      return { lines, bytes: bytesRead };
-    } finally {
-      await handle.close();
-    }
-  } catch {
-    return { lines: 0, bytes: 0 };
-  }
-}
-
-async function mergeState(
-  repo: string,
-  worktree: Worktree,
-  defaultBranch: string | null,
-  prs: Map<string, PullRequestSummary[]>,
-  /** A task's branches: that they have its commits doesn't make it merged. */
-  own: string[] = [],
-): Promise<{ merge: MergeState; pr?: { number: number; url: string } }> {
-  const branch = worktree.branch;
-  if (!branch || branch === defaultBranch) return { merge: "none" };
-  const pr = prs.get(branch)?.[0];
-  if (pr?.state === "MERGED") return { merge: "merged", pr: { number: pr.number, url: pr.url } };
-  if (pr?.state === "OPEN") return { merge: "pr-open", pr: { number: pr.number, url: pr.url } };
-
+/** Its newest pull request's state, else whether another branch (`others` aside) has all its commits. */
+async function mergeState(repo: string, branch: string | null, pr: PullRequestSummary | undefined, others: string[]): Promise<Pick<WorktreeStatus, "merge" | "pr">> {
+  if (!branch) return { merge: "none" };
+  if (pr?.state === "MERGED" || pr?.state === "OPEN") return { merge: pr.state === "MERGED" ? "merged" : "pr-open", pr: { number: pr.number, url: pr.url } };
   const ref = `refs/heads/${branch}`;
-  const mine = [branch, ...own];
+  const mine = [branch, ...others];
   const [unique, head, created] = await Promise.all([
-    // Commits on the branch that no other local branch or remote branch has (its own upstream aside).
-    git(repo, "rev-list", "--count", ref, "--not", ...mine.map((b) => `--exclude=${b}`), "--branches", ...mine.map((b) => `--exclude=*/${b}`), "--remotes")
-      .then((out) => Number(out.trim()))
-      .catch(() => 0),
-    git(repo, "rev-parse", ref).then((out) => out.trim()).catch(() => null),
-    // The oldest reflog entry is where the branch was created.
-    git(repo, "reflog", "show", "--format=%H", ref, "--")
-      .then((out) => out.trim().split("\n").pop() || null)
-      .catch(() => null),
+    // Commits no other local or remote branch has (its own upstream aside).
+    git(repo, "rev-list", "--count", ref, "--not", ...mine.map((b) => `--exclude=${b}`), "--branches", ...mine.map((b) => `--exclude=*/${b}`), "--remotes").then(Number, () => 0),
+    git(repo, "rev-parse", ref).then((out) => out.trim(), () => null),
+    // Its oldest reflog entry is where it was created.
+    git(repo, "reflog", "show", "--format=%H", ref, "--").then((out) => out.trim().split("\n").pop() || null, () => null),
   ]);
-  if (unique > 0) return { merge: "unmerged" };
-  // Everything is in some other branch: merged, unless it never had commits of its own.
-  return { merge: created && created === head ? "none" : "merged" };
+  // Everything's in some other branch: merged, unless it never had commits of its own.
+  return { merge: unique > 0 ? "unmerged" : created && created === head ? "none" : "merged" };
 }
 
 /** The branch pull requests go into: origin's HEAD, else the branch of the repository's own checkout. */
 export async function defaultBranchOf(repo: string): Promise<string | null> {
   const remoteHead = await symbolicRef(repo, "refs/remotes/origin/HEAD");
   if (remoteHead) return remoteHead.replace(/^origin\//, "");
-  // Else the branch of the repository's own checkout.
   return (await listWorktrees(repo).catch(() => [])).find((w) => w.isMain)?.branch ?? null;
 }
 
+export const isCommit = (scope: string): boolean => /^[0-9a-f]{7,64}$/i.test(scope);
+
+/** Where the worktree's branch left `baseBranch` (its task's, or the default one). */
+async function baseOf(worktree: string, baseBranch: string | null): Promise<string | null> {
+  for (const ref of baseBranch ? [baseBranch, `origin/${baseBranch}`] : []) {
+    const base = await git(worktree, "merge-base", "HEAD", ref).then((out) => out.trim(), () => "");
+    if (base) return base;
+  }
+  return null;
+}
+
+export async function branchCommits(worktree: string, baseBranch: string | null): Promise<CommitSummary[]> {
+  const base = await baseOf(worktree, baseBranch);
+  const out = base ? await git(worktree, "log", "-n", "200", "--format=%H%x1f%h%x1f%s%x1f%at%x1e", `${base}..HEAD`).catch(() => "") : "";
+  return out
+    .split("\x1e")
+    .filter((record) => record.trim())
+    .map((record) => {
+      const [hash = "", short = "", subject = "", at = ""] = record.trim().split("\x1f");
+      return { hash, short, subject, at: Number(at) * 1000 };
+    });
+}
+
+/**
+ * The Changes tab's diff: the branch's changes since it left its base branch, committed or not ("all"), those not committed
+ * ("uncommitted"), or one commit's against its first parent (the first commit's, all it has).
+ */
+export async function reviewDiff(worktree: string, scope: ChangesScope, baseBranch: string | null): Promise<string> {
+  if (scope === "uncommitted") return diffSince(worktree, "HEAD");
+  if (scope === "all") return diffSince(worktree, (await baseOf(worktree, baseBranch)) ?? "HEAD");
+  return patch(worktree, "diff", `${scope}^1`, scope).catch(() => patch(worktree, "show", "--format=", scope));
+}

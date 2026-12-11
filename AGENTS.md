@@ -14,4 +14,6 @@ light and dark.
 
 - Build with `pnpm --filter @dispatch/desktop build`, then run a test with `node apps/desktop/e2e/<test>.js`. The tests
   drive the built app, hidden, with `--mock-ai` and scratch data: they never call a real model.
+- Lint with `pnpm --filter @dispatch/desktop lint` (oxlint, type-aware: `apps/desktop/.oxlintrc.json`). No errors; its size
+  and complexity warnings are limits to stay under.
 - Don't run a formatter: the code is formatted by hand.

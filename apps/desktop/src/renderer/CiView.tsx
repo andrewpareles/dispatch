@@ -4,7 +4,6 @@ import { api } from "./api";
 import { useErrorPopup } from "./ui/ErrorPopups";
 import { EmptyState } from "./ui/EmptyState";
 
-/** A worktree's CI files. */
 export const ciQuery = (cwd: string) => queryOptions({ queryKey: ["ci", cwd], queryFn: () => api.ciConfigs(cwd) });
 
 /** The worktree's CI files, a list at the top of the tab: each pipeline links to its runs where the repository's remote tells where they are. */
@@ -16,9 +15,9 @@ export function CiView({ cwd }: { cwd: string }) {
   return (
     <div className="ci">
       <ul className="ci-list" aria-label="CI pipelines">
-        {data.map((config) => {
-          const content = (
-            <>
+        {data.map((config) => (
+          <li key={config.path}>
+            <a className="ci-item" href={config.url} target="_blank" rel="noreferrer">
               <span className="ci-text">
                 <span className="ci-name">{config.name}</span>
                 <span className="ci-detail">
@@ -26,20 +25,9 @@ export function CiView({ cwd }: { cwd: string }) {
                 </span>
               </span>
               {config.url && <ExternalLink size={13} className="ci-link" />}
-            </>
-          );
-          return (
-            <li key={config.path}>
-              {config.url ? (
-                <a className="ci-item" href={config.url} target="_blank" rel="noreferrer">
-                  {content}
-                </a>
-              ) : (
-                <div className="ci-item">{content}</div>
-              )}
-            </li>
-          );
-        })}
+            </a>
+          </li>
+        ))}
       </ul>
     </div>
   );

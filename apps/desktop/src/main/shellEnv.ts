@@ -4,46 +4,29 @@ import { signal, spawnChild } from "./children";
 import { firstOf, onPath } from "./which";
 
 const windows = process.platform === "win32";
+const env = process.env;
 
-/**
- * The user's shell, which the terminal runs: their login shell on the Mac and Linux (zsh on the Mac, bash on Linux, if none's
- * set); on Windows, PowerShell (7, if it's there, else Windows PowerShell).
- */
-export const userShell = windows
-  ? onPath("pwsh", process.env.PATH) ?? "powershell.exe"
-  : process.env.SHELL || (process.platform === "darwin" ? "/bin/zsh" : os.userInfo().shell || "/bin/bash");
+/** The terminal's shell: the user's login shell (zsh on the Mac, bash on Linux, if none's set); on Windows, PowerShell (7 if it's there). */
+export const userShell = windows ? (onPath("pwsh", env.PATH) ?? "powershell.exe") : env.SHELL || (process.platform === "darwin" ? "/bin/zsh" : os.userInfo().shell || "/bin/bash");
 
-/** Git for Windows' bash, where its installer puts it (or beside the git on PATH): null if it's not there. */
+/** Git for Windows' bash, where its installer puts it (or beside the git on PATH). */
 function gitBash(): string | null {
-  const env = process.env;
   const git = onPath("git", env.PATH);
-  return firstOf([
-    git && path.join(path.dirname(git), "..", "bin", "bash.exe"),
-    env.ProgramW6432 && path.join(env.ProgramW6432, "Git", "bin", "bash.exe"),
-    env.ProgramFiles && path.join(env.ProgramFiles, "Git", "bin", "bash.exe"),
-    env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Git", "bin", "bash.exe"),
-    env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Programs", "Git", "bin", "bash.exe"),
-  ]);
+  const x86 = env["ProgramFiles(x86)"];
+  const folders = [git && path.join(path.dirname(git), ".."), env.ProgramW6432 && path.join(env.ProgramW6432, "Git"), env.ProgramFiles && path.join(env.ProgramFiles, "Git"), x86 && path.join(x86, "Git")];
+  return firstOf([...folders, env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Programs", "Git")].map((dir) => dir && path.join(dir, "bin", "bash.exe")));
 }
 
-/**
- * What runs a command line, the agent's (it writes bash) and the tasks': the user's shell, with -c; on Windows, Git for
- * Windows' bash (git's there, and it's bash), else PowerShell.
- */
-const commandShell: { file: string; args: (command: string) => string[]; name: string } = (() => {
-  if (!windows) return { file: userShell, args: (command) => ["-c", command], name: path.basename(userShell) };
-  const bash = gitBash();
-  if (bash) return { file: bash, args: (command) => ["-c", command], name: "bash (Git for Windows)" };
-  return { file: "powershell.exe", args: (command) => ["-NoProfile", "-NonInteractive", "-Command", command], name: "PowerShell" };
-})();
+// What runs a command line, the agent's (it writes bash) and the tasks': the user's shell, with -c; on Windows, Git for Windows'
+// bash, else PowerShell.
+const bash = windows ? gitBash() : userShell;
+const [shell, flags, shellName]: [string, string[], string] = bash
+  ? [bash, ["-c"], windows ? "bash (Git for Windows)" : path.basename(bash)]
+  : ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command"], "PowerShell"];
 
-/** The program and arguments that run `command`, by the command shell (above). */
-export function commandLine(command: string): [string, string[]] {
-  return [commandShell.file, commandShell.args(command)];
-}
+export const commandLine = (command: string): [string, string[]] => [shell, [...flags, command]];
 
-/** The command shell's name, for the agent: what its commands are run by. */
-export const commandShellName = commandShell.name;
+export const commandShellName = shellName;
 
 /** What `file` prints, run in a session of its own (spawnChild's): no terminal of the app's for it to take. */
 function sessionOutput(file: string, args: string[], timeout: number): Promise<string> {
@@ -55,15 +38,13 @@ function sessionOutput(file: string, args: string[], timeout: number): Promise<s
       if (out.length < 8 * 1024 * 1024) out += data;
     });
     const late = setTimeout(() => signal(child.pid, true), timeout);
-    child.once("error", (err) => {
+    const done = (err: Error | null) => {
       clearTimeout(late);
-      reject(err);
-    });
-    child.once("close", (code) => {
-      clearTimeout(late);
-      if (code === 0) resolve(out);
-      else reject(new Error(`${path.basename(file)} exited with ${code}`));
-    });
+      if (err) reject(err);
+      else resolve(out);
+    };
+    child.once("error", done);
+    child.once("close", (code) => done(code === 0 ? null : new Error(`${path.basename(file)} exited with ${code}`)));
   });
 }
 
@@ -71,26 +52,19 @@ let cached: Promise<Record<string, string>> | null = null;
 
 /**
  * The environment a terminal would have. Apps opened from the Dock (or a desktop's launcher) don't get the PATH and other
- * variables the shell profile sets up (Homebrew, nvm, …), so ask the shell once: as a session of its own, without the
- * terminal the app may have been started from, which an interactive shell would otherwise take (and stop the app). On
- * Windows, apps get the user's whole environment as it is.
+ * variables the shell profile sets up (Homebrew, nvm…), so the shell's asked once: as a session of its own, without the terminal
+ * the app may have been started from, which an interactive shell would otherwise take (and stop the app). On Windows, apps get
+ * the user's whole environment.
  */
 export function shellEnv(): Promise<Record<string, string>> {
   cached ??= (async () => {
-    const base = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
+    const base = Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined));
     if (windows) return base;
-    try {
-      const marker = "__DISPATCH_ENV__";
-      const stdout = await sessionOutput(userShell, ["-ilc", `printf '${marker}'; env -0`], 10_000);
-      const env: Record<string, string> = {};
-      for (const entry of stdout.slice(stdout.indexOf(marker) + marker.length).split("\0")) {
-        const eq = entry.indexOf("=");
-        if (eq > 0) env[entry.slice(0, eq)] = entry.slice(eq + 1);
-      }
-      return { ...base, ...env };
-    } catch {
-      return base;
-    }
+    const marker = "__DISPATCH_ENV__";
+    const said = await sessionOutput(userShell, ["-ilc", `printf '${marker}'; env -0`], 10_000).catch(() => "");
+    const found: Record<string, string> = {};
+    for (const [, key = "", value = ""] of said.slice(said.indexOf(marker) + marker.length).matchAll(/([^=\0]+)=([^\0]*)/g)) found[key] = value;
+    return { ...base, ...found };
   })();
   return cached;
 }

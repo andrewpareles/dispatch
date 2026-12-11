@@ -32,7 +32,6 @@
   margin-top: 6px;
 }
 
-
 .tool-call-title,
 .tool-group-title {
   min-width: 0;
@@ -47,8 +46,7 @@
   transition: transform 0.15s;
 }
 
-.tool-call[data-state="open"] > .tool-call-head > .tool-call-chevron,
-.tool-group[data-state="open"] > .tool-group-head > .tool-call-chevron {
+:is(.tool-call, .tool-group, .todo, .compacted)[data-state="open"] > :is(.tool-call-head, .tool-group-head) > .tool-call-chevron {
   transform: rotate(90deg);
 }
 
@@ -96,13 +94,12 @@
   max-width: 100%;
 }
 
-/* Waiting for the user: all of what it asks to do, not cut short. */
+/* Waiting for the user: a card, so it isn't missed, with all of what it asks to do. */
 .tool-call.asking .tool-call-title {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-/* A call waiting for the user: a card, so it isn't missed. */
 .tool-call.asking {
   overflow: hidden;
   border: 1px solid var(--border);
@@ -143,7 +140,6 @@
   color: var(--muted);
 }
 
-/* ask_user's questions: each with its options, and a box for an answer of one's own. */
 .questions {
   display: flex;
   flex-direction: column;
@@ -168,7 +164,6 @@
   line-height: var(--leading-md);
 }
 
-/* A chip over the question. */
 .question-header {
   flex: none;
   max-width: 140px;
@@ -190,7 +185,7 @@
   gap: 1px;
 }
 
-/* Its radio (or checkbox) on its label's lowercase letters' middle, and both in the middle of its background; radios over the words typed in the box under them. */
+/* Its radio (or checkbox) on its label's lowercase letters' middle, and both in the middle of its background. */
 .question-option {
   display: flex;
   align-items: flex-start;
@@ -263,7 +258,6 @@
   background: var(--bubble);
 }
 
-/* request_env_var's hidden field. */
 .secret {
   display: flex;
   flex-direction: column;
@@ -298,7 +292,6 @@
   font-size: var(--text-xs);
 }
 
-/* ask_user's answers, once given. */
 .tool-call-answers {
   display: flex;
   flex-direction: column;
@@ -319,12 +312,7 @@
   user-select: text;
 }
 
-/* A checklist an agent keeps: each step with its state; the one being done a spinner in the spec items' orange, done ones checked and quieter. */
-.todo[data-state="open"] > .tool-call-head > .tool-call-chevron,
-.compacted[data-state="open"] > .tool-call-head > .tool-call-chevron {
-  transform: rotate(90deg);
-}
-
+/* A checklist an agent keeps: the step being done a spinner in the spec items' orange, done ones checked and quieter. */
 .todo-list {
   display: flex;
   flex-direction: column;
@@ -373,7 +361,6 @@
   text-decoration: line-through;
 }
 
-/* Web search results, as links. */
 .tool-call-links {
   display: flex;
   flex-direction: column;
@@ -387,15 +374,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Radix keeps a closed collapsible's body in the page, hidden: the display rules above mustn't show it. */
-.tool-group-body[hidden] {
-  display: none;
-}
-
-/*
- * At the top of a chat (chat mode): its spec, in the chat, set off by a thick rule at its left (--border; written in,
- * --text), as a quote in a document is. Its height as its text's, up to 240, then scrolling.
- */
+/* Atop a chat (chat mode): its spec, set off by a thick rule at its left, as a quote in a document is; as tall as its text, up to 240. */
 .spec-note {
   align-self: stretch;
   width: 100%;
@@ -440,7 +419,6 @@
   overflow-y: auto;
 }
 
-/* The summary a compaction made, under its line: what the agent went on from. */
 .compacted-summary {
   margin: 6px 0 2px;
   padding: 8px 12px;
@@ -449,7 +427,6 @@
   font-size: var(--text-md);
 }
 
-/* At the top of a reviewer's chat, over its instructions: when reviewers run. */
 .reviewer-hint {
   display: flex;
   align-items: center;
@@ -459,7 +436,7 @@
   font-size: var(--text-sm);
 }
 
-/* A new agent's chat, before it's written to: a quiet line that makes it a reviewer agent (nothing darkens pointed at). */
+/* A quiet line: nothing darkens pointed at. */
 .make-reviewer {
   display: flex;
   align-self: flex-start;

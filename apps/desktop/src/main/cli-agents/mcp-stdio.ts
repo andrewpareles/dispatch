@@ -10,7 +10,8 @@ const authorization = process.env.DISPATCH_MCP_AUTHORIZATION ?? "";
 
 function idOf(line: string): unknown {
   try {
-    return (JSON.parse(line) as { id?: unknown }).id;
+    const message: unknown = JSON.parse(line);
+    return typeof message === "object" && message !== null && "id" in message ? message.id : undefined;
   } catch {
     return undefined;
   }

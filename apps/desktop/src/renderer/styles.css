@@ -374,8 +374,7 @@ textarea,
   padding: 0 4px 0 8px;
 }
 
-.row-edit > svg,
-.row-edit > .row-dot {
+.row-edit > svg {
   flex: none;
 }
 
@@ -399,14 +398,6 @@ textarea,
 
 .row-input::placeholder {
   color: var(--faint);
-}
-
-/* A project's dot (its chats' state), in the place an icon would take, so names line up with or without one. */
-.row-dot {
-  display: inline-flex;
-  flex: none;
-  justify-content: center;
-  width: 14px;
 }
 
 /* A file's icon (FileIcon): its glyph half as big again as its box, centered over it, as VS Code draws them. */
@@ -465,7 +456,6 @@ textarea,
   background: var(--selected);
 }
 
-
 /* Lucide's merge icon points up; turned, its two branches join and head right. */
 .merge-icon {
   transform: rotate(90deg);
@@ -500,7 +490,6 @@ textarea,
   color: var(--pr-closed);
 }
 
-/* Settings, and beside it, when a newer version of the app is ready, its update button. */
 /* Settings, and over it, while a newer version's ready, the update button. */
 .sidebar-bottom {
   display: flex;
@@ -793,16 +782,11 @@ textarea,
   color: var(--done);
 }
 
-/* Something being made (a chat being started, a project): its bars as it'll have them, then its page, quiet (.page-loading). */
-.page-pending {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-width: 0;
-  background: var(--bg);
-}
-
-/* Someone else's task, shared with the team, to read (docs/design.md, A task): its bar and its chat, nothing beside it. */
+/*
+ * Something being made (a chat being started, a project): its bars as it'll have them, then its page, quiet (.page-loading).
+ * Someone else's task, shared with the team, to read (docs/design.md, A task): its bar and its chat, nothing beside it.
+ */
+.page-pending,
 .remote-task {
   display: flex;
   flex-direction: column;
@@ -1106,16 +1090,6 @@ textarea,
   min-width: 0;
 }
 
-/* A new task's keys, under its box: what ↩ and ⌘↩ do. */
-.composer-hint {
-  padding-left: 4px;
-  overflow: hidden;
-  color: var(--faint);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .composer-footer .pill {
   color: var(--text);
 }
@@ -1313,26 +1287,8 @@ textarea,
   text-overflow: ellipsis;
 }
 
-.file-chip-remove {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  margin-right: -4px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: none;
-  color: var(--muted);
-}
-
-/* Pointed at, a background behind it; its icon keeps its color (nothing pointed at darkens: docs/design.md, Icon button). */
-.file-chip-remove:hover {
-  background: var(--selected);
-}
-
-/* Just me, in the task box while it's on: its × (Share it with your team) turns it off. */
+/* A file chip's ×; Just me's, in the task box while it's on (Share it with your team: it turns it off). */
+.file-chip-remove,
 .pill-remove {
   display: grid;
   flex: none;
@@ -1347,6 +1303,8 @@ textarea,
   color: var(--muted);
 }
 
+/* Pointed at, a background behind it; its icon keeps its color (nothing pointed at darkens: docs/design.md, Icon button). */
+.file-chip-remove:hover,
 .pill-remove:hover {
   background: var(--selected);
 }

@@ -1,36 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
-import type { Editor } from "../shared/types";
 import { api } from "./api";
 import { showError } from "./ui/ErrorPopups";
 import type { MenuEntry } from "./RightClickMenu";
 
-const noEditors: Editor[] = [];
-
-/** The editors installed. */
-export const useEditors = (): Editor[] => useQuery({ queryKey: ["editors"], queryFn: api.editors, staleTime: Infinity }).data ?? noEditors;
-
-/** A menu's Open in, for a file or a folder: beside it, the editors installed, then Finder (a folder opened there, a file shown in its folder). */
+/** A menu's Open in, for a file or a folder: the editors installed, then Finder (a folder opened there, a file shown in its folder). */
 export function useOpenIn(): (target: string) => MenuEntry {
-  const editors = useEditors();
+  const editors = useQuery({ queryKey: ["editors"], queryFn: api.editors, staleTime: Infinity }).data;
   return useCallback(
     (target: string): MenuEntry => {
-      const open = (editor: string, name: string) =>
-        void api.openInEditor(editor, target).catch((err: unknown) => showError(`Couldn’t open it in ${name}`, err));
-      return {
-        label: "Open in",
-        submenu: [
-          ...editors.map((editor): MenuEntry => ({ label: editor.name, run: () => open(editor.id, editor.name) })),
-          ...(editors.length > 0 ? ["separator" as const] : []),
-          { label: "Finder", run: () => open("finder", "Finder") },
-        ],
-      };
+      const open = (editor: string, name: string) => void api.openInEditor(editor, target).catch((err: unknown) => showError(`Couldn’t open it in ${name}`, err));
+      const entries = (editors ?? []).map((editor): MenuEntry => ({ label: editor.name, run: () => open(editor.id, editor.name) }));
+      if (entries.length > 0) entries.push("separator");
+      return { label: "Open in", submenu: [...entries, { label: "Finder", run: () => open("finder", "Finder") }] };
     },
     [editors],
   );
 }
 
-/** A file's entries in its menus: Open in (its editors, Finder), and copying its path. One that's `gone` (deleted) only has its path to copy. */
+/** A file's entries in its menus: Open in, and copying its path. One that's `gone` (deleted) only has its path to copy. */
 export function useFileMenu(): (file: string, relative: string, gone?: boolean) => MenuEntry[] {
   const openIn = useOpenIn();
   return useCallback(
@@ -40,8 +28,7 @@ export function useFileMenu(): (file: string, relative: string, gone?: boolean) 
         { label: "Copy file path", run: () => copy(file) },
         { label: "Copy relative path", run: () => copy(relative) },
       ];
-      if (gone) return copying;
-      return [openIn(file), ...copying];
+      return gone ? copying : [openIn(file), ...copying];
     },
     [openIn],
   );

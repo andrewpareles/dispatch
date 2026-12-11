@@ -1,15 +1,13 @@
 import type { ChildProcess } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
 import { createInterface } from "node:readline";
+import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
 import { exec, signal, spawnChild } from "../children";
 import { parseAs } from "../json";
 
 /**
- * An agent's server (Codex's app-server, Antigravity's ACP server): its own process group, spoken
- * to in JSON-RPC on its stdin and stdout, a message a line. One per turn, stopped once it's done,
- * with all it started.
+ * An agent's server (Codex's app-server, an ACP agent): its own process, spoken to in JSON-RPC on its stdin and stdout, a
+ * message a line. One per turn, stopped once it's done, with all it started.
  */
 
 const Incoming = z.object({
@@ -21,17 +19,14 @@ const Incoming = z.object({
 });
 type Incoming = z.infer<typeof Incoming>;
 
-/** A JSON value: what's sent. */
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
-/** A message of the server's: a notification, or a request to answer. */
 export interface Said {
   method: string;
   params: unknown;
 }
 
-/** An error a request of the server's is answered with. */
-export class RpcError extends Error {
+class RpcError extends Error {
   constructor(
     message: string,
     readonly code: number,
@@ -41,6 +36,7 @@ export class RpcError extends Error {
 }
 
 const NOT_HANDLED = -32601;
+export const notHandled = (method: string) => new RpcError(`Dispatch doesn't handle ${method}.`, NOT_HANDLED);
 const KILL_AFTER_MS = 2000;
 const STDERR_KEPT = 4000;
 const STDERR_LINES = 3;
@@ -49,15 +45,14 @@ const PS_TIMEOUT_MS = 5000;
 export class RpcProcess {
   private readonly child: ChildProcess;
   private nextId = 1;
-  private readonly pending = new Map<number, { resolve(result: unknown): void; reject(error: Error): void }>();
+  private readonly pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
   private stderr = "";
   private stopping: Promise<void> | null = null;
   readonly exited: Promise<void>;
-  /** Why it stopped, once it has. */
   failure: Error | null = null;
   onNotification: (said: Said) => void = () => undefined;
   /** Answers its requests: what's returned is the result; an RpcError thrown, the error. */
-  onRequest: (said: Said) => Promise<Json> = (said) => Promise.reject(new RpcError(`Dispatch doesn't handle ${said.method}.`, NOT_HANDLED));
+  onRequest: (said: Said) => Promise<Json> = (said) => Promise.reject(notHandled(said.method));
 
   constructor(readonly start: { name: string; file: string; args: string[]; cwd: string; env: Record<string, string> }) {
     this.child = spawnChild(start.file, start.args, { cwd: start.cwd, env: start.env, stdio: ["pipe", "pipe", "pipe"] });
@@ -67,7 +62,7 @@ export class RpcProcess {
         resolve();
       });
       this.child.once("exit", (code, sig) => {
-        const said = this.stderr.trim().split("\n").slice(-STDERR_LINES).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+        const said = stripVTControlCharacters(this.stderr.trim().split("\n").slice(-STDERR_LINES).join("\n"));
         this.fail(new Error(`${start.name} stopped unexpectedly (${sig ?? `exit code ${String(code)}`})${said ? `: ${said}` : "."}`));
         resolve();
       });
@@ -90,24 +85,17 @@ export class RpcProcess {
 
   private async receive(line: string): Promise<void> {
     const message = parseAs(line, Incoming);
-    if (message?.method === undefined) {
-      if (message) this.settle(message);
-      return;
-    }
-    const said = { method: message.method, params: message.params };
-    const id = message.id;
-    if (id === undefined || id === null) {
-      this.onNotification(said);
-      return;
-    }
+    if (!message) return;
+    const { id, method } = message;
+    if (method === undefined) return this.settle(message);
+    if (id === undefined || id === null) return this.onNotification({ method, params: message.params });
     try {
-      this.send({ id, result: await this.onRequest(said) });
+      this.send({ id, result: await this.onRequest({ method, params: message.params }) });
     } catch (error) {
       this.send({ id, error: { code: error instanceof RpcError ? error.code : NOT_HANDLED, message: error instanceof Error ? error.message : String(error) } });
     }
   }
 
-  /** A response to one of ours. */
   private settle(message: Incoming): void {
     const waiting = typeof message.id === "number" ? this.pending.get(message.id) : undefined;
     if (!waiting || typeof message.id !== "number") return;
@@ -116,7 +104,6 @@ export class RpcProcess {
     else waiting.resolve(message.result);
   }
 
-  /** Asks the server: its answer, as `schema` has it. */
   async request<T>(call: { method: string; params: Json; schema: z.ZodType<T> }): Promise<T> {
     if (this.failure) throw this.failure;
     const id = this.nextId++;
@@ -150,7 +137,6 @@ export class RpcProcess {
   }
 }
 
-/** The processes a process started, and theirs. */
 async function descendants(pid: number): Promise<number[]> {
   const table = await exec("ps", ["-A", "-o", "pid=,ppid="], { timeout: PS_TIMEOUT_MS }).then(
     (done) => done.stdout,
@@ -170,27 +156,6 @@ async function descendants(pid: number): Promise<number[]> {
   return found;
 }
 
-/** The first of `files` that's a program. */
-export function findProgram(files: string[]): string | null {
-  return files.find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true && isExecutable(file)) ?? null;
-}
-
-function isExecutable(file: string): boolean {
-  try {
-    fs.accessSync(file, fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** The folders in `dir` (versions), newest first; none if it isn't there. */
-export function newestFirst(dir: string): string[] {
-  const names = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
-  return names.sort((a, b) => b.localeCompare(a, undefined, { numeric: true })).map((name) => path.join(dir, name));
-}
-
-/** `promise`, or a rejection after `ms`. */
 export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Timed out.")), ms).unref())]);
 }

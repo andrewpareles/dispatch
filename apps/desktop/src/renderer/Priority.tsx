@@ -3,8 +3,8 @@ import type { Priority } from "../shared/types";
 export const PRIORITY_LABEL: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
 
 /**
- * Each priority's lines, as lucide draws its arrows: up for higher, down for lower, = between. Urgent two arrows up, high one,
- * medium =, low one down; none a short dash. Arrows with shafts, so low's isn't taken for a group's caret over it.
+ * As lucide draws its arrows: urgent two up (red), high one (orange), medium =, low one down; none, a faint dash. Arrows with
+ * shafts, so low's isn't taken for a group's caret over it.
  */
 const LINES: Record<Priority | "none", string> = {
   urgent: "M8 19V5M5 8l3-3 3 3M16 19V5M13 8l3-3 3 3",
@@ -14,7 +14,6 @@ const LINES: Record<Priority | "none", string> = {
   none: "M8 12h8",
 };
 
-/** A priority: urgent ⇈ (red), high ↑ (orange), medium =, low ↓; none, a faint dash. */
 export function PriorityIcon({ priority }: { priority: Priority | undefined }) {
   return (
     <svg

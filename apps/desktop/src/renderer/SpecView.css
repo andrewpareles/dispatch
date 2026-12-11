@@ -1,6 +1,4 @@
-/* Spec mode: what the user asked for, an item a line, with what's become of each and what the agent showed them under it. */
-
-/* Its items and what waits on the user, each in the chat's column as if on their own. */
+/* Spec mode: its items and what waits on the user, each in the chat's column as if on their own. */
 .spec-view {
   /* The items' numbers' column: room for two digits once there can be ten items, three once a hundred. */
   --spec-id: 10px;
@@ -15,7 +13,7 @@
   --spec-id: 23px;
 }
 
-/* Its items, room between each. An item opening or closing animates its height, to and from its content's (auto). */
+/* An item opening or closing animates its height, to and from its content's (auto). */
 .spec {
   display: flex;
   flex-direction: column;
@@ -42,12 +40,10 @@
   cursor: pointer;
 }
 
-/* Gray where a click opens or closes its words: the line itself, not what's under it. */
 .spec-line:hover {
   background: var(--hover);
 }
 
-/* Its state: done or revoked; waiting on the user, an orange dot; else in the works while a reply's going, and paused while none is. */
 /* Its middle on its words' lowercase letters' middle, not its line's, which is above it. */
 .spec-state {
   flex: none;
@@ -61,7 +57,7 @@
   color: var(--busy);
 }
 
-/* Waiting on the user, though the agent may be done with it: an orange dot, as a chat waiting on them has in the sidebar, in the middle of the icon's room. */
+/* Waiting on the user: an orange dot, as a chat waiting on them has in the sidebar, in the middle of the icon's room. */
 .spec-dot::after {
   content: "";
   display: block;
@@ -72,7 +68,7 @@
   background: var(--busy);
 }
 
-/* Its number, as the chat has it ("[3] …"): on its words' baseline, no taller than their line, right-aligned in a column so the words line up down the spec. */
+/* On its words' baseline, no taller than their line, right-aligned in a column so the words line up down the spec. */
 .spec-id {
   flex: none;
   min-width: var(--spec-id);
@@ -84,7 +80,6 @@
   text-align: right;
 }
 
-/* One with no number: its words where the others' are. */
 .spec-item[data-state="revoked"] .spec-text {
   color: var(--faint);
   text-decoration: line-through;
@@ -95,9 +90,9 @@
 }
 
 /* One line until it's clicked open; then all of it, its height growing to its words'. Closing, its height shrinks back to a
-   line before its words are one line again (white-space waits for it). Its words can be selected. What's placed in it (its
-   hidden line breaks) is clipped with its words: else, closed, they'd sit where its one line runs off past the column, and the
-   chat would scroll sideways to them. */
+   line before its words are one line again (white-space waits for it). What's placed in it (its hidden line breaks) is
+   clipped with its words: else, closed, they'd sit where its one line runs off past the column, and the chat would scroll
+   sideways to them. */
 .spec-text {
   position: relative;
   flex: 1;
@@ -119,8 +114,7 @@
   transition: height 0.15s;
 }
 
-/* A run of blank lines in its words, past its first break: unseen, taking no room, and out of its lines, but still there to
-   select and copy. */
+/* A run of blank lines in its words, past its first break: unseen, taking no room, but still there to select and copy. */
 .spec-breaks {
   position: absolute;
   width: 1px;
@@ -130,7 +124,7 @@
   white-space: pre;
 }
 
-/* Its buttons: shown while its line is hovered; hanging into the room under its words' line, in the middle of its background, which they don't make taller. */
+/* Shown while its line is hovered; hanging into the room under its words' line, which they don't make taller. */
 .spec-buttons {
   position: relative;
   display: flex;
@@ -145,8 +139,7 @@
   visibility: visible;
 }
 
-/* Its arrow, at its very right: its middle on its words' lowercase letters', as its state's is, and as far in from the right as
-   its number from the left. Pointing down while it's closed; up while it's open. */
+/* Its middle on its words' lowercase letters', as its state's is; as far in from the right as its number from the left. */
 .spec-chevron {
   flex: none;
   margin: 5px 5px 0 0;
@@ -158,7 +151,7 @@
   transform: rotate(180deg);
 }
 
-/* Under the item, lined up with its words (past its icon and number): what of its followups waits on the user, and a bar to reply on. */
+/* Under the item, lined up with its words (past its icon and number). */
 .spec-told,
 .spec-visual,
 .spec-waiting,
@@ -168,7 +161,7 @@
   margin: 2px 4px 8px calc(38px + var(--spec-id));
 }
 
-/* A secret its reply waits for, on a gray rounded background as its questions are. */
+/* On a gray rounded background, as its questions are. */
 .spec-request .secret {
   border-top: 0;
   border-radius: var(--radius-md);
@@ -194,7 +187,7 @@
   background: var(--selected);
 }
 
-/* What it waits for in full, under the few words, as a question is under its label, and as wide as the card; up to a point, past which it scrolls. */
+/* What it waits for in full, under the few words, as wide as the card; up to a point, past which it scrolls. */
 .spec-waiting .question-text .markdown {
   max-height: 200px;
   overflow-y: auto;
@@ -204,22 +197,25 @@
   line-height: var(--leading-md);
 }
 
-/* What the agent told the user about it: dimmed, after an ⓘ, over the bar to reply on. */
-.spec-told {
+/* What the agent told the user, and its followups: dimmed, each after an icon for what it was. */
+.spec-told,
+.spec-past {
   display: flex;
   gap: 6px;
   color: var(--muted);
 }
 
 /* On its words' first line's lowercase letters' middle. */
-.spec-told-icon {
+.spec-told-icon,
+.spec-past-icon {
   flex: none;
   margin-top: 3.5px;
   color: var(--faint);
 }
 
 /* Up to a point: past it, it scrolls. */
-.spec-told .markdown {
+.spec-told .markdown,
+.spec-past .markdown {
   max-height: 200px;
   min-width: 0;
   overflow-y: auto;
@@ -227,9 +223,7 @@
   line-height: 18px;
 }
 
-/* Its followups: a line that opens them, as they went, each after an icon for what it was; what the user said, as text is. */
-/* Its followups, under its words and lined up with them: no room while it's closed; opening, their height grows to theirs as
-   its words' does. */
+/* No room while it's closed; opening, its height grows to its content's, as its words' does. */
 .spec-followups {
   height: 0;
   margin: 0 4px 0 calc(38px + var(--spec-id));
@@ -248,7 +242,6 @@
   padding: 2px 0 8px;
 }
 
-/* Opening and closing at once, for those who'd rather nothing moved. */
 @media (prefers-reduced-motion: reduce) {
   .spec-text,
   .spec-text.expanded,
@@ -258,39 +251,17 @@
   }
 }
 
-.spec-past {
-  display: flex;
-  gap: 6px;
-  color: var(--muted);
-}
-
 .spec-past.theirs {
   color: var(--text);
 }
 
-/* A visual the agent drew, past: as wide as what's left of the line. */
+/* A visual the agent drew: as wide as what's left of the line. */
 .spec-past.visual > .widget {
   flex: 1;
   min-width: 0;
 }
 
-/* On its words' first line's lowercase letters' middle. */
-.spec-past-icon {
-  flex: none;
-  margin-top: 3.5px;
-  color: var(--faint);
-}
-
-/* Up to a point: past it, it scrolls. */
-.spec-past .markdown {
-  max-height: 200px;
-  min-width: 0;
-  overflow-y: auto;
-  font-size: var(--text-sm);
-  line-height: 18px;
-}
-
-/* A bar to reply on: Enter sends it; Mark as done beside it, as tall. */
+/* Enter sends it; Mark as done beside it, as tall. */
 .spec-reply {
   display: flex;
   align-items: flex-end;
@@ -335,9 +306,8 @@
 }
 
 /*
- * Under the spec while its agent works (Working.tsx; docs/design.md, Working): its plan in its box; then a line, the Braille
- * cube, small, under the plan's icons and the words under its words (12 in, past the box's 1px line), what it's doing in
- * --muted and for how long in --faint; under that, its subagents working, in --faint, under the words.
+ * Under the spec while its agent works (docs/design.md, Working): its plan in its box; then a line, the Braille cube under the
+ * plan's icons and the words under its words (12 in, past the box's 1px line); under that, its subagents working.
  */
 .working {
   display: flex;

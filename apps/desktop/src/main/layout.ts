@@ -1,23 +1,19 @@
-/**
- * Puts `items` in the saved order. Items the saved order doesn't know yet (just created) go on
- * top, or at the end with `newAtEnd`, in the order given; the returned `order` should be saved
- * so they stay there.
- */
+/** `items` in the saved order, those it doesn't know yet (just made) on top, or at the end; save `order` so they stay there. */
 export function arrange<T>(items: T[], key: (item: T) => string, saved: string[] = [], newAtEnd = false) {
   const byKey = new Map(items.map((item) => [key(item), item]));
-  const known = saved.filter((k) => byKey.has(k));
-  const knownSet = new Set(known);
-  const fresh = items.map(key).filter((k) => !knownSet.has(k));
-  const order = newAtEnd ? [...known, ...fresh] : [...fresh, ...known];
-  return { items: order.map((k) => byKey.get(k)!), order };
+  const known = saved.flatMap((k) => {
+    const item = byKey.get(k);
+    return item === undefined ? [] : [item];
+  });
+  const knownKeys = new Set(known.map(key));
+  const fresh = items.filter((item) => !knownKeys.has(key(item)));
+  const all = newAtEnd ? [...known, ...fresh] : [...fresh, ...known];
+  return { items: all, order: all.map(key) };
 }
-
-export const sameList = (a: readonly string[] | undefined, b: readonly string[]) =>
-  !!a && a.length === b.length && a.every((v, i) => v === b[i]);
 
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Runs read-modify-write updates of the layout one at a time. */
+/** Runs read-modify-write updates of the app's files one at a time. */
 export function serialized<T>(task: () => Promise<T>): Promise<T> {
   const run = queue.then(task, task);
   queue = run.catch(() => {});

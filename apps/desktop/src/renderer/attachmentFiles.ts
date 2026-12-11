@@ -1,19 +1,15 @@
 import type { FileUIPart } from "ai";
-import { createContext, useContext } from "react";
+import { createContext } from "react";
 
-/** Attachments opened in the Files tab, by their key there; they're not files of the worktree's, so they open read-only. */
+/** Attachments opened in the Files tab, by their key there; they're not the worktree's files, so they open read-only. */
 const opened = new Map<string, FileUIPart>();
 const keys = new WeakMap<FileUIPart, string>();
-let count = 0;
 
-/** An attachment's key in the Files tab: the same each time it's opened, so it opens in the same tab. */
+/** The same each time it's opened, so it opens in the same tab. */
 export function attachmentKey(file: FileUIPart): string {
-  let key = keys.get(file);
-  if (!key) {
-    key = `attachment:${++count}:${file.filename ?? "file"}`;
-    keys.set(file, key);
-    opened.set(key, file);
-  }
+  const key = keys.get(file) ?? `attachment:${opened.size + 1}:${file.filename ?? "file"}`;
+  keys.set(file, key);
+  opened.set(key, file);
   return key;
 }
 
@@ -30,4 +26,3 @@ export function attachmentText(file: FileUIPart): string | null {
 
 /** What clicking an attachment does: opens it in the Files tab beside the chat. */
 export const OpenAttachment = createContext<((file: FileUIPart) => void) | null>(null);
-export const useOpenAttachment = () => useContext(OpenAttachment);

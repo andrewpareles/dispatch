@@ -1,16 +1,31 @@
-import type { Approval, RequestAnswer, UserRequest } from "../shared/types";
+import type { Approval, Question, RequestAnswer, UserRequest } from "../shared/types";
 
-const pending = new Map<string, { request: UserRequest; resolve(answer: RequestAnswer): void }>();
+const pending = new Map<string, { request: UserRequest; resolve: (answer: RequestAnswer) => void }>();
 
 /** Tool calls waiting for the user: to allow them, to answer questions, or for a secret. */
-export function pendingRequests(): UserRequest[] {
-  return [...pending.values()].map((p) => p.request);
+export const pendingRequests = (): UserRequest[] => [...pending.values()].map((p) => p.request);
+
+const ALLOW: Record<string, string> = {
+  bash: "Allow a command",
+  run_in_terminal: "Allow a command",
+  write_file: "Allow a file change",
+  edit_file: "Allow a file change",
+  str_replace_based_edit_tool: "Allow a file change",
+};
+
+/** A request in a few words, as its notification says it. */
+export function requestLabel(request: { kind: "approval"; tool: string } | { kind: "questions"; questions: Question[] } | { kind: "env"; name: string }): string {
+  switch (request.kind) {
+    case "approval":
+      return ALLOW[request.tool] ?? "Allow a tool";
+    case "env":
+      return `Enter ${request.name}`;
+    case "questions":
+      return request.questions.length === 1 ? "Answer a question" : "Answer questions";
+  }
 }
 
-/**
- * Waits for the user's answer. `onChange` runs when the request appears and when it's
- * answered, so the page can show it. Aborting (the reply was stopped) counts as skipping it.
- */
+/** Waits for the user's answer; `onChange` runs as it's asked and as it's answered. The reply stopped, it's skipped (null). */
 export function ask(request: UserRequest, signal: AbortSignal, onChange: () => void): Promise<RequestAnswer> {
   return new Promise((resolve) => {
     if (signal.aborted) return resolve(null);
@@ -25,37 +40,40 @@ export function ask(request: UserRequest, signal: AbortSignal, onChange: () => v
   });
 }
 
-/** Resolves to whether the user allows the tool call; or, offered (`always`), "always": the tool from now on. */
-export async function requestApproval(
-  approval: Omit<Approval, "kind">,
-  signal: AbortSignal,
-  onChange: () => void,
-): Promise<boolean | "always"> {
+/** Whether the user allows the tool call; or, offered (`always`), "always": the tool from now on. */
+export async function requestApproval(approval: Omit<Approval, "kind">, signal: AbortSignal, onChange: () => void): Promise<boolean | "always"> {
   const answer = await ask({ kind: "approval", ...approval }, signal, onChange);
   return answer === "always" ? "always" : answer === true;
 }
 
-/** An answer of the kind the request asked for; anything else counts as skipping it. */
-export function answerRequest(id: string, answer: unknown): void {
-  const waiting = pending.get(id);
-  if (!waiting) return;
-  const { request } = waiting;
-  if (request.kind === "approval") waiting.resolve(answer === true || (answer === "always" && request.always === true) ? answer : false);
-  else if (request.kind === "env") {
-    const value = (answer as { value?: unknown } | null)?.value;
-    waiting.resolve(typeof value === "string" && value !== "" ? { value } : null);
-  } else {
-    const given = answer !== null && typeof answer === "object" ? (answer as Record<string, unknown>) : null;
-    const answers: Record<string, string> = {};
-    for (const { question } of request.questions) {
-      const text = given?.[question];
-      if (typeof text === "string" && text.trim()) answers[question] = text.trim().slice(0, 4000);
+/** The answer, as the request takes it: "always" only where it was offered; a secret or answers with nothing in them skip it. */
+function taken(request: UserRequest, answer: RequestAnswer): RequestAnswer {
+  switch (request.kind) {
+    case "approval":
+      return answer === true || (answer === "always" && request.always === true) ? answer : false;
+    case "env": {
+      const value = typeof answer === "object" && answer !== null && "value" in answer ? answer.value : "";
+      return value ? { value } : null;
     }
-    waiting.resolve(given && Object.keys(answers).length > 0 ? answers : null);
+    case "questions": {
+      const given: Record<string, string> = typeof answer === "object" && answer !== null ? answer : {};
+      const answers = Object.fromEntries(
+        request.questions.flatMap(({ question }) => {
+          const text = given[question]?.trim();
+          return text ? [[question, text.slice(0, 4000)]] : [];
+        }),
+      );
+      return Object.keys(answers).length > 0 ? answers : null;
+    }
   }
 }
 
-/** Allows every tool call that's waiting to be allowed, as when the user turns off asking. */
+export function answerRequest(id: string, answer: RequestAnswer): void {
+  const waiting = pending.get(id);
+  waiting?.resolve(taken(waiting.request, answer));
+}
+
+/** The user turned asking off: every tool call waiting to be allowed is. */
 export function allowWaiting(): void {
-  for (const { request, resolve } of [...pending.values()]) if (request.kind === "approval") resolve(true);
+  for (const { request, resolve } of pending.values()) if (request.kind === "approval") resolve(true);
 }

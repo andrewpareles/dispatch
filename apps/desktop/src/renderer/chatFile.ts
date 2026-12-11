@@ -1,40 +1,39 @@
 import { isToolUIPart, type FileUIPart } from "ai";
 import type { AgentKind, AgentThread, Message } from "../shared/types";
-import { dataUrl } from "./attachments";
+import { textDataUrl } from "./attachments";
 import { describeCall } from "./ToolCall";
 
 const AGENTS: Record<AgentKind, string> = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode", cursor: "Cursor", copilot: "Copilot" };
 
-/** Another agent's chat as a Markdown file, to go on with it in a chat here. */
-export async function chatFile(thread: AgentThread, messages: Message[]): Promise<FileUIPart> {
-  const filename = `${thread.title.replace(/[\\/:*?"<>|]+/g, "-").trim().slice(0, 80) || "Chat"}.md`;
-  const url = await dataUrl(new Blob([chatMarkdown(thread, messages)], { type: "text/markdown" }));
-  return { type: "file", mediaType: "text/markdown", filename, url };
-}
-
-/** Its messages under who sent them, with a line for each tool call (not their results); paths in the worktree, relative to it. */
-function chatMarkdown(thread: AgentThread, messages: Message[]): string {
+/**
+ * Another agent's chat as a Markdown file, to go on with in a chat here: its messages under who sent them, with a line for each
+ * tool call (not their results); paths in the worktree, relative to it.
+ */
+export function chatFile(thread: AgentThread, messages: Message[]): FileUIPart {
   const agent = AGENTS[thread.agent];
-  const inWorktree = `${thread.worktreePath}/`;
   const blocks = [`# ${thread.title}`, `A chat with ${agent} in \`${thread.worktreePath}\`.`];
   for (const m of messages) {
-    if (m.summary) blocks.push("## Summary of the chat before this", m.text.trim());
-    else if (m.role === "user") blocks.push("## User", m.text.trim());
-    else {
-      blocks.push(`## ${agent}`);
-      let calls: string[] = [];
-      for (const part of m.parts ?? [{ type: "text", text: m.text }]) {
-        if (isToolUIPart(part)) {
-          const line = describeCall(part, true)[1].replaceAll(inWorktree, "").replace(/\s+/g, " ").trim();
-          calls.push(`- ${line.length > 300 ? `${line.slice(0, 300)}…` : line}${part.state === "output-error" ? " (failed)" : ""}`);
-        } else if (part.type === "text" && part.text.trim()) {
-          if (calls.length > 0) blocks.push(calls.join("\n"));
-          calls = [];
-          blocks.push(part.text.trim());
-        }
-      }
-      if (calls.length > 0) blocks.push(calls.join("\n"));
+    if (m.summary || m.role === "user") {
+      blocks.push(m.summary ? "## Summary of the chat before this" : "## User", m.text.trim());
+      continue;
     }
+    blocks.push(`## ${agent}`);
+    let calls: string[] = [];
+    const end = () => {
+      if (calls.length > 0) blocks.push(calls.join("\n"));
+      calls = [];
+    };
+    for (const part of m.parts ?? [{ type: "text", text: m.text }]) {
+      if (isToolUIPart(part)) {
+        const line = describeCall(part, true)[1].replaceAll(`${thread.worktreePath}/`, "").replace(/\s+/g, " ").trim();
+        calls.push(`- ${line.length > 300 ? `${line.slice(0, 300)}…` : line}${part.state === "output-error" ? " (failed)" : ""}`);
+      } else if (part.type === "text" && part.text.trim()) {
+        end();
+        blocks.push(part.text.trim());
+      }
+    }
+    end();
   }
-  return `${blocks.join("\n\n")}\n`;
+  const filename = `${thread.title.replace(/[\\/:*?"<>|]+/g, "-").trim().slice(0, 80) || "Chat"}.md`;
+  return { type: "file", mediaType: "text/markdown", filename, url: textDataUrl(`${blocks.join("\n\n")}\n`, "text/markdown") };
 }

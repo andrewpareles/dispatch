@@ -5,94 +5,62 @@ import { ChevronRight, FoldVertical, LoaderCircle, Play, Search } from "lucide-r
 import { Collapsible } from "radix-ui";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
+import { callText, sentText } from "../shared/spec";
+import { interrupted, open as workLeft, savedLog, specOf, toldText } from "../shared/specState";
 import { hasSpec, type ChatMode, type RequestAnswer, type Thread, type UserRequest } from "../shared/types";
-import type { MainTab } from "./ChatTabs";
 import { api, errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
-import { callText, sentText } from "../shared/spec";
-import { interrupted, open as workLeft, savedLog, specOf } from "../shared/specState";
-import { chatFor, messageText, retryReply, uiMessages } from "./chat";
-import { useErrorPopup } from "./ui/ErrorPopups";
-import { scrollQuietly } from "./scroll";
+import { chatFor, retryReply } from "./chat";
 import { Composer, FileChip } from "./Composer";
-import { showError } from "./ui/ErrorPopups";
 import { FileLinks } from "./fileLinks";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
-import { RightClickMenus } from "./RightClickMenu";
 import { specFileQuery, useStableCallbacks } from "./queries";
-import { SpecView } from "./SpecView";
-import { RequestCard, TODO_TOOLS, TodoList, toldText, ToolGroup, type Part } from "./ToolCall";
+import { RightClickMenus } from "./RightClickMenu";
+import { scrollQuietly } from "./scroll";
+import { SpecView, subagentsRunning, Working } from "./SpecView";
+import { inputOf, isRecord, isTodo, RequestCard, running, TodoList, ToolGroup, type OnAnswer, type Part, type Reply } from "./ToolCall";
+import { showError, useErrorPopup } from "./ui/ErrorPopups";
 import { Widget } from "./Widget";
-import { Working } from "./Working";
+
+type Send = (text: string, files: FileUIPart[]) => Promise<void>;
 
 interface ThreadViewProps {
   thread: Thread;
-  /** How it shows: as a conversation (legacy), or as a spec. */
   mode: ChatMode;
-  /** What shows over the input: the chat, or its worktree's tests. */
-  tab: MainTab;
-  /** Shows the chat as its spec, on its Spec tab (what Refresh sends shows there). */
-  onSpec(): void;
-  /** Tool calls in this chat waiting for the user. */
   requests: UserRequest[];
   /** Saves the user's message and its files; the reply is asked for after. */
-  onSend(text: string, files: FileUIPart[]): Promise<void>;
-  /** In spec mode: the user's words as a new item of the chat's spec, or an action on one or a reply to it; the agent gets it as soon as it can. */
-  onSendSpec(text: string, files: FileUIPart[]): Promise<void>;
-  onAnswer(id: string, answer: RequestAnswer): void;
-  /** Runs a command from a reply in this chat's terminal; none without a folder. */
-  onRun?(command: string): void;
-  /** Opens a file a reply linked, beside the chat. */
-  onOpenFile(file: string, line: number | null): void;
-  /** This chat's replies come from `model` from now on. */
-  onModelChange(model: string): void;
-  onOpenSettings(): void;
-  /** Floats over the input box: the task's next step. */
-  suggestion?: ReactNode;
-  /** In the input box, left of Send: the task's eye. */
-  beside?: ReactNode;
-  /** A task's chat: how many of its branches' agents are working, in the background, shown under the chat or its spec. */
-  agentsRunning?: number;
-  /** When the chat's reply going began (ms since the epoch): under its spec, how long it's been going. */
-  since?: number;
-  /** An agent no one's written to yet: made a reviewer agent instead. */
-  onMakeReviewer?(): void;
+  onSend: Send;
+  /** A spec's message, or a chat's while its reply goes: the agent takes it in between its steps. */
+  onSendSpec: Send;
+  onAnswer: OnAnswer;
+  onRun: ((command: string) => void) | undefined;
+  onOpenFile: (file: string, line: number | null) => void;
+  onModelChange: (model: string) => void;
+  onOpenSettings: () => void;
+  suggestion: ReactNode;
+  agentsRunning: number;
+  since: number | undefined;
+  onMakeReviewer: () => void;
 }
 
-export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, beside, agentsRunning = 0, since, onMakeReviewer }: ThreadViewProps) {
-  // Rather than the conversation: in spec mode, what the user asked for, with how far the agent's got with each.
-  /** The chat's shown as a spec. The input box sends a spec's items. */
-  const specChat = mode === "spec";
-  const spec = specChat;
-  // Once it's shown, the chat's kept, hidden, as it was and where it was scrolled, under its spec, and its spec under the
-  // chat: back on it, it shows at once, not drawn again.
-  const talk = !specChat;
-  const talkShown = useRef(talk);
-  if (talk) talkShown.current = true;
-  const specShown = useRef(spec);
-  if (spec) specShown.current = true;
+export function ThreadView({ thread, mode, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, agentsRunning, since, onMakeReviewer }: ThreadViewProps) {
+  const spec = mode === "spec";
+  // Once shown, the chat and its spec each stay drawn, hidden under the other: back on one, it shows at once, as it was.
+  const [drawn, setDrawn] = useState<ReadonlySet<ChatMode>>(() => new Set([mode]));
+  if (!drawn.has(mode)) setDrawn(new Set([...drawn, mode]));
   const { messages, status, error: replyError, sendMessage, setMessages, stop } = useChat({ chat: chatFor(thread), throttle: 50 });
+  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Files going with the next message, dropped anywhere on the chat.
   const [files, setFiles] = useState<FileUIPart[]>([]);
   const { dropProps, dragging } = useFileDrop((added) => setFiles((current) => [...current, ...added]), setError);
-  // Opens at the bottom and stays there as a reply grows, unless the user scrolls up.
-  const talkScroll = useChatScroll(true, !talk);
+  const chatScroll = useChatScroll(true, spec);
   const specScroll = useChatScroll(true, !spec);
-  // Down to the end of what's shown, as a message goes: the spec's, or the chat's.
-  const scrollToBottom = () => (spec ? specScroll : talkScroll).scrollToBottom();
   const replying = status === "submitted" || status === "streaming";
-  // A spec with work left and no reply going, its last cut short (the user stopped it, say; not one the agent ended): Resume,
-  // over the input box, has the agent keep going.
-  const resumable = useMemo(
-    () => spec && !replying && interrupted(thread.messages) && specOf(savedLog(thread.messages), false).some(workLeft),
-    [spec, replying, thread.messages],
-  );
-
-  // A question or a secret answered still asks until its call has the answer (which comes apart from the request's going): the card goes straight to the call's line.
+  const resumable = useMemo(() => spec && !replying && interrupted(thread.messages) && specOf(savedLog(thread.messages), false).some(workLeft), [spec, replying, thread.messages]);
+  // A question or a secret answered still asks until its call has the answer, which comes apart from the request's going.
   const [answered, setAnswered] = useState<ReadonlyMap<string, UserRequest>>(() => new Map());
   const waiting = useMemo(() => new Map([...answered, ...requests.map((r) => [r.id, r] as const)]), [requests, answered]);
   const { answer, reply } = useStableCallbacks({
@@ -101,197 +69,143 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
       if (request && request.kind !== "approval") setAnswered((all) => new Map(all).set(id, request));
       onAnswer(id, value);
     },
-    // Said on a card (a secret's, in place of the secret): to the reply that waits on it, between its steps, as a message sent while it goes is.
-    reply: (text: string) => onSendSpec(text, []),
+    reply: (said: string) => onSendSpec(said, []),
   });
-  const shownCalls = new Set(messages.flatMap((m) => m.parts.flatMap((p) => (isToolUIPart(p) ? [p.toolCallId] : []))));
-  // The plan the agent keeps for what the user asked last: under the chat, over the input box.
   const pinned = useMemo(() => pinnedTodo(messages), [messages]);
-  // What the user sent while the reply went that it hasn't taken in (it does between its steps): over the input box, apart
-  // from the chat, until it does; or, if it ends first, until they get a reply of their own.
+  const last = messages.at(-1);
+  const answering = last?.role === "assistant" ? last : undefined;
+  // Sent while the reply went and not taken in yet (it does between its steps): over the input box, until it is, or the reply ends.
   const queued = useMemo(() => {
-    const live = messages.at(-1);
-    const from = live?.role === "assistant" ? (live.metadata as { from?: number } | undefined)?.from : undefined;
-    if (!live || from === undefined) return [];
-    const taken = new Set(live.parts.flatMap((part) => (part.type === "steering-message" ? [part.id] : [])));
-    return uiMessages(thread)
-      .slice(from)
-      .filter((m) => m.role === "user" && !taken.has(m.id));
-  }, [messages, thread]);
-  // The reply going, as far as it's got.
-  const live = replying && messages.at(-1)?.role === "assistant" ? messages.at(-1) : undefined;
-  // A spinner while the model is thinking: not while text streams in, or a tool shows its own.
-  const lastPart = messages.at(-1)?.role === "assistant" ? messages.at(-1)?.parts.at(-1) : undefined;
-  const thinking =
-    replying &&
-    !(lastPart?.type === "text" && lastPart.text) &&
-    !(lastPart && isToolUIPart(lastPart) && (lastPart.state === "input-streaming" || lastPart.state === "input-available"));
-
-  // Why the reply failed, with Retry.
+    const meta = answering?.metadata;
+    if (!isRecord(meta) || typeof meta.from !== "number") return [];
+    const taken = new Set(answering?.parts.flatMap((part) => (part.type === "steering-message" ? [part.id] : [])));
+    return savedLog(thread.messages).slice(meta.from).filter((m) => m.role === "user" && !taken.has(m.id));
+  }, [answering, thread]);
+  const lastPart = answering?.parts.at(-1);
+  // Not while text streams in, or a tool shows its own.
+  const thinking = replying && !(lastPart?.type === "text" && lastPart.text) && !(lastPart && isToolUIPart(lastPart) && running(lastPart));
   useErrorPopup(replyError, "Couldn’t finish the reply", () => retryReply(thread));
+  const sending = async (send: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await send();
+    } catch (err) {
+      setError(errorMessage(err));
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = async (typed: string) => {
+    const compact = !spec && typed.trim() === "/compact" && files.length === 0;
+    const steer = spec || replying;
+    let sent = typed;
+    await sending(async () => {
+      if (!compact) {
+        // Numbered here as the main process numbers it, to show as it's saved until the reply's in.
+        if (!steer) sent = sentText(typed, thread.messages);
+        return (steer ? onSendSpec : onSend)(sent, files);
+      }
+      const made = await api.compactChat(thread.id);
+      setMessages([...messages, { id: made.id, role: made.role, parts: made.parts ?? [] }]);
+    });
+    void (spec ? specScroll : chatScroll).scrollToBottom();
+    if (compact) return;
+    // Not files dropped while it was sending.
+    setFiles((current) => current.filter((f) => !files.includes(f)));
+    if (steer) return;
+    // As saved: after what was sent while the reply went (stopped before it took those in).
+    if (queued.length > 0) setMessages(savedLog(thread.messages));
+    void sendMessage({ text: sent, files });
+  };
+  const keepGoing = () => void sending(() => onSendSpec(callText({ name: "keep going" }), [])).catch(() => {});
+  const resume = (
+    <button type="button" className="pr-suggestion" data-kind="resume" disabled={busy} onClick={keepGoing}>
+      <Play size={13} />
+      <span className="label">Resume</span>
+    </button>
+  );
+  const pane = (shown: boolean, scroll: ChatScroll, children: ReactNode) => (
+    <div className="messages" ref={scroll.scrollRef} hidden={!shown}>
+      <RightClickMenus>
+        <div className="messages-inner" ref={scroll.contentRef}>
+          <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
+            {children}
+          </FileLinks>
+        </div>
+      </RightClickMenus>
+    </div>
+  );
   return (
     <div className="thread" data-chat={thread.id} {...dropProps}>
-      {talkShown.current && (
-        <div className="messages" ref={talkScroll.scrollRef} hidden={!talk}>
-          {/* One right-click menu for the chat's file links and tool calls. */}
-          <RightClickMenus>
-            <div className="messages-inner" ref={talkScroll.contentRef}>
-              {/* Only the spec atop a chat (its system prompt is in Settings › Skills); a reviewer's, when it runs, then its instructions. */}
-              {thread.role === "reviewer" && (
-                <p className="reviewer-hint">
-                  <Search size={14} /> Reviewer agents run after other agents finish
-                </p>
-              )}
-              {mode === "legacy" && hasSpec(thread) && <SpecNote threadId={thread.id} reviewer={thread.role === "reviewer"} />}
-              {/* A new agent, before it's written to: quietly, it can be a reviewer agent instead. */}
-              {onMakeReviewer && thread.role === "agent" && thread.messages.length === 0 && (
-                <button type="button" className="make-reviewer" onClick={onMakeReviewer}>
-                  <Search size={14} /> Make it a reviewer agent, to review the work once the other agents finish
-                </button>
-              )}
-              <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                <MessageList messages={messages} waiting={waiting} onAnswer={answer} onReply={reply} onRun={onRun} pinned={pinned?.toolCallId ?? null} />
-              </FileLinks>
-              {requests
-                .filter((r) => !shownCalls.has(r.id))
-                .map((r) => (
-                  <RequestCard key={r.id} request={r} onAnswer={onAnswer} />
-                ))}
-              {thinking && <LoaderCircle size={16} className="spin reply-pending" />}
-              {/* Its subagents and its branches' agents working, in the background. */}
-              {agentsRunning > 0 && (
-                <p className="agents-running">
-                  <LoaderCircle size={12} className="spin" />
-                  {agentsRunning === 1 ? "1 subagent running" : `${agentsRunning} subagents running`}
-                </p>
-              )}
-            </div>
-          </RightClickMenus>
-        </div>
-      )}
-      {specShown.current && (
-        <div className="messages" ref={specScroll.scrollRef} hidden={!spec}>
-          <RightClickMenus>
-            <div className="messages-inner" ref={specScroll.contentRef}>
-              <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
-              </FileLinks>
-              <Working replying={replying} reply={live} since={since} requests={requests} agents={agentsRunning} />
-            </div>
-          </RightClickMenus>
-        </div>
-      )}
-      <PinnedPlan part={pinned} hidden={!talk} />
+      {drawn.has("legacy") &&
+        pane(
+          !spec,
+          chatScroll,
+          <>
+            {thread.role === "reviewer" && <p className="reviewer-hint"><Search size={14} /> Reviewer agents run after other agents finish</p>}
+            {!spec && hasSpec(thread) && <SpecNote threadId={thread.id} reviewer={thread.role === "reviewer"} />}
+            {thread.role === "agent" && thread.messages.length === 0 && (
+              <button type="button" className="make-reviewer" onClick={onMakeReviewer}>
+                <Search size={14} /> Make it a reviewer agent, to review the work once the other agents finish
+              </button>
+            )}
+            <MessageList messages={messages} waiting={waiting} onAnswer={answer} onReply={reply} onRun={onRun} pinned={pinned?.toolCallId ?? null} />
+            {requests
+              .filter((r) => !messages.some((m) => m.parts.some((p) => isToolUIPart(p) && p.toolCallId === r.id)))
+              .map((r) => <RequestCard key={r.id} request={r} onAnswer={onAnswer} />)}
+            {thinking && <LoaderCircle size={16} className="spin reply-pending" />}
+            {agentsRunning > 0 && <p className="agents-running"><LoaderCircle size={12} className="spin" />{subagentsRunning(agentsRunning)}</p>}
+          </>,
+        )}
+      {drawn.has("spec") &&
+        pane(
+          spec,
+          specScroll,
+          <>
+            <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={reply} />
+            <Working replying={replying} reply={replying ? answering : undefined} since={since} requests={requests} agents={agentsRunning} />
+          </>,
+        )}
+      <PinnedPlan part={pinned} hidden={spec} />
       {queued.length > 0 && (
-        <div className="queued" hidden={!talk}>
-          <div className="queued-inner">
-            {queued.map((m) => (
-              <MessageItem key={m.id} message={m} onAnswer={noAnswer} pinned={null} />
-            ))}
-          </div>
+        <div className="queued" hidden={spec}>
+          <div className="queued-inner">{queued.map((m) => <MessageItem key={m.id} message={m} waiting={noWaiting} onAnswer={noAnswer} pinned={null} />)}</div>
         </div>
       )}
       <div className="thread-composer">
         <Composer
           placeholder={spec ? "Add to the spec" : "Reply"}
+          text={text}
+          onTextChange={setText}
           busy={busy}
           onStop={replying ? () => void stop() : undefined}
           files={files}
           onRemoveFile={(file) => setFiles((current) => current.filter((f) => f !== file))}
           dropping={dragging}
-          suggestion={
-            resumable ? (
-              <button
-                type="button"
-                className="pr-suggestion"
-                data-kind="resume"
-                disabled={busy}
-                onClick={() => {
-                  setBusy(true);
-                  setError(null);
-                  void onSendSpec(callText({ name: "keep going" }), [])
-                    .catch((err: unknown) => setError(errorMessage(err)))
-                    .finally(() => setBusy(false));
-                }}
-              >
-                <Play size={13} />
-                <span className="label">Resume</span>
-              </button>
-            ) : (
-              suggestion
-            )
-          }
-          beside={beside}
+          suggestion={resumable ? resume : suggestion}
           error={error}
           onClearError={() => setError(null)}
-          onSubmit={async (text) => {
-            // While its reply goes, a chat's message goes to it between its steps, as a spec's do.
-            const queue = !spec && replying;
-            setBusy(true);
-            setError(null);
-            // /compact: the chat compacted now (see compaction.ts in the main process), shown where it was.
-            if (!spec && text.trim() === "/compact" && files.length === 0) {
-              try {
-                const made = await api.compactChat(thread.id);
-                setMessages([...messages, { id: made.id, role: made.role, parts: made.parts ?? [] }]);
-                void scrollToBottom();
-              } catch (err) {
-                setError(errorMessage(err));
-                throw err;
-              } finally {
-                setBusy(false);
-              }
-              return;
-            }
-            // A chat's, numbered here as the main process numbers it, to show as it's saved until the reply's in.
-            let sent = text;
-            try {
-              if (!spec && !queue) sent = sentText(text, thread.messages);
-              await (spec || queue ? onSendSpec : onSend)(sent, files);
-            } catch (err) {
-              setError(errorMessage(err));
-              throw err;
-            } finally {
-              setBusy(false);
-            }
-            // Not files dropped while it was sending.
-            setFiles((current) => current.filter((f) => !files.includes(f)));
-            void scrollToBottom(); // a new message brings the view back down
-            // A spec's message reaches the agent from the main process: in the reply going, or one of its own; so does one
-            // sent while the reply goes. Else, as saved; after what was sent while the reply went (stopped before it took
-            // those in), as saved, in the chat now.
-            if (spec || queue) return;
-            if (queued.length > 0) setMessages(uiMessages(thread));
-            void sendMessage({ text: sent, files });
-          }}
-          trailing={
-            <>
-              <ModelPicker value={thread.model} onChange={onModelChange} onOpenSettings={onOpenSettings} />
-              <PermissionPicker />
-            </>
-          }
+          onSubmit={submit}
+          trailing={<><ModelPicker value={thread.model ?? ""} onChange={onModelChange} onOpenSettings={onOpenSettings} /><PermissionPicker /></>}
         />
       </div>
     </div>
   );
 }
 
+type ChatScroll = ReturnType<typeof useChatScroll>;
+
 /**
- * A chat's scrolling: it stays at the bottom as the chat grows, unless the user scrolls up, and
- * opens there before it's first drawn, once `ready` (its messages are in). The library's own
- * first scroll comes a frame late, and waits while a mouse button is down, as it is while a tab
- * is pressed: the chat would show its top until the button was let go. So does its keeping up as
- * the chat grows (a reply streaming in): for a frame, what's new shows below the view. This keeps
- * up in the frame the chat changes, before the library's observer (made after this one) looks, so
- * it finds nothing left to do. What the user opens or closes (a group of tool calls, Full
- * response) does so where it is: the chat doesn't scroll for it, and keeps to its bottom only if
- * it's still there. While it's `hidden` (none high, its lines laid out still), neither looks, so
- * nothing moves it: shown again, it's where it was, or, if it was at its bottom, at its bottom (as
- * it's grown since), in the frame it shows.
+ * A chat's scrolling: at its bottom as it grows, unless the user scrolls up; there before it's first drawn, once `ready`. The
+ * library's first scroll, and its keeping up as the chat grows, come a frame late and wait while a mouse button is down (as it
+ * is while a tab is pressed): this keeps up in the frame the chat changes, before the library's observer (made after this one)
+ * looks. What the user opens or closes stays where it is: the chat keeps to its bottom only if it was there. While `hidden`,
+ * neither looks: shown again, it's where it was, or at its bottom.
  */
 export function useChatScroll(ready: boolean, hidden = false) {
-  const stick = useStickToBottom({ initial: "instant", resize: "instant" });
-  const { scrollRef, contentRef: stickTo, state, stopScroll, scrollToBottom } = stick;
+  const { scrollRef, contentRef: stickTo, state, stopScroll, scrollToBottom } = useStickToBottom({ initial: "instant", resize: "instant" });
   const opened = useRef(false);
   /** The user opened or closed something in the chat, this frame or the last. */
   const toggled = useRef(false);
@@ -306,20 +220,19 @@ export function useChatScroll(ready: boolean, hidden = false) {
         if (state.isAtBottom || scroll.scrollTop > state.targetScrollTop) scrollQuietly(scroll, state.calculatedTargetScrollTop);
       }),
   );
-  // A click on what opens and closes in the chat (not a menu's button); once it's there (first shown on its Tests tab, it's there later).
   useEffect(() => {
     const scroll = scrollRef.current;
     const toggle = (event: MouseEvent) => {
-      if (!(event.target as Element).closest("[aria-expanded]:not([aria-haspopup])")) return;
+      // What opens and closes in the chat, not a menu's button.
+      if (!(event.target instanceof Element) || !event.target.closest("[aria-expanded]:not([aria-haspopup])")) return;
       toggled.current = true;
       requestAnimationFrame(() => requestAnimationFrame(() => (toggled.current = false)));
     };
     scroll?.addEventListener("click", toggle);
     return () => scroll?.removeEventListener("click", toggle);
-  }, [scrollRef, hidden]);
+  }, [scrollRef, hidden]); // `hidden`: a view's box is only there once it's first shown.
   const content = useRef<HTMLElement | null>(null);
   const hiddenNow = useRef(hidden);
-  /** The content followed (by this and by the library), unless it's hidden. */
   const follows = useCallback(() => {
     const shown = hiddenNow.current ? null : content.current;
     follow.disconnect();
@@ -338,8 +251,7 @@ export function useChatScroll(ready: boolean, hidden = false) {
     hiddenNow.current = hidden;
     follows();
   }, [hidden, follows]);
-  // Its own box, too, which the library doesn't follow: as it's made shorter or taller (the window, or the input box or the
-  // plan under it), at its bottom, it stays there.
+  // Its own box, which the library doesn't follow: made shorter or taller (the window, the input box), at its bottom, it stays there.
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     if (!scroll || hidden) return;
@@ -355,10 +267,10 @@ export function useChatScroll(ready: boolean, hidden = false) {
     opened.current = true;
     scrollQuietly(scroll, state.calculatedTargetScrollTop);
   }, [ready, scrollRef, state, hidden]);
-  return { ...stick, contentRef };
+  return { scrollRef, contentRef, scrollToBottom };
 }
 
-/** A mouse button is down: what the user selects then would change if the chat moved (as the library sees it). */
+/** A mouse button is down over a selection the chat moving would change (as the library sees it). */
 let mouseDown = false;
 document.addEventListener("mousedown", () => (mouseDown = true));
 document.addEventListener("mouseup", () => (mouseDown = false));
@@ -369,11 +281,7 @@ function selecting(scroll: HTMLElement): boolean {
   return !!within && (within.contains(scroll) || scroll.contains(within));
 }
 
-/**
- * At the top of a chat (chat mode): its spec, part of the chat, set off by a thick rule at its left and written in where it
- * is. What's written is saved once it's left (a click elsewhere, or Escape), and the agent's told what changed; while it's
- * written in, the file's changes don't overwrite it.
- */
+/** Atop a chat (chat mode): its spec, written in where it is, saved once left; while it's written in, the file's changes don't overwrite it. */
 function SpecNote({ threadId, reviewer }: { threadId: string; reviewer: boolean }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
@@ -408,9 +316,9 @@ function SpecNote({ threadId, reviewer }: { threadId: string; reviewer: boolean 
 }
 
 const noAnswer = () => {};
+const noWaiting: ReadonlyMap<string, UserRequest> = new Map();
 
-/** Where the chat was compacted (see compaction.ts in the main process): a line that opens to the summary the agent went on from. */
-function Compacted({ summary }: { summary: string }) {
+function Compacted({ data }: { data: unknown }) {
   return (
     <Collapsible.Root className="compacted">
       <Collapsible.Trigger className="tool-call-head">
@@ -419,31 +327,25 @@ function Compacted({ summary }: { summary: string }) {
         <ChevronRight size={12} className="tool-call-chevron" />
       </Collapsible.Trigger>
       <Collapsible.Content className="compacted-summary">
-        <Markdown text={summary} />
+        <Markdown text={isRecord(data) && typeof data.summary === "string" ? data.summary : ""} />
       </Collapsible.Content>
     </Collapsible.Root>
   );
 }
 
-/** A checklist an agent keeps; one it got wrong shows as a failed tool call instead. */
-const isTodo = (part: Part) => TODO_TOOLS.has(getToolName(part)) && part.state !== "output-error";
-
 const withTodos = new WeakMap<UIMessage, boolean>();
-/** Whether a message has a checklist (read once a message: a chat's messages stay the same objects as it grows). */
+/** Read once a message: a chat's messages stay the same objects as it grows. */
 function hasTodo(m: UIMessage): boolean {
-  let has = withTodos.get(m);
-  if (has === undefined) withTodos.set(m, (has = m.role === "assistant" && m.parts.some((part) => isToolUIPart(part) && isTodo(part))));
+  const has = withTodos.get(m) ?? (m.role === "assistant" && m.parts.some((part) => isToolUIPart(part) && isTodo(part)));
+  withTodos.set(m, has);
   return has;
 }
 
-/** The chat's latest checklist while it's the latest exchange's (no message of the user's after it), to pin under the chat; else none. */
+/** The latest checklist, while it's the latest exchange's, to pin under the chat. */
 export function pinnedTodo(messages: UIMessage[]): Part | null {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
+  for (const m of [...messages].reverse()) {
     if (m.role === "user") return null;
-    if (!hasTodo(m) && !m.parts.some((part) => part.type === "steering-message")) continue;
-    for (let j = m.parts.length - 1; j >= 0; j--) {
-      const part = m.parts[j];
+    for (const part of [...m.parts].reverse()) {
       if (part.type === "steering-message") return null;
       if (isToolUIPart(part) && isTodo(part)) return part;
     }
@@ -451,129 +353,77 @@ export function pinnedTodo(messages: UIMessage[]): Part | null {
   return null;
 }
 
-/** The plan the agent keeps, stuck to the bottom of the chat, over its input box, open at first; the chat scrolls over it. */
 export function PinnedPlan({ part, hidden }: { part: Part | null; hidden?: boolean }) {
-  if (!part) return null;
-  return (
-    <div className="pinned-plan" hidden={hidden}>
-      <TodoList part={part} pinned />
-    </div>
-  );
+  return part && <div className="pinned-plan" hidden={hidden}><TodoList part={part} pinned /></div>;
 }
 
-/** The user's messages, and each reply's text and tool calls. */
-export function MessageList({
-  messages,
-  waiting,
-  onAnswer = noAnswer,
-  onReply,
-  onRun,
-  pinned = null,
-}: {
-  messages: UIMessage[];
-  /** Tool calls waiting for the user, by id. */
-  waiting?: ReadonlyMap<string, UserRequest>;
-  onAnswer?(id: string, answer: RequestAnswer): void;
-  /** Says something to the agent: a secret's card has a line to reply on, in place of Skip. */
-  onReply?(text: string): Promise<void>;
-  onRun?(command: string): void;
-  /** The checklist pinned under the chat (its tool call's ID), which isn't drawn where it was written too. */
-  pinned?: string | null;
-}) {
+interface ItemProps {
+  message: UIMessage;
+  waiting: ReadonlyMap<string, UserRequest>;
+  onAnswer: OnAnswer;
+  onReply?: Reply | undefined;
+  onRun?: ((command: string) => void) | undefined;
+  /** The checklist pinned under the chat (its call's ID): not drawn where it was written too. */
+  pinned: string | null;
+}
+
+export function MessageList({ messages, waiting = noWaiting, onAnswer = noAnswer, pinned = null, ...props }: Omit<Partial<ItemProps>, "message"> & { messages: UIMessage[] }) {
   // Only messages with a checklist are told which is pinned: the others aren't drawn again when it changes.
-  return messages.flatMap(steered).map((m) => <MessageItem key={m.id} message={m} waiting={waiting} onAnswer={onAnswer} onReply={onReply} onRun={onRun} pinned={hasTodo(m) ? pinned : null} />);
+  return messages.flatMap(steered).map((m) => <MessageItem key={m.id} message={m} waiting={waiting} onAnswer={onAnswer} pinned={hasTodo(m) ? pinned : null} {...props} />);
 }
 
 /** A reply as the turns it was: messages the user added while it ran (spec mode's) where it took them in, between its steps. */
 function steered(m: UIMessage): UIMessage[] {
   if (m.role !== "assistant" || !m.parts.some((part) => part.type === "steering-message")) return [m];
   const out: UIMessage[] = [];
-  let run: UIMessage["parts"] = [];
   for (const part of m.parts) {
-    if (part.type !== "steering-message") {
-      run.push(part);
-      continue;
-    }
-    if (run.length > 0) out.push({ ...m, id: `${m.id}-${out.length}`, parts: run });
-    run = [];
-    out.push({ id: part.id, role: "user", parts: part.parts });
+    const last = out.at(-1);
+    if (part.type === "steering-message") out.push({ id: part.id, role: "user", parts: part.parts });
+    else if (last?.role === "assistant") last.parts.push(part);
+    else out.push({ ...m, id: `${m.id}-${out.length}`, parts: [part] });
   }
-  if (run.length > 0) out.push({ ...m, id: `${m.id}-${out.length}`, parts: run });
   return out;
 }
 
-/** Drawn again only when it changes, not each time a long chat grows. */
-const MessageItem = memo(function MessageItem({
-  message: m,
-  waiting,
-  onAnswer,
-  onReply,
-  onRun,
-  pinned,
-}: {
-  message: UIMessage;
-  waiting?: ReadonlyMap<string, UserRequest>;
-  onAnswer(id: string, answer: RequestAnswer): void;
-  onReply?(text: string): Promise<void>;
-  onRun?(command: string): void;
-  /** The checklist pinned under the chat, if it's this message's: not drawn here. */
-  pinned: string | null;
-}) {
+const MessageItem = memo(function MessageItem({ message: m, waiting, onAnswer, onReply, onRun, pinned }: ItemProps) {
   if (m.role === "user") {
-    const files = m.parts.filter((part): part is FileUIPart => part.type === "file");
+    const files = m.parts.filter((part) => part.type === "file");
     // As typed: its number (what the agent goes by) not shown; files alone, with no words, no bubble.
-    const text = messageText(m).replace(/^\[(?:text )?\d+\] ?/, "");
+    const text = m.parts.map((part) => (part.type === "text" ? part.text : "")).join("").replace(/^\[(?:text )?\d+\] ?/, "");
     return (
       <>
-        {files.length > 0 && (
-          <div className="message-files">
-            {files.map((file, i) => (
-              <FileChip key={i} file={file} />
-            ))}
-          </div>
-        )}
+        {files.length > 0 && <div className="message-files">{files.map((file, i) => <FileChip key={i} file={file} />)}</div>}
         {text && <div className="message">{text}</div>}
       </>
     );
   }
-  // Text, checklists, and other tool calls in a row gathered into one group, and where the chat was compacted; other parts
-  // (steps, reasoning) don't show.
-  const shown: ({ key: string; text: string } | { key: string; calls: Part[] } | { key: string; todo: Part } | { key: string; summary: string } | { key: string; widget: string })[] = [];
-  m.parts.forEach((part, i) => {
-    const last = shown.at(-1);
-    const told = isToolUIPart(part) ? toldText(part) : null;
-    if (told) shown.push({ key: `told-${i}`, text: told });
-    else if (part.type === "data-compaction") shown.push({ key: `compaction-${i}`, summary: String((part.data as { summary?: unknown } | undefined)?.summary ?? "") });
-    else if (isToolUIPart(part) && getToolName(part) === "tell_user") return;
-    else if (part.type === "text" && part.text) shown.push({ key: `text-${i}`, text: part.text });
+  // Text, checklists, visuals, where the chat was compacted; other tool calls in a row, one group. Steps and reasoning don't show.
+  const shown: ReactNode[] = [];
+  let calls: Part[] = [];
+  const show = (node?: ReactNode) => {
+    const first = calls.at(0);
+    if (first) shown.push(<ToolGroup key={first.toolCallId} calls={calls} waiting={waiting} onAnswer={onAnswer} onReply={onReply} />);
+    calls = [];
+    if (node) shown.push(node);
+  };
+  for (const [i, part] of m.parts.entries()) {
+    if (!isToolUIPart(part)) {
+      if (part.type === "text" && part.text) show(<Markdown key={`text-${i}`} text={part.text} onRun={onRun} />);
+      if (part.type === "data-compaction") show(<Compacted key={`compaction-${i}`} data={part.data} />);
+      continue;
+    }
+    const name = getToolName(part);
+    const { html } = inputOf(part);
+    const told = toldText(part);
+    if (name === "tell_user" ? !told : part.toolCallId === pinned) continue;
+    if (told) show(<Markdown key={`told-${i}`} text={told} onRun={onRun} />);
     // A visual the agent drew, once it's all there (while it's written, its call's line).
-    else if (isToolUIPart(part) && getToolName(part) === "show_widget" && part.state !== "input-streaming" && part.state !== "output-error" && typeof (part.input as { html?: unknown } | undefined)?.html === "string")
-      shown.push({ key: part.toolCallId, widget: (part.input as { html: string }).html });
-    else if (isToolUIPart(part) && isTodo(part)) {
-      if (part.toolCallId !== pinned) shown.push({ key: part.toolCallId, todo: part });
-    }
-    else if (isToolUIPart(part)) {
-      if (last && "calls" in last) last.calls.push(part);
-      else shown.push({ key: part.toolCallId, calls: [part] });
-    }
-  });
+    else if (name === "show_widget" && typeof html === "string" && part.state !== "input-streaming" && part.state !== "output-error")
+      show(<Widget key={part.toolCallId} html={html} />);
+    else if (isTodo(part)) show(<TodoList key={part.toolCallId} part={part} />);
+    else calls.push(part);
+  }
+  show();
   // Nothing to show yet (a reply just begun): no box, whose gap would move what's under it.
-  if (shown.length === 0) return null;
-  return (
-    <div className="reply">
-      {shown.map((item) =>
-        "text" in item ? (
-          <Markdown key={item.key} text={item.text} onRun={onRun} />
-        ) : "todo" in item ? (
-          <TodoList key={item.key} part={item.todo} />
-        ) : "summary" in item ? (
-          <Compacted key={item.key} summary={item.summary} />
-        ) : "widget" in item ? (
-          <Widget key={item.key} html={item.widget} />
-        ) : (
-          <ToolGroup key={item.key} calls={item.calls} waiting={waiting} onAnswer={onAnswer} onReply={onReply} />
-        ),
-      )}
-    </div>
-  );
+  return shown.length > 0 ? <div className="reply">{shown}</div> : null;
 });

@@ -1,16 +1,7 @@
 import { useEffect, useRef } from "react";
 
-interface NameInputProps {
-  value: string;
-  className: string;
-  label: string;
-  placeholder?: string;
-  /** The new name; null when cancelled, emptied or unchanged. */
-  onDone(next: string | null): void;
-}
-
-/** A name being typed in place: Enter or clicking away saves, Escape cancels. */
-export function NameInput({ value, className, label, placeholder, onDone }: NameInputProps) {
+/** A name typed in place: Enter or clicking away saves, Escape cancels. `onDone`: null when cancelled, emptied or unchanged. */
+export function NameInput({ value, className, label, placeholder, onDone }: { value: string; className: string; label: string; placeholder?: string; onDone: (next: string | null) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
   const finish = (raw: string | null) => {
@@ -19,8 +10,7 @@ export function NameInput({ value, className, label, placeholder, onDone }: Name
     const next = raw?.replace(/\s+/g, " ").trim();
     onDone(next && next !== value ? next : null);
   };
-  // Focus a frame later rather than on mount: when this comes from a menu, the closing menu
-  // still traps focus, would pull it back, and that blur would end it at once.
+  // A frame later: from a menu, the closing menu still traps the focus, would pull it back, and that blur would end it at once.
   useEffect(() => {
     const frame = requestAnimationFrame(() => input.current?.focus());
     return () => cancelAnimationFrame(frame);

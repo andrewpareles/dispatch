@@ -4,17 +4,16 @@ import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { errorMessage } from "../api";
 
 /**
- * What went wrong, as a small popup at the window's top right (docs/design.md, Error popup): what failed, why under it,
- * and Retry where trying again can help. Every error the app shows is one, never a box in the page nor a dialog. It stays
- * till it's closed, or what failed is gone; the same one again doesn't stack, and more than three, the oldest go.
+ * What went wrong, a small popup at the window's top right: what failed, why, and Retry where trying again can help. It stays
+ * till it's closed, or what failed is gone; the same one again doesn't stack; past three, the oldest go.
  */
 interface Popup {
   id: string;
   title: string;
   message: string;
-  retry?: () => void;
-  /** Closed by the user: × or swiped away. */
-  onClose?: () => void;
+  retry: (() => void) | null;
+  /** Closed by the user: its × or swiped away. */
+  onClose: (() => void) | null;
   open: boolean;
 }
 
@@ -32,47 +31,37 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** Gone from the list once it's slid out. */
-const later = (id: string) => {
-  window.clearTimeout(timers.get(id));
-  timers.set(
-    id,
-    window.setTimeout(() => {
+function close(ids: string[]) {
+  set(popups.map((p) => (ids.includes(p.id) ? { ...p, open: false } : p)));
+  for (const id of ids) {
+    window.clearTimeout(timers.get(id));
+    const removal = window.setTimeout(() => {
       timers.delete(id);
       set(popups.filter((p) => p.id !== id || p.open));
-    }, 300),
-  );
-};
+    }, 300);
+    timers.set(id, removal);
+  }
+}
 
 function put(popup: Omit<Popup, "open">) {
   window.clearTimeout(timers.get(popup.id));
   timers.delete(popup.id);
-  if (popups.some((p) => p.id === popup.id)) {
-    set(popups.map((p) => (p.id === popup.id ? { ...popup, open: true } : p)));
-    return;
-  }
+  if (popups.some((p) => p.id === popup.id)) return set(popups.map((p) => (p.id === popup.id ? { ...popup, open: true } : p)));
   const open = popups.filter((p) => p.open);
-  const over = new Set(open.slice(0, Math.max(0, open.length - (MOST - 1))).map((p) => p.id));
-  set([...popups.map((p) => (over.has(p.id) ? { ...p, open: false } : p)), { ...popup, open: true }]);
-  for (const id of over) later(id);
+  close(open.slice(0, Math.max(0, open.length - (MOST - 1))).map((p) => p.id));
+  set([...popups, { ...popup, open: true }]);
 }
 
-function dismiss(id: string) {
-  if (!popups.some((p) => p.id === id && p.open)) return;
-  set(popups.map((p) => (p.id === id ? { ...p, open: false } : p)));
-  later(id);
-}
+const dismiss = (id: string) => popups.some((p) => p.id === id && p.open) && close([id]);
 
-/** Something just done failed: what (`title`, "Couldn’t …"), and why. */
 export function showError(title: string, error: unknown) {
   const message = errorMessage(error);
-  put({ id: `${title}\n${message}`, title, message });
+  put({ id: `${title}\n${message}`, title, message, retry: null, onClose: null });
 }
 
 /**
- * An error that stands (a load that failed, a send that didn't go): its popup while it does and what failed is shown,
- * with Retry if `retry`. Closed, it stays closed till it fails again (a new error: Retry, another try), so what's polled
- * stops polling while it fails. `shared`, an id for an error more than one place shows, so it's one popup.
+ * An error that stands (a load that failed): its popup while it does, with Retry if `retry`. Closed, it stays closed till it
+ * fails again (a new error), so what's polled stops polling while it fails. `shared`: one popup for the places that show it.
  */
 export function useErrorPopup(error: unknown, title: string, retry?: () => void, shared?: string) {
   const own = useId();
@@ -88,41 +77,40 @@ export function useErrorPopup(error: unknown, title: string, retry?: () => void,
       return;
     }
     if (closed.current === error) return;
-    put({ id, title, message, retry: canRetry ? () => retrying.current?.() : undefined, onClose: () => (closed.current = error) });
+    put({ id, title, message, retry: canRetry ? () => retrying.current?.() : null, onClose: () => (closed.current = error) });
   }, [error, message, title, canRetry, id]);
-  useEffect(() => (message === null ? undefined : () => dismiss(id)), [message, id]);
+  useEffect(() => (message === null ? undefined : () => void dismiss(id)), [message, id]);
 }
 
-/** Where they show, once, at the app's root. */
 export function ErrorPopups() {
   const shown = useSyncExternalStore(subscribe, () => popups);
   return (
     <Toast.Provider swipeDirection="right" label="Error">
-      {shown.map((popup) => (
+      {shown.map(({ id, title, message, retry, onClose, open }) => (
         <Toast.Root
-          key={popup.id}
+          key={id}
           className="error-popup"
-          open={popup.open}
+          open={open}
           duration={Infinity}
           // Clickable over a dialog opened after it, which would turn it off with the rest of the window.
           style={{ pointerEvents: "auto" }}
-          onOpenChange={(open) => {
-            if (open) return;
-            popup.onClose?.();
-            dismiss(popup.id);
+          onOpenChange={(next) => {
+            if (next) return;
+            onClose?.();
+            dismiss(id);
           }}
         >
           <CircleAlert size={14} className="error-popup-icon" />
           <div className="error-popup-text">
-            <Toast.Title className="error-popup-title">{popup.title}</Toast.Title>
-            {popup.message && <Toast.Description className="error-popup-message">{popup.message}</Toast.Description>}
-            {popup.retry && (
+            <Toast.Title className="error-popup-title">{title}</Toast.Title>
+            {message && <Toast.Description className="error-popup-message">{message}</Toast.Description>}
+            {retry && (
               <button
                 type="button"
                 className="button small error-popup-retry"
                 onClick={() => {
-                  dismiss(popup.id);
-                  popup.retry?.();
+                  dismiss(id);
+                  retry();
                 }}
               >
                 <RotateCw size={13} />
