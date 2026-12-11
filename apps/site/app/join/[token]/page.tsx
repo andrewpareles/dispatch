@@ -10,8 +10,8 @@ import { useDownload } from "../../downloads";
 import styles from "../join.module.css";
 
 /**
- * An org's invite link, void-dispatch.com/join/<token> (Settings › Share with friends, in the app): the visitor signs in to
- * Dispatch (Google, coming back here, or an email and a password, a new account confirmed with an emailed code), joins the org
+ * A team's invite link, void-dispatch.com/join/<token> (Settings › Team, in the app): the visitor signs in to Dispatch
+ * (Google, coming back here, or an email and a password, a new account confirmed with an emailed code), joins the team
  * (accept_invite()), and is shown which it was, with Dispatch's download.
  */
 
@@ -22,7 +22,7 @@ type Stage =
   /** Signed in from before: they join as that account, or sign in as another. */
   | { name: "ready"; email: string }
   | { name: "joining" }
-  | { name: "joined"; org: string; email: string }
+  | { name: "joined"; team: string; email: string }
   | { name: "failed" };
 
 /** Supabase's errors, as the app says them (apps/desktop/src/main/account.ts). */
@@ -64,14 +64,14 @@ export default function Join() {
     setStage({ name: "joining" });
     setError(null);
     const { data, error } = await supabase().rpc("accept_invite", { token });
-    const org = (data as { org_name: string }[] | null)?.[0]?.org_name;
-    if (error || !org) {
-      setError(error ? said(error) : "That invite link didn’t join an org.");
+    const team = (data as { org_name: string }[] | null)?.[0]?.org_name;
+    if (error || !team) {
+      setError(error ? said(error) : "That invite link didn’t join a team.");
       setStage({ name: "failed" });
       return;
     }
     const { data: signedIn } = await supabase().auth.getUser();
-    setStage({ name: "joined", org, email: signedIn.user?.email ?? "" });
+    setStage({ name: "joined", team, email: signedIn.user?.email ?? "" });
   }
 
   useEffect(() => {
@@ -167,7 +167,7 @@ export default function Join() {
     case "joining":
       body = (
         <>
-          <h1 className={styles.title}>Join an org on Dispatch</h1>
+          <h1 className={styles.title}>Join a team on Dispatch</h1>
           <p className={styles.text}>{stage.name === "joining" ? "Joining…" : "One moment…"}</p>
         </>
       );
@@ -175,7 +175,7 @@ export default function Join() {
     case "sign in":
       body = (
         <>
-          <h1 className={styles.title}>Join an org on Dispatch</h1>
+          <h1 className={styles.title}>Join a team on Dispatch</h1>
           <p className={styles.text}>Sign in to Dispatch to join it.</p>
           <button className={`button ${styles.action}`} onClick={google} disabled={busy}>
             <FaGoogle aria-hidden="true" />
@@ -237,7 +237,7 @@ export default function Join() {
     case "ready":
       body = (
         <>
-          <h1 className={styles.title}>Join an org on Dispatch</h1>
+          <h1 className={styles.title}>Join a team on Dispatch</h1>
           <p className={styles.text}>
             You’re signed in as <strong>{stage.email}</strong>.
           </p>
@@ -255,7 +255,7 @@ export default function Join() {
     case "joined":
       body = (
         <>
-          <h1 className={styles.title}>You joined {stage.org}</h1>
+          <h1 className={styles.title}>You joined {stage.team}</h1>
           <p className={styles.text}>
             Open Dispatch signed in as <strong>{stage.email}</strong> to see its tasks.
           </p>
@@ -277,7 +277,7 @@ export default function Join() {
     case "failed":
       body = (
         <>
-          <h1 className={styles.title}>Couldn’t join the org</h1>
+          <h1 className={styles.title}>Couldn’t join the team</h1>
           {problem}
           <button className={`button ${styles.action}`} onClick={join}>
             Try again

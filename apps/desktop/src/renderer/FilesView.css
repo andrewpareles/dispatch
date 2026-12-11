@@ -154,7 +154,9 @@
   background: currentColor;
 }
 
+/* Shown only while its tab's pointed at (or has the focus), its room kept meanwhile. */
 .file-tab-close {
+  opacity: 0;
   display: flex;
   flex: none;
   align-items: center;
@@ -169,9 +171,9 @@
   cursor: pointer;
 }
 
-/* Pointed at, a background behind it; its icon keeps its color (nothing pointed at darkens: docs/design.md, Icon button). */
-.file-tab-close:hover {
-  background: var(--hover);
+/* A tab's ×: nothing behind it, pointed at or not. */
+.file-tab:is(:hover, :focus-within) .file-tab-close {
+  opacity: 1;
 }
 
 .file-editor {

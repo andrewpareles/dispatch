@@ -148,7 +148,6 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
       [task, tab],
       { timeout: 15000 },
     );
-  const continueButton = page.getByRole("button", { name: "Continue in Dispatch" });
   const chips = () => page.locator(".composer .file-chip-name").allTextContents();
   const send = page.locator('.composer button[aria-label="Send"]');
   const shot = async (name) => {
@@ -156,14 +155,6 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
     await sleep(300);
     const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString("base64"));
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
-  };
-
-  /** Opens another agent's chat from the shown worktree's history. */
-  const openFromHistory = async (title) => {
-    await page.click('button[aria-label="Past chats"]');
-    await page.locator(".chat-history .menu-item", { hasText: title }).click();
-    await page.locator(`.thread[data-title="${title}"]`).waitFor({ timeout: 10000 });
-    await page.locator(".reply").first().waitFor({ timeout: 10000 });
   };
 
   // ---- a worktree with only other agents' chats: no task on the project's Kanban (its row in the sidebar opens it), but its
@@ -186,7 +177,7 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
   await page.locator(".new-chat-agent", { hasText: "Refactor the API" }).click();
   await page.locator(".composer .file-chip").waitFor();
   check(
-    (await page.locator(".kanban .bar-title").textContent()) === "Project demo" && (await page.locator(".tree .row.selected .label").textContent()) === "demo",
+    (await page.locator(".kanban .board-title").textContent()) === "demo" && (await page.locator(".tree .row.selected .label").textContent()) === "demo",
     "picked, the Claude Code chat goes into the Kanban's box, still on the worktree; its project's row the one selected",
   );
   check(((await page.textContent('.new-chat button[aria-label="Worktree"]')) ?? "").includes("work"), "in the chat's worktree");
@@ -212,7 +203,7 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
     order: [...document.querySelector(".messages-inner").children].map((el) => el.className),
   }));
   check(
-    JSON.stringify(sent.chips) === JSON.stringify(["Refactor the API.md"]) && JSON.stringify(sent.bubbles) === JSON.stringify(["[text 1] finish the refactor"]) && sent.order.indexOf("message-files") >= 0 && sent.order.indexOf("message") === sent.order.indexOf("message-files") + 1,
+    JSON.stringify(sent.chips) === JSON.stringify(["Refactor the API.md"]) && JSON.stringify(sent.bubbles) === JSON.stringify(["finish the refactor"]) && sent.order.indexOf("message-files") >= 0 && sent.order.indexOf("message") === sent.order.indexOf("message-files") + 1,
     "the sent message shows the file over its text",
     sent,
   );
@@ -262,60 +253,20 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
     "",
   ].join("\n");
   check(markdown === expected, "the Markdown: the summary, the messages, a line per tool call (failed ones marked), no tool output", markdown);
-  // Its task's page, now there's one: the worktree's history has the other agents' chats, to read.
-  await page.click('button[aria-label="Past chats"]');
-  const kept = await page.locator(".chat-history .menu-item .label").allTextContents();
-  await page.keyboard.press("Escape");
-  check(kept.includes("Refactor the API") && kept.includes("Speed up the build"), "the Claude Code and Codex chats stay in the worktree's history, on its task's page", kept);
   await page.evaluate(() => (document.querySelector(".messages").scrollTop = 0));
   await shot("continued-chat");
   await page.evaluate(() => window.api.setTheme("dark"));
   await shot("continued-chat-dark");
   await page.evaluate(() => window.api.setTheme("light"));
 
-  // ---- a Claude Code chat, from its history: the button under it, where a chat here has its composer
-  await openFromHistory("Refactor the API");
-  const view = await page.evaluate(() => ({
-    users: [...document.querySelectorAll(".message")].map((m) => m.textContent),
-    text: document.querySelector(".messages").textContent,
-    composer: document.querySelectorAll(".composer").length,
-  }));
-  check(
-    JSON.stringify(view.users) === JSON.stringify(["keep refactoring"]) && !view.text.includes("renamed the API routes") && view.composer === 0,
-    "the chat shows what was typed, not Claude Code's summary of the log before",
-    view,
-  );
-  check(await continueButton.isVisible(), "Continue in Dispatch under a Claude Code chat");
-  const placed = await page.evaluate(() => {
-    const button = [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue in Dispatch").getBoundingClientRect();
-    const messages = document.querySelector(".messages").getBoundingClientRect();
-    const chat = document.querySelector(".conversation").getBoundingClientRect();
-    return { below: button.top >= messages.bottom - 1, bottomGap: chat.bottom - button.bottom, centered: Math.abs(button.left + button.width / 2 - (messages.left + messages.width / 2)) < 2 };
-  });
-  check(placed.below && placed.bottomGap >= 0 && placed.bottomGap < 30 && placed.centered, "at the bottom, under the messages, centered", placed);
-  await shot("claude-chat");
-  await page.evaluate(() => window.api.setTheme("dark"));
-  await shot("claude-chat-dark");
-  await page.evaluate(() => window.api.setTheme("light"));
-  await openFromHistory("Speed up the build");
-  check((await continueButton.count()) === 0, "not under other agents' chats (Codex)");
-
-  // ---- Continue in Dispatch: the project's Kanban, its box on the chat's worktree with the chat attached, the focus in it
-  await openFromHistory("Refactor the API");
-  await continueButton.click();
+  // ---- going on with it again, from the Kanban's box on its worktree (Past chats, where it was opened to read, is gone)
+  await projectRow.locator(".row-main").click();
+  await page.locator(".kanban").waitFor({ timeout: 5000 });
+  await page.click('.kanban .new-chat button[aria-label="Worktree"]');
+  await page.getByRole("option", { name: "work", exact: true }).click();
+  await page.locator(".new-chat-agent", { hasText: "Refactor the API" }).click();
   await page.locator(".composer .file-chip").waitFor();
-  const continued = {
-    kanban: await page.locator(".kanban .bar-title").textContent().catch(() => null),
-    worktree: (await page.textContent('.new-chat button[aria-label="Worktree"]').catch(() => null)) ?? "",
-    chips: await chips(),
-    focused: await page.evaluate(() => !!document.activeElement?.matches(".composer textarea")),
-    send: await send.isEnabled(),
-  };
-  check(
-    continued.kanban === "Project demo" && continued.worktree.includes("work") && JSON.stringify(continued.chips) === JSON.stringify(["Refactor the API.md"]) && continued.focused && continued.send,
-    "Continue in Dispatch: the project's Kanban, its box on the chat's worktree, the chat attached, the focus in the text box, ready to go",
-    continued,
-  );
+  check(JSON.stringify(await chips()) === JSON.stringify(["Refactor the API.md"]), "picked under the Kanban's box again, it's attached, ready to go", await chips());
 
   // ---- just the file: the chat is named after it
   await page.press(".composer textarea", "Enter");

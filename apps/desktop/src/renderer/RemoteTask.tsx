@@ -20,11 +20,11 @@ function asThread(task: RemoteTask, chat: RemoteChat): Thread {
 }
 
 /**
- * Someone else's task, shared with the org (docs/design.md, A task, only read): Back, then its Spec Manager and its agents'
+ * Someone else's task, shared with the team (docs/design.md, A task, only read): Back, then its Swarm manager and its agents'
  * tabs; its spec's items, or an agent's chat, as its creator's computer sends them, followed while it shows. Nothing to
  * write in, and no column beside it: its code is on their computer.
  */
-export function RemoteTaskPage({ task, back }: { task: RemoteTask; back: ReactNode }) {
+export function RemoteTaskPage({ task, crumb }: { task: RemoteTask; crumb: ReactNode }) {
   const client = useQueryClient();
   const key = ["remote-task", task.id];
   const { data: chats, error } = useQuery({ queryKey: key, queryFn: () => api.remoteTask(task.id) });
@@ -49,13 +49,12 @@ export function RemoteTaskPage({ task, back }: { task: RemoteTask; back: ReactNo
   const working = task.status === "working";
   return (
     <div className="remote-task" data-title={task.title}>
-      {/* Its title alone, and who made it (docs/design.md, Bar); Back and its tabs in the bar under it. */}
-      <header className="bar">
+      {/* Its project and its title (docs/design.md, Bar); its tabs in the bar under it. */}
+      <header className="bar page-title">
+        {crumb}
         <span className="bar-title">{task.title}</span>
-        <span className="bar-detail">{task.creatorName}</span>
       </header>
       <header className="bar main-header">
-        {back}
         <MainTabs
           tabs={[{ view: "spec" }]}
           view={shown && shown !== manager ? agentTabValue(shown.id) : "spec"}

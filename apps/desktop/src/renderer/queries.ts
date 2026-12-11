@@ -160,21 +160,19 @@ export function useAppUpdate(): AppUpdate | null {
 
 const noAgentThreads: AgentThread[] = [];
 
+/** A chat's spec file (Chat mode): where it is, and what it says now. */
+export const specFileQuery = (threadId: string) => queryOptions({ queryKey: ["spec-file", threadId], queryFn: () => api.specFile(threadId) });
+
 /** Other coding agents' chats in a project's worktrees, newest first. */
 export const agentThreadsQuery = (projectId: string) =>
   queryOptions({ queryKey: ["agent-threads", projectId], queryFn: () => api.getAgentThreads(projectId) });
 
-/** A worktree's instruction files for agents (AGENTS.md, CLAUDE.md), kept once read. */
-export const instructionsQuery = (worktree: string) =>
-  queryOptions({ queryKey: ["instructions", worktree], queryFn: () => api.instructions(worktree), staleTime: 30_000, gcTime: Infinity });
 
 /**
  * A worktree's test suites and how each went when last run (its Tests tab): looked at again as its
  * agents work in it, and each time they're shown, as they can change outside the app too (a new
  * worktree's folder's, say, or edited by hand).
  */
-/** A worktree's tests, kept once read (they're small), so its Tests tab draws them at once, and reads them again then. */
-export const testsQuery = (worktree: string) => queryOptions({ queryKey: ["tests", worktree], queryFn: () => api.tests(worktree), staleTime: 0, gcTime: Infinity });
 
 /** Another agent's chat as its files have it, and when it was read from, to tell when it has changed since. */
 export const agentThreadQuery = (thread: Pick<AgentThread, "agent" | "id">) =>

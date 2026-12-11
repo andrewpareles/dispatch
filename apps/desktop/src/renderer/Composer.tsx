@@ -38,6 +38,10 @@ interface ComposerProps {
   onSubmitAlt?(text: string): Promise<void>;
   /** In the box, left of Send: the eye. */
   beside?: ReactNode;
+  /** Atop the box, a line of its own: a new task's title, the box opened out. */
+  head?: ReactNode;
+  /** Along the box's bottom, left of Send: a new task's priority, and who's making it. */
+  props?: ReactNode;
 }
 
 const noFiles: FileUIPart[] = [];
@@ -62,6 +66,8 @@ export function Composer({
   onTextChange,
   onSubmitAlt,
   beside,
+  head,
+  props,
 }: ComposerProps) {
   useErrorPopup(error, "That didn’t work");
   const [own, setOwn] = useState(initialText);
@@ -100,13 +106,14 @@ export function Composer({
       {suggestion && <div className="composer-suggestion">{suggestion}</div>}
       {/* Clicking around the text still puts the cursor in it. */}
       <div
-        className={clsx("composer-box", dropping && "dropping")}
+        className={clsx("composer-box", dropping && "dropping", head && "opened")}
         onMouseDown={(e) => {
           if (e.target !== e.currentTarget) return;
           e.preventDefault();
           input.current?.focus();
         }}
       >
+        {head && <div className="composer-head">{head}</div>}
         {files.length > 0 && (
           <div className="composer-files">
             {files.map((file, i) => (
@@ -136,6 +143,7 @@ export function Composer({
             }
           }}
         />
+        {props && <div className="composer-props">{props}</div>}
         {beside}
         {/* While a reply's going, Stop; Send instead once something's typed where more can go meanwhile (a spec), and as it
             goes: neither the click that sent it nor a double-click's second stops the reply. */}

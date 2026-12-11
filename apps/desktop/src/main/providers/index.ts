@@ -3,6 +3,7 @@ import type { LanguageModel, wrapLanguageModel } from "ai";
 import type { ConnectField, ConnectMethod, ConnectOption, Effort, ModelOption, ProviderChoice, ProviderStatus } from "../../shared/types";
 import type { Secrets } from "../secrets";
 import { readJson, writeJson } from "../store";
+import { AGENTS, type Agent, type CliAgents, type Found, type Here } from "../cli-agents";
 import { ModelCatalog, type Catalog, type CatalogModel, type CatalogProvider } from "./catalog";
 import { awsProfiles, awsRegion, azureToken, bedrockModels, hasAzureCli, vertexLocation, vertexProject, vertexProjectFromEnv } from "./cloud";
 import { LocalRuntimes, type LocalRuntime } from "./local";
@@ -171,6 +172,16 @@ type Saved = { method: ConnectMethod; settings: Record<string, string> } | { hid
 
 const KEY: ConnectField = { name: "key", label: "API key", secret: true };
 
+/** A model of a coding agent run as its own program: its provider's entries carry this in place of a package. */
+const AGENT_NPM = "cli-agent";
+
+/** An agent's model, and the agent's own ID for it ("" for its default). */
+export interface AgentModelOf {
+  agent: Agent;
+  found: Found;
+  model: string;
+}
+
 /**
  * Model providers, as OpenCode has them: models.dev's catalog of providers and models, signed in
  * with an API key (or, for Amazon Bedrock, Google Vertex AI and Azure, the ways their clouds sign
@@ -187,7 +198,7 @@ export class Providers {
   constructor(
     dir: string,
     private readonly secrets: Secrets,
-    private readonly options: { mock: boolean; env: () => Promise<Env>; catalogFixture?: string },
+    private readonly options: { mock: boolean; env: () => Promise<Env>; catalogFixture?: string; agents: CliAgents },
   ) {
     this.file = path.join(dir, "providers.json");
     this.catalog = new ModelCatalog(path.join(dir, "models.json"), PACKAGES, { fixture: options.catalogFixture, offline: options.mock });
@@ -291,11 +302,19 @@ export class Providers {
         },
       ],
     };
-    return [...choices, custom];
+    // The coding agents, each signed in to in its own program, on the user's own plan.
+    const agents: ProviderChoice[] = AGENTS.map((agent) => ({
+      id: agent.id,
+      name: agent.name,
+      agent: true,
+      methods: [{ method: "cli", label: `Your ${agent.name} sign-in`, fields: [], note: agent.signIn }],
+    }));
+    return [...agents, ...choices, custom];
   }
 
   /** Connects a provider, replacing how it was connected before. */
   async connect(id: string, method: ConnectMethod, values: Record<string, string>): Promise<void> {
+    if (method === "cli") return this.connectAgent(id);
     const option = (await this.choices()).find((c) => c.id === id)?.methods.find((m) => m.method === method);
     if (!option) throw new Error("Unknown provider.");
     const value = (name: string) => (typeof values[name] === "string" ? values[name].trim() : "");
@@ -315,6 +334,25 @@ export class Providers {
       else settings[field.name] = typed;
     }
     await writeJson(this.file, { ...(await this.saved()), [target]: { method, settings } });
+  }
+
+  /** A coding agent: looked for again, and offered from now on if it's here and signed in. */
+  private async connectAgent(id: string): Promise<void> {
+    const agent = AGENTS.find((a) => a.id === id);
+    if (!agent) throw new Error("Unknown provider.");
+    const here = await this.options.agents.lookAgain(id);
+    if (!here) throw new Error(`${agent.name} isn't installed or signed in on this computer. ${agent.signIn}`);
+    await writeJson(this.file, { ...(await this.saved()), [id]: { method: "cli", settings: {} } });
+  }
+
+  /** The agent a model is one of, if it's an agent's: what runs its replies, in place of a language model. */
+  async agentFor(option: ModelOption): Promise<AgentModelOf | null> {
+    const provider = (await this.connected()).find((c) => c.status.id === option.provider);
+    const entry = provider?.models.find((m) => m.option.id === option.id);
+    const agent = AGENTS.find((a) => a.id === option.provider);
+    const here = (await this.options.agents.here())[option.provider];
+    if (!entry || entry.npm !== AGENT_NPM || !agent || !here) return null;
+    return { agent, found: here.found, model: entry.modelId };
   }
 
   /** Signs out of a provider, so its models aren't offered; even one found in the environment or running here. */
@@ -374,7 +412,31 @@ export class Providers {
     }
     for (const runtime of await this.local.get(env)) add(this.fromLocal(runtime));
     for (const p of Object.values(all).sort((a, b) => first(a.id) - first(b.id))) add(this.fromEnv(p, env));
+    const agents = await this.options.agents.here();
+    for (const agent of AGENTS) {
+      const here = agents[agent.id];
+      if (here) add(this.fromAgent(agent, here));
+    }
     return found.sort((a, b) => first(a.status.id) - first(b.status.id));
+  }
+
+  /** A coding agent here and signed in: its models, run as its own turns (cli-agents), not made into language models. */
+  private fromAgent(agent: Agent, here: Here): Connected {
+    const efforts = (named: string[] | undefined) => EFFORTS.filter((e) => named?.includes(e));
+    return {
+      status: { id: agent.id, name: agent.name, how: here.found.how },
+      models: here.models.map((m) => {
+        const taken = efforts(m.efforts);
+        const fallback = taken.includes("medium") ? "medium" : taken[0];
+        const defaultEffort = taken.find((e) => e === m.defaultEffort) ?? fallback;
+        return {
+          option: { id: `${agent.id}/${m.id || "default"}`, provider: agent.id, label: m.label, efforts: taken, ...(defaultEffort && { defaultEffort }) },
+          modelId: m.id,
+          npm: AGENT_NPM,
+        };
+      }),
+      make: () => Promise.reject(new Error(`${agent.name} runs as its own program, not as a model.`)),
+    };
   }
 
   /** A provider's models: Anthropic's and OpenAI's own, else the catalog's (`ids` of them, if given), newest first. */

@@ -18,6 +18,9 @@ const SHORTCUTS: { command: AppCommand; code: string; mod?: true; ctrl?: true; s
   { command: "close-pane", mod: true, code: "Backslash" },
   // Closes the chat's tab, as in a browser; the window closes with ⇧⌘W.
   { command: "close-tab", mod: true, code: "KeyW" },
+  // A new task, on its project's board (as New task in the sidebar); a new agent for the task shown (its +).
+  { command: "new-task", mod: true, code: "KeyN" },
+  { command: "new-agent", mod: true, code: "KeyT" },
 ];
 
 function shortcutFor(input: Input): AppCommand | null {

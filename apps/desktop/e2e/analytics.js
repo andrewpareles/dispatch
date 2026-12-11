@@ -142,13 +142,12 @@ const openConfigurations = async (page) => {
     await page.evaluate(({ threadId, text }) => window.api.sendSpec(threadId, text, []), { threadId, text: ITEM });
     check(!!(await until(async () => (await page.evaluate(answers, threadId)) > first, 30000)), "the item's reply came and ended");
     // A pane, from a new tab beside the chat (its task's, opened from the project's Kanban, which its row in the sidebar
-    // opens); then the Tests tab.
+    // opens).
     await page.locator(".tree .row-main").first().click().catch(() => {});
     await page.locator(".kanban .task-row", { hasText: PROMPT.split(" ")[0] }).first().click().catch(() => {});
     await page.locator(".thread-composer textarea, .spec-composer textarea, .composer textarea").first().waitFor({ timeout: 10000 }).catch(() => {});
     if ((await page.locator('.panel-toggles button[aria-label="Side panel"][aria-pressed="true"]').count()) === 0) await page.click('.panel-toggles button[aria-label="Side panel"]');
     await page.locator(".side-new-option", { hasText: "Changes" }).click();
-    await page.getByRole("tab", { name: "Tests" }).click();
     // Not a pane: sent nowhere.
     await page.evaluate((dir) => window.api.trackPane(dir), REPO);
     check(logs.length === 0, "no errors", logs);
@@ -159,8 +158,8 @@ const openConfigurations = async (page) => {
 
     check(typeof id === "string" && /^[0-9a-f-]{36}$/.test(id) && saved().privacy === false && saved().aliased === undefined, "a random ID for the install, kept with sharing on (as it is unless turned off) and tied to no account (analytics.json)", saved());
     check(
-      JSON.stringify(names(events)) === JSON.stringify(["app_opened", "welcome_completed", "project_added", "chat_created", "reply_finished", "message_sent", "reply_finished", "pane_opened", "pane_opened"]),
-      "each thing done, in order: opened, getting started done, a project, a spec, its reply, an item, its reply, two panes (signed in, nothing ties the install to the account)",
+      JSON.stringify(names(events)) === JSON.stringify(["app_opened", "welcome_completed", "project_added", "chat_created", "reply_finished", "message_sent", "reply_finished", "pane_opened"]),
+      "each thing done, in order: opened, getting started done, a project, a spec, its reply, an item, its reply, a pane (signed in, nothing ties the install to the account)",
       names(events),
     );
     const by = (name, i = 0) => events.filter((e) => e.event === name)[i];
@@ -171,7 +170,7 @@ const openConfigurations = async (page) => {
     const reply = props(by("reply_finished"));
     check(reply.provider === "anthropic" && typeof reply.model === "string" && reply.model.startsWith("claude-") && reply.outcome === "done" && reply.steps >= 1 && Number.isInteger(reply.seconds), "reply_finished: the provider and its listed model, done, its steps and seconds", reply);
     check(JSON.stringify(props(by("message_sent"))) === JSON.stringify({ mode: "spec", kind: "item", with_files: false }), "message_sent: a spec's new item, no files", props(by("message_sent")));
-    check(JSON.stringify(events.filter((e) => e.event === "pane_opened").map((e) => e.properties.pane)) === JSON.stringify(["changes", "tests"]), "pane_opened: Changes from a new tab, then Tests", events.filter((e) => e.event === "pane_opened").map(props));
+    check(JSON.stringify(events.filter((e) => e.event === "pane_opened").map((e) => e.properties.pane)) === JSON.stringify(["changes"]), "pane_opened: Changes from a new tab", events.filter((e) => e.event === "pane_opened").map(props));
     const tracked = events;
     check(
       tracked.every((e) => e.distinct_id === id && e.options?.process_person_profile === false),

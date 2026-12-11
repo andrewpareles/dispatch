@@ -1,6 +1,6 @@
 import { app } from "electron";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rmdir, stat } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, rmdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { getSystemErrorMessage } from "node:util";
 import type { Worktree, WorktreesFolder } from "../shared/types";
@@ -149,7 +149,13 @@ export async function mainWorktreePath(dir: string): Promise<string> {
 /** Delete a worktree's folder, uncommitted changes and all, then its branch. */
 export async function deleteWorktree(repo: string, worktree: Worktree): Promise<void> {
   try {
-    await exec("git", ["worktree", "remove", "--force", worktree.path], { cwd: repo });
+    // Out of the way at once (renamed, on its own volume) and forgotten by git; its files go after, however many there are.
+    const away = path.join(path.dirname(archivedFrom(worktree.path) ?? worktree.path), `.deleting-${path.basename(worktree.path)}-${Date.now()}`);
+    const moved = await rename(worktree.path, away).then(() => true, () => false);
+    if (moved) {
+      await exec("git", ["worktree", "prune"], { cwd: repo });
+      void rm(away, { recursive: true, force: true });
+    } else await exec("git", ["worktree", "remove", "--force", worktree.path], { cwd: repo });
     await leftArchive(worktree.path);
     if (worktree.branch) await exec("git", ["branch", "-D", worktree.branch], { cwd: repo });
   } catch (err) {
@@ -225,6 +231,11 @@ function python3(): Promise<[string, string[]] | null> {
  * <folder>/<repository's folder name>/<branch>. `repo` is the project's folder, its main worktree. With no Python 3 to run it
  * with, git makes it, as the tool does where it can't clone: the branch checked out, without the ignored files.
  */
+/** Where createWorktree puts `branch`'s worktree: known before it's made. */
+function plannedWorktreePath(repo: string, branch: string, folder: WorktreesFolder): string {
+  return path.join(folder.path, path.basename(repo), branch.replaceAll("/", "-"));
+}
+
 export async function createWorktree(repo: string, branch: string, folder: WorktreesFolder, from: string = repo): Promise<Worktree> {
   // One chosen in Settings can be on a drive that's out; the default one is made if need be.
   if (folder.custom && !existsSync(folder.path)) throw new Error(`${folder.path} isn’t there any more.`);
@@ -244,7 +255,7 @@ export async function createWorktree(repo: string, branch: string, folder: Workt
     // On another volume it can't clone them, so it checks the branch out as git would, without them.
     // Not how its tests went there (.void/test-state.json): each starts out cleared in the new one,
     // which keeps which tests there are (.void/tests.json).
-    const to = path.join(dir, branch.replaceAll("/", "-"));
+    const to = plannedWorktreePath(repo, branch, folder);
     const py = await python3();
     if (!py) {
       await exec("git", ["worktree", "add", "-b", branch, to, "HEAD"], { cwd: from, maxBuffer: 16 * 1024 * 1024 });

@@ -146,7 +146,7 @@ function textEditorTool(ctx: WorktreeContext, define: NonNullable<NativeTools["t
 }
 
 /** read_file, write_file and edit_file, for models without Anthropic's text editor. */
-function editTools(ctx: WorktreeContext) {
+export function editTools(ctx: WorktreeContext) {
   return {
     read_file: tool({
       description:
@@ -204,7 +204,7 @@ function editTools(ctx: WorktreeContext) {
 }
 
 /** Finding files and searching their contents. */
-function searchTools(ctx: WorktreeContext) {
+export function searchTools(ctx: WorktreeContext) {
   return {
     glob: tool({
       description: "Find files in the worktree by glob pattern, e.g. src/**/*.ts. Skips node_modules and .git.",

@@ -112,14 +112,14 @@
   text-overflow: ellipsis;
 }
 
-/* A project's environment variables, by name: its agents' commands have them. */
-.setting:has(.env-vars) {
+/* A setting that's a list (a project's environment variables, PR reviewers, recurring tasks): its rows beside its label. */
+.list-setting:has(.setting-list) {
   align-items: flex-start;
   height: auto;
   padding-top: 8px;
 }
 
-.env-vars {
+.setting-list {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -130,7 +130,7 @@
   list-style: none;
 }
 
-.env-vars li {
+.setting-list li {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -139,25 +139,42 @@
   border-radius: var(--radius-sm);
 }
 
-.env-vars li:hover {
+.setting-list li:hover {
   background: var(--hover);
 }
 
-.env-vars li > svg {
+.setting-list li > svg {
   flex: none;
   color: var(--muted);
 }
 
-/* A pixel up, as words beside icons are: the middle of its lowercase letters on its key's middle. */
-.env-var-name {
+/* Its name, then a detail of it, quieter (what a reviewer checks, how often a task recurs); a pixel up, as words beside icons are. */
+.setting-list-name,
+.setting-list-detail {
   position: relative;
   top: -1px;
-  flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: var(--text-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.setting-list-name {
+  flex: none;
+  max-width: 60%;
+}
+
+.setting-list-name.mono {
+  flex: 1;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.setting-list-detail {
+  flex: 1;
+  color: var(--faint);
+  font-size: var(--text-sm);
 }
 
 .setting input {
@@ -226,6 +243,13 @@
   position: relative;
   top: -1px;
   font-weight: var(--weight-bold);
+}
+
+/* What to do outside the app first: a coding agent's sign-in, in its own program. */
+.connect-note {
+  margin: 0 0 4px;
+  color: var(--muted);
+  line-height: var(--leading-md);
 }
 
 .connect-methods {
@@ -395,13 +419,36 @@
   user-select: text;
 }
 
-/* Share with friends: the invite link, selectable to copy by hand too; a member's GitHub login after their name. */
+/* Team: the invite link, selectable to copy by hand too; a member, their avatar and name, then their GitHub login and
+   Owner, faint; Create a team under them, a little apart. */
 .share-link {
   user-select: text;
 }
 
+.share-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.share-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
 .share-detail {
-  margin-left: 8px;
+  flex: none;
   color: var(--faint);
   font-size: var(--text-sm);
+}
+
+.setting.share-new {
+  margin-top: 8px;
+}
+
+/* Its words on the values' line: in by the button's padding and border no more. */
+.setting.share-new > .button.ghost {
+  margin-left: -13px;
 }

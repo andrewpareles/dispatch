@@ -63,7 +63,7 @@ interface Backend {
   /** The GitHub account linked to the account (its identity's), copied to its profile, where PR reviewers find it: its login, or null. */
   linkGitHub(): Promise<string | null>;
   deviceSeen(): Promise<void>;
-  /** Supabase itself, signed in as the account, for what's shared with its orgs (cloud.ts); the stand-in has none. */
+  /** Supabase itself, signed in as the account, for what's shared with its teams (cloud.ts); the stand-in has none. */
   client(): SupabaseClient | null;
 }
 
@@ -110,7 +110,7 @@ function supabase(dir: string, encryptor: Encryptor): Backend {
       });
     },
   };
-  const client: SupabaseClient = createClient(process.env.DISPATCH_SUPABASE_URL || SUPABASE_URL, SUPABASE_KEY, {
+  const client: SupabaseClient = createClient(process.env.DISPATCH_SUPABASE_URL || SUPABASE_URL, process.env.DISPATCH_SUPABASE_KEY || SUPABASE_KEY, {
     auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: "pkce" },
   });
   const user = async () => (await client.auth.getSession()).data.session?.user ?? null;
@@ -264,11 +264,11 @@ export async function currentAccount(): Promise<Account | null> {
   return backend.current().catch(() => null);
 }
 
-/** Supabase, signed in as the account (null for the checks' stand-in): what's shared with its orgs goes through it. */
+/** Supabase, signed in as the account (null for the checks' stand-in): what's shared with its teams goes through it. */
 export const cloudClient = (): SupabaseClient | null => backend.client();
 
 const accountListeners = new Set<() => void>();
-/** Called once an account's signed in, or out: the orgs and what's shared with them follow it. */
+/** Called once an account's signed in, or out: the teams and what's shared with them follow it. */
 export function onAccountChange(listener: () => void): () => void {
   accountListeners.add(listener);
   return () => accountListeners.delete(listener);

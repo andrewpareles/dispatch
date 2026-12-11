@@ -133,8 +133,9 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange, onEscapeChange 
           {choices.isPending ? <Command.Loading>Loading providers…</Command.Loading> : <Command.Empty className="command-empty">No providers found</Command.Empty>}
           {choices.data && (
             <>
-              <Command.Group heading="Popular">{choices.data.filter((c) => c.popular).map(item)}</Command.Group>
-              <Command.Group heading="All providers">{choices.data.filter((c) => !c.popular).map(item)}</Command.Group>
+              <Command.Group heading="Coding agents, on your own plan">{choices.data.filter((c) => c.agent).map(item)}</Command.Group>
+              <Command.Group heading="Popular">{choices.data.filter((c) => !c.agent && c.popular).map(item)}</Command.Group>
+              <Command.Group heading="All providers">{choices.data.filter((c) => !c.agent && !c.popular).map(item)}</Command.Group>
             </>
           )}
         </Command.List>
@@ -209,6 +210,7 @@ function ConnectForm({ choice, onConnect, onBack, onUnsavedChange, onEscapeChang
           ))}
         </RadioGroup.Root>
       )}
+      {option.note && <p className="connect-note">{option.note}</p>}
       {option.fields.map((f) => (
         <div key={f.name} className="setting">
           <span className="setting-label">

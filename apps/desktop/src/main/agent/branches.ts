@@ -32,6 +32,38 @@ export function branchTools(ctx: ToolContext) {
       execute: async ({ title, prompt }) => branches.start(title, prompt),
     }),
 
+    start_reviewer: tool({
+      description:
+        "Add a reviewer agent to this task: it only reads, and once the task's other agents (you too) have finished, it reviews the task's work against `instructions`, what it checks; what it fails comes back to you as a message. The user sees it as a tab with a magnifier, and can have it review every pull request too. Gives its chat's link.",
+      inputSchema: z.object({ instructions: z.string().describe('What it checks, e.g. "Check that each new page has a test, and nothing logs a secret"') }),
+      execute: async ({ instructions }) => branches.reviewer(instructions),
+    }),
+
+    list_reviewers: tool({
+      description: "This task's reviewer agents: each by its tab's name (Reviewer 1…), where it runs (here, or on every pull request), whether it's reviewing now, its last verdict and its last reply.",
+      inputSchema: z.object({}),
+      execute: async () => ({ reviewers: await branches.reviewers() }),
+    }),
+
+    run_reviewers: tool({
+      description:
+        "Have this task's reviewers that run here review the work now, as often as you like (not only once the agents finish): each is given the changes since the task's base branch, and you get each one's verdict once it's given (passed, or failed with what it found).",
+      inputSchema: z.object({
+        reviewers: z.array(z.string()).optional().describe("Only these, by name (Reviewer 1…); by default, all that run here"),
+        timeout_seconds: z.number().int().min(30).max(1800).optional().describe("How long to wait at most (default 900)"),
+      }),
+      execute: async ({ reviewers, timeout_seconds = 900 }, { abortSignal }) => ({ verdicts: await branches.runReviewers(reviewers, abortSignal ?? ctx.signal, timeout_seconds * 1000) }),
+    }),
+
+    message_reviewer: tool({
+      description: "Say something to one of this task's reviewers in its chat (to ask it something, or what to look at), which it answers there; its answer shows in list_reviewers.",
+      inputSchema: z.object({ reviewer: z.string().describe("Its name, e.g. Reviewer 1"), message: z.string() }),
+      execute: async ({ reviewer, message }) => {
+        await branches.messageReviewer(reviewer, message);
+        return { sent: true };
+      },
+    }),
+
     list_branches: tool({
       description:
         "This task's branches: for each, whether its agent is working, waiting on the user, done, or failed (message it to try again); its last reply; the commits it has that this branch doesn't; its uncommitted files; and its chat's link, for what you tell the user of it.",

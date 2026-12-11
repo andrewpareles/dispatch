@@ -1,6 +1,6 @@
 import { ArchiveRestore, ArrowLeft, Package, Trash2, Undo2 } from "lucide-react";
 import { Dialog, VisuallyHidden } from "radix-ui";
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { AppState } from "../shared/types";
 import { AccountSettings } from "./settings/AccountSettings";
 import { ShareSettings } from "./settings/ShareSettings";
@@ -14,11 +14,14 @@ import { SkillsSettings } from "./settings/SkillsSettings";
 import { ProjectsSettings } from "./settings/ProjectsSettings";
 import { Tip, TipIf } from "./Tip";
 
+const PluginsPage = lazy(() => import("./plugins/PluginsPage").then((m) => ({ default: m.PluginsPage })));
+
 /** Settings' sections, in its sidebar's order. */
 const SECTIONS = [
   { id: "account", label: "Account" },
-  { id: "share", label: "Share with friends" },
+  { id: "share", label: "Team" },
   { id: "providers", label: "Providers" },
+  { id: "plugins", label: "Plugins" },
   { id: "configurations", label: "Configurations" },
   { id: "skills", label: "Skills" },
   { id: "archived", label: "Closed chats" },
@@ -86,8 +89,17 @@ export function SettingsModal({
 
   const sections: Section[] = [
     { id: "account", label: "Account", content: <AccountSettings /> },
-    { id: "share", label: "Share with friends", content: <ShareSettings cloud={state.cloud} /> },
+    { id: "share", label: "Team", content: <ShareSettings cloud={state.cloud} /> },
     { id: "providers", label: "Providers", content: <ProviderSettings onUnsavedChange={setUnsaved} onEscapeChange={onEscapeChange} /> },
+    {
+      id: "plugins",
+      label: "Plugins",
+      content: (
+        <Suspense fallback={null}>
+          <PluginsPage inSettings />
+        </Suspense>
+      ),
+    },
     {
       id: "configurations",
       label: "Configurations",

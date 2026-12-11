@@ -1,70 +1,40 @@
 import clsx from "clsx";
-import { CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, GitMerge, GitPullRequest, Laptop, LoaderCircle, Users, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, CircleCheck, CircleDashed, GitMerge, GitPullRequest, LoaderCircle, User, Users, type LucideIcon } from "lucide-react";
+import { useQueries } from "@tanstack/react-query";
+import { DropdownMenu } from "radix-ui";
 import { useMemo, useState, type ReactNode } from "react";
-import { taskStatus, waitingFor, type TaskStatus } from "../shared/kanban";
-import type { AppState, Project, RemoteTask, Thread, UserRequest, WorktreeStatus } from "../shared/types";
+import { taskStatus, type TaskStatus } from "../shared/kanban";
+import { PRIORITIES, type AppState, type Priority, type Project, type RemoteTask, type Thread, type WorktreeStatus } from "../shared/types";
+import { api } from "./api";
 import { useOpenIn } from "./fileMenu";
-import { LineCounts } from "./Indicators";
+import { setIncognito, useIncognito } from "./incognito";
 import { NameInput } from "./NameInput";
-import { BotBadges, BotsSection, latestRuns, useBots, useProjectRuns } from "./PrBots";
-import { PrActionIcon } from "./prAction";
-import { useProjectStatus } from "./queries";
-import { MoreMenu, RightClickMenu } from "./RightClickMenu";
+import { PRIORITY_LABEL, PriorityIcon } from "./Priority";
+import { usePopupBounds } from "./popups";
+import { statusQuery, useUpdateState } from "./queries";
+import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { chatMenu, worktreeMenu, type TaskMenuActions } from "./taskMenu";
-import { ago } from "./time";
 import { Tip } from "./Tip";
 import { Avatar } from "./ui/Avatar";
-import { Caret } from "./ui/Caret";
+import { showError } from "./ui/ErrorPopups";
 
-/** The Kanban's groups, in order, each with its icon (docs/design.md, The Kanban): its color is its group's (ui.css). */
-const GROUPS: { id: TaskStatus; label: string; icon: LucideIcon }[] = [
-  { id: "needs_you", label: "Needs you", icon: CircleAlert },
-  { id: "working", label: "Working", icon: LoaderCircle },
-  { id: "ready", label: "Ready", icon: CircleCheck },
-  { id: "in_pr", label: "In PR", icon: GitPullRequest },
-  { id: "unassigned", label: "Unassigned", icon: CircleDashed },
-  { id: "done", label: "Done", icon: GitMerge },
+/** Each state's icon (its color is its state's, styles.css), and the board's groups, in order. */
+const ICON: Record<TaskStatus, LucideIcon> = { needs_you: CircleAlert, working: LoaderCircle, ready: CircleCheck, in_pr: GitPullRequest, unassigned: CircleDashed, done: GitMerge };
+const GROUPS: { id: TaskStatus; label: string }[] = [
+  { id: "needs_you", label: "Needs you" },
+  { id: "working", label: "Working" },
+  { id: "ready", label: "Ready" },
+  { id: "in_pr", label: "In PR" },
+  { id: "unassigned", label: "Backlog" },
+  { id: "done", label: "Done" },
 ];
 
-/** Where a task is: shared with the org, or kept on this Mac (docs/design.md, Place). */
-type Place = "shared" | "private";
-
-/** The Kanban's filters (docs/design.md, The Kanban): who made a task, and where it is; none on, all show. */
-interface Filters {
-  people: ReadonlySet<string>;
-  places: ReadonlySet<Place>;
-}
-
-const NO_FILTERS: Filters = { people: new Set(), places: new Set() };
-
-/** Each Kanban's filters, by project (null: No project's), kept while the app's open: back from a task, they're as they were. */
-const filtersKept = new Map<string | null, Filters>();
-
-function useFilters(projectId: string | null): [Filters, (next: Filters) => void] {
-  const [filters, setFilters] = useState(() => filtersKept.get(projectId) ?? NO_FILTERS);
-  // Another project's Kanban in its place: its own.
-  const [shownFor, setShownFor] = useState(projectId);
-  if (shownFor !== projectId) {
-    setShownFor(projectId);
-    setFilters(filtersKept.get(projectId) ?? NO_FILTERS);
-  }
-  const set = (next: Filters) => {
-    filtersKept.set(projectId, next);
-    setFilters(next);
-  };
-  return [filters, set];
-}
-
-const toggled = <T,>(set: ReadonlySet<T>, value: T): ReadonlySet<T> => {
-  const next = new Set(set);
-  if (!next.delete(value)) next.add(value);
-  return next;
-};
-
-/** A task: its first chat (the one its row opens), and all of its chats, its agents' on its branches too. */
+/** A task: its swarm manager (the chat its row opens), all of its chats (its agents' on its branches too), and its subtasks. */
 export interface KanbanTask {
   chat: Thread;
   chats: Thread[];
+  /** Its agents made from backlog tasks, oldest first: rows of their own, under its. */
+  subtasks: Thread[];
   worktreePath: string | null;
   group: TaskStatus;
   /** When any of its chats last changed. */
@@ -74,7 +44,7 @@ export interface KanbanTask {
 /**
  * A project's tasks (null: the chats in no project, each one). In a repository, a task is a worktree the app made (not a
  * task's branch): its first chat open, its others, and its branches' agents' chats. Elsewhere, and for chats without a
- * folder (one added to Unassigned, say), each chat is one.
+ * folder (one added to the backlog, say), each chat is one.
  */
 export function kanbanTasks(state: AppState, project: Project | null, statuses: Record<string, WorktreeStatus> | undefined): KanbanTask[] {
   const open = state.threads.filter((t) => t.projectId === (project?.id ?? null) && !t.archivedAt);
@@ -82,7 +52,9 @@ export function kanbanTasks(state: AppState, project: Project | null, statuses: 
   const task = (chats: Thread[], worktreePath: string | null): KanbanTask => {
     const merge = worktreePath ? statuses?.[worktreePath]?.merge : undefined;
     const group = taskStatus(chats, { replying, requests: state.requests, subagents: state.subagents, merge });
-    return { chat: chats[0], chats, worktreePath, group, changedAt: Math.max(...chats.map((t) => t.updatedAt)) };
+    // Its swarm manager first: its first chat with no role.
+    const ordered = [...chats.filter((t) => !t.role), ...chats.filter((t) => t.role)];
+    return { chat: ordered[0], chats: ordered, subtasks: chats.filter((t) => t.role === "subtask"), worktreePath, group, changedAt: Math.max(...chats.map((t) => t.updatedAt)) };
   };
   const tasks: KanbanTask[] = [];
   const inWorktrees = project?.path && project.git;
@@ -102,193 +74,311 @@ export function kanbanTasks(state: AppState, project: Project | null, statuses: 
   return tasks.sort((a, b) => b.changedAt - a.changedAt);
 }
 
+/** A row on the board: a task of this computer's, or one shared with the team from elsewhere (only to read). */
+type Row = {
+  key: string;
+  title: string;
+  group: TaskStatus;
+  at: number;
+  person: string | null;
+  /** Who sees it: the team, or just whoever made it; null, a chat in no project (never shared). */
+  shared: boolean | null;
+  priority: Priority | undefined;
+  pr: number | null;
+  /** Its project's name, on a board of every project's. */
+  place: string | null;
+} & ({ kind: "local"; task: KanbanTask } | { kind: "remote"; task: RemoteTask } | { kind: "subtask"; chat: Thread });
+
+/** Which rows show: by who sees them, and by who made them (null: everyone). */
+interface Filter {
+  seen: "all" | "shared" | "private";
+  person: string | null;
+}
+
+const rank = (p: Priority | undefined) => (p ? PRIORITIES.indexOf(p) : PRIORITIES.length);
+
+/** Which tasks a board shows: a project's; the chats in no project (nothing shared); or every project's (the sidebar's Projects). */
+export type Scope = { kind: "project"; project: Project } | { kind: "none" } | { kind: "all" };
+
 interface KanbanProps {
   state: AppState;
-  /** null: No project, the chats in none (no PR reviewers, nothing shared). */
-  project: Project | null;
-  /** The new chat's input box, kept at the bottom. */
+  scope: Scope;
+  /** The new task's input box, kept at the bottom (none on every project's). */
   composer: ReactNode;
   /** A task's row clicked: its first chat. */
   onOpen(chat: Thread): void;
-  /** An Unassigned task's Start. */
+  /** A backlog task's Start. */
   onStart(chat: Thread): void;
-  /** Someone else's task's row clicked, shared with the org: it, to read. */
+  /** Someone else's task's row clicked, shared with the team: it, to read. */
   onOpenRemote(task: RemoteTask): void;
-  /** A PR reviewer's row clicked (its page), or + (null: a new bot's). */
-  onOpenBot(botId: string | null): void;
-  /** What a task's row's menu does, as its sidebar row's does (the sidebar's actions). */
+  /** The project's settings, from its ⋯. */
+  onOpenSettings(projectId: string): void;
+  /** Its name, double-clicked and typed in place. */
+  onRenameProject(projectId: string, name: string): void;
+  /** What a task's row's menu does. */
   actions: TaskMenuActions & { finishRename(threadId: string, title: string | null): void };
 }
 
+/** How long ago, as a few letters: "now", "5m", "3h", "2d", "4w", "1y". */
+function since(at: number): string {
+  const seconds = Math.max(0, (Date.now() - at) / 1000);
+  const units: [string, number][] = [["y", 365 * 86400], ["w", 7 * 86400], ["d", 86400], ["h", 3600], ["m", 60]];
+  for (const [unit, size] of units) if (seconds >= size) return `${Math.floor(seconds / size)}${unit}`;
+  return "now";
+}
+
 /**
- * A project's home (docs/design.md, The Kanban): its tasks in groups, a table, this computer's and those shared with the org
- * picked from elsewhere (only to read), newest first; then the input box that starts another.
+ * A project's board, as Linear has one: its name, its filters (who sees a task, who made it) and ⋯ (its settings, and Just
+ * me, which keeps the next task made off the team); its tasks in groups, most urgent then newest first, this computer's and
+ * those shared from elsewhere (only to read); then the box that makes another.
  */
-export function Kanban({ state, project, composer, onOpen, onStart, onOpenRemote, onOpenBot, actions }: KanbanProps) {
+export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, onOpenSettings, onRenameProject, actions }: KanbanProps) {
+  const project = scope.kind === "project" ? scope.project : null;
+  const projects = useMemo(() => (scope.kind === "all" ? state.projects : project ? [project] : []), [scope.kind, project, state.projects]);
+  const [renamingProject, setRenamingProject] = useState(false);
   // The task whose name is being typed in place (its chat's id), from its menu's Rename.
   const [renaming, setRenaming] = useState<string | null>(null);
-  const statuses = useProjectStatus(project?.id ?? null);
-  // Its PR reviewers, and their runs: each task's badges, by its pull request.
-  const bots = useBots(project?.id ?? null);
-  const runs = useProjectRuns(project?.id ?? null);
-  const tasks = useMemo(() => kanbanTasks(state, project, statuses), [state, project, statuses]);
-  const remote = useMemo(() => (project ? state.remoteTasks.filter((t) => t.projectId === project.id) : []), [state.remoteTasks, project]);
-  const replying = useMemo(() => new Set(state.replying), [state.replying]);
-  // The groups folded: Done at first; any, by its heading. A group's rows are drawn once it's first open, then kept, so they
-  // slide shut and open (a folded one's out of reach).
   const [folded, setFolded] = useState<ReadonlySet<TaskStatus>>(() => new Set(["done"]));
-  const [opened, setOpened] = useState<ReadonlySet<TaskStatus>>(() => new Set(GROUPS.map((g) => g.id).filter((id) => id !== "done")));
-  const fold = (id: TaskStatus) => {
-    setFolded((was) => toggled(was, id));
-    setOpened((was) => (was.has(id) ? was : new Set([...was, id])));
-  };
-  // Who made a task of this computer's (the person column): you, by the account's name as it is now.
+  // Each board's filters, kept as it's left.
+  const [filters, setFilters] = useState<Readonly<Record<string, Filter>>>({});
+  const scopeKey = project?.id ?? scope.kind;
+  const filter = filters[scopeKey] ?? { seen: "all", person: null };
+  const setFilter = (next: Filter) => setFilters((all) => ({ ...all, [scopeKey]: next }));
+  // Its projects' worktrees' state (pull requests, merges), by worktree; a project's own board keeps it fresh.
+  const statuses = useQueries({
+    queries: projects.map((p) => ({ ...statusQuery(p.id), staleTime: 0, refetchInterval: project ? 5000 : false, refetchOnWindowFocus: true })),
+    combine: (all): Record<string, WorktreeStatus> => Object.assign({}, ...all.map((q) => q.data ?? {})),
+  });
+  const openIn = useOpenIn();
+  const update = useUpdateState();
+  const incognito = useIncognito(project?.id);
   const me = state.cloud.me?.name ?? null;
-  const personOf = (task: KanbanTask) => me ?? task.chat.creator?.name ?? null;
-  const placeOf = (task: KanbanTask): Place => (project && task.chat.visibility === "shared" ? "shared" : "private");
-  const [filters, setFilters] = useFilters(project?.id ?? null);
-  const shows = (person: string | null, place: Place) =>
-    (filters.people.size === 0 || (person !== null && filters.people.has(person))) && (filters.places.size === 0 || filters.places.has(place));
-  // Who made its tasks, to filter by: you first, then the others as they come.
-  const people = [...new Set([...tasks.map(personOf), ...remote.map((t) => t.creatorName)].filter((name): name is string => !!name))];
-  // Where, to filter by: a project's tasks are shared or this Mac's; No project's are all this Mac's.
-  const places: Place[] = project ? ["shared", "private"] : [];
-  // Its groups with tasks the filters show: this computer's and others', newest first.
-  const groups = GROUPS.map((group) => ({
-    ...group,
-    inGroup: [
-      ...tasks.filter((t) => t.group === group.id && shows(personOf(t), placeOf(t))).map((task) => ({ at: task.changedAt, local: task, remote: null })),
-      ...remote.filter((t) => t.status === group.id && shows(t.creatorName, "shared")).map((task) => ({ at: task.updatedAt, local: null, remote: task })),
-    ].sort((a, b) => b.at - a.at),
-  })).filter((group) => group.inGroup.length > 0);
+
+  const rows = useMemo((): Row[] => {
+    const placeOf = (projectId: string | null) => (scope.kind === "all" ? (projects.find((p) => p.id === projectId)?.name ?? null) : null);
+    const tasks = scope.kind === "none" ? kanbanTasks(state, null, undefined) : projects.flatMap((p) => kanbanTasks(state, p, statuses));
+    const local = tasks.map(
+      (task): Row => ({
+        kind: "local",
+        task,
+        key: task.chat.id,
+        title: task.chat.title,
+        group: task.group,
+        at: task.changedAt,
+        person: me ?? task.chat.creator?.name ?? null,
+        shared: scope.kind === "none" ? null : task.chat.visibility === "shared",
+        priority: task.chat.priority,
+        pr: (task.worktreePath && statuses[task.worktreePath]?.pr?.number) || null,
+        place: placeOf(task.chat.projectId),
+      }),
+    );
+    const remote = state.remoteTasks
+      .filter((t) => projects.some((p) => p.id === t.projectId))
+      .map((task): Row => ({ kind: "remote", task, key: task.id, title: task.title, group: task.status, at: task.updatedAt, person: task.creatorName, shared: true, priority: undefined, pr: task.prNumber, place: placeOf(task.projectId) }));
+    return [...local, ...remote].sort((a, b) => rank(a.priority) - rank(b.priority) || b.at - a.at);
+  }, [state, scope.kind, projects, statuses, me]);
+  const people = [...new Set([me, ...rows.map((r) => r.person)])].filter((p): p is string => !!p && rows.some((r) => r.person === p));
+  const shown = rows.filter((r) => (filter.seen === "all" || r.shared === (filter.seen === "shared")) && (!filter.person || r.person === filter.person));
+  // A task's subtasks, each a row of its own right under its, in whatever state it's in.
+  const replying = new Set(state.replying);
+  const withSubtasks = (row: Row): Row[] => [
+    row,
+    ...(row.kind === "local" ? row.task.subtasks : []).map(
+      (chat): Row => ({ kind: "subtask", chat, key: chat.id, title: chat.title, group: taskStatus([chat], { replying, requests: state.requests, subagents: state.subagents }), at: chat.updatedAt, person: row.person, shared: row.shared, priority: chat.priority, pr: null, place: null }),
+    ),
+  ];
+  const groups = GROUPS.map((g) => ({ ...g, rows: shown.filter((r) => r.group === g.id).flatMap(withSubtasks) })).filter((g) => g.rows.length > 0);
+
+  const fold = (id: TaskStatus) =>
+    setFolded((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const setPriority = (threadId: string, priority: Priority | null) =>
+    void update(
+      () => api.setPriority(threadId, priority),
+      (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, priority: priority ?? undefined } : t)) }),
+    ).catch((err: unknown) => showError("Couldn’t set its priority", err));
+  const priorityMenu = (chat: Thread): MenuEntry[] =>
+    [null, ...PRIORITIES].map((p) => ({ label: p ? PRIORITY_LABEL[p] : "No priority", icon: <PriorityIcon priority={p ?? undefined} />, checked: (chat.priority ?? null) === p, run: () => setPriority(chat.id, p) }));
+  const menuOf = (row: Row): MenuEntry[] | null => {
+    if (row.kind === "remote") return null;
+    if (row.kind === "subtask") return [{ label: "Priority", submenu: priorityMenu(row.chat) }, "separator", ...chatMenu(row.chat, actions, () => setRenaming(row.chat.id))];
+    const { task } = row;
+    const where = projects.find((p) => p.id === task.chat.projectId);
+    const worktree = task.worktreePath ? where?.worktrees.find((w) => w.path === task.worktreePath) : undefined;
+    const onRename = () => setRenaming(task.chat.id);
+    const unmerged = where?.worktrees.filter((w) => w.task === task.worktreePath && statuses[w.path]?.merge === "unmerged").length ?? 0;
+    const own = where && worktree ? worktreeMenu(openIn, { projectId: where.id, worktree, chats: task.chats.filter((t) => t.worktreePath === worktree.path), unmerged, actions, onRename }) : chatMenu(task.chat, actions, onRename);
+    return [{ label: "Priority", submenu: priorityMenu(task.chat) }, "separator", ...own];
+  };
+
   return (
-    <div className="kanban">
-      <header className="bar">
-        <span className="bar-title">{project ? `Project ${project.name}` : "No project"}</span>
+    <div className={clsx("kanban", incognito && "incognito")}>
+      {/* Its title bar, as a task's (docs/design.md, Bar): its name, double-clicked to rename; a person after it in Just me; its filters and ⋯ at its right. */}
+      <header className="bar page-title board-bar">
+        {renamingProject && project ? (
+          <NameInput
+            className="board-rename"
+            label="Name"
+            value={project.name}
+            onDone={(name) => {
+              setRenamingProject(false);
+              if (name) onRenameProject(project.id, name);
+            }}
+          />
+        ) : (
+          <span className="bar-title board-title" onDoubleClick={() => project && setRenamingProject(true)}>
+            {project ? project.name : scope.kind === "all" ? "All projects" : "No project"}
+          </span>
+        )}
+        {incognito && (
+          <Tip label="Just me: the next task isn't shared with your team">
+            <span className="board-ghost" role="img" aria-label="Just me">
+              <User size={14} />
+            </span>
+          </Tip>
+        )}
+        <span className="board-head-space" />
+        {scope.kind !== "none" && <Filters filter={filter} people={people} onChange={setFilter} />}
+        {project && (
+          <MoreMenu
+            className="icon-button board-more"
+            entries={[
+              { label: "Settings…", run: () => onOpenSettings(project.id) },
+              { label: "Just me", checked: incognito, run: () => setIncognito(project.id, !incognito) },
+            ]}
+          />
+        )}
       </header>
       <div className="kanban-scroll">
-        {/* Its tasks from the top, a table under its filters and head; its PR reviewers at the bottom, apart from them. */}
         <div className="kanban-tasks">
-          {(tasks.length > 0 || remote.length > 0) && (places.length > 0 || people.length > 0) && (
-            <KanbanFilters people={people} places={places} filters={filters} onChange={setFilters} />
-          )}
-          {groups.length > 0 && <KanbanHead />}
-          {groups.length === 0 && (tasks.length > 0 || remote.length > 0) && <p className="empty">No tasks</p>}
-          {groups.map(({ id, label, icon: Icon, inGroup }) => {
-            const open = !folded.has(id);
+          {groups.length === 0 && <p className="empty">{rows.length > 0 ? "No tasks match" : "No tasks yet"}</p>}
+          {groups.map(({ id, label, rows: inGroup }) => {
+            const Icon = ICON[id];
             return (
               <section key={id} className="kanban-group" data-group={id}>
-                {/* Its caret, icon and name (no count, no line): clicked, it folds or opens, its rows sliding shut or open. */}
-                <button type="button" className="divider bare kanban-heading" aria-expanded={open} aria-controls={`kanban-rows-${id}`} onClick={() => fold(id)}>
-                  <Caret open={open} />
-                  <Icon size={14} className={clsx("kanban-group-icon", id === "working" && "spin")} />
+                <button type="button" className="kanban-heading" aria-expanded={!folded.has(id)} onClick={() => fold(id)}>
+                  <ChevronRight size={14} className={clsx("kanban-caret", !folded.has(id) && "open")} />
+                  <Icon size={14} className={clsx("kanban-group-icon", id === "working" && "spin")} data-group={id} />
                   <span className="label">{label}</span>
+                  <span className="kanban-count">{inGroup.length}</span>
                 </button>
-                <div id={`kanban-rows-${id}`} className="kanban-rows" data-open={open} inert={!open}>
-                  <div className="kanban-rows-inner">
-                  {opened.has(id) && inGroup.map(({ local: task, remote: theirs }) =>
-                    task ? (
-                      <TaskRow
-                        key={task.chat.id}
-                        task={task}
-                        status={task.worktreePath ? statuses?.[task.worktreePath] : undefined}
-                        unmerged={project?.worktrees.filter((w) => !!task.worktreePath && w.task === task.worktreePath && statuses?.[w.path]?.merge === "unmerged").length ?? 0}
-                        project={project}
-                        actions={actions}
-                        renaming={renaming === task.chat.id}
-                        onRename={() => setRenaming(task.chat.id)}
-                        onRenamed={(title) => {
-                          setRenaming(null);
-                          actions.finishRename(task.chat.id, title);
-                        }}
-                        replying={replying}
-                        state={state}
-                        person={me ?? task.chat.creator?.name ?? null}
-                        badges={<BotBadges bots={bots} runs={latestRuns(runs, (task.worktreePath && statuses?.[task.worktreePath]?.pr?.number) || undefined)} />}
-                        onOpen={() => onOpen(task.chat)}
-                        onStart={() => onStart(task.chat)}
-                      />
-                    ) : (
-                      theirs && (
-                        <RemoteRow key={theirs.id} task={theirs} badges={<BotBadges bots={bots} runs={latestRuns(runs, theirs.prNumber ?? undefined)} />} onOpen={() => onOpenRemote(theirs)} />
-                      )
-                    ),
-                  )}
-                  </div>
-                </div>
+                {!folded.has(id) &&
+                  inGroup.map((row) => (
+                    <TaskRow
+                      key={row.key}
+                      row={row}
+                      menu={menuOf(row)}
+                      priorityMenu={row.kind === "local" ? priorityMenu(row.task.chat) : row.kind === "subtask" ? priorityMenu(row.chat) : null}
+                      renaming={renaming === row.key}
+                      onRenamed={(title) => {
+                        setRenaming(null);
+                        actions.finishRename(row.key, title);
+                      }}
+                      onOpen={() => (row.kind === "remote" ? onOpenRemote(row.task) : onOpen(row.kind === "local" ? row.task.chat : row.chat))}
+                      onStart={row.kind === "local" && row.group === "unassigned" ? () => onStart(row.task.chat) : null}
+                    />
+                  ))}
               </section>
             );
           })}
         </div>
-        {project && <BotsSection project={project} onOpen={onOpenBot} />}
       </div>
       {composer}
     </div>
   );
 }
 
-/** The table's head (docs/design.md, The Kanban): its columns' names, over its rows, in their columns. */
-function KanbanHead() {
+/** Its filters, quiet at the title bar's right: only what's shared, or only what's just yours; and who made them, their faces. */
+function Filters({ filter, people, onChange }: { filter: Filter; people: string[]; onChange(filter: Filter): void }) {
+  const bounds = usePopupBounds();
+  const seen = [
+    { id: "shared", label: "Only shared with your team", icon: Users },
+    { id: "private", label: "Only just you", icon: User },
+  ] as const;
+  const faces = filter.person ? [filter.person, ...people.filter((p) => p !== filter.person)] : people;
+  const pick = (person: string | null) => onChange({ ...filter, person });
   return (
-    <div className="kanban-head" aria-hidden>
-      <span>Task</span>
-      <span className="kanban-head-end">Changes</span>
-      <span>PR</span>
-      <span>By</span>
-      <span className="kanban-head-end">Updated</span>
-      <span />
+    <div className="board-filters">
+      <div className="segmented" role="group" aria-label="Who sees them">
+        {seen.map(({ id, label, icon: Icon }) => (
+          <Tip key={id} label={label}>
+            <button type="button" aria-label={label} aria-pressed={filter.seen === id} onClick={() => onChange({ ...filter, seen: filter.seen === id ? "all" : id })}>
+              <Icon size={14} />
+            </button>
+          </Tip>
+        ))}
+      </div>
+      {people.length > 0 && <DropdownMenu.Root>
+        <Tip label="Who made them">
+          <DropdownMenu.Trigger asChild>
+            <button type="button" className="facepile" aria-label="Who made them" data-filtered={filter.person ? "" : undefined}>
+              {faces.slice(0, 3).map((name, i) => (
+                // The first on top, the others tucked under it.
+                <span key={name} className={clsx("facepile-face", filter.person && name !== filter.person && "faded")} style={{ zIndex: 3 - i }}>
+                  <Avatar name={name} />
+                </span>
+              ))}
+              {faces.length > 3 && <span className="facepile-more">+{faces.length - 3}</span>}
+            </button>
+          </DropdownMenu.Trigger>
+        </Tip>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className="menu" align="end" sideOffset={4} {...bounds}>
+            <div className="menu-scroll">
+              {[null, ...people].map((name) => (
+                <DropdownMenu.Item key={name ?? ""} className="menu-item" onSelect={() => pick(name)}>
+                  {name ? <Avatar name={name} /> : <Users size={14} />}
+                  <span className="label">{name ?? "Everyone"}</span>
+                  {filter.person === name && <Check size={14} className="menu-check" />}
+                </DropdownMenu.Item>
+              ))}
+            </div>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>}
     </div>
   );
 }
 
 /**
- * The Kanban's filters, a row over its table at its right (docs/design.md, The Kanban): where (the org's icon, shared; a
- * laptop, this Mac; a project's only) and who (each one's Avatar, their name its tooltip). Clicked, only theirs show, as many
- * as are on; none on, all do.
+ * A task's row, as Linear's: its priority (its own tasks', clicked, a menu to change it) and its group's icon; its title (its
+ * pull request's number after it); who sees it, who made it and when it last changed; Start (a backlog task's) and ⋯, on hover.
  */
-function KanbanFilters({ people, places, filters, onChange }: { people: string[]; places: Place[]; filters: Filters; onChange(next: Filters): void }) {
-  return (
-    <div className="kanban-filters">
-      {places.length > 0 && (
-        <span className="kanban-filter">
-          {places.map((place) => {
-            const label = place === "shared" ? "Shared with your org" : "Only on this Mac";
-            const on = filters.places.has(place);
-            return (
-              <Tip key={place} label={label}>
-                <button type="button" className={clsx("icon-button small", on && "on")} aria-label={label} aria-pressed={on} onClick={() => onChange({ ...filters, places: toggled(filters.places, place) })}>
-                  {place === "shared" ? <Users size={14} /> : <Laptop size={14} />}
-                </button>
-              </Tip>
-            );
-          })}
-        </span>
-      )}
-      {people.length > 0 && (
-        <span className="kanban-filter">
-          {people.map((name) => (
-            <Tip key={name} label={name}>
-              <button type="button" className="avatar-toggle" aria-label={name} aria-pressed={filters.people.has(name)} onClick={() => onChange({ ...filters, people: toggled(filters.people, name) })}>
-                <Avatar name={name} />
-              </button>
-            </Tip>
-          ))}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Someone else's task, shared with the org: its row as a task's is (docs/design.md, Task row), its columns the same, working while it is. */
-function RemoteRow({ task, badges, onOpen }: { task: RemoteTask; badges: ReactNode; onOpen(): void }) {
-  return (
+function TaskRow({
+  row,
+  menu,
+  priorityMenu,
+  renaming,
+  onRenamed,
+  onOpen,
+  onStart,
+}: {
+  row: Row;
+  /** Its menu, right-clicked or from its ⋯; null, someone else's (only to read). */
+  menu: MenuEntry[] | null;
+  priorityMenu: MenuEntry[] | null;
+  renaming: boolean;
+  onRenamed(title: string | null): void;
+  onOpen(): void;
+  onStart: (() => void) | null;
+}) {
+  // Its state's icon, still (only its group's turns): a task's, its group's; a subtask's, its own.
+  const Icon = ICON[row.group];
+  const sub = row.kind === "subtask";
+  const line = (
     <div
-      className="list-item task-row"
+      className={clsx("list-item task-row", sub && "sub")}
       role="button"
       tabIndex={0}
-      data-title={task.title}
-      data-remote=""
-      onClick={onOpen}
+      data-title={row.title}
+      data-remote={row.kind === "remote" ? "" : undefined}
+      // Anywhere on it but its buttons opens it (React passes its menus' clicks up to it, though they're not in it).
+      onClick={(e) => {
+        if (!renaming && e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button")) onOpen();
+      }}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
@@ -296,168 +386,53 @@ function RemoteRow({ task, badges, onOpen }: { task: RemoteTask; badges: ReactNo
         }
       }}
     >
+      {/* A subtask's: a branch from its task's row, as Linear marks a sub-issue, where a task's priority is. */}
+      <span className="task-priority">
+        {!sub && priorityMenu && (
+          <MoreMenu entries={priorityMenu} label={`Priority: ${row.priority ? PRIORITY_LABEL[row.priority] : "None"}`} className="row-button">
+            <PriorityIcon priority={row.priority} />
+          </MoreMenu>
+        )}
+      </span>
+      <Icon size={14} className="kanban-group-icon" data-group={row.group} />
       <span className="task-title">
-        <TaskPlace shared />
-        <span className="label">{task.title}</span>
+        {sub && row.priority && <PriorityIcon priority={row.priority} />}
+        {renaming ? <NameInput className="row-input" label="Name" value={row.title} onDone={onRenamed} /> : <span className="label">{row.title}</span>}
+        {row.pr && <span className="tag">#{row.pr}</span>}
+        {row.place && <span className="tag">{row.place}</span>}
       </span>
-      <span className="task-changes" />
-      <span className="task-pr">
-        {task.prNumber && <span>#{task.prNumber}</span>}
-        {badges}
+      <span className="task-share">
+        {row.shared !== null && (
+          <Tip label={row.shared ? "Shared with your team" : "Just you: not shared with your team"}>
+            <span className="task-share-icon" role="img" aria-label={row.shared ? "Shared with your team" : "Just you"}>
+              {row.shared ? <Users size={14} /> : <User size={14} />}
+            </span>
+          </Tip>
+        )}
       </span>
-      <TaskPerson name={task.creatorName} />
-      <span className="task-time">{ago(task.updatedAt, true)}</span>
-      <span className="task-actions" />
-    </div>
-  );
-}
-
-
-/** Where a task is (docs/design.md, Place), before its title, set as it's made: shared with the org, the org's icon (as the org switcher's); kept on this Mac, a laptop. */
-function TaskPlace({ shared }: { shared: boolean }) {
-  const label = shared ? "Shared with your org" : "Only on this Mac";
-  return (
-    <Tip label={label}>
-      <span className="task-place" role="img" aria-label={label}>
-        {shared ? <Users size={14} /> : <Laptop size={14} />}
+      <span className="task-person">
+        {row.person && (
+          <Tip label={row.person}>
+            <span className="task-avatar">
+              <Avatar name={row.person} />
+            </span>
+          </Tip>
+        )}
       </span>
-    </Tip>
-  );
-}
-
-/** Who made a task (docs/design.md, Task row): their avatar alone, their name its tooltip. */
-function TaskPerson({ name }: { name: string | null }) {
-  return (
-    <span className="task-person">
-      {name && (
-        <Tip label={name}>
-          <span className="task-person-avatar" role="img" aria-label={name}>
-            <Avatar name={name} />
-          </span>
-        </Tip>
-      )}
-    </span>
-  );
-}
-
-/** What a task waits on you for, in a few words (its first chat that does, as its notification says it): its row's why. */
-function waitsOn(task: KanbanTask, replying: ReadonlySet<string>, requests: UserRequest[]): string | null {
-  for (const chat of task.chats) {
-    const what = waitingFor(chat, { requests, replying: replying.has(chat.id) });
-    if (what) return what;
-  }
-  return null;
-}
-
-/**
- * A task's row (docs/design.md, Task row), a table's, every row's columns the same: its state; where it is (the org's icon,
- * shared; a laptop, kept on this Mac) and its title; its uncommitted lines; its pull request (what it needs next, its number, its PR
- * reviewers' badges); who made it; when it last changed; Start (Unassigned) and its ⋯.
- */
-function TaskRow({
-  task,
-  status,
-  unmerged,
-  project,
-  actions,
-  renaming,
-  onRename,
-  onRenamed,
-  replying,
-  state,
-  person,
-  badges,
-  onOpen,
-  onStart,
-}: {
-  task: KanbanTask;
-  status: WorktreeStatus | undefined;
-  /** Its branches with work not yet merged into it: merging them is what its pull request needs next. */
-  unmerged: number;
-  /** null: a chat in no project. */
-  project: Project | null;
-  actions: TaskMenuActions;
-  /** Its name being typed in place, from its menu's Rename. */
-  renaming: boolean;
-  onRename(): void;
-  onRenamed(title: string | null): void;
-  replying: ReadonlySet<string>;
-  state: AppState;
-  /** Who made it. */
-  person: string | null;
-  /** Its PR reviewers' badges, after its pull request's number. */
-  badges: ReactNode;
-  onOpen(): void;
-  onStart(): void;
-}) {
-  const { chat } = task;
-  // Why it needs you, after its title, while it does.
-  const why = waitsOn(task, replying, state.requests);
-  // Its menu, right-clicked or from its ⋯, as its sidebar row's: its worktree's, in a repository; else its chat's.
-  const openIn = useOpenIn();
-  const worktree = task.worktreePath ? project?.worktrees.find((w) => w.path === task.worktreePath) : undefined;
-  const menu =
-    project && worktree
-      ? worktreeMenu(openIn, { projectId: project.id, worktree, chats: task.chats.filter((t) => t.worktreePath === worktree.path), unmerged, actions, onRename })
-      : chatMenu(chat, actions, onRename);
-  return (
-    <RightClickMenu entries={menu}>
-      <div
-        className="list-item task-row"
-        role="button"
-        tabIndex={0}
-        data-title={chat.title}
-        // Anywhere on it but its buttons opens it; its menu's entries do their own thing (React passes their clicks up to it,
-        // though the menu isn't in it).
-        onClick={(e) => {
-          if (!renaming && e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button")) onOpen();
-        }}
-        onKeyDown={(e) => {
-          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-            e.preventDefault();
-            onOpen();
-          }
-        }}
-      >
-        {/* Shared with the org, or kept on this Mac (chats in no project always are); then its title. */}
-        <span className="task-title">
-          <TaskPlace shared={!!project && chat.visibility === "shared"} />
-          {renaming ? <NameInput className="row-input" label="Name" value={chat.title} onDone={onRenamed} /> : <span className="label">{chat.title}</span>}
-          {why && <span className="task-why">{why}</span>}
-        </span>
-        <span className="task-changes">
-          <LineCounts status={status} />
-        </span>
-        {/* Its pull request: what it needs next, its number, its PR reviewers' badges. */}
-        <span className="task-pr">
-          <PrActionIcon status={status} unmerged={unmerged} />
-          {status?.pr && <span>#{status.pr.number}</span>}
-          {badges}
-        </span>
-        <TaskPerson name={person} />
-        <span className="task-time">{ago(task.changedAt, true)}</span>
-        <span className="task-actions">
-          {task.group === "unassigned" && (
-            <Tip label="Start">
-              <button
-                type="button"
-                className="icon-button small"
-                aria-label="Start"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onStart();
-                }}
-              >
-                <CircleArrowUp size={14} />
+      <span className="task-time">{since(row.at)}</span>
+      <span className="task-actions">
+        <span className="row-buttons">
+          {onStart && (
+            <Tip label="Into the swarm it belongs to, or one of its own">
+              <button type="button" className="row-button row-text-button" onClick={onStart}>
+                Start
               </button>
             </Tip>
           )}
-          {/* Its ⋯, as a sidebar row's: shown on hover, its space kept so nothing moves. */}
-          <span className="row-buttons">
-            <MoreMenu entries={menu} />
-          </span>
+          {menu && <MoreMenu entries={menu} />}
         </span>
-      </div>
-    </RightClickMenu>
+      </span>
+    </div>
   );
+  return menu ? <RightClickMenu entries={menu}>{line}</RightClickMenu> : line;
 }

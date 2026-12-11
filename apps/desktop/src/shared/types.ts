@@ -324,7 +324,7 @@ export interface Editor {
 }
 
 /** What a keyboard shortcut asks the app to do. */
-export type AppCommand = "next-chat" | "previous-chat" | "toggle-terminal" | "toggle-side" | "close-pane" | "close-tab";
+export type AppCommand = "next-chat" | "previous-chat" | "toggle-terminal" | "toggle-side" | "close-pane" | "close-tab" | "new-task" | "new-agent";
 
 export interface Thread {
   id: string;
@@ -345,42 +345,104 @@ export interface Thread {
   mode?: ChatMode;
   /** Added to its project's Kanban with ⌘Enter, not started: no worktree and no reply yet, until it's started (Unassigned). */
   unassigned?: true;
-  /** Shared with the org (the eye open) or kept on this Mac (crossed); unset, from before tasks could be shared: kept here. */
+  /** How soon it's wanted; unset, no priority. */
+  priority?: Priority;
+  /** Shared with the team (the eye open) or kept on this Mac (crossed); unset, from before tasks could be shared: kept here. */
   visibility?: Visibility;
   /** Who made it, as its Kanban row names them: their Dispatch account, and the name shown for it. Never changes. */
   creator?: { id: string; name: string };
   /** The computer it's on: the app's install id there (`devices.install_id`). */
   deviceId?: string;
-  /** The org it was first shared with, which it stays shared with (cloud.ts). */
-  orgId?: string;
+  /** The team it was first shared with, which it stays shared with (cloud.ts). */
+  teamId?: string;
+  /** Its conversation in the coding agent its replies last came from (Claude Code, Codex, an ACP agent), which the next goes on with. */
+  agentSession?: { agent: string; id: string };
+  /** What it is in its task (unset: the task's own chat, its swarm manager, or a chat of its own). */
+  role?: Role;
+  /** A reviewer's last verdict: reviewing, passed or failed (what it found, in a line; for a fail, in full), or none given. */
+  review?: Review;
+  /** A reviewer that runs on every pull request (in the cloud), not here: its bot there (cloud.ts). */
+  cloudBot?: string;
+  /** A reviewer saved to its project's repo, as one of every swarm's there: that one (RepoReviewer). */
+  repoReviewer?: string;
+  /** A task's first chat: a review going, the work it was given last (a hash), and its rounds since the user last wrote. */
+  reviewing?: boolean;
+  reviewedWork?: string;
+  reviewRound?: number;
   messages: Message[];
 }
 
-/** An org: everyone has their own, and an invite link from Settings joins someone else's. */
-export interface Org {
+/** How soon a task's wanted, most first, as Linear has it; a task without one has none. */
+export type Priority = "urgent" | "high" | "medium" | "low";
+export const PRIORITIES: readonly Priority[] = ["urgent", "high", "medium", "low"];
+export const isPriority = (value: unknown): value is Priority => PRIORITIES.some((p) => p === value);
+
+/** How often a recurring task is made again. */
+export type Every = "hour" | "day" | "week";
+
+/** A task made again and again in its project: each time, a new task from its words, started at once. */
+export interface Recurring {
+  id: string;
+  projectId: string;
+  title: string;
+  text: string;
+  priority?: Priority;
+  visibility: Visibility;
+  every: Every;
+  /** When it's next made (ms since the epoch). */
+  nextAt: number;
+}
+
+/**
+ * A chat's part in its task (Thread.role): an agent (a plain chat, in the task's worktree, no spec); a subtask (an agent made
+ * from a backlog task, shown on the board under its task); a reviewer (it only reads, and reviews the task's work from its
+ * instructions once its other chats finish: main/reviewers.ts).
+ */
+export type Role = "agent" | "subtask" | "reviewer";
+
+/** Whether a chat works from a spec of its own: its task's (its swarm manager's), or a reviewer's instructions; an agent's doesn't. */
+export const hasSpec = (thread: Pick<Thread, "role">): boolean => thread.role === undefined || thread.role === "reviewer";
+
+/**
+ * A reviewer saved to a project's repo: a reviewer agent in every swarm of the project's, as a tab, running there once the
+ * swarm's other agents finish (local), or on every pull request (pr: its bot, in the team's cloud, as Andrew's run).
+ */
+export interface RepoReviewer {
+  id: string;
+  projectId: string;
+  name: string;
+  instructions: string;
+  runs: { kind: "local" } | { kind: "pr"; bot: string };
+}
+
+/** A reviewer's verdict (Thread.review). */
+export type Review = { state: "running" | "none" } | { state: "passed"; summary: string } | { state: "failed"; summary: string; critique?: string };
+
+/** A team (a team, to the database): everyone starts as the owner of their own, and an invite link joins someone else's. */
+export interface Team {
   id: string;
   name: string;
   role: "owner" | "member";
 }
 
-/** Someone in an org, as Settings › Share with friends lists them. */
-export interface OrgMember {
+/** Someone in a team, as Settings › Team lists them. */
+export interface TeamMember {
   userId: string;
   name: string;
   githubLogin: string | null;
   role: "owner" | "member";
 }
 
-/** The account's orgs and the one picked: whose shared tasks the Kanban shows, and where tasks shared from now on go. */
+/** The account's teams and the one picked: whose shared tasks the Kanban shows, and where tasks shared from now on go. */
 export interface CloudState {
-  /** Signed in to an account that can share (not the checks' stand-in), its orgs read. */
+  /** Signed in to an account that can share (not the checks' stand-in), its teams read. */
   available: boolean;
   me: { id: string; name: string } | null;
-  orgs: Org[];
-  currentOrg: string | null;
+  teams: Team[];
+  currentTeam: string | null;
 }
 
-/** A task shared with the org picked by someone else (or by this account on another computer): only to read. */
+/** A task shared with the team picked by someone else (or by this account on another computer): only to read. */
 export interface RemoteTask {
   id: string;
   /** The project here with its repository, whose Kanban shows it; null with none. */
@@ -398,7 +460,7 @@ export interface RemoteTask {
 export type BotColor = "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
 export const BOT_COLORS: BotColor[] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
 
-/** A project's PR reviewer (the org's, in the cloud): it reviews every pull request its members open in the project's repository. */
+/** A project's PR reviewer (the team's, in the cloud): it reviews every pull request its members open in the project's repository. */
 export interface PrBot {
   id: string;
   name: string;
@@ -424,7 +486,7 @@ export interface BotRun {
   finishedAt: number | null;
 }
 
-/** One of a shared task's chats, as the org's cloud has it now. */
+/** One of a shared task's chats, as the team's cloud has it now. */
 export interface RemoteChat {
   id: string;
   kind: "manager" | "agent";
@@ -433,12 +495,10 @@ export interface RemoteChat {
   messages: Message[];
 }
 
-/** A task shared with the org, or kept on this Mac. */
+/** A task shared with the team, or kept on this Mac. */
 /** Where a task's new agent works: on a branch of its own, in a new worktree; or in the task's worktree, beside its chat. */
 /** How a new project's made: its folder and a private repository on the user's GitHub; or its folder only (local). */
 export type NewProjectKind = "github" | "local";
-
-export type AgentPlace = "worktree" | "here";
 
 export type Visibility = "shared" | "private";
 
@@ -460,10 +520,14 @@ export interface AppState {
   subagents: Record<string, number>;
   /** Tool calls waiting for the user, oldest first. */
   requests: UserRequest[];
-  /** The account's orgs, and the one picked. */
+  /** The account's teams, and the one picked. */
   cloud: CloudState;
-  /** Tasks shared with the org picked from elsewhere, to show (read only) on their projects' Kanbans. */
+  /** Tasks shared with the team picked from elsewhere, to show (read only) on their projects' Kanbans. */
   remoteTasks: RemoteTask[];
+  /** The projects' recurring tasks. */
+  recurring: Recurring[];
+  /** The projects' reviewers saved to their repos. */
+  repoReviewers: RepoReviewer[];
 }
 
 /**
@@ -519,8 +583,11 @@ export interface CreateThreadInput {
   spec?: boolean;
   /** false: added to the Kanban's Unassigned, its worktree and first reply waiting until it's started (startThread). */
   start?: boolean;
-  /** Shared with the org, or kept on this Mac: the eye by the input box, as it was when it was sent. */
+  /** Shared with the team, or kept on this Mac: the eye by the input box, as it was when it was sent. */
   visibility?: Visibility;
+  /** Its name; else its message's first line. */
+  title?: string;
+  priority?: Priority;
 }
 
 /**
@@ -532,7 +599,8 @@ export interface CreateThreadInput {
  * - azure-cli: Azure, with Microsoft Entra ID through the Azure CLI
  * - custom: any OpenAI-compatible API, at an address of the user's
  */
-export type ConnectMethod = "key" | "aws-profile" | "aws-keys" | "gcloud" | "azure-cli" | "custom";
+/** How a provider signs in; "cli", a coding agent run as its own program, signed in to in it (Claude Code, Codex, an ACP agent). */
+export type ConnectMethod = "key" | "aws-profile" | "aws-keys" | "gcloud" | "azure-cli" | "custom" | "cli";
 
 /** Something to fill in to sign in. */
 export interface ConnectField {
@@ -553,6 +621,8 @@ export interface ConnectOption {
   method: ConnectMethod;
   label: string;
   fields: ConnectField[];
+  /** What to do first, outside the app (an agent's: sign in to it in a terminal). */
+  note?: string;
 }
 
 /** A provider that can be connected: models.dev's catalog (as OpenCode uses it), and any OpenAI-compatible API. */
@@ -561,6 +631,8 @@ export interface ProviderChoice {
   name: string;
   /** Listed first. */
   popular?: boolean;
+  /** A coding agent run as its own program, on the user's own plan (Claude Code, Codex, an ACP agent): listed with those. */
+  agent?: true;
   methods: ConnectOption[];
 }
 
@@ -640,28 +712,33 @@ export interface Api {
   createThread(input: CreateThreadInput, known?: KnownThreads): Promise<{ state: AppState; threadId: string }>;
   /** Starts an Unassigned task: its worktree is made and its agent starts on its spec. */
   startThread(threadId: string, known?: KnownThreads): Promise<AppState>;
-  /** Shares the task with the org, or keeps it on this Mac (the eye). */
+  /** Shares the task with the team, or keeps it on this Mac (the eye). */
   setThreadVisibility(threadId: string, visibility: Visibility, known?: KnownThreads): Promise<AppState>;
-  /** A new agent for the task at `task` (its worktree): a branch of its own off the task's, with a chat to write to. */
-  /** A new agent for a task: on a branch of its own (a new worktree), or in the task's worktree (here). */
-  createAgent(projectId: string, task: string, where: AgentPlace, known?: KnownThreads): Promise<{ state: AppState; threadId: string }>;
-  /** Picks the org whose shared tasks show, and where tasks shared from now on go. */
-  switchOrg(orgId: string): Promise<void>;
-  /** The org's invite link (made if there's none): opening it joins the org. */
-  inviteLink(orgId: string): Promise<string>;
-  /** A new invite link for the org (its owner's): the old one stops working. */
-  resetInvite(orgId: string): Promise<string>;
-  orgMembers(orgId: string): Promise<OrgMember[]>;
-  /** Takes someone out of the org (its owner's). */
-  removeMember(orgId: string, userId: string): Promise<void>;
-  leaveOrg(orgId: string): Promise<void>;
-  renameOrg(orgId: string, name: string): Promise<void>;
+  setPriority(threadId: string, priority: Priority | null, known?: KnownThreads): Promise<AppState>;
+  /** A recurring task: made now, then again every hour, day or week while the app's open (once, if it was closed meanwhile). */
+  addRecurring(recurring: Omit<Recurring, "id" | "nextAt">, known?: KnownThreads): Promise<AppState>;
+  deleteRecurring(id: string, known?: KnownThreads): Promise<AppState>;
+  /** A new agent for the task at `task` (its worktree): a plain chat there, to write to. */
+  createAgent(task: string, known?: KnownThreads): Promise<{ state: AppState; threadId: string }>;
+  /** Picks the team whose shared tasks show, and where tasks shared from now on go (teams are teams to the database). */
+  switchTeam(teamId: string): Promise<void>;
+  /** Makes another team, its maker its owner, and shows it: its id. */
+  createTeam(name: string): Promise<string>;
+  /** The team's invite link (made if there's none): opening it joins the team. */
+  inviteLink(teamId: string): Promise<string>;
+  /** A new invite link for the team (its owners'): the old one stops working. */
+  resetInvite(teamId: string): Promise<string>;
+  teamMembers(teamId: string): Promise<TeamMember[]>;
+  /** Takes someone out of the team (its owners'). */
+  removeMember(teamId: string, userId: string): Promise<void>;
+  leaveTeam(teamId: string): Promise<void>;
+  renameTeam(teamId: string, name: string): Promise<void>;
   /** A shared task's chats, with their messages as they are now. */
   remoteTask(taskId: string): Promise<RemoteChat[]>;
   /** Follows the shared task shown (null: none): its chats changing, onRemoteTaskChanged says so. */
   watchRemoteTask(taskId: string | null): Promise<void>;
   onRemoteTaskChanged(listener: (taskId: string) => void): () => void;
-  /** The project's PR reviewers, the org picked's: none outside a GitHub repository, or signed out. */
+  /** The project's PR reviewers, the team picked's: none outside a GitHub repository, or signed out. */
   bots(projectId: string): Promise<PrBot[]>;
   /** Makes a bot for the project, or changes one (`id`): its id. */
   saveBot(projectId: string, bot: Omit<PrBot, "id"> & { id?: string }): Promise<string>;
@@ -670,12 +747,20 @@ export interface Api {
   botRuns(botId: string): Promise<BotRun[]>;
   /** The project's bots' runs, newest first: each task's badges, and its Review tabs. */
   projectRuns(projectId: string): Promise<BotRun[]>;
-  /** A run started or ended (or a bot changed) in a project of the org picked. */
+  /** A run started or ended (or a bot changed) in a project of the team picked. */
   onBotsChanged(listener: () => void): () => void;
   /** With files (as data URLs), the text can be empty. */
   sendMessage(threadId: string, text: string, files?: FileUIPart[], known?: KnownThreads): Promise<AppState>;
   renameThread(threadId: string, title: string, known?: KnownThreads): Promise<AppState>;
   archiveThread(threadId: string, archived: boolean, known?: KnownThreads): Promise<AppState>;
+  /** An agent made a task's reviewer (on), or an agent again: a reviewer only reads, and reviews the task's work once its other chats finish. */
+  setReviewer(threadId: string, on: boolean, known?: KnownThreads): Promise<AppState>;
+  /** A reviewer saved to its project's repo, as one of every swarm's there, running here (local) or on every pull request (pr). */
+  saveReviewer(threadId: string, runs: "local" | "pr", known?: KnownThreads): Promise<AppState>;
+  /** A reviewer for the project's repo from words alone (the board's task box): one of every swarm's, running as `runs` says. */
+  addRepoReviewer(reviewer: { projectId: string; name: string; instructions: string; runs: "local" | "pr" }, known?: KnownThreads): Promise<AppState>;
+  /** A reviewer taken off its repo: its swarms' copies that never ran go, the others stay theirs. */
+  deleteRepoReviewer(id: string, known?: KnownThreads): Promise<AppState>;
   /** The model the chat's replies come from from now on. */
   setThreadModel(threadId: string, model: string, known?: KnownThreads): Promise<AppState>;
   /** The chat's own mode from now on (the others keep how they show); new chats start in the one picked last (setChatMode). */
@@ -755,6 +840,10 @@ export interface Api {
   tests(worktreePath: string): Promise<Tests>;
   /** The system prompt the chat's next reply would have. */
   systemPrompt(threadId: string): Promise<string>;
+  /** Chat mode: the chat's spec file (made, if it has none yet), and what it says now. */
+  specFile(threadId: string): Promise<{ path: string; text: string }>;
+  /** Chat mode: saves what's written in the chat's spec note to its file; the agent's told what changed. */
+  saveSpecFile(threadId: string, text: string): Promise<void>;
   /** The app's own part of every system prompt (Settings › Skills): a spec's in a worktree, its place as placeholders, without the worktree's instructions or tests. */
   ownSystemPrompt(): Promise<string>;
   /** What's left of getting started. */

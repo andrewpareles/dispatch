@@ -1,23 +1,23 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import type { UIMessage } from "ai";
 import type { BrowserWindow } from "electron";
-import { ipcMain } from "electron";
+import { app, ipcMain } from "electron";
 import path from "node:path";
 import { taskStatus, type TaskStatus } from "../shared/kanban";
-import { BOT_COLORS, type BotColor, type BotRun, type CloudState, type Message, type Org, type OrgMember, type PrBot, type RemoteChat, type RemoteTask, type Thread, type UserRequest, type WorktreeStatus } from "../shared/types";
+import { BOT_COLORS, type BotColor, type BotRun, type CloudState, type Message, type Team, type TeamMember, type PrBot, type RemoteChat, type RemoteTask, type Thread, type UserRequest, type WorktreeStatus } from "../shared/types";
 import { cloudClient, currentAccount, onAccountChange } from "./account";
 import { installId } from "./analytics";
 import { exec } from "./children";
 import { readJson, writeJson, type Store } from "./store";
 
 /**
- * What's shared with the account's orgs (docs/design.md, The Kanban; the plan's Backend): the org picked, its invite link
- * and members; this computer's shared tasks, uploaded as they change (their chats, and a reply as it's written), only ever
- * by their creator; and the tasks others share with the org picked, followed live, to show (read only) on the Kanban of
+ * What's shared with the account's teams (docs/design.md, The Kanban; the plan's Backend; the database calls them orgs, people
+ * never see that word): the team picked, its invite link and members; this computer's shared tasks, uploaded as they change (their chats, and a reply as it's written), only ever
+ * by their creator; and the tasks others share with the team picked, followed live, to show (read only) on the Kanban of
  * the project here with the same repository. Supabase's rules (row level security) say who reads and writes what.
  */
 
-/** Where the invite page is: its link is this and the org's token. */
+/** Where the invite page is: its link is this and the team's token. */
 const JOIN = "https://void-dispatch.com/join/";
 /** How often what's shared is checked against what's here, and a reply going is sent as far as it's got. */
 const EVERY = 1500;
@@ -27,7 +27,7 @@ const PART_CHARS = 4000;
 interface Deps {
   store: Store;
   dir: string;
-  /** Tells the windows the state changed: the orgs, or others' tasks. */
+  /** Tells the windows the state changed: the teams, or others' tasks. */
   changed(): void;
   windows(): BrowserWindow[];
   replying(): string[];
@@ -58,13 +58,13 @@ interface TaskRow {
 let deps: Deps;
 let client: SupabaseClient | null = null;
 let me: { id: string; name: string } | null = null;
-let orgs: Org[] = [];
+let teams: Team[] = [];
 let current: string | null = null;
 /** This computer's row in `devices`, which its tasks name. */
 let device: string | null = null;
-/** Others' tasks shared with the org picked, by id. */
+/** Others' tasks shared with the team picked, by id. */
 const others = new Map<string, TaskRow>();
-/** The org's members' names, by account. */
+/** The team's members' names, by account. */
 let names = new Map<string, string>();
 let tasksChannel: RealtimeChannel | null = null;
 let watched: { taskId: string; channel: RealtimeChannel } | null = null;
@@ -73,7 +73,7 @@ let ticking = false;
 const sent = new Map<string, string>();
 /**
  * The tasks shared from here as the server last had them, by id: null until it's asked again what's up from here (as the
- * app starts, the account or the org changes, or taking one down fails).
+ * app starts, the account or the team changes, or taking one down fails).
  */
 let lastSharing: Set<string> | null = null;
 /** The chats sent of each task, and the messages sent of each chat, by id: those gone here are taken down. */
@@ -83,15 +83,15 @@ const sentMessages = new Map<string, Set<string>>();
 const goingSince = new Map<string, { id: string; at: number }>();
 /** Each project's repository (normalized, e.g. github.com/owner/name), or null without a GitHub one, by its folder. */
 const repos = new Map<string, Promise<string | null>>();
-/** Each org's project row for a repository, by org and repository. */
+/** Each team's project row for a repository, by team and repository. */
 const projectRows = new Map<string, Promise<string>>();
-/** The project here with each repository, by the repository: whose Kanban shows the org's tasks in it. */
+/** The project here with each repository, by the repository: whose Kanban shows the team's tasks in it. */
 let projectByRepo = new Map<string, string>();
 /** Each project's worktrees' state (their pull requests), read at most every few seconds. */
 const statusCache = new Map<string, { at: number; status: Promise<Record<string, WorktreeStatus>> }>();
 
 export function cloudState(): CloudState {
-  return { available: !!client && !!me, me, orgs, currentOrg: current };
+  return { available: !!client && !!me, me, teams, currentTeam: current };
 }
 
 export function remoteTasks(): RemoteTask[] {
@@ -132,10 +132,28 @@ function ok<T>(response: { data: T; error: { message: string } | null }): T {
   return response.data;
 }
 
-const savedOrg = () => path.join(deps.dir, "org.json");
+const savedTeam = () => path.join(deps.dir, "team.json");
 
-/** Signed in or out: the account's orgs read again, the org picked kept (else its own), and others' tasks followed. */
-async function restart(): Promise<void> {
+/** The account's teams, the one it's been in longest (its own, as a rule) first. */
+async function readTeams(from: SupabaseClient): Promise<Team[]> {
+  return (ok(await from.rpc("my_orgs")) as { id: string; name: string; role: Team["role"] }[]).map((o) => ({ id: o.id, name: o.name, role: o.role }));
+}
+
+/**
+ * The teams' work, one at a time: starting again, picking a team, reading them again. Two at once would follow a team's
+ * tasks twice, and Supabase keeps one channel per name (it refuses the second's callbacks).
+ */
+let teamsWork: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const done = teamsWork.then(work, work);
+  teamsWork = done.catch(() => undefined);
+  return done;
+}
+
+/** Signed in or out: the account's teams read again, the one picked kept (else its own), and others' tasks followed. */
+const restart = (): Promise<void> => oneAtATime(startAgain);
+
+async function startAgain(): Promise<void> {
   await tasksChannel?.unsubscribe();
   tasksChannel = null;
   others.clear();
@@ -146,24 +164,25 @@ async function restart(): Promise<void> {
   const account = client ? await currentAccount() : null;
   if (!client || !account) {
     me = null;
-    orgs = [];
+    teams = [];
     current = null;
     return deps.changed();
   }
   try {
     const profile = ok(await client.from("profiles").select("display_name").eq("id", account.id).maybeSingle()) as { display_name?: string | null } | null;
     me = { id: account.id, name: profile?.display_name || account.email?.split("@")[0] || "You" };
-    orgs = (ok(await client.rpc("my_orgs")) as { id: string; name: string; role: Org["role"] }[]).map((o) => ({ id: o.id, name: o.name, role: o.role }));
-    const picked = (await readJson<{ current?: string }>(savedOrg()).catch(() => null))?.current;
-    current = orgs.find((o) => o.id === picked)?.id ?? orgs.find((o) => o.role === "owner")?.id ?? orgs[0]?.id ?? null;
+    teams = await readTeams(client);
+    // The team picked last (kept as org.json before teams were called teams).
+    const picked = (await readJson<{ current?: string }>(savedTeam()).catch(() => readJson<{ current?: string }>(path.join(deps.dir, "org.json"))).catch(() => null))?.current;
+    current = teams.find((o) => o.id === picked)?.id ?? teams.find((o) => o.role === "owner")?.id ?? teams[0]?.id ?? null;
     const row = ok(await client.from("devices").select("id").eq("install_id", installId()).maybeSingle()) as { id: string } | null;
     device = row?.id ?? null;
     await follow();
   } catch (err) {
-    // Not shared, then (offline, or the database without the orgs yet): the app works as it did.
-    console.error("couldn't read the account's orgs:", err instanceof Error ? err.message : err);
+    // Not shared, then (offline, or the database without the teams yet): the app works as it did.
+    console.error("couldn't read the account's teams:", err instanceof Error ? err.message : err);
     me = null;
-    orgs = [];
+    teams = [];
     current = null;
   }
   deps.changed();
@@ -180,23 +199,23 @@ async function scanProjects(): Promise<void> {
   projectByRepo = next;
 }
 
-/** The org's members' names, as its tasks' rows show who made them. */
-async function readNames(org: string): Promise<void> {
-  const members = ok(await client!.rpc("org_members_of", { org })) as { user_id: string; display_name: string | null }[];
+/** The team's members' names, as its tasks' rows show who made them. */
+async function readNames(team: string): Promise<void> {
+  const members = ok(await client!.rpc("org_members_of", { org: team })) as { user_id: string; display_name: string | null }[];
   names = new Map(members.map((m) => [m.user_id, m.display_name || "Someone"]));
 }
 
-/** Others' tasks in the org picked: read now, then each change as it's made. */
+/** Others' tasks in the team picked: read now, then each change as it's made. */
 async function follow(): Promise<void> {
   if (!client || !current) return;
-  const org = current;
-  await Promise.all([readNames(org), scanProjects()]);
-  const rows = ok(await client.from("tasks").select("*, projects(repo)").eq("org_id", org).is("deleted_at", null)) as TaskRow[];
+  const team = current;
+  await Promise.all([readNames(team), scanProjects()]);
+  const rows = ok(await client.from("tasks").select("*, projects(repo)").eq("org_id", team).is("deleted_at", null)) as TaskRow[];
   others.clear();
   for (const row of rows) if (!mine(row)) others.set(row.id, row);
   tasksChannel = client
-    .channel(`tasks:${org}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: `org_id=eq.${org}` }, (payload) => {
+    .channel(`tasks:${team}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: `org_id=eq.${team}` }, (payload) => {
       void (async () => {
         const row = (payload.new && "id" in payload.new ? payload.new : payload.old) as Partial<TaskRow>;
         if (!row.id) return;
@@ -204,7 +223,7 @@ async function follow(): Promise<void> {
         else if (!mine(payload.new as TaskRow)) {
           // Its repository, and a new member's name, read once.
           const full = ok(await client!.from("tasks").select("*, projects(repo)").eq("id", row.id).maybeSingle()) as TaskRow | null;
-          if (full && !names.has(full.creator_id)) await readNames(org);
+          if (full && !names.has(full.creator_id)) await readNames(team);
           if (full) others.set(full.id, full);
         }
         deps.changed();
@@ -215,11 +234,11 @@ async function follow(): Promise<void> {
       const id = (payload.old as Partial<TaskRow>).id;
       if (id && others.delete(id)) deps.changed();
     })
-    // The org's bots, and the runs the account can see (the database's rules say which, as they can't for what's deleted):
+    // The team's bots, and the runs the account can see (the database's rules say which, as they can't for what's deleted):
     // badges and the PR Reviewers tab read again.
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "pr_bot_runs" }, botsChanged)
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "pr_bot_runs" }, botsChanged)
-    .on("postgres_changes", { event: "*", schema: "public", table: "pr_bots", filter: `org_id=eq.${org}` }, botsChanged)
+    .on("postgres_changes", { event: "*", schema: "public", table: "pr_bots", filter: `org_id=eq.${team}` }, botsChanged)
     .subscribe();
 }
 
@@ -235,7 +254,7 @@ interface LocalTask {
   worktreePath: string | null;
 }
 
-/** This computer's tasks shared with an org, as its Kanban groups them (Kanban.tsx's kanbanTasks), in projects with a GitHub repository. */
+/** This computer's tasks shared with a team, as its Kanban groups them (Kanban.tsx's kanbanTasks), in projects with a GitHub repository. */
 async function sharedTasks(): Promise<LocalTask[]> {
   const [threads, projects, layout] = await Promise.all([deps.store.threads(), deps.store.projects(), deps.store.layout()]);
   const branchOf = layout.branches;
@@ -290,17 +309,17 @@ async function sendChanged(table: string, rows: Row[], key: (row: Row) => string
   for (const row of changed) sent.set(key(row), JSON.stringify(row));
 }
 
-/** The org's project row for the repository (made if there's none), whose Kanban the org's tasks there go on. */
-function projectRow(org: string, repo: string, name: string): Promise<string> {
-  const key = `${org}\n${repo}`;
+/** The team's project row for the repository (made if there's none), whose Kanban the team's tasks there go on. */
+function projectRow(team: string, repo: string, name: string): Promise<string> {
+  const key = `${team}\n${repo}`;
   let found = projectRows.get(key);
   if (!found) {
     found = (async () => {
-      const existing = ok(await client!.from("projects").select("id").eq("org_id", org).eq("repo", repo).maybeSingle()) as { id: string } | null;
+      const existing = ok(await client!.from("projects").select("id").eq("org_id", team).eq("repo", repo).maybeSingle()) as { id: string } | null;
       if (existing) return existing.id;
-      // Added; or, if someone in the org added it meanwhile, theirs read (members can add projects, not change them).
-      const added = await client!.from("projects").insert({ org_id: org, repo, name }).select("id").single();
-      if (added.error?.code === "23505") return (ok(await client!.from("projects").select("id").eq("org_id", org).eq("repo", repo).single()) as { id: string }).id;
+      // Added; or, if someone in the team added it meanwhile, theirs read (members can add projects, not change them).
+      const added = await client!.from("projects").insert({ org_id: team, repo, name }).select("id").single();
+      if (added.error?.code === "23505") return (ok(await client!.from("projects").select("id").eq("org_id", team).eq("repo", repo).single()) as { id: string }).id;
       return (ok(added) as { id: string }).id;
     })();
     found.catch(() => projectRows.delete(key));
@@ -313,15 +332,15 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 /**
  * What's shared from here, made as it is here: unshared tasks taken down first, then new and changed tasks, chats and
- * messages sent, each task on its own, so one that can't be sent (its org left, say) holds up none of the others.
+ * messages sent, each task on its own, so one that can't be sent (its team left, say) holds up none of the others.
  */
 async function upload(): Promise<void> {
   if (!client || !me || !current) return;
   const tasks = await sharedTasks();
-  const sharing = new Set(tasks.filter((task) => orgs.some((o) => o.id === (task.root.orgId ?? current))).map((task) => task.root.id));
+  const sharing = new Set(tasks.filter((task) => teams.some((o) => o.id === (task.root.teamId ?? current))).map((task) => task.root.id));
   // Up from this computer and not shared now (made private, closed or deleted here, while the app was closed or signed out
   // too): taken down, its chats and messages with it. What's up is the server's to say, not what was sent since the app opened.
-  // Asked once (as the app starts, or the account or org changes), then only when one here stops being shared, not every tick.
+  // Asked once (as the app starts, or the account or team changes), then only when one here stops being shared, not every tick.
   if (!lastSharing || [...lastSharing].some((id) => !sharing.has(id))) {
     let downed = true;
     // This computer's own, as `mine` says: its device's, or with none.
@@ -369,21 +388,21 @@ async function sendTask(
 ): Promise<void> {
   if (!client || !current) return;
   const { root } = task;
-  // Shared with the org picked when first shared, and with that one from then on.
-  const org = root.orgId ?? current;
-  if (!root.orgId) await deps.updateThread(root.id, (t) => void (t.orgId = org));
+  // Shared with the team picked when first shared, and with that one from then on.
+  const team = root.teamId ?? current;
+  if (!root.teamId) await deps.updateThread(root.id, (t) => void (t.teamId = team));
   if (!statuses.has(task.projectId)) statuses.set(task.projectId, await statusOf(task.projectId));
   const status = task.worktreePath ? statuses.get(task.projectId)?.[task.worktreePath] : undefined;
   const chats = [root, ...task.agents];
   const project = (await deps.store.projects()).find((p) => p.id === task.projectId);
-  const projectId = await projectRow(org, task.repo, project?.name ?? task.repo.split("/").at(-1) ?? task.repo);
+  const projectId = await projectRow(team, task.repo, project?.name ?? task.repo.split("/").at(-1) ?? task.repo);
   await sendChanged(
     "tasks",
     [
       {
         id: root.id,
         project_id: projectId,
-        org_id: org,
+        org_id: team,
         device_id: device,
         title: root.title,
         status: taskStatus(chats, { replying, requests, subagents, merge: status?.merge }),
@@ -480,7 +499,7 @@ async function chatsOf(taskId: string): Promise<RemoteChat[]> {
     messages: rows
       .filter((r) => r.chat_id === chat.id)
       .map((r): Message => {
-        // As anyone in the org could have written them: only parts that look like parts, a role that's one, words that are words.
+        // As anyone in the team could have written them: only parts that look like parts, a role that's one, words that are words.
         const parts = (Array.isArray(r.parts) ? r.parts : []).filter((p) => !!p && typeof p === "object" && typeof p.type === "string" && (p.type !== "text" || typeof p.text === "string"));
         const role = r.role === "user" ? "user" : "assistant";
         return { id: r.id, role, text: parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join(""), parts, createdAt: Date.parse(r.created_at) };
@@ -505,24 +524,64 @@ async function watch(taskId: string | null): Promise<void> {
   watched = { taskId, channel: channel.subscribe() };
 }
 
-/** Each call needs the account signed in, and the database to have orgs. */
+/** Each call needs the account signed in, and the database to have teams. */
 function need(): SupabaseClient {
-  if (!client || !me) throw new Error("Sign in to share with friends.");
+  if (!client || !me) throw new Error("Sign in to share with your team.");
   return client;
 }
 
-/** The org picked's row for the project here (its GitHub repository's), made if need be; none outside GitHub or signed out. */
-async function cloudProjectOf(projectId: string, make: boolean): Promise<{ org: string; id: string } | null> {
+/** The team picked's row for the project here (its GitHub repository's), made if need be; none outside GitHub or signed out. */
+async function cloudProjectOf(projectId: string, make: boolean): Promise<{ team: string; id: string } | null> {
   if (!client || !me || !current) return null;
   const project = (await deps.store.projects()).find((p) => p.id === projectId && !p.removedAt);
   const repo = project?.path ? await repoOf(project.path) : null;
   if (!project || !repo) return null;
-  if (make) return { org: current, id: await projectRow(current, repo, project.name) };
-  // Only read: a project the org hasn't got (nothing shared there, no bots) isn't made by looking at it.
+  if (make) return { team: current, id: await projectRow(current, repo, project.name) };
+  // Only read: a project the team hasn't got (nothing shared there, no bots) isn't made by looking at it.
   const known = projectRows.get(`${current}\n${repo}`);
-  if (known) return { org: current, id: await known };
+  if (known) return { team: current, id: await known };
   const row = ok(await client.from("projects").select("id").eq("org_id", current).eq("repo", repo).maybeSingle()) as { id: string } | null;
-  return row ? { org: current, id: row.id } : null;
+  return row ? { team: current, id: row.id } : null;
+}
+
+/** The project's PR reviewers, the team picked's: none outside a GitHub repository, or signed out. */
+export async function botsOf(projectId: string): Promise<PrBot[]> {
+  const project = await cloudProjectOf(projectId, false);
+  if (!project) return [];
+  return (ok(await client!.from("pr_bots").select("id, name, color, system_prompt, enabled").eq("project_id", project.id).order("created_at")) as BotRow[]).map(toBot);
+}
+
+/** Makes a bot for the project, or changes one (`bot.id`): its id. */
+export async function saveBot(projectId: string, bot: Partial<PrBot>): Promise<string> {
+  if (!BOT_COLORS.includes(bot.color as BotColor)) throw new Error("Pick a color.");
+  if (!client || !me || !current) throw new Error("Can’t reach Dispatch’s servers right now, so the bot can’t be saved.");
+  const project = await cloudProjectOf(projectId, true);
+  if (!project) throw new Error("Reviewers review pull requests on GitHub, and this project’s folder has no GitHub remote.");
+  const fields = {
+    name: String(bot.name ?? "").trim().slice(0, 60) || `${bot.color} bot`,
+    color: bot.color,
+    system_prompt: String(bot.systemPrompt ?? ""),
+    enabled: bot.enabled !== false,
+  };
+  // A bot's own columns changed (it stays in its project), or a new one added: the team's members may do no more.
+  const saved = bot.id
+    ? await client.from("pr_bots").update(fields).eq("id", bot.id).select("id").single()
+    : await client.from("pr_bots").insert({ ...fields, project_id: project.id, org_id: project.team }).select("id").single();
+  if (saved.error?.code === "23505") throw new Error(`Another of this project’s bots is ${bot.color}: pick another color.`);
+  botsChanged();
+  return (ok(saved) as { id: string }).id;
+}
+
+/** A PR reviewer for the project, from what it checks: its color the first its others haven't. Its id. */
+export async function newBot(projectId: string, name: string, instructions: string): Promise<string> {
+  const taken = new Set((await botsOf(projectId)).map((b) => b.color));
+  const color = BOT_COLORS.find((c) => !taken.has(c)) ?? BOT_COLORS[0];
+  return saveBot(projectId, { name, color, systemPrompt: instructions.trim() || "Review the pull request.", enabled: true });
+}
+
+export async function deleteBot(botId: string): Promise<void> {
+  ok(await need().from("pr_bots").delete().eq("id", botId));
+  botsChanged();
 }
 
 interface BotRow {
@@ -573,72 +632,79 @@ function botsChanged(): void {
   }, 500);
 }
 
+/** The team shown from now on, kept for next time: its tasks followed, others' gone. */
+async function pick(team: string): Promise<void> {
+  current = team;
+  lastSharing = null;
+  await writeJson(savedTeam(), { current });
+  await tasksChannel?.unsubscribe();
+  tasksChannel = null;
+  await follow();
+  deps.changed();
+}
+
+/**
+ * The account's teams read again as a window comes back (an invite accepted in the browser, say): a team joined since is
+ * the one shown; out of the one shown (taken out of it, say), it starts again, on its own; renamed, the new names.
+ */
+const refreshTeams = (): Promise<void> =>
+  oneAtATime(async () => {
+    if (!client || !me) return;
+    const read = await readTeams(client).catch(() => null);
+    if (!read || !client) return;
+    const joined = read.find((t) => !teams.some((o) => o.id === t.id));
+    const same = JSON.stringify(read) === JSON.stringify(teams);
+    teams = read;
+    if (joined) await pick(joined.id);
+    else if (!teams.some((o) => o.id === current)) await startAgain();
+    else if (!same) deps.changed();
+  });
+
 export function registerCloud(given: Deps): void {
   deps = given;
   onAccountChange(() => void restart());
   void restart();
   setInterval(() => void tick(), EVERY);
+  app.on("browser-window-focus", () => void refreshTeams().catch((err: unknown) => console.error("couldn't read the account's teams:", err instanceof Error ? err.message : err)));
 
-  ipcMain.handle("cloud:switch-org", async (_event, org: unknown) => {
-    if (!orgs.some((o) => o.id === org)) throw new Error("Org not found.");
-    current = org as string;
-    lastSharing = null;
-    await writeJson(savedOrg(), { current });
-    await tasksChannel?.unsubscribe();
-    tasksChannel = null;
-    await follow();
-    deps.changed();
+  ipcMain.handle("cloud:switch-team", async (_event, team: unknown) => {
+    if (!teams.some((o) => o.id === team)) throw new Error("You’re not in that team.");
+    await oneAtATime(() => pick(team as string));
   });
-  ipcMain.handle("cloud:invite-link", async (_event, org: unknown) => JOIN + (ok(await need().rpc("invite_link", { org })) as string));
-  ipcMain.handle("cloud:reset-invite", async (_event, org: unknown) => JOIN + (ok(await need().rpc("reset_invite", { org })) as string));
-  ipcMain.handle("cloud:members", async (_event, org: unknown): Promise<OrgMember[]> => {
-    const rows = ok(await need().rpc("org_members_of", { org })) as { user_id: string; display_name: string | null; github_login: string | null; role: OrgMember["role"] }[];
+  // Another team, its maker its owner: shown from now on.
+  ipcMain.handle("cloud:create-team", async (_event, name: unknown): Promise<string> => {
+    const team = ok(await need().rpc("create_team", { name: String(name) })) as string;
+    await oneAtATime(async () => {
+      teams = await readTeams(need());
+      await pick(team);
+    });
+    return team;
+  });
+  ipcMain.handle("cloud:invite-link", async (_event, team: unknown) => JOIN + (ok(await need().rpc("invite_link", { org: team })) as string));
+  ipcMain.handle("cloud:reset-invite", async (_event, team: unknown) => JOIN + (ok(await need().rpc("reset_invite", { org: team })) as string));
+  ipcMain.handle("cloud:members", async (_event, team: unknown): Promise<TeamMember[]> => {
+    const rows = ok(await need().rpc("org_members_of", { org: team })) as { user_id: string; display_name: string | null; github_login: string | null; role: TeamMember["role"] }[];
     return rows.map((r) => ({ userId: r.user_id, name: r.display_name || "Someone", githubLogin: r.github_login, role: r.role }));
   });
-  ipcMain.handle("cloud:remove-member", async (_event, org: unknown, person: unknown) => {
-    ok(await need().rpc("remove_member", { org, person }));
+  ipcMain.handle("cloud:remove-member", async (_event, team: unknown, person: unknown) => {
+    ok(await need().rpc("remove_member", { org: team, person }));
   });
-  ipcMain.handle("cloud:leave-org", async (_event, org: unknown) => {
-    ok(await need().rpc("leave_org", { org }));
+  ipcMain.handle("cloud:leave-team", async (_event, team: unknown) => {
+    ok(await need().rpc("leave_org", { org: team }));
     await restart();
   });
-  ipcMain.handle("cloud:rename-org", async (_event, org: unknown, name: unknown) => {
-    ok(await need().rpc("rename_org", { org, name }));
-    orgs = orgs.map((o) => (o.id === org ? { ...o, name: String(name) } : o));
+  ipcMain.handle("cloud:rename-team", async (_event, team: unknown, name: unknown) => {
+    ok(await need().rpc("rename_org", { org: team, name }));
+    teams = teams.map((o) => (o.id === team ? { ...o, name: String(name) } : o));
     deps.changed();
   });
   ipcMain.handle("cloud:task", (_event, taskId: unknown) => chatsOf(String(taskId)));
   ipcMain.handle("cloud:watch", (_event, taskId: unknown) => watch(typeof taskId === "string" ? taskId : null));
 
-  // The project's PR reviewers, the org picked's (the runner on AWS reads them as a pull request opens), and their runs.
-  ipcMain.handle("cloud:bots", async (_event, projectId: unknown): Promise<PrBot[]> => {
-    const project = await cloudProjectOf(String(projectId), false);
-    if (!project) return [];
-    return (ok(await client!.from("pr_bots").select("id, name, color, system_prompt, enabled").eq("project_id", project.id).order("created_at")) as BotRow[]).map(toBot);
-  });
-  ipcMain.handle("cloud:save-bot", async (_event, projectId: unknown, bot: Partial<PrBot>): Promise<string> => {
-    if (!BOT_COLORS.includes(bot.color as BotColor)) throw new Error("Pick a color.");
-    if (!client || !me || !current) throw new Error("Can’t reach Dispatch’s servers right now, so the bot can’t be saved.");
-    const project = await cloudProjectOf(String(projectId), true);
-    if (!project) throw new Error("PR Reviewers review pull requests on GitHub, and this project’s folder has no GitHub remote.");
-    const fields = {
-      name: String(bot.name ?? "").trim().slice(0, 60) || `${bot.color} bot`,
-      color: bot.color,
-      system_prompt: String(bot.systemPrompt ?? ""),
-      enabled: bot.enabled !== false,
-    };
-    // A bot's own columns changed (it stays in its project), or a new one added: the org's members may do no more.
-    const saved = bot.id
-      ? await client!.from("pr_bots").update(fields).eq("id", bot.id).select("id").single()
-      : await client!.from("pr_bots").insert({ ...fields, project_id: project.id, org_id: project.org }).select("id").single();
-    if (saved.error?.code === "23505") throw new Error(`Another of this project’s bots is ${bot.color}: pick another color.`);
-    botsChanged();
-    return (ok(saved) as { id: string }).id;
-  });
-  ipcMain.handle("cloud:delete-bot", async (_event, botId: unknown) => {
-    ok(await need().from("pr_bots").delete().eq("id", botId));
-    botsChanged();
-  });
+  // The project's PR reviewers, the team picked's (the runner on AWS reads them as a pull request opens), and their runs.
+  ipcMain.handle("cloud:bots", (_event, projectId: unknown) => botsOf(String(projectId)));
+  ipcMain.handle("cloud:save-bot", (_event, projectId: unknown, bot: Partial<PrBot>) => saveBot(String(projectId), bot));
+  ipcMain.handle("cloud:delete-bot", (_event, botId: unknown) => deleteBot(String(botId)));
   ipcMain.handle("cloud:bot-runs", async (_event, botId: unknown): Promise<BotRun[]> =>
     (ok(await need().from("pr_bot_runs").select("*").eq("bot_id", botId).order("queued_at", { ascending: false }).limit(50)) as RunRow[]).map(toRun),
   );

@@ -32,10 +32,6 @@
   margin-top: 6px;
 }
 
-button.tool-call-head:hover,
-.tool-group-head:hover {
-  color: var(--text);
-}
 
 .tool-call-title,
 .tool-group-title {
@@ -325,9 +321,7 @@ button.tool-call-head:hover,
 
 /* A checklist an agent keeps: each step with its state; the one being done a spinner in the spec items' orange, done ones checked and quieter. */
 .todo[data-state="open"] > .tool-call-head > .tool-call-chevron,
-.compacted[data-state="open"] > .tool-call-head > .tool-call-chevron,
-.instructions[data-state="open"] > .instructions-head > .tool-call-chevron,
-.system-prompt-card[data-state="open"] > .system-prompt-head > .tool-call-chevron {
+.compacted[data-state="open"] > .tool-call-head > .tool-call-chevron {
   transform: rotate(90deg);
 }
 
@@ -393,99 +387,41 @@ button.tool-call-head:hover,
   overflow-wrap: anywhere;
 }
 
-/* At the top of a chat: the instruction files its agent follows, which open to show them; and, as a conversation, its system prompt. */
-.instructions,
-.system-prompt-card {
-  align-self: stretch;
-}
-
-.instructions-head,
-.system-prompt-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  max-width: 100%;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--text-sm);
-  line-height: 19px;
-}
-
-.instructions-head:hover,
-.system-prompt-head:hover {
-  color: var(--text);
-}
-
-/* Its icon, files and chevron with their middles on its words' lowercase letters' middle. */
-.instructions-head > svg,
-.system-prompt-head > svg {
-  flex: none;
-  margin-top: 4px;
-}
-
-.instructions-head > .tool-call-chevron,
-.system-prompt-head > .tool-call-chevron {
-  margin-top: 5px;
-}
-
-.instructions-file {
-  min-width: 0;
-  margin-top: 2px;
-  padding: 0 6px;
-  overflow: hidden;
-  border-radius: var(--radius-xs);
-  background: var(--bubble);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: 17px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.instructions-body,
-.system-prompt-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-height: 360px;
-  margin-top: 6px;
-  padding: 10px 14px;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
 /* Radix keeps a closed collapsible's body in the page, hidden: the display rules above mustn't show it. */
-.tool-group-body[hidden],
-.instructions-body[hidden],
-.system-prompt-body[hidden] {
+.tool-group-body[hidden] {
   display: none;
 }
 
-.instructions-path {
-  margin: 0 0 4px;
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-
-.instructions-body .markdown {
+/*
+ * At the top of a chat (chat mode): its spec, in the chat, set off by a thick rule at its left (--border; written in,
+ * --text), as a quote in a document is. Its height as its text's, up to 240, then scrolling.
+ */
+.spec-note {
+  align-self: stretch;
+  width: 100%;
+  min-height: 22px;
+  max-height: 240px;
+  padding: 1px 0 1px 14px;
+  border: 0;
+  border-left: 3px solid var(--border);
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
   font-size: var(--text-md);
+  line-height: 1.6;
+  field-sizing: content;
+  user-select: text;
+  transition: border-color 0.12s;
 }
 
-/* The system prompt as the model gets it, its lines as they are. */
-.system-prompt {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: 17px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  cursor: auto;
-  user-select: text;
+.spec-note:focus {
+  border-left-color: var(--text);
+}
+
+.spec-note::placeholder {
+  color: var(--faint);
 }
 
 /* The plan pinned under the chat, over its input box: in the chat's column, its steps scrolling past a point. */
@@ -511,4 +447,28 @@ button.tool-call-head:hover,
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   font-size: var(--text-md);
+}
+
+/* At the top of a reviewer's chat, over its instructions: when reviewers run. */
+.reviewer-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* A new agent's chat, before it's written to: a quiet line that makes it a reviewer agent (nothing darkens pointed at). */
+.make-reviewer {
+  display: flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-sm);
 }

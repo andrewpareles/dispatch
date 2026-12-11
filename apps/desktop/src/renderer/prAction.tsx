@@ -78,18 +78,3 @@ export function PrSuggestion({ projectId, task, branches, actions }: { projectId
     </>
   );
 }
-
-/**
- * In a task's row: what it needs next, its icon in its color. Only shown, with no tooltip: clicking
- * it is clicking the row, which opens the task, where the suggestion over the input box does it.
- */
-export function PrActionIcon({ status, unmerged }: { status: WorktreeStatus | undefined; unmerged: number }) {
-  const action = usePrAction(status, unmerged);
-  if (!action) return null;
-  const { icon: Icon, label, className } = prActionLook(action);
-  return (
-    <span className="pr-action" data-kind={action.kind} role="img" aria-label={label}>
-      <Icon size={12} className={className} />
-    </span>
-  );
-}

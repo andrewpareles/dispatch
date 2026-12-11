@@ -37,12 +37,24 @@ export interface ToolContext {
   branches: BranchAccess | null;
   /** The chat is a spec (spec mode): the user doesn't read the reply's text, only what its tools show them under each item. */
   spec: boolean;
+  /** Chat mode: the Markdown file the user writes the spec in, in their own editor; null in spec mode. */
+  specFile: string | null;
   /** The numbers of the spec's items, as the chat has them now. */
   items(): Promise<number[]>;
   /** The spec's items as the user sees them now: with what this reply's done to them so far. */
   specItems(): Promise<Item[]>;
   /** The worktree's test suites and how each went, as the reply began, which the user sees in the chat's Tests tab; null with no worktree. */
   tests: Tests | null;
+  /** A task's reviewer's reply (main/reviews.ts): it only reads the task's worktree (its cwd), and ends with its verdict; null for any other. */
+  review: ReviewAccess | null;
+}
+
+/** What a reviewer reviews with: the task's worktree, its own instructions, the task's spec, and where its verdict goes. */
+export interface ReviewAccess {
+  cwd: string;
+  instructions: string;
+  spec: string;
+  record(verdict: { pass: boolean; summary: string; critique?: string }): Promise<void>;
 }
 
 /** Tools a provider defines and its models are trained on. */

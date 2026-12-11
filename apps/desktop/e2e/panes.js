@@ -198,19 +198,31 @@ const server = http.createServer((req, res) => {
     barBottom: document.querySelector(".side-tabs").getBoundingClientRect().bottom,
     title: (() => {
       const r = document.querySelector(".page-title").getBoundingClientRect();
-      return { left: Math.round(r.left), right: Math.round(r.right), bottom: r.bottom, text: document.querySelector(".page-title").textContent, buttons: document.querySelectorAll(".page-title button").length };
+      return {
+        left: Math.round(r.left),
+        right: Math.round(r.right),
+        bottom: r.bottom,
+        project: document.querySelector(".page-title .crumb")?.textContent,
+        text: document.querySelector(".page-title .bar-title")?.textContent,
+        buttons: [...document.querySelectorAll(".page-title button")].map((b) => b.className),
+      };
     })(),
     drag: getComputedStyle(document.querySelector(".side-tabs")).webkitAppRegion,
     noDrag: [".side-tab-list", '.side-tabs > [aria-label="New tab"]', ".panel-toggles"].map((s) => getComputedStyle(document.querySelector(s)).webkitAppRegion),
   }));
   check(near(bars.headerRight, l.chat.right) && bars.headerTop === bars.barTop && bars.headerBottom === bars.barBottom, "the chat's tabs are only over the chat, level with the column's", bars);
   check(
-    near(bars.title.left, l.chat.x) && near(bars.title.right, l.split.right) && bars.title.bottom <= bars.headerTop && bars.title.text === "Tidy the README" && bars.title.buttons === 0,
-    "over both, the title bar: the task's title alone, across the chat and the column",
+    near(bars.title.left, l.chat.x) &&
+      near(bars.title.right, l.split.right) &&
+      bars.title.bottom <= bars.headerTop &&
+      bars.title.project === "demo" &&
+      bars.title.text === "Tidy the README" &&
+      JSON.stringify(bars.title.buttons) === JSON.stringify(["crumb"]),
+    "over both, the title bar: its project (the way back to its board) › the task's title, across the chat and the column",
     bars.title,
   );
   check(bars.drag === "drag" && bars.noDrag.every((r) => r === "no-drag"), "the column's header moves the window, as the chat's does, but for its tabs and buttons", bars);
-  // + after the column's tabs: a tab's ×'s icon and gray when hovered, in a box as tall as the row and wider than the header's other buttons.
+  // + after the column's tabs: a tab's ×'s icon, nothing behind either when hovered, in a box as tall as the row and wider than the header's other buttons.
   const looks = async (selector) => {
     const el = page.locator(selector).first();
     await el.evaluate((node) => (node.style.visibility = "visible"));
@@ -231,6 +243,10 @@ const server = http.createServer((req, res) => {
         radius: style.borderRadius,
         // Its padding points at it too: each side's middle, 1px in.
         edges: edge(r.left + 1, r.top + r.height / 2) && edge(r.right - 1, r.top + r.height / 2) && edge(r.left + r.width / 2, r.top + 1) && edge(r.left + r.width / 2, r.bottom - 1),
+        // What's at each side's middle, 1px in, when it isn't it.
+        missed: [[r.left + 1, r.top + r.height / 2], [r.right - 1, r.top + r.height / 2], [r.left + r.width / 2, r.top + 1], [r.left + r.width / 2, r.bottom - 1]]
+          .filter(([x, y]) => !edge(x, y))
+          .map(([x, y]) => `${Math.round(x)},${Math.round(y)}: ${document.elementFromPoint(x, y)?.className} ${document.elementFromPoint(x, y)?.closest(".error-popup")?.textContent ?? ""}`),
       };
     });
     await el.evaluate((node) => (node.style.visibility = ""));
@@ -241,9 +257,16 @@ const server = http.createServer((req, res) => {
   await page.mouse.move(700, 400);
   check(
     [plusLooks.side].every(
-      (plus) => plus.icon === closeLook.icon && plus.hovered === closeLook.hovered && plus.gray === closeLook.gray && plus.radius === closeLook.radius && plus.w === 36 && plus.h === 32 && plus.edges,
+      (plus) =>
+        plus.icon === closeLook.icon &&
+        plus.hovered === "rgba(0, 0, 0, 0)" &&
+        closeLook.hovered === "rgba(0, 0, 0, 0)" &&
+        plus.gray === closeLook.gray &&
+        plus.w === 36 &&
+        plus.h === 32 &&
+        plus.edges,
     ),
-    "the + after the column's tabs: a tab's ×'s icon, and its gray as big, with more room around to point at",
+    "the + after the column's tabs: a tab's ×'s icon, nothing behind either when pointed at, with more room around to point at",
     { plusLooks, closeLook },
   );
   check(same(await pressed(), { "Side panel": "true" }), "the header has one button, the side panel's, on", await pressed());

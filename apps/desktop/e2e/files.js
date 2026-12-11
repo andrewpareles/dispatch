@@ -104,14 +104,11 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   const fileTabs = () => page.locator(".file-tab").evaluateAll((els) => els.map((el) => `${el.querySelector(".label").textContent}${el.querySelector(".file-tab-unsaved") ? " •" : ""}${el.classList.contains("selected") ? " *" : ""}`));
   const editorText = () => page.locator(".code-editor .cm-content").innerText();
 
-  // The project's Kanban (the app opens on it; its row in the sidebar opens it), and the task's row there, with its line counts:
-  // a new file's line, and an empty one deleted.
+  // The project's board (the app opens on it; its row in the sidebar opens it), and the task's row there.
   const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
   const taskRow = page.locator('.kanban .task-row[data-title="Work on it"]');
-  const counts = () => taskRow.locator(".line-counts").textContent({ timeout: 1000 }).catch(() => null);
   await projectRow.locator(".row-main").click();
-  await until(async () => (await counts()) === "+1−0", 8000);
-  const countsBefore = await counts();
+  await taskRow.waitFor({ timeout: 8000 });
   const openTask = async () => {
     await taskRow.click();
     await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "Work on it");
@@ -164,22 +161,22 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   check((await node("src/app.ts").getAttribute("class")).includes("selected"), "and its row picked out in the tree");
   await shot("files");
 
-  // ---- a file's menu, in the tree and on its tab: Open in (an editor, or the system's app for it); Open in Finder; its path
-  const FILE_MENU = ["Open in", "Open in Finder", "Copy file path", "Copy relative path"];
+  // ---- a file's menu, in the tree and on its tab: Open in (an editor, or Finder); its path
+  const FILE_MENU = ["Open in", "Copy file path", "Copy relative path"];
   const menuItems = async () => {
     await page.locator(".menu").first().waitFor();
     return page.locator(".menu .menu-item .label").allInnerTexts();
   };
   await node("src/app.ts").click({ button: "right" });
-  check(same(await menuItems(), FILE_MENU), "right-clicking a file in the tree: Open in, Open in Finder, Copy file path, Copy relative path", await menuItems());
+  check(same(await menuItems(), FILE_MENU), "right-clicking a file in the tree: Open in, Copy file path, Copy relative path", await menuItems());
   await page.locator(".menu .menu-item", { hasText: /^Open in$/ }).hover();
   // Into the submenu as a hand goes, across the menu toward it (a jump straight there closes it, as Radix reads it).
-  const systemDefault = page.locator(".menu .menu-item", { hasText: "System default" });
-  const box = await systemDefault.boundingBox();
+  const finder = page.locator(".menu .menu-item", { hasText: /^Finder$/ });
+  const box = await finder.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
-  await systemDefault.click();
+  await finder.click();
   await until(() => opened().length > 0, 5000);
-  check(same(opened(), [`${FEATURE}/src/app.ts`]), "its Open in › System default opens that file", opened());
+  check(same(opened(), [`-R ${FEATURE}/src/app.ts`]), "its Open in › Finder shows that file in its folder there", opened());
   await node("src").click({ button: "right" });
   await sleep(300);
   check((await page.locator(".menu").count()) === 0, "a folder has no menu");
@@ -231,23 +228,16 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await press("S", "meta");
   await until(() => onDisk("src/app.ts").includes("// the portEditedAgain"));
   check(onDisk("src/app.ts").includes("// the portEditedAgain") && same(await fileTabs(), ["app.ts *"]), "⌘S with the tree focused saves the file in front too", await fileTabs());
-  // A line added, and saved: back on the Kanban, its task's row counts what was saved, at once.
+  // A line added, and saved; then back on the board (its rows have no line counts: what's changed is the task's Changes tab's).
   await page.locator(".code-editor .cm-line", { hasText: "the portEditedAgain" }).click();
   await press("End");
   await press("Enter");
   await typeKeys("Added");
   await press("S", "meta");
   await until(() => onDisk("src/app.ts").includes("\nAdded\n"), 3000);
-  await page.locator(".bar-back").click();
+  check(onDisk("src/app.ts").includes("\nAdded\n"), "a line added in the app, and saved, is on disk");
+  await page.locator(".page-title .crumb").click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
-  const shownAt = Date.now();
-  await until(async () => (await counts()) === "+3−1", 6000);
-  const lag = Date.now() - shownAt;
-  check(
-    countsBefore === "+1−0" && (await counts()) === "+3−1" && lag < 1500,
-    "saved in the app, a file's lines count on its task's row on the Kanban at once, not at the next look",
-    { countsBefore, after: await counts(), lag },
-  );
   // Back on the task, as it was left: its Files tab in front, the file open (its folder opened again in the tree).
   await openTask();
   await page.locator(".code-editor .cm-content").waitFor({ timeout: 10000 });
@@ -338,7 +328,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
     rows.map((r) => [r.name, r.iconColor]),
   );
   check(
-    row("notes.txt").color === "rgb(26, 127, 55)" && row(".gitkeep").color === "rgb(207, 34, 46)" && row("app.ts").color === "rgb(24, 24, 27)",
+    row("notes.txt").color === "rgb(26, 127, 55)" && row(".gitkeep").color === "rgb(207, 34, 46)" && row("app.ts").color === "rgb(27, 26, 24)",
     "a new file's name green, a deleted one's red, a changed one's as text",
     rows.map((r) => [r.name, r.type, r.color]),
   );
@@ -353,7 +343,7 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   // ⋯: the file's menu, Edit file first.
   const appRow = page.locator(".changes .changed-file", { has: page.locator(".changed-file-name", { hasText: /^app\.ts$/ }) });
   await appRow.locator('button[aria-label="More"]').click();
-  check(same(await menuItems(), ["Edit file", ...FILE_MENU]), "a file's ⋯: Edit file, then Open in, Open in Finder and its path", await menuItems());
+  check(same(await menuItems(), ["Edit file", ...FILE_MENU]), "a file's ⋯: Edit file, then Open in and its path", await menuItems());
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".menu").count()) === 0, 2000);
   const gitkeepRow = page.locator(".changes .changed-file", { has: page.locator(".changed-file-name", { hasText: /^\.gitkeep$/ }) });
@@ -449,8 +439,8 @@ const onDisk = (file) => fs.readFileSync(path.join(FEATURE, file), "utf8");
   await page.locator(".kanban").waitFor({ timeout: 5000 });
   const newAt = () =>
     page.evaluate(() => ({ worktree: document.querySelector('button[aria-label="Worktree"]')?.textContent?.trim(), selected: document.querySelector(".tree .row.selected .label")?.textContent }));
-  const kanban = { title: await page.locator(".kanban .bar-title").textContent(), ...(await newAt()) };
-  check(same(kanban, { title: "Project demo", worktree: "New worktree", selected: "demo" }), "the project's row opens its Kanban, to start a task in a new worktree", kanban);
+  const kanban = { title: await page.locator(".kanban .board-title").textContent(), ...(await newAt()) };
+  check(same(kanban, { title: "demo", worktree: "New worktree", selected: "demo" }), "the project's row opens its Kanban, to start a task in a new worktree", kanban);
   await page.click('.kanban .new-chat button[aria-label="Worktree"]');
   await page.getByRole("option", { name: "feature", exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent.includes("feature"), null, { timeout: 5000 });

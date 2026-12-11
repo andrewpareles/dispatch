@@ -304,17 +304,6 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   await page.waitForSelector(".sidebar");
   await page.emulateMedia({ colorScheme: null });
 
-  /** The worktree's chat history, in order. */
-  const history = async () => {
-    await page.click('button[aria-label="Past chats"]');
-    await page.locator(".chat-history").waitFor();
-    const items = await page.evaluate(() =>
-      [...document.querySelectorAll(".chat-history .menu-item")].map((item) => `${item.dataset.tab.includes(":") ? `${item.dataset.tab.split(":")[0]}: ` : ""}${item.querySelector(".label").textContent}`),
-    );
-    await page.keyboard.press("Escape");
-    await page.locator(".chat-history").waitFor({ state: "detached" });
-    return items;
-  };
   /** The project's row in the sidebar, which opens its Kanban; the sidebar's only row here. */
   const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
   /** The tasks on the project's Kanban, by name: their first chats'. */
@@ -341,7 +330,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
     fs.writeFileSync(path.join(OUT, `${PREFIX}-${name}.png`), Buffer.from(png, "base64"));
   };
 
-  // ---- other agents' chats aren't rows: the Kanban's tasks are the app's chats' worktrees; theirs are in its history
+  // ---- other agents' chats aren't rows: the Kanban's tasks are the app's chats' worktrees
   await page.locator(".kanban .task-row").first().waitFor({ timeout: 10000 });
   check(
     JSON.stringify(await tasks()) === JSON.stringify(["App chat"]) && JSON.stringify(await page.locator(".tree .row .label").allTextContents()) === JSON.stringify(["demo"]),
@@ -351,27 +340,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   await openTask("App chat");
   // The column beside the chat starts closed, as each task's does: these checks are about the chat at full width.
   check((await page.locator(".side").count()) === 0, "the chat's column starts closed");
-  check(JSON.stringify(await selectedRows()) === JSON.stringify(["demo"]), "its project's row is the one selected", await selectedRows());
-  const mainHistory = await history();
-  check(
-    JSON.stringify(mainHistory) ===
-      JSON.stringify([
-        "claude: Fix login bug",
-        "codex: Speed up the build",
-        "claude: Explain the parser",
-        "codex: write tests for utils",
-        "claude: Refactor the API",
-        "codex: Fix types",
-        "cursor: Cursor fixes the parser",
-        "cursor: Old-format Cursor chat",
-        "copilot: Explain utils",
-        "opencode: OpenCode tidies the README",
-        "copilot: Run the tests",
-        "opencode: OpenCode older messages",
-      ]),
-    "they're in its chat history, every agent's, newest first",
-    mainHistory,
-  );
+  check(JSON.stringify(await selectedRows()) === JSON.stringify([]), "no project's row picked out on a task's page (its title says its project)", await selectedRows());
   const everything = await page.evaluate(() => window.api.getAgentThreads("p-demo"));
   const named = (title) => everything.filter((t) => t.agent === "claude" && t.title === title);
   check(named("Explain the parser").length === 1, "a Claude Code session resumed into a log of its own shows once", named("Explain the parser"));
@@ -451,232 +420,7 @@ chatFile("s3.jsonl", JSON.stringify({ kind: 0, v: { version: 3, sessionId: "copi
   );
   await page.locator('.composer .file-chip button[aria-label="Remove"]').click();
 
-  // ---- back on the first worktree: a Claude Code chat opens from its history, to read
-  /** Opens another agent's chat from the shown place's history (and waits for its replies, unless `bare`). */
-  const openFromHistory = async (title, bare = false) => {
-    await page.click('button[aria-label="Past chats"]');
-    await page.locator(".chat-history .menu-item", { hasText: title }).click();
-    await page.locator(`.thread[data-title="${title}"]`).waitFor({ timeout: 10000 });
-    if (!bare) await page.locator(".reply").first().waitFor({ timeout: 10000 });
-  };
-  await openTask("App chat");
-  await openFromHistory("Fix login bug");
-  const claudeView = await page.evaluate(() => ({
-    users: [...document.querySelectorAll(".message")].map((m) => m.textContent),
-    replies: [...document.querySelectorAll(".reply")].map((r) => r.textContent),
-    tools: [...document.querySelectorAll(".tool-call-title")].map((t) => t.textContent),
-    bold: document.querySelector(".reply strong")?.textContent,
-    composer: document.querySelectorAll(".composer").length,
-  }));
-  check(JSON.stringify(await selectedRows()) === JSON.stringify(["demo"]) && (await page.locator(".tree .row").count()) === 1, "with no row of its own: its project's is the one selected", await selectedRows());
-  check(JSON.stringify(claudeView.users) === JSON.stringify(["Fix the login bug"]), "what the user typed (not subagents’ prompts)", claudeView.users);
-  check(
-    JSON.stringify(claudeView.tools) === JSON.stringify(["Ran npm"]) && claudeView.replies.length === 1 && claudeView.replies[0].includes("I'll look.") && claudeView.bold === "Fixed",
-    "the reply: its text as Markdown and its tool calls, in one block",
-    claudeView,
-  );
-  check(claudeView.composer === 0, "only to read: no reply box");
-  // Its tab is Chat, as it's a chat only: no Spec Manager, and no menu to switch it.
-  const modeTabs = await page.locator(".main-header .main-tab-item").evaluateAll((els) => els.map((el) => el.textContent));
-  await page.locator(".main-header .main-tab", { hasText: "Chat" }).click({ button: "right" });
-  await sleep(300);
-  const modeMenu = await page.locator(".menu .menu-item").count();
-  await page.keyboard.press("Escape");
-  check(JSON.stringify(modeTabs) === JSON.stringify(["Chat", "Tests"]) && modeMenu === 0, "its header has just Chat (and Tests), whose right-click has no menu: it's a chat only", { modeTabs, modeMenu });
-  // A call's output isn't shown as raw text: right-clicking it copies it.
-  await page.evaluate(() => {
-    window.copied = [];
-    navigator.clipboard.writeText = async (text) => void window.copied.push(text);
-  });
-  const copyOutput = async () => {
-    await page.locator(".tool-call-head").first().click({ button: "right" });
-    await page.locator(".menu .menu-item", { hasText: "Copy output" }).click();
-    return (await page.evaluate(() => window.copied)).at(-1) ?? "";
-  };
-  const claudeOutput = await copyOutput();
-  check(claudeOutput.includes("3 passing") && (await page.locator(".tool-call-body").count()) === 0, "a tool call's result is copied with a right-click, not shown as raw text", claudeOutput);
-  await shot("light-claude-chat", undefined);
-
-  // ---- it follows the session as it goes on
-  fs.appendFileSync(
-    loginFile,
-    [user(REPO, "Now add a test"), assistant(REPO, [{ type: "text", text: "Added one." }]), { type: "custom-title", customTitle: "Fix login bug and test it", sessionId: loginId }]
-      .map((e) => JSON.stringify(e))
-      .join("\n") + "\n",
-  );
-  // Kept, not drawn again, when the chat grows.
-  await page.evaluate(() => (document.querySelector(".reply").dataset.mark = "kept"));
-  const followed = await until(() => page.evaluate(() => document.querySelector(".messages").textContent.includes("Added one.")), 20000);
-  check(followed, "new messages show up while it’s open");
-  const renamed = await until(async () => (await page.evaluate(() => window.api.getAgentThreads("p-demo"))).some((t) => t.title === "Fix login bug and test it"), 15000);
-  check(renamed, "and its new name");
-  check(
-    (await page.evaluate(() => document.querySelector(".reply").dataset.mark)) === "kept" && (await page.locator(".message").count()) === 2,
-    "only what was added is drawn: the earlier reply stays as it was",
-  );
-
-  // ---- reading a Codex chat, while Codex holds its database locked for a moment
-  const lock = new DatabaseSync(path.join(CODEX, "state_5.sqlite"));
-  lock.exec("BEGIN EXCLUSIVE");
-  const blocked = (() => {
-    const reader = new DatabaseSync(path.join(CODEX, "state_5.sqlite"), { readOnly: true });
-    try {
-      reader.prepare("SELECT id FROM threads").all();
-      return false;
-    } catch (err) {
-      return /locked/.test(String(err));
-    } finally {
-      reader.close();
-    }
-  })();
-  const whileLocked = await page.evaluate(() => window.api.getAgentThreads("p-demo"));
-  check(
-    blocked && whileLocked.filter((t) => t.agent === "codex").length === 4,
-    "Codex’s chats stay found while its database is locked for a moment",
-    { blocked, titles: whileLocked.map((t) => t.title) },
-  );
-  await openFromHistory("Speed up the build");
-  await page.locator(".tool-group").first().waitFor({ timeout: 10000 });
-  const group = await page.locator(".tool-group-title").textContent();
-  check(group === "Ran tools", "its two calls in a row: one closed line, Ran tools", group);
-  await shot("light-codex-closed", undefined);
-  await page.locator(".tool-group-head").click();
-  const codexView = await page.evaluate(() => ({
-    users: [...document.querySelectorAll(".message")].map((m) => m.textContent),
-    tools: [...document.querySelectorAll(".tool-call-title")].map((t) => t.textContent),
-    text: document.querySelector(".reply").textContent,
-  }));
-  check(JSON.stringify(codexView.users) === JSON.stringify(["make the build faster"]), "a Codex chat: what the user typed, not the folder and AGENTS.md Codex adds", codexView.users);
-  check(
-    JSON.stringify(codexView.tools) === JSON.stringify(["Ran npm", "Edited vite.config.ts"]) && codexView.text.includes("Looking at the config.") && codexView.text.includes("Done: 2s now."),
-    "its replies and tool calls",
-    codexView,
-  );
-  const codexOutput = await copyOutput();
-  check(codexOutput.includes("built in 2s"), "with the command’s output", codexOutput);
-  lock.exec("ROLLBACK");
-  lock.close();
-  await shot("light-codex-chat", undefined);
-
-  // ---- the other agents' chats, from the history: each gets a row
-  /** Opens an agent chat from the history; what it says, with its runs of tool calls opened. */
-  const readChat = async (title) => {
-    await page.click('button[aria-label="Past chats"]');
-    await page.locator(".chat-history .menu-item", { hasText: title }).click();
-    await page.locator(`.thread[data-title="${title}"]`).waitFor({ timeout: 10000 });
-    await page.locator(".reply").first().waitFor({ timeout: 10000 });
-    const groups = await page.locator(".tool-group-title").allTextContents();
-    for (const head of await page.locator(".tool-group-head").all()) await head.click();
-    return page.evaluate(
-      (groups) => ({
-        users: [...document.querySelectorAll(".message")].map((m) => m.textContent),
-        groups,
-        tools: [...document.querySelectorAll(".tool-call-title")].map((t) => t.textContent),
-        failed: [...document.querySelectorAll(".tool-call.failed .tool-call-title")].map((t) => t.textContent),
-        text: [...document.querySelectorAll(".reply .markdown")].map((m) => m.textContent.trim()),
-      }),
-      groups,
-    );
-  };
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  let chat = await readChat("Cursor fixes the parser");
-  check(
-    same(chat.users, ["fix the parser"]) && same(chat.groups, ["Ran tools"]) && same(chat.tools, ["Read parser.ts", "Ran npm"]) && same(chat.text, ["Fixed the parser."]),
-    "Cursor: what the user asked, the reply, its tool calls as one line",
-    chat,
-  );
-  await shot("light-cursor-chat", undefined);
-  chat = await readChat("Old-format Cursor chat");
-  check(same(chat.users, ["hello old cursor"]) && same(chat.text, ["Hi from old Cursor."]), "and chats from before Cursor kept each message on its own", chat);
-  chat = await readChat("Run the tests");
-  check(
-    same(chat.users, ["run the tests"]) &&
-      same(chat.groups, ["Ran tools"]) &&
-      same(chat.tools, ["Ran npm in the terminal", "Read app.ts, lines 1 to 20"]) &&
-      same(chat.text, ["All tests pass."]),
-    "Copilot: a chat put back together from its changes, tools VS Code names in its own words",
-    chat,
-  );
-  chat = await readChat("Explain utils");
-  check(same(chat.users, ["explain utils"]) && same(chat.text, ["Utils help. utils.ts is the file."]), "and its single-file chats, a reply's pieces as one text", chat);
-  chat = await readChat("OpenCode tidies the README");
-  check(
-    same(chat.users, ["tidy the readme"]) &&
-      same(chat.groups, ["Ran tools"]) &&
-      same(chat.tools, ["Read README.md", "Edit README.md"]) &&
-      same(chat.failed, ["Edit README.md"]) &&
-      same(chat.text, ["Tidying."]),
-    "OpenCode: the reply and its tool calls, a failed one marked",
-    chat,
-  );
-  chat = await readChat("OpenCode older messages");
-  check(same(chat.users, ["older question"]) && same(chat.tools, ["Ran ls"]) && same(chat.text, ["Older answer."]), "and sessions whose messages are in its older layout (not what it attached)", chat);
-  await projectRow.locator(".row-main").click();
-  await page.locator(".kanban .task-row").first().waitFor({ timeout: 5000 });
-  check(
-    JSON.stringify(await tasks()) === JSON.stringify(["App chat"]) && (await page.locator(".tree .row").count()) === 1,
-    "read from the history, they still have no rows: on the Kanban, nor in the sidebar",
-    await tasks(),
-  );
-  await shot("light-many-rows", { x: 0, y: 0, width: 1300, height: 600 });
-
-  {
-    // OpenCode before its newer layout: sessions are listed from the older one.
-    const oldHome = path.join(WORK, "old-opencode-home");
-    fs.mkdirSync(path.join(oldHome, ".local", "share", "opencode"), { recursive: true });
-    const db = new DatabaseSync(path.join(oldHome, ".local", "share", "opencode", "opencode.db"));
-    db.exec(`CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT, time_created INTEGER, time_updated INTEGER, time_archived INTEGER);
-      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
-      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
-      INSERT INTO session VALUES ('s-old', NULL, '${REPO}', 'From older OpenCode', 4, 5, NULL);
-      INSERT INTO message VALUES ('mo', 's-old', 1, 1, '{"role":"user"}');
-      INSERT INTO part VALUES ('po', 'mo', 's-old', 1, 1, '{"type":"text","text":"old layout question"}');`);
-    db.close();
-    const saved = { HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME };
-    process.env.HOME = oldHome;
-    delete process.env.XDG_DATA_HOME;
-    const chats = require(path.join(APP, "dist", "main", "chats", "index.js"));
-    const found = await chats.findAgentThreads([REPO]);
-    const messages = await chats.readAgentThread("opencode", "s-old");
-    Object.assign(process.env, saved.XDG_DATA_HOME === undefined ? { HOME: saved.HOME } : saved);
-    check(
-      found.some((t) => t.agent === "opencode" && t.title === "From older OpenCode" && t.createdAt === 4) && messages[0]?.text === "old layout question",
-      "OpenCode from before its newer layout: found and read too",
-      { found, messages },
-    );
-  }
-
-  // ---- the terminal and new chats go to the agent chat’s worktree: a Codex chat in the first worktree's history (one in a
-  // worktree with no chat of the app's has no task, so no page or history to open it from: the Kanban's box only lists it)
-  await openTask("App chat");
-  await openFromHistory("Speed up the build", true);
-  // The column's terminal tab, there: its shell is in the agent chat's worktree.
-  if ((await page.locator(".side").count()) === 0) await page.click('.panel-toggles button[aria-label="Side panel"]');
-  await page.locator(".side").waitFor();
-  if ((await page.locator(".side-new").count()) === 0) await page.click('.side-tabs button[aria-label="New tab"]');
-  await page.click('.side-new-option:has-text("Terminal")');
-  await page.locator(".side-body .terminal-view .xterm").waitFor({ timeout: 10000 });
-  await page.locator(".side-body .terminal-view").click();
-  // Its folder between brackets: the terminal wraps a long one over its rows.
-  await page.keyboard.type('echo "[$(pwd)]"\n');
-  let where = "";
-  const inRepo = (text) => text.replace(/\n/g, "").includes(`[${REPO}]`);
-  for (let i = 0; i < 100 && !inRepo(where); i++) {
-    await sleep(100);
-    where = await page.locator(".terminal-view .xterm-rows").innerText();
-  }
-  check(inRepo(where), "the terminal is the agent chat’s worktree’s", where.slice(-200));
-  // The project's row opens its Kanban; a new chat in the worktree is its Worktree picker away.
-  check(JSON.stringify(await selectedRows()) === JSON.stringify(["demo"]), "the agent chat's project's row is the one selected", await selectedRows());
-  await projectRow.locator(".row-main").click();
-  await page.locator(".kanban").waitFor({ timeout: 5000 });
-  check((await page.locator(".kanban .bar-title").textContent()) === "Project demo", "the project's row, from the agent chat, opens its Kanban", await page.locator(".kanban .bar-title").textContent());
-  await page.click('.kanban .new-chat button[aria-label="Worktree"]');
-  await page.getByRole("option", { name: "work", exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('.kanban .new-chat button[aria-label="Worktree"]')?.textContent.includes("work"), null, { timeout: 5000 });
-  const target = await page.getByRole("combobox", { name: "Worktree" }).textContent();
-  check(target.includes("work") && (await page.locator(".kanban").count()) === 1, "and a new chat starts in its worktree, picked in its box, the Kanban still shown", target);
-  check(JSON.stringify(await selectedRows()) === JSON.stringify(["demo"]), "with its project's row still selected", await selectedRows());
+  // (Past chats, where other agents' chats were opened to read, is gone: they're continued from a new chat's suggestions.)
 
   check(logs.length === 0, "no errors or warnings in the console", logs);
   await app.close();

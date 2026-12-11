@@ -15,6 +15,7 @@ import { testsPrompt, testTools } from "./tests";
 import { userTools } from "./user";
 import { webTools } from "./web";
 import { commandShellName } from "../shellEnv";
+import { reviewerPrompt, reviewerTools } from "./review";
 
 /** The user's computer's system, by name, for the agent. */
 const OS_NAME = ({ darwin: "macOS", win32: "Windows", linux: "Linux" } as Record<string, string>)[process.platform] ?? process.platform;
@@ -27,6 +28,8 @@ export type { NativeTools, ToolContext } from "./context";
  */
 export function createTools(ctx: ToolContext, store: Store, { subagent = false } = {}): ToolSet {
   const { cwd } = ctx;
+  // A task's reviewer: it only reads (the task's worktree), and gives its verdict.
+  if (ctx.review && cwd !== null && !subagent) return reviewerTools({ ...ctx, cwd }, ctx.review);
   const worktree = cwd === null ? null : { ...ctx, cwd };
   const tools = {
     ...(worktree && { ...fileTools(worktree, ctx.native), ...shellTools(worktree), ...terminalTools(worktree) }),
@@ -42,9 +45,11 @@ export function createTools(ctx: ToolContext, store: Store, { subagent = false }
 }
 
 /** What the system prompt says that's the chat's: its place, how it shows, its task, its instructions and its tests. */
-export type PromptContext = Pick<ToolContext, "cwd" | "worktreeLabel" | "spec" | "branches" | "instructions" | "tests">;
+export type PromptContext = Pick<ToolContext, "cwd" | "worktreeLabel" | "spec" | "specFile" | "branches" | "instructions" | "tests" | "review">;
 
 export function systemPrompt(ctx: PromptContext, subagent = false): string {
+  // A task's reviewer: its own prompt, its instructions and the task's spec, and the project's instructions.
+  if (ctx.review && !subagent) return [...reviewerPrompt(ctx.review), ...(ctx.instructions ? [ctx.instructions] : [])].join("\n\n");
   const lines = subagent
     ? ["You are a subagent doing one task for an agent. When you're done, reply with a concise report of what you found or changed; it's all the agent will see."]
     : [];
@@ -97,6 +102,13 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
         "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it (tell_user, ask_user_options, ask_user_text or show_widget): leave none in progress, or without a word from you.",
       );
     } else {
+      if (ctx.specFile) {
+        lines.push(
+          `The user works from a spec: one Markdown file (${ctx.specFile}), which they write and edit in their own editor. Their first message is what it said when they started; what they type to you later is added to it, under Follow-ups.`,
+          "Each time they save it, you get a message with the lines they changed (+ put in, - taken out): do what changed. Don't edit the file yourself unless they ask.",
+          "They read your replies here, in the chat: say what you did and what you need from them.",
+        );
+      }
       lines.push(
         "The user's messages are numbered ([text 3] …): each is what they say to you, whether they ask you something or ask you to do something.",
         "When a choice is the user's to make, ask with ask_user_options; when you can't go on without them, end with ask_user_text.",

@@ -114,7 +114,7 @@ fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo
   await page.locator(`.kanban .task-row[data-title="beta's task"]`).click();
   await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "beta's task");
   // Back goes to the project's Kanban; the worktree's new chat is its Worktree picker away.
-  await page.locator(".bar-back").click();
+  await page.locator(".page-title .crumb").click();
   await page.locator(".kanban").waitFor({ timeout: 5000 });
   await page.click('.new-chat button[aria-label="Worktree"]');
   await page.getByRole("option", { name: "beta", exact: true }).click();

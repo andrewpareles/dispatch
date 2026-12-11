@@ -163,20 +163,83 @@ textarea,
   background: var(--sidebar);
 }
 
-/* The org picked, New project and Plugins. */
+/* The team picked, New project and Plugins. */
 .sidebar-top {
   display: flex;
   flex-direction: column;
   padding: 0 8px;
 }
 
-/* The projects, under Plugins, 8 down; more than fit scroll. */
+/* The projects, under their heading; more than fit scroll. */
 .tree {
   display: flex;
   flex: 1;
   flex-direction: column;
   overflow-y: auto;
-  padding: 8px 8px 16px;
+  padding: 0 8px 16px;
+}
+
+/* Projects, and its +: a small heading over them. */
+.sidebar-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 10px 4px 16px;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Its name, a quiet button: clicked, every project's tasks on one board; a rounded --hover behind it pointed at, --selected while that board shows. */
+.sidebar-head-label {
+  margin-left: -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+.sidebar-head-label:hover {
+  background: var(--hover);
+}
+
+.sidebar-head-label[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+/* A project's or a team's mark: its first letter on a square in the text's color. */
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-heavy);
+  line-height: 1;
+}
+
+/* A row's keys (New task's ⌘N): shown on hover, at its right. */
+.row-keys {
+  flex: none;
+  margin-right: 10px;
+  color: var(--faint);
+  font-size: var(--text-sm);
+  visibility: hidden;
+}
+
+.row:hover .row-keys {
+  visibility: visible;
 }
 
 .tree-projects {
@@ -202,15 +265,15 @@ textarea,
   isolation: isolate;
   display: flex;
   align-items: center;
-  height: calc(var(--control-md) + 6px);
+  height: 34px;
 }
 
 .row::before {
   content: "";
   position: absolute;
-  inset: 3px 0;
+  inset: 1px 0;
   z-index: -1;
-  border-radius: var(--radius-sm);
+  border-radius: 7px;
 }
 
 /*
@@ -230,7 +293,7 @@ textarea,
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
   height: 100%;
   padding: 0 8px;
@@ -243,6 +306,11 @@ textarea,
 .row-main > svg {
   flex: none;
   color: var(--muted);
+}
+
+/* In the sidebar, a row's icon in the place a project's letter takes (20 wide), so every name starts at one edge. */
+.sidebar .row-main > svg {
+  margin: 0 3px;
 }
 
 .agent-icon {
@@ -282,7 +350,7 @@ textarea,
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
   height: 100%;
   padding: 0 4px 0 8px;
@@ -293,17 +361,18 @@ textarea,
   flex: none;
 }
 
-/* Its text where the label's was, on the same screen pixels: lifted as the label is, by room under it. */
+/*
+ * Its text where the label's was, on the same screen pixels (lifted as the label is, by room under it): no box or
+ * background, the name picked out to type over, as Claude renames.
+ */
 .row-input {
   flex: 1;
   min-width: 0;
   height: 24px;
-  margin-left: -7px;
-  padding: 0 6px 3px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
+  padding: 0 0 3px;
+  border: 0;
   outline: 0;
-  background: var(--input);
+  background: none;
   color: var(--text);
   font: inherit;
   cursor: auto;
@@ -384,54 +453,12 @@ textarea,
   transform: rotate(90deg);
 }
 
-/*
- * At the right end of a worktree's row: its uncommitted line counts (clicking shows the
- * changes), or when it has none, what its pull request needs next, in the same place.
- * A pixel over its numbers puts them half a pixel down: their middle on the name's lowercase
- * letters' middle, their baseline on its.
- */
-.line-counts {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  height: 22px;
-  margin-right: 1px;
-  padding: 1px 5px 0;
-  gap: 3px;
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
 .added {
   color: var(--added);
 }
 
 .removed {
   color: var(--removed);
-}
-
-/*
- * Its icon in the action's color, as the suggestion over the input box has it: Create PR green, Submit review amber, Merge PR (and merging branches) purple.
- * As big as a row's buttons, and as far apart, so the icons at a row's end are evenly spaced.
- */
-.pr-action {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-sm);
-  height: var(--control-sm);
-  margin-right: 1px;
-  color: var(--pr-open);
-}
-
-.pr-action[data-kind="review"] {
-  color: var(--pr-review);
-}
-
-.pr-action[data-kind="merge"],
-.pr-action[data-kind="branches"] {
-  color: var(--pr-merged);
 }
 
 /* A pull request's state, as GitHub colors it. */
@@ -463,19 +490,29 @@ textarea,
   padding: 0 8px 5px;
 }
 
-/* The org switcher (docs/design.md, Layouts): a row over Plugins, the org's name, its chevron at the row's right. */
-.org-switcher {
+/* The team switcher (docs/design.md, Layouts): a row over Plugins, the team's name, its chevron at the row's right. */
+.team-switcher {
   display: flex;
   flex-direction: column;
 }
 
-.org-switcher-chevron {
+/* Its menu: as wide as its row, its choices as tall as the sidebar's rows, so one pointed at is a row's highlight, not a strip. */
+.menu.team-menu {
+  width: var(--radix-dropdown-menu-trigger-width);
+  max-width: none;
+}
+
+.menu.team-menu .menu-item {
+  height: 32px;
+}
+
+.team-switcher-chevron {
   flex: none;
   margin-right: var(--inset-row);
   color: var(--faint);
 }
 
-/* The org picked, checked in the switcher's menu, at the item's right. */
+/* The team picked, checked in the switcher's menu, at the item's right. */
 .menu-check {
   flex: none;
   margin-left: auto;
@@ -566,12 +603,11 @@ textarea,
 }
 
 /*
- * The Kanban (docs/design.md, Layouts): a project's home. Its bar; its tasks, scrolled, a table from the top, 16 under the
- * bar, in a column at most 800 wide in the middle, groups 12 apart and rows 2; then the new chat's input box, as wide, kept at the
- * bottom.
+ * A project's board: its name (big) and ⋯; its tasks in groups, scrolled, in a column at most 1100 wide in the middle; then
+ * the new task's input box, as wide, kept at the bottom.
  */
 .kanban {
-  --kanban-width: 800px;
+  --kanban-width: 1100px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -579,118 +615,145 @@ textarea,
   background: var(--bg);
 }
 
+
 .kanban-scroll {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--inset) max(var(--inset), round(down, (100% - var(--kanban-width)) / 2, 1px)) 12px;
+  padding: 12px max(28px, round(down, (100% - var(--kanban-width)) / 2, 1px)) 16px;
 }
 
-/* Its tasks and PR Reviewers at most 800 wide, as the input box under them: its sides, rounded down, can leave a pixel more. */
 .kanban-scroll > * {
+  width: 100%;
   max-width: var(--kanban-width);
 }
 
-/* Its tasks from the top (however many, nothing moves as they come and go); PR Reviewers at the bottom of the space under them. */
+/*
+ * Its title bar, a task's (.page-title): its name where a task's has its project's, as big; double-clicked (so it doesn't
+ * move the window), typed in place. Where nothing else is, it moves the window.
+ */
+.bar.board-bar > .board-title {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  -webkit-app-region: no-drag;
+}
+
+/* Its name typed where it shows, as a row's is: no box, picked out to type over. */
+.bar.board-bar > .board-rename {
+  min-width: 120px;
+  height: 32px;
+  padding: 0 0 0 4px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  field-sizing: content;
+  user-select: text;
+}
+
+.board-ghost {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.board-head-space {
+  flex: 1;
+  align-self: stretch;
+}
+
+.board-more {
+  flex: none;
+}
+
+/* Its filters, at its right before ⋯: who sees them, then who made them. */
+.board-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 4px;
+  -webkit-app-region: no-drag;
+}
+
 .kanban-tasks {
   margin-bottom: auto;
 }
 
-/* PR Reviewers: at the bottom, 32 under the tasks at least. */
-.kanban-bots {
-  margin-top: 32px;
-}
-
-/*
- * Its groups: a group's rows touching (the space between them is theirs, their backgrounds inset, so a click there is on one);
- * a group 10 under the one before (12 between their backgrounds), a space that's neither's.
- */
 .kanban-group {
   display: flex;
   flex-direction: column;
 }
 
-.kanban-group + .kanban-group {
-  margin-top: 10px;
-}
-
 /*
- * A group's name over its rows: a button as a row is (30 tall, its background 28, 1 in from its top and bottom, as its
- * tasks'), which folds or opens it: its caret, icon and name, 8 apart, in a bare divider's words; pointed at, --hover behind
- * all of it, as a row; its words as they were. Nothing over it is its own: the space from the group before is neither's.
+ * A group's name over its rows, as Linear's: a quiet bar, its caret where its rows have their priority and its icon over
+ * theirs, its name and count; clicked, it folds or opens.
  */
-.divider.kanban-heading {
-  position: relative;
-  isolation: isolate;
-  gap: 8px;
-  width: 100%;
-  height: calc(var(--control-md) + 2px);
-  padding: 1px var(--inset-row);
+.kanban-heading {
+  display: grid;
+  grid-template-columns: var(--control-sm) 14px auto auto;
+  justify-content: start;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  margin-top: 8px;
+  padding: 0 4px;
   border: 0;
-  background: none;
-  font-family: inherit;
+  border-radius: var(--radius-md);
+  background: var(--hover);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
   text-align: left;
 }
 
-.divider.kanban-heading::before {
-  content: "";
-  position: absolute;
-  inset: 1px 0;
-  z-index: -1;
-  border-radius: var(--radius-sm);
+.kanban-group:first-child > .kanban-heading {
+  margin-top: 0;
 }
 
-.divider.kanban-heading:hover::before {
-  background: var(--hover);
+.kanban-caret {
+  justify-self: center;
+  color: var(--faint);
+  transition: transform 0.12s;
 }
 
-/*
- * A group's rows, which slide shut or open as its heading folds or opens it (0.15s, a transition, once); folded, they're
- * kept, out of sight and reach. Still, without motion.
- */
-.kanban-rows {
-  display: grid;
-  grid-template-rows: 1fr;
-  transition: grid-template-rows 0.15s ease-out;
+.kanban-caret.open {
+  transform: rotate(90deg);
 }
 
-.kanban-rows[data-open="false"] {
-  grid-template-rows: 0fr;
+.kanban-count {
+  margin-left: -4px;
+  color: var(--faint);
+  font-weight: normal;
 }
 
-.kanban-rows-inner {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
-/* Its icon in its group's color: Needs you's the orange of what waits on you, Working's the spec items' orange spinner, In
-   PR's and Done's their pull requests'. */
+/* A state's icon, a group's and its rows', in its color: what needs you and what's working in orange, Ready green, In PR and Done their pull requests'. */
 .kanban-group-icon {
   flex: none;
   color: var(--faint);
 }
 
-.kanban-group[data-group="needs_you"] .kanban-group-icon {
+.kanban-group-icon:is([data-group="needs_you"], [data-group="working"]) {
   color: var(--busy);
 }
 
-.kanban-group[data-group="working"] .kanban-group-icon {
-  color: var(--busy);
-}
-
-.kanban-group[data-group="ready"] .kanban-group-icon {
+.kanban-group-icon[data-group="ready"] {
   color: var(--added);
 }
 
-.kanban-group[data-group="in_pr"] .kanban-group-icon {
+.kanban-group-icon[data-group="in_pr"] {
   color: var(--pr-open);
 }
 
-.kanban-group[data-group="done"] .kanban-group-icon {
+.kanban-group-icon[data-group="done"] {
   color: var(--pr-merged);
 }
 
@@ -703,7 +766,7 @@ textarea,
   background: var(--bg);
 }
 
-/* Someone else's task, shared with the org, to read (docs/design.md, A task): its bar and its chat, nothing beside it. */
+/* Someone else's task, shared with the team, to read (docs/design.md, A task): its bar and its chat, nothing beside it. */
 .remote-task {
   display: flex;
   flex-direction: column;
@@ -742,9 +805,6 @@ textarea,
   color: var(--muted);
 }
 
-.new-chat-agent:hover {
-  color: var(--text);
-}
 
 .composer {
   position: relative;
@@ -854,6 +914,89 @@ textarea,
   color: var(--faint);
 }
 
+.new-chat .composer textarea {
+  font-size: var(--text-md);
+}
+
+/*
+ * Opened out (a new task's details, ⇧↩ or the arrow under it), growing into place: its title atop, its description a few
+ * lines at least, its priority and maker along its bottom by Send.
+ */
+.composer-box.opened {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-top: 10px;
+}
+
+.composer-box.opened > :not(.composer-props, .send) {
+  grid-column: 1 / -1;
+}
+
+.composer-head,
+.composer-props {
+  height: auto;
+  overflow: hidden;
+  transition:
+    height 0.16s ease,
+    opacity 0.16s ease;
+  interpolate-size: allow-keywords;
+}
+
+.composer-props {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: -10px;
+}
+
+.composer-box.opened textarea {
+  min-height: 63px;
+  transition: min-height 0.16s ease;
+}
+
+@starting-style {
+  .composer-head,
+  .composer-props {
+    height: 0;
+    opacity: 0;
+  }
+
+  .composer-box.opened textarea {
+    min-height: 32px;
+  }
+}
+
+.composer-title {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  user-select: text;
+}
+
+.composer-title::placeholder {
+  color: var(--faint);
+}
+
+/* The arrow at its bottom left: up, it opens the box out; down, back. */
+.composer-more > svg {
+  transition: transform 0.16s ease;
+}
+
+.composer-more.open > svg {
+  transform: rotate(180deg);
+}
+
+.icon-button.composer-more[aria-expanded="true"] {
+  background: none;
+}
+
 /* Under the bar; the pills' text lines up with the bar's. */
 .composer-footer {
   display: flex;
@@ -871,11 +1014,22 @@ textarea,
   min-width: 0;
 }
 
+/* A new task's keys, under its box: what ↩ and ⌘↩ do. */
+.composer-hint {
+  padding-left: 4px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .composer-footer .pill {
   color: var(--text);
 }
 
-.composer-footer .pill-chevron {
+.composer-footer .pill-chevron,
+.composer-props .pill-chevron {
   display: none;
 }
 
@@ -1125,94 +1279,3 @@ textarea,
   opacity: 0.6;
 }
 
-/* The Kanban's PR Reviewers (docs/design.md, PR Reviewers): its divider with + at its right, then its bots' rows. */
-.kanban-bots-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.kanban-bots-head > .divider {
-  flex: 1;
-}
-
-/* Until you've linked GitHub, which they go by: Connect GitHub, a small primary button (ghost while it waits), left of its +. */
-.kanban-bots-github {
-  flex: none;
-}
-
-/* A PR reviewer's page (docs/design.md, A PR reviewer): as the Plugins page, its bar, then a column at most 640 wide in the middle. */
-.bot-page {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-width: 0;
-  background: var(--bg);
-}
-
-.bot-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px max(var(--inset), calc((100% - 640px) / 2)) 24px;
-}
-
-.bot-name {
-  flex: 1;
-}
-
-/* Its prompt, as tall as it needs (160 at least), its name on its first line. */
-.bot-prompt-setting {
-  align-items: flex-start;
-  height: auto;
-  padding: 4px 0;
-}
-
-.bot-prompt-setting > .setting-label {
-  line-height: var(--control-md);
-}
-
-.bot-prompt {
-  flex: 1;
-  min-height: 160px;
-  padding-block: 6px;
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  resize: vertical;
-}
-
-.bot-save {
-  display: flex;
-  justify-content: flex-end;
-  margin: 12px 0;
-}
-
-.bot-runs {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.bot-run-line > .label {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.bot-run-line > .list-detail {
-  flex: 1 1 0;
-}
-
-/* A run opened: what it said, under its line, in line with its words. */
-.bot-run-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px var(--inset-row) 12px 30px;
-}
-
-.pr-suggestion[data-kind="bot"] {
-  background: var(--banner-review);
-}

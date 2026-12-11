@@ -1,11 +1,11 @@
 import { useChat } from "@ai-sdk/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getToolName, isToolUIPart, type FileUIPart, type UIMessage } from "ai";
-import { BookOpen, ChevronRight, FoldVertical, LoaderCircle, Play, ScrollText } from "lucide-react";
+import { ChevronRight, FoldVertical, LoaderCircle, Play, Search } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
-import type { ChatMode, RequestAnswer, Thread, UserRequest } from "../shared/types";
+import { hasSpec, type ChatMode, type RequestAnswer, type Thread, type UserRequest } from "../shared/types";
 import type { MainTab } from "./ChatTabs";
 import { api, errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
@@ -15,14 +15,14 @@ import { chatFor, messageText, retryReply, uiMessages } from "./chat";
 import { useErrorPopup } from "./ui/ErrorPopups";
 import { scrollQuietly } from "./scroll";
 import { Composer, FileChip } from "./Composer";
+import { showError } from "./ui/ErrorPopups";
 import { FileLinks } from "./fileLinks";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
 import { RightClickMenus } from "./RightClickMenu";
-import { instructionsQuery, useStableCallbacks } from "./queries";
+import { specFileQuery, useStableCallbacks } from "./queries";
 import { SpecView } from "./SpecView";
-import { FIND_TESTS, TestsView } from "./TestsView";
 import { RequestCard, TODO_TOOLS, TodoList, toldText, ToolGroup, type Part } from "./ToolCall";
 import { Widget } from "./Widget";
 import { Working } from "./Working";
@@ -57,27 +57,22 @@ interface ThreadViewProps {
   agentsRunning?: number;
   /** When the chat's reply going began (ms since the epoch): under its spec, how long it's been going. */
   since?: number;
+  /** An agent no one's written to yet: made a reviewer agent instead. */
+  onMakeReviewer?(): void;
 }
 
-export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, beside, agentsRunning = 0, since }: ThreadViewProps) {
-  // Rather than the conversation: on the Tests tab, the worktree's test suites, with how each went when the agent last ran
-  // them; in spec mode, what the user asked for, with how far the agent's got with each.
-  const tests = tab === "tests";
-  /** The chat's shown as a spec (under its tests too). The input box sends a spec's items, but on Tests. */
+export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSendSpec, onAnswer, onRun, onOpenFile, onModelChange, onOpenSettings, suggestion, beside, agentsRunning = 0, since, onMakeReviewer }: ThreadViewProps) {
+  // Rather than the conversation: in spec mode, what the user asked for, with how far the agent's got with each.
+  /** The chat's shown as a spec. The input box sends a spec's items. */
   const specChat = mode === "spec";
-  const spec = !tests && specChat;
-  // Once it's shown, the chat's kept, hidden, as it was and where it was scrolled, under its tests or its spec, and its
-  // spec under its tests or the chat: back on it, it shows at once, not drawn again.
-  const talk = !tests && !specChat;
+  const spec = specChat;
+  // Once it's shown, the chat's kept, hidden, as it was and where it was scrolled, under its spec, and its spec under the
+  // chat: back on it, it shows at once, not drawn again.
+  const talk = !specChat;
   const talkShown = useRef(talk);
   if (talk) talkShown.current = true;
   const specShown = useRef(spec);
   if (spec) specShown.current = true;
-  // The tests', each time they show, where they were scrolled when they last did.
-  const testsTop = useRef(0);
-  const testsScroll = useCallback((scroll: HTMLDivElement | null) => void (scroll && scrollQuietly(scroll, testsTop.current)), []);
-  // The instructions' line, opened or closed over the chat, its spec or its tests, is so over all three.
-  const [instructionsOpen, setInstructionsOpen] = useState(false);
   const { messages, status, error: replyError, sendMessage, setMessages, stop } = useChat({ chat: chatFor(thread), throttle: 50 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -132,41 +127,28 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
     !(lastPart?.type === "text" && lastPart.text) &&
     !(lastPart && isToolUIPart(lastPart) && (lastPart.state === "input-streaming" || lastPart.state === "input-available"));
 
-  // In a chat, its instruction files, beside its whole system prompt; in a spec and its tests, as its system prompt: all of it that's the user's.
-  const instructions = (label: InstructionsLabel) =>
-    thread.worktreePath && <InstructionsCard worktree={thread.worktreePath} label={label} open={instructionsOpen} onOpenChange={setInstructionsOpen} />;
   // Why the reply failed, with Retry.
   useErrorPopup(replyError, "Couldn’t finish the reply", () => retryReply(thread));
   return (
-    <div className="thread" {...dropProps}>
-      {tests && (
-        <div className="messages" ref={testsScroll} onScroll={(e) => (testsTop.current = e.currentTarget.scrollTop)}>
-          {/* One right-click menu for the suites' file links and the tool calls waiting. */}
-          <RightClickMenus>
-            <div className="messages-inner">
-              {instructions("System prompt")}
-              <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
-                <TestsView
-                  worktree={thread.worktreePath}
-                  messages={messages}
-                  requests={requests}
-                  onAnswer={onAnswer}
-                  // An item of its spec, which shows, where it's seen going out and answered: once it's in it, not a moment before.
-                  onRefresh={() => void onSendSpec(FIND_TESTS, []).then(onSpec, (err: unknown) => setError(errorMessage(err)))}
-                  busy={replying}
-                />
-              </FileLinks>
-            </div>
-          </RightClickMenus>
-        </div>
-      )}
+    <div className="thread" data-chat={thread.id} {...dropProps}>
       {talkShown.current && (
         <div className="messages" ref={talkScroll.scrollRef} hidden={!talk}>
           {/* One right-click menu for the chat's file links and tool calls. */}
           <RightClickMenus>
             <div className="messages-inner" ref={talkScroll.contentRef}>
-              <SystemPromptCard threadId={thread.id} />
-              {instructions("Instructions")}
+              {/* Only the spec atop a chat (its system prompt is in Settings › Skills); a reviewer's, when it runs, then its instructions. */}
+              {thread.role === "reviewer" && (
+                <p className="reviewer-hint">
+                  <Search size={14} /> Reviewer agents run after other agents finish
+                </p>
+              )}
+              {mode === "legacy" && hasSpec(thread) && <SpecNote threadId={thread.id} reviewer={thread.role === "reviewer"} />}
+              {/* A new agent, before it's written to: quietly, it can be a reviewer agent instead. */}
+              {onMakeReviewer && thread.role === "agent" && thread.messages.length === 0 && (
+                <button type="button" className="make-reviewer" onClick={onMakeReviewer}>
+                  <Search size={14} /> Make it a reviewer agent, to review the work once the other agents finish
+                </button>
+              )}
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
                 <MessageList messages={messages} waiting={waiting} onAnswer={answer} onReply={reply} onRun={onRun} pinned={pinned?.toolCallId ?? null} />
               </FileLinks>
@@ -191,7 +173,6 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
         <div className="messages" ref={specScroll.scrollRef} hidden={!spec}>
           <RightClickMenus>
             <div className="messages-inner" ref={specScroll.contentRef}>
-              {instructions("System prompt")}
               <FileLinks worktree={thread.worktreePath} onOpen={onOpenFile}>
                 <SpecView thread={thread} messages={messages} replying={replying} requests={requests} onAnswer={onAnswer} onSend={(text) => onSendSpec(text, [])} />
               </FileLinks>
@@ -212,7 +193,7 @@ export function ThreadView({ thread, mode, tab, onSpec, requests, onSend, onSend
       )}
       <div className="thread-composer">
         <Composer
-          placeholder={spec ? "Add to the spec" : tests ? "Ask about the tests" : "Reply"}
+          placeholder={spec ? "Add to the spec" : "Reply"}
           busy={busy}
           onStop={replying ? () => void stop() : undefined}
           files={files}
@@ -388,68 +369,41 @@ function selecting(scroll: HTMLElement): boolean {
   return !!within && (within.contains(scroll) || scroll.contains(within));
 }
 
-type InstructionsLabel = "Instructions" | "System prompt";
-
 /**
- * At the top of a chat, a spec or its tests: the instruction files its agent follows (AGENTS.md, CLAUDE.md), which open to
- * show them. In a spec and its tests, they're its system prompt, as they're all of it that's the user's (the app's own part
- * is in Settings › Skills).
+ * At the top of a chat (chat mode): its spec, part of the chat, set off by a thick rule at its left and written in where it
+ * is. What's written is saved once it's left (a click elsewhere, or Escape), and the agent's told what changed; while it's
+ * written in, the file's changes don't overwrite it.
  */
-function InstructionsCard({ worktree, label, open, onOpenChange }: { worktree: string; label: InstructionsLabel; open: boolean; onOpenChange(open: boolean): void }) {
-  const files = useQuery({ ...instructionsQuery(worktree), refetchOnWindowFocus: true }).data;
-  if (!files?.length) return null;
-  return (
-    <Collapsible.Root className="instructions" open={open} onOpenChange={onOpenChange}>
-      <Collapsible.Trigger className="instructions-head">
-        {label === "System prompt" ? <ScrollText size={13} /> : <BookOpen size={13} />}
-        <span className="instructions-label">{label}</span>
-        {files.map((f) => (
-          <span key={f.path} className="instructions-file">
-            {f.path}
-          </span>
-        ))}
-        <ChevronRight size={12} className="tool-call-chevron" />
-      </Collapsible.Trigger>
-      <Collapsible.Content className="instructions-body">
-        {files.map((f) => (
-          <section key={f.path}>
-            <p className="instructions-path">{f.path}</p>
-            <Markdown text={f.content} />
-          </section>
-        ))}
-      </Collapsible.Content>
-    </Collapsible.Root>
-  );
-}
-
-/** At the top of a chat: the system prompt its next reply would have, the app's and the user's, in a line that opens to it. */
-function SystemPromptCard({ threadId }: { threadId: string }) {
-  const [open, setOpen] = useState(false);
-  const [prompt, setPrompt] = useState("");
-  // Read each time it's opened (it changes with how chats show, the worktree's instructions and its tests), and opened once
-  // it's read: at its whole height at once, not empty and then full. Only the last click counts.
-  const clicks = useRef(0);
-  const toggle = (opening: boolean) => {
-    const click = ++clicks.current;
-    if (!opening) return setOpen(false);
-    const show = (text: string) => {
-      if (click !== clicks.current) return;
-      setPrompt(text);
-      setOpen(true);
-    };
-    void api.systemPrompt(threadId).then(show, () => show(""));
+function SpecNote({ threadId, reviewer }: { threadId: string; reviewer: boolean }) {
+  const client = useQueryClient();
+  const [draft, setDraft] = useState<string | null>(null);
+  const query = specFileQuery(threadId);
+  const spec = useQuery({ ...query, refetchOnWindowFocus: true, refetchInterval: draft === null ? 2000 : false }).data;
+  const text = spec?.text.trimEnd() ?? "";
+  const leave = () => {
+    if (spec && draft !== null && draft.trimEnd() !== text) {
+      client.setQueryData(query.queryKey, { ...spec, text: `${draft.trimEnd()}\n` });
+      void api.saveSpecFile(threadId, draft).catch((err: unknown) => showError("Couldn’t save the spec", err));
+    }
+    setDraft(null);
   };
   return (
-    <Collapsible.Root className="system-prompt-card" open={open} onOpenChange={toggle}>
-      <Collapsible.Trigger className="system-prompt-head">
-        <ScrollText size={13} />
-        <span>System prompt</span>
-        <ChevronRight size={12} className="tool-call-chevron" />
-      </Collapsible.Trigger>
-      <Collapsible.Content className="system-prompt-body">
-        <pre className="system-prompt">{prompt}</pre>
-      </Collapsible.Content>
-    </Collapsible.Root>
+    <textarea
+      className="spec-note"
+      aria-label={reviewer ? "Instructions" : "Spec"}
+      placeholder={reviewer ? "Check that …" : "What it should do"}
+      readOnly={!spec}
+      value={draft ?? text}
+      onFocus={() => setDraft(text)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={leave}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        // Leaves it, saved; the chat stays.
+        e.stopPropagation();
+        e.currentTarget.blur();
+      }}
+    />
   );
 }
 
@@ -567,8 +521,8 @@ const MessageItem = memo(function MessageItem({
 }) {
   if (m.role === "user") {
     const files = m.parts.filter((part): part is FileUIPart => part.type === "file");
-    // Files alone, with no words: numbered as every message is, but no bubble for the number alone.
-    const text = /^\[(?:text )?\d+\]$/.test(messageText(m).trim()) ? "" : messageText(m);
+    // As typed: its number (what the agent goes by) not shown; files alone, with no words, no bubble.
+    const text = messageText(m).replace(/^\[(?:text )?\d+\] ?/, "");
     return (
       <>
         {files.length > 0 && (

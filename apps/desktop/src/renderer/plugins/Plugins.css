@@ -136,3 +136,14 @@
   align-self: flex-start;
   margin-top: 32px;
 }
+
+/* In Settings › Plugins: Settings' page scrolls it, in its own column. */
+.plugins-page.in-settings {
+  height: auto;
+  background: none;
+}
+
+.plugins-page.in-settings .plugins-scroll {
+  overflow: visible;
+  padding: 0;
+}

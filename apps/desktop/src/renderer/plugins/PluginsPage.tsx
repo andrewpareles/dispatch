@@ -13,7 +13,7 @@ import "./Plugins.css";
  * Plugins (docs/design.md, Layouts): the MCP servers the agent's tools come from. Those added, with how each is; those set
  * up in the user's other apps, to bring over; and the curated ones (searched, the registry's too), to connect to or install.
  */
-export function PluginsPage() {
+export function PluginsPage({ inSettings = false }: { inSettings?: boolean }) {
   const client = useQueryClient();
   const confirm = useConfirm();
   const plugins = usePlugins();
@@ -50,10 +50,12 @@ export function PluginsPage() {
     );
 
   return (
-    <div className="plugins-page">
-      <header className="bar">
-        <span className="bar-title">Plugins</span>
-      </header>
+    <div className={inSettings ? "plugins-page in-settings" : "plugins-page"}>
+      {!inSettings && (
+        <header className="bar">
+          <span className="bar-title">Plugins</span>
+        </header>
+      )}
       <div className="plugins-scroll">
         <input className="input" type="search" placeholder="Search plugins" aria-label="Search plugins" spellCheck={false} value={typed} onChange={(event) => setTyped(event.target.value)} />
         {added.length > 0 && (

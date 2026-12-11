@@ -158,7 +158,7 @@ const RECORDER = `(() => {
   /** A project's Kanban (the chats in no project's too, NONE's), from its row in the sidebar. */
   const kanban = async (name) => {
     await row(name).locator(".row-main").click();
-    await page.waitForFunction((title) => document.querySelector(".kanban .bar-title")?.textContent === title, name === NONE ? name : `Project ${name}`);
+    await page.waitForFunction((title) => document.querySelector(".kanban .board-title")?.textContent === title, name === NONE ? name : `${name}`);
   };
   /** Once the reply going in the chat shown has ended, here and in the main process. */
   const replied = async () => {
@@ -242,7 +242,7 @@ const RECORDER = `(() => {
   }, "A looser idea");
 
   // ---- a new project (New project, at the sidebar's top): its name stays until its row takes its place
-  await page.locator(".sidebar-bottom .row-main", { hasText: "New project" }).click();
+  await page.locator('.sidebar-head button[aria-label="New project"]').click();
   await menuItem("Local").click();
   await typing();
   await page.keyboard.type("fresh");
@@ -262,8 +262,8 @@ const RECORDER = `(() => {
   {
     const first = await page.locator(".tree .row .label").first().textContent();
     const log = await watch(
-      // The Kanban shown, by its title ("Project …"), its project's name.
-      () => document.querySelector(".kanban .bar-title")?.textContent.replace(/^Project /, "") ?? null,
+      // The Kanban shown, by its title ("…"), its project's name.
+      () => document.querySelector(".kanban .board-title")?.textContent.replace(/^Project /, "") ?? null,
       async () => {
         await page.click('.alert button:has-text("Remove")');
         await page.locator('.tree .row .label:text-is("fresh")').waitFor({ state: "detached", timeout: 15000 });

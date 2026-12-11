@@ -1,5 +1,6 @@
 import { ipcMain, shell } from "electron";
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Editor } from "../shared/types";
@@ -27,8 +28,21 @@ function installedEditors(): Editor[] {
   return EDITORS.filter((e) => appPath(e.app)).map(({ id, name }) => ({ id, name }));
 }
 
-/** Opens the file in the editor, or ("system") in the app the system opens it with. */
+/**
+ * Opens the file in the editor; in Finder ("finder"): a folder opened there, a file shown in its folder; or ("system") in
+ * the app the system opens it with.
+ */
 async function openIn(editor: string, file: string): Promise<void> {
+  if (editor === "finder") {
+    const folder = (await stat(file).catch(() => null))?.isDirectory() ?? false;
+    if (process.platform === "darwin") await exec("open", folder ? [file] : ["-R", file]);
+    else if (!folder) shell.showItemInFolder(file);
+    else {
+      const error = await shell.openPath(file);
+      if (error) throw new Error(error);
+    }
+    return;
+  }
   const chosen = EDITORS.find((e) => e.id === editor);
   if (!chosen && editor !== "system") throw new Error("Unknown editor.");
   if (process.platform === "darwin") {

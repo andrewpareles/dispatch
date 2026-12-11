@@ -2,7 +2,7 @@ import { awaiting } from "../shared/kanban";
 import type { Thread, UserRequest } from "../shared/types";
 import { requestLabel } from "../shared/waiting";
 
-// What a chat's last reply said it waits on the user for: shared with the main process, which tells the org a task's status.
+// What a chat's last reply said it waits on the user for: shared with the main process, which tells the team a task's status.
 export { awaiting };
 
 /** Something a chat waits on the user for, in a few words. */

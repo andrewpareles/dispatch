@@ -5,7 +5,7 @@ import { requestLabel } from "./waiting";
 
 /**
  * Where a task is on its project's Kanban (docs/design.md, The Kanban), as the window groups it and as it's shared with
- * the org (the `tasks.status` the cloud keeps): worked out from its chats and its pull request, never set by hand.
+ * the team (the `tasks.status` the cloud keeps): worked out from its chats and its pull request, never set by hand.
  */
 export type TaskStatus = "needs_you" | "working" | "ready" | "in_pr" | "unassigned" | "done";
 

@@ -1,10 +1,13 @@
 import { BrowserWindow, ipcMain, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import type { Experimental_Steering as Steering, ModelMessage, UIMessage, UIMessageChunk } from "ai";
+import type { Experimental_Steering as Steering, LanguageModel, ModelMessage, UIMessage, UIMessageChunk } from "ai";
 import { forAgent, itemIds, userCall, weave } from "../shared/spec";
 import { logOf, open, savedLog, specOf } from "../shared/specState";
-import type { AiSettings, ChatMode, ConnectMethod, Effort, Message, ModelOption, Thread } from "../shared/types";
+import { specPath } from "./specFiles";
+import { hasSpec, type AiSettings, type ChatMode, type ConnectMethod, type Effort, type Message, type ModelOption, type Thread } from "../shared/types";
 import { modelOf, providerOf, track } from "./analytics";
 import { requestLabel } from "../shared/waiting";
 import { createTools, systemPrompt, type NativeTools, type PromptContext, type ToolContext } from "./agent";
@@ -17,13 +20,16 @@ import { notifyWaiting } from "./notify";
 import { serialized } from "./layout";
 import { allowWaiting, answerRequest, ask, requestApproval } from "./requests";
 import { worktreeChanged } from "./status";
-import { readTests } from "./tests";
 import { isRepository } from "./git";
 import { pluginTools } from "./plugins";
-import { Providers, type ProviderModel } from "./providers";
+import { Providers, type AgentModelOf, type ProviderModel } from "./providers";
+import { CliAgents } from "./cli-agents";
+import { agentReply } from "./cli-agents/reply";
+import { agentSubagentTool, type ChatAgent } from "./cli-agents/subagent";
 import { fakeEncryptor, safeStorageEncryptor, Secrets } from "./secrets";
 import { shellEnv } from "./shellEnv";
 import { readJson, writeJson, type Store } from "./store";
+import { reviewAccess } from "./reviewers";
 
 // `--mock-ai` is for automated checks: keys skip the system keychain (whose first use can
 // prompt), and replies come from the AI SDK's mock model instead of a provider.
@@ -34,6 +40,12 @@ const MAX_STEPS = 50;
 
 /** Replies being started or streamed, by thread ID. */
 const replies = new Map<string, AbortController>();
+/** Told as each reply ends, however it did (main/reviews.ts). */
+const endedListeners = new Set<(threadId: string) => void>();
+
+export function onReplyEnded(listener: (threadId: string) => void): void {
+  endedListeners.add(listener);
+}
 /** Those that are streaming, and when each began (ms since the epoch). */
 const streaming = new Map<string, number>();
 /** Chats whose last reply couldn't start, or ended in an error (or with nothing to save). */
@@ -165,6 +177,47 @@ export function replyStarts(): Record<string, number> {
 let appMode: () => Promise<ChatMode> = async () => "spec";
 export const defaultChatMode = () => appMode();
 
+/** The default model, for the app's own quick questions (which swarm a task goes in); null where it can't be called from here. */
+let quickModel: () => Promise<LanguageModel | null> = async () => null;
+
+type Swarm = { id: string; title: string; spec: string };
+
+/**
+ * Of `swarms` (a project's tasks going on, each its swarm manager's id, title and spec), the one a backlog task belongs to,
+ * by what it says: the model's pick; with no model to ask (or no answer), the one sharing the most words with it, two at
+ * least; else none.
+ */
+export async function pickSwarm(task: string, swarms: Swarm[]): Promise<string | null> {
+  if (swarms.length === 0) return null;
+  const asked = await askSwarm(task, swarms).catch(() => undefined);
+  return asked === undefined ? byWords(task, swarms) : asked;
+}
+
+async function askSwarm(task: string, swarms: Swarm[]): Promise<string | null | undefined> {
+  const model = await quickModel();
+  if (!model) return undefined;
+  const { streamText } = await import("ai");
+  const reply = await streamText({
+    model,
+    system:
+      'You put a task from a software project\'s backlog into the swarm it belongs to. A swarm is a task being worked on now: its title and its spec. Pick the swarm whose work this task is part of (the same feature, page or area), or none if no swarm clearly fits. Reply with only JSON: {"swarm":"<its id>"} or {"swarm":null}.',
+    prompt: `Swarms:\n${swarms.map((s) => `- ${s.id} | ${s.title} | ${s.spec.replace(/\s+/g, " ").slice(0, 400)}`).join("\n")}\n\nThe task:\n${task}`,
+    abortSignal: AbortSignal.timeout(10_000),
+  }).text;
+  const json = /\{[^{}]*\}/.exec(reply)?.[0];
+  const parsed: unknown = json ? JSON.parse(json) : undefined;
+  const swarm = typeof parsed === "object" && parsed !== null && "swarm" in parsed ? parsed.swarm : undefined;
+  return swarm === null ? null : swarms.find((s) => s.id === swarm)?.id;
+}
+
+const OFTEN = new Set(["the", "and", "for", "with", "that", "this", "from", "into", "add", "make", "fix", "should", "when"]);
+function byWords(task: string, swarms: Swarm[]): string | null {
+  const words = (text: string) => new Set((text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !OFTEN.has(w)));
+  const mine = words(task);
+  const [best] = swarms.map((s) => ({ id: s.id, shared: [...words(`${s.title} ${s.spec}`)].filter((w) => mine.has(w)).length })).sort((a, b) => b.shared - a.shared);
+  return best && best.shared >= 2 ? best.id : null;
+}
+
 /** Whether the chat's last reply failed (couldn't start, or ended in an error, saved as far as it got), and nothing's replying to it. */
 export function replyFailed(threadId: string): boolean {
   return failed.has(threadId);
@@ -194,10 +247,13 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   const secrets = new Secrets(path.join(store.dir, "api-keys.json"), encryptor);
   // For checks, the environment providers are found in is only what they give (never the
   // developer's own keys), and the catalog is a fixture's.
+  // The coding agents run as their own programs (Claude Code, Codex, ACP agents), on the user's own plans: never for checks.
+  const cliAgents = new CliAgents(store.dir, { mock: mockAi, env: shellEnv, changed: onChange });
   const providers = new Providers(store.dir, secrets, {
     mock: mockAi,
     env: async () => (mockAi ? (JSON.parse(process.env.DISPATCH_PROVIDER_ENV || "{}") as Record<string, string>) : shellEnv()),
     catalogFixture: process.env.DISPATCH_MODELS_PATH,
+    agents: cliAgents,
   });
   const envVars = new EnvVars(path.join(store.dir, "env-vars.json"), encryptor);
   const settingsFile = path.join(store.dir, "chat-settings.json");
@@ -213,7 +269,14 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   // Checked by each tool call as it's made, not once per reply, so a change applies to replies
   // in progress. An unreadable file means asking.
   let autoApprove = (await saved().catch(() => null))?.autoApprove === true;
-  appMode = async () => ((await saved().catch(() => null))?.mode === "legacy" ? "legacy" : "spec");
+  appMode = async () => modeOf((await saved().catch(() => null))?.mode);
+  quickModel = async () => {
+    const { model: id, models, efforts } = await settings();
+    const option = models.find((m) => m.id === id);
+    // A coding agent's model (Claude Code's, Codex's) only answers through its own program.
+    if (!option || (await providers.agentFor(option))) return null;
+    return providers.languageModel(option, efforts[option.id] ?? null, mockAi ? mockModel : undefined);
+  };
 
   async function settings(): Promise<AiSettings> {
     const [{ providers: connected, models }, { model, efforts = {}, mode }] = await Promise.all([providers.list(), saved()]);
@@ -225,7 +288,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       model: (models.find((m) => m.id === model) ?? models[0])?.id ?? null,
       autoApprove,
       efforts: picked,
-      mode: mode === "legacy" ? "legacy" : "spec",
+      mode: modeOf(mode),
     };
   }
 
@@ -310,11 +373,13 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       const projectId = thread.projectId;
       const window = BrowserWindow.fromWebContents(event.sender);
       const notify = (what: string) => notifyWaiting(window, id, thread.title, what);
+      // A coding agent's model: its replies are its turns, not a language model's calls.
+      const viaAgent = await providers.agentFor(option);
       const ctx: ToolContext = {
         threadId: id,
         projectId,
         window,
-        model: await providers.languageModel(option, efforts[option.id] ?? null, mockAi ? mockModel : undefined),
+        model: viaAgent ? agentOnly(option) : await providers.languageModel(option, efforts[option.id] ?? null, mockAi ? mockModel : undefined),
         signal: controller.signal,
         approve: (toolCallId, tool, summary) => {
           if (autoApprove) return Promise.resolve(true);
@@ -325,7 +390,7 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
           notify(requestLabel(request));
           return ask({ id: toolCallId, threadId: id, ...request }, controller.signal, onChange);
         },
-        native: await nativeTools(option),
+        native: viaAgent ? {} : await nativeTools(option),
         // Once the reply's begun (see streamReply).
         plugins: {},
         notify,
@@ -347,13 +412,15 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
       };
       streaming.set(id, Date.now());
       onChange();
-      void streamReply(event.sender, thread, option, ctx).finally(() => {
+      const effort = efforts[option.id] ?? option.defaultEffort ?? null;
+      void (viaAgent ? agentStreamReply(event.sender, thread, option, ctx, { ...viaAgent, effort, env: await shellEnv() }) : streamReply(event.sender, thread, option, ctx)).finally(() => {
         replies.delete(id);
         streaming.delete(id);
         steerings.delete(id);
         live.delete(id);
         onChange();
         void settle(id);
+        for (const ended of endedListeners) ended(id);
       });
     } catch (err) {
       replies.delete(id);
@@ -368,13 +435,30 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
    * the chat shows as its system prompt.
    */
   async function promptContext(thread: Thread, mode: ChatMode, model: string, window: BrowserWindow | null): Promise<PromptContext> {
+    // A task's reviewer reads the task's worktree, not its own.
+    const review = await reviewAccess(thread);
+    if (review) {
+      return {
+        cwd: review.cwd,
+        worktreeLabel: thread.worktreeLabel,
+        spec: false,
+        specFile: null,
+        tests: null,
+        instructions: instructionsPrompt(await instructionsIn(review.cwd)),
+        branches: null,
+        review,
+      };
+    }
     return {
+      review: null,
       cwd: thread.worktreePath,
       worktreeLabel: thread.worktreeLabel,
       // In spec mode, they read only what it shows them with its tools.
       spec: mode === "spec",
-      // Its Tests tab shows the worktree's test suites, which the reply records and marks.
-      tests: thread.worktreePath ? await readTests(thread.worktreePath) : null,
+      // In chat mode, they write the spec in a file of their own, and read the chat; an agent has none.
+      specFile: mode === "legacy" && hasSpec(thread) ? specPath(store.dir, thread.id) : null,
+      // No Tests tab any more: nothing asks the agent to record or mark test suites.
+      tests: null,
       // Read for each reply, so a change to them applies from the next one.
       instructions: thread.worktreePath ? instructionsPrompt(await instructionsIn(thread.worktreePath)) : null,
       branches: await taskOf(thread, model, window),
@@ -391,10 +475,11 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   });
 
   // The app's own part of every system prompt, for Settings: a spec's in a worktree, without the worktree's instructions or tests.
-  ipcMain.handle("ai:own-system-prompt", () => systemPrompt({ cwd: "<worktree>", worktreeLabel: "<branch>", spec: true, branches: null, instructions: null, tests: null }));
+  ipcMain.handle("ai:own-system-prompt", () => systemPrompt({ cwd: "<worktree>", worktreeLabel: "<branch>", spec: true, specFile: null, branches: null, instructions: null, tests: null, review: null }));
 
+  // Only a task's swarm manager leads it (starts its branches and reviewers): not its agents, though they share its worktree.
   async function taskOf(thread: Thread, model: string, window: BrowserWindow | null) {
-    if (!thread.projectId || !thread.worktreePath || (await isTaskBranch(store, thread.worktreePath))) return null;
+    if (thread.role || !thread.projectId || !thread.worktreePath || (await isTaskBranch(store, thread.worktreePath))) return null;
     // A plain folder has no branches to start.
     if (!(await isRepository(thread.worktreePath))) return null;
     const repo = (await store.projects()).find((p) => p.id === thread.projectId)?.path;
@@ -415,6 +500,8 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     const { model: defaultModel, models, efforts, mode } = await settings();
     const option = models.find((m) => m.id === (models.some((m) => m.id === thread.model) ? thread.model : defaultModel));
     if (!option) throw new Error("Connect a provider in Settings to compact.");
+    const viaAgent = await providers.agentFor(option);
+    if (viaAgent) throw new Error(`${viaAgent.agent.name} keeps its own conversation's context, so there's nothing to compact here.`);
     const { convertToModelMessages } = await import("ai");
     const { compaction, after } = compactedHistory(thread.messages.map((m) => ({ id: m.id, role: m.role, parts: (m.parts ?? [{ type: "text", text: m.text }]).map(fileAsText) })));
     const messages: ModelMessage[] = [...(compaction ? [checkpointMessage(compaction)] : []), ...(await convertToModelMessages(after, { ignoreIncompleteToolCalls: true }))];
@@ -440,6 +527,101 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
     onChange();
     return message;
   });
+
+  /**
+   * A reply from a coding agent's model (cli-agents): one of its turns, with the chat's system prompt and tools (its
+   * subagents another turn of it), its chunks sent to the page as the app's own loop sends them, then null once it's saved.
+   * Its conversation is kept with the chat: the next reply goes on with it, sent only what's new since.
+   */
+  async function agentStreamReply(page: WebContents, thread: Thread, option: ModelOption, ctx: ToolContext, via: AgentModelOf & Omit<ChatAgent, keyof AgentModelOf>): Promise<void> {
+    const send = (chunk: UIMessageChunk | null) => {
+      if (!page.isDestroyed()) page.send("ai:chunk", thread.id, chunk);
+    };
+    let releasePlugins = () => {};
+    const began = Date.now();
+    try {
+      const { readUIMessageStream } = await import("ai");
+      const plugins = await pluginTools((toolCallId, tool, summary) => {
+        if (autoApprove) return Promise.resolve(true);
+        ctx.notify(`${requestLabel({ kind: "approval", tool })}: ${summary}`);
+        return requestApproval({ id: toolCallId, threadId: thread.id, tool, summary, always: true }, ctx.signal, onChange);
+      }, ctx.signal);
+      ctx.plugins = plugins.tools;
+      releasePlugins = plugins.release;
+      const tools = { ...createTools(ctx, store), agent: agentSubagentTool(ctx, store, via) };
+      const last = thread.messages.at(-1);
+      const session = thread.agentSession?.agent === via.agent.id ? thread.agentSession.id : null;
+      let write: (chunk: UIMessageChunk) => void = () => {};
+      let close = () => {};
+      const stream = new ReadableStream<UIMessageChunk>({
+        start(controller) {
+          write = (chunk) => controller.enqueue(chunk);
+          close = () => controller.close();
+        },
+      });
+      write({ type: "start", messageId: randomUUID(), messageMetadata: { from: thread.messages.length } });
+      let erred = false;
+      let after: string | null = session;
+      const run = agentReply({
+        ...via,
+        session,
+        prompt: last?.role === "assistant" ? "Go on from where you stopped." : agentPrompt(thread, session !== null),
+        system: systemPrompt(ctx),
+        cwd: ctx.cwd ?? noFolder(),
+        tools,
+        ephemeral: false,
+        signal: ctx.signal,
+        approve: ({ id, tool, summary }) => ctx.approve(id ?? randomUUID(), tool, summary),
+        write: (chunk) => {
+          if (chunk.type === "tool-output-available" && ctx.cwd) worktreeChanged(ctx.cwd);
+          write(chunk);
+        },
+      })
+        .then(
+          (done) => {
+            after = done.session;
+            write({ type: "finish", finishReason: ctx.signal.aborted ? "other" : "stop" });
+          },
+          (error: unknown) => {
+            erred = true;
+            write({ type: "error", errorText: errorText(error) });
+          },
+        )
+        .finally(close);
+      const [toPage, toLive] = stream.tee();
+      const kept: { message: UIMessage | null } = { message: null };
+      live.set(thread.id, kept);
+      const reading = (async () => {
+        for await (const message of readUIMessageStream({ stream: toLive })) kept.message = message;
+      })().catch(() => {});
+      for await (const chunk of toPage) send(chunk);
+      await run;
+      await reading;
+      const reply = kept.message;
+      const saved = reply ? await saveReply(thread.id, reply, thread.messages.length, false, !erred && !ctx.signal.aborted) : null;
+      if (after) await keepSession(thread.id, { agent: via.agent.id, id: after });
+      if (!saved || erred) failed.add(thread.id);
+      if (saved && erred) cut.set(thread.id, saved);
+    } catch (err) {
+      failed.add(thread.id);
+      send({ type: "error", errorText: errorText(err) });
+    } finally {
+      releasePlugins();
+      send(null);
+      const outcome = halted.has(thread.id) ? "stopped" : failed.has(thread.id) ? "error" : "done";
+      track("reply_finished", { ...modelOf(option), outcome, steps: 1, seconds: Math.round((Date.now() - began) / 1000) });
+    }
+  }
+
+  /** Keeps the chat's conversation in its agent, which its next reply goes on with. */
+  async function keepSession(threadId: string, session: { agent: string; id: string }): Promise<void> {
+    await serialized(async () => {
+      const saved = await store.thread(threadId);
+      if (!saved) return;
+      saved.agentSession = session;
+      await store.saveThread(saved);
+    });
+  }
 
   /** Runs the agent loop, sending the reply's UI message chunks to the page, then null once it's saved. */
   async function streamReply(page: WebContents, thread: Thread, option: ModelOption, ctx: ToolContext): Promise<void> {
@@ -739,6 +921,51 @@ function wholeSteps(reply: UIMessage): UIMessage[] {
   return parts.some((part) => part.type !== "step-start") ? [{ ...reply, parts }] : [];
 }
 
+/** A saved mode, as the app has them: Spec, unless it's one of the others. */
+const modeOf = (mode: unknown): ChatMode => (mode === "legacy" ? "legacy" : "spec");
+
+/** A model that's a coding agent's: never called (its replies are its turns), as a chat's tools need one. */
+function agentOnly(option: ModelOption): LanguageModel {
+  const refuse = () => Promise.reject(new Error(`${option.label} runs as its own program.`));
+  return { specificationVersion: "v3", provider: option.provider, modelId: option.id, supportedUrls: {}, doGenerate: refuse, doStream: refuse } as unknown as LanguageModel;
+}
+
+/** Where an agent works for a chat with no folder: an empty one of the app's. */
+function noFolder(): string {
+  const dir = path.join(os.tmpdir(), "dispatch-no-folder");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** A user message's words for an agent: its text files as text, its images as a line saying so. */
+function wordsOf(message: Message): string {
+  const parts = (message.parts ?? [{ type: "text", text: message.text }]).map(fileAsText);
+  return parts
+    .map((part) => (part.type === "text" ? part.text : part.type === "file" ? NO_IMAGE : ""))
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/**
+ * What an agent's turn is sent: going on with its conversation, the user's messages since its last reply; else (a new
+ * one, or another agent's or model's until now) the chat so far, quoted, then those.
+ */
+function agentPrompt(thread: Thread, goingOn: boolean): string {
+  const lastReply = thread.messages.map((m) => m.role).lastIndexOf("assistant");
+  const fresh = thread.messages.slice(lastReply + 1).filter((m) => m.role === "user");
+  const now = fresh.map(wordsOf).join("\n\n");
+  const before = thread.messages.slice(0, lastReply + 1);
+  if (goingOn || before.length === 0) return now;
+  const said = before
+    .map((m) => {
+      if (m.role === "user") return `User: ${wordsOf(m)}`;
+      const words = (m.parts ?? []).flatMap((part) => (part.type === "text" ? [part.text] : "toolCallId" in part ? [`[${part.type.replace(/^tool-/, "")}]`] : []));
+      return `You: ${words.join("\n") || m.text}`;
+    })
+    .join("\n\n");
+  return `<conversation-so-far>\n${said}\n</conversation-so-far>\n\n${now}`;
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -857,7 +1084,11 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       if (asked.trim() === "/options") {
         return { stream: simulateReadableStream({ initialDelayInMs: 100, chunkDelayInMs: 1, chunks: [...words(JSON.stringify(providerOptions ?? {})), finish("stop")] }) };
       }
-      const calls = asked.trim().split(/\n(?=\/tool\s)/).map((line) => /^\/tool\s+(\w+)\s*([\s\S]*)$/.exec(line));
+      // A reviewer's round (reviewers.ts): its verdict, as finish_review gives it: it fails work that says "do not ship".
+      const verdict = asked.includes("End with finish_review.")
+        ? `/tool finish_review ${JSON.stringify(asked.includes("do not ship") ? { verdict: "fail", summary: "It says do not ship", critique: "Take out what says do not ship." } : { verdict: "pass", summary: "It does what the spec asks" })}`
+        : null;
+      const calls = (verdict ?? asked).trim().split(/\n(?=\/tool\s)/).map((line) => /^\/tool\s+(\w+)\s*([\s\S]*)$/.exec(line));
       const call = calls[0] && calls[turn.filter((m) => m.role === "tool").length];
       if (call) {
         return {

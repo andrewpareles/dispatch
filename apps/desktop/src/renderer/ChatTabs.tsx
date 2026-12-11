@@ -1,11 +1,9 @@
 import { arrayMove } from "@dnd-kit/sortable";
 import clsx from "clsx";
-import { History, Plus, X } from "lucide-react";
-import { DropdownMenu, Tabs } from "radix-ui";
+import { Cloud, LoaderCircle, Plus, Search, SearchCheck, SearchX, X } from "lucide-react";
+import { Tabs } from "radix-ui";
 import { useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
-import type { AgentPlace, AgentThread, Thread } from "../shared/types";
-import { AgentIcon } from "./AgentIcon";
-import { usePopupBounds } from "./popups";
+import type { AgentThread, Review, Thread } from "../shared/types";
 import { RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { SortableTabs, useSortableTab } from "./sortableTabs";
 import { Tip } from "./Tip";
@@ -48,13 +46,13 @@ export function placeTabs(
   };
 }
 
-/** What shows over a chat's input: the chat, or its worktree's tests. */
-export type MainTab = "chat" | "tests";
+/** What shows over a chat's input: the chat (there's no Tests tab any more). */
+export type MainTab = "chat";
 
-/** The chat's header's tabs: the chat as a conversation (Chat) or as a spec (Spec), which is the chat mode; or its tests. */
-export type MainView = "chat" | "spec" | "tests";
+/** The chat's header's tabs: the chat as a conversation (Chat) or as a spec (Spec), which is the chat mode. */
+export type MainView = "chat" | "spec";
 
-const MAIN_LABELS: Record<MainView, string> = { chat: "Chat", spec: "Spec Manager", tests: "Tests" };
+const MAIN_LABELS: Record<MainView, string> = { chat: "Chat", spec: "Swarm manager" };
 
 /** A task's agent, as its tab in the task's header: picked, it shows the agent's chat; its × deletes its branch, asking first. */
 export interface AgentTab {
@@ -64,6 +62,21 @@ export interface AgentTab {
   onPick(): void;
   /** Its ×; none on someone else's task, which is only read. */
   onClose?(): void;
+  /** A reviewer's: its last verdict, and whether it reviews every pull request in the cloud too. */
+  reviewer?: { review?: Review; cloud: boolean };
+  /** Right-clicked: Make reviewer, or a reviewer's Review every PR and Make agent. */
+  menu?: MenuEntry[];
+}
+
+/**
+ * A reviewer's tab's icon, as in Dispatch before (docs/design.md, A task): a magnifier, with a check once it passed the work
+ * or a cross once it failed it, turning while it reviews; a cloud after its name while it reviews every PR too.
+ */
+function ReviewerIcon({ review }: { review?: Review }) {
+  const verdict = review?.state ?? "none";
+  if (verdict === "running") return <LoaderCircle size={14} className="spin reviewer-icon" data-verdict={verdict} />;
+  const Icon = verdict === "passed" ? SearchCheck : verdict === "failed" ? SearchX : Search;
+  return <Icon size={14} className="reviewer-icon" data-verdict={verdict} aria-label={verdict === "passed" ? "Passed" : verdict === "failed" ? "Failed" : undefined} />;
 }
 
 /** An agent's tab's value among the header's tabs. */
@@ -71,7 +84,7 @@ export const agentTabValue = (key: string) => `agent:${key}`;
 
 /** Where the header's tabs' order, as last dragged, is kept. */
 const MAIN_ORDER = "main-tab-order";
-const MAIN_VIEWS: MainView[] = ["chat", "spec", "tests"];
+const MAIN_VIEWS: MainView[] = ["chat", "spec"];
 
 /** The header's tabs' order, the same over every chat (Chat in it while it's not shown, too), with what moves one: as dragged, kept after a restart. */
 export function useMainTabOrder(): [MainView[], (from: MainView, to: MainView) => void] {
@@ -101,8 +114,8 @@ export function useMainTabOrder(): [MainView[], (from: MainView, to: MainView) =
  * Across the chat's header, at its left: `tabs`, in their order, each of which can be dragged to
  * another place among them, and some right-clicked for a menu (`menus`); then `children` (the
  * place's past chats). A tab's picked as it's clicked, not as it's pressed: one pressed to be dragged
- * isn't. Over a task (`agents`, docs/design.md, A task): its chat's tab, Spec Manager whichever its
- * mode, then its agents' tabs, then PR Reviewers, then Tests, then + for another agent, last.
+ * isn't. Over a task (`agents`, docs/design.md, A task): its chat's tab, Swarm manager whichever its
+ * mode, then its agents' tabs (then its reviewers'), then + for another agent (⌘T), last.
  */
 export function MainTabs({
   tabs,
@@ -114,11 +127,10 @@ export function MainTabs({
   manager,
   agents,
   onAddAgent,
-  review,
   children,
 }: {
   tabs: { view: MainView; closable?: boolean }[];
-  /** A chat of the app's (or a new one): its tab is its Spec Manager in either mode. Another agent's chat's is Chat. */
+  /** A chat of the app's (or a new one): its tab is its Swarm manager in either mode. Another agent's chat's is Chat. */
   manager?: boolean;
   /** The tab shown: a view, or an agent's (`agentTabValue`). */
   view: string;
@@ -127,17 +139,13 @@ export function MainTabs({
   onClose(view: MainView): void;
   onMove(from: MainView, to: MainView): void;
   agents?: AgentTab[];
-  /** The + after its agents: a new agent, on a branch of its own (a new worktree) or in the task's worktree (here). */
-  onAddAgent?(where: AgentPlace): void;
-  /** Its PR Reviewers tab, once its project has PR reviewers: after its agents, before Tests. */
-  review?: AgentTab;
+  /** The + after its agents (⌘T): a new agent, on a branch of its own, in a new worktree. */
+  onAddAgent?(): void;
   children?: ReactNode;
 }) {
-  // Over a task, Tests comes last, after its agents.
-  const last = agents ? tabs.find((tab) => tab.view === "tests") : undefined;
-  const sortable = last ? tabs.filter((tab) => tab !== last) : tabs;
+  const sortable = tabs;
   const pick = (value: string) => {
-    const agent = [...(agents ?? []), ...(review ? [review] : [])].find((a) => agentTabValue(a.key) === value);
+    const agent = (agents ?? []).find((a) => agentTabValue(a.key) === value);
     if (agent) agent.onPick();
     else onChange(value as MainView);
   };
@@ -157,11 +165,27 @@ export function MainTabs({
             />
           ))}
         </SortableTabs>
-        {agents?.map((agent) => (
-          <TabItem key={agent.key} value={agentTabValue(agent.key)} label={agent.label} selected={agentTabValue(agent.key) === view} onPick={agent.onPick} onClose={agent.onClose} />
-        ))}
-        {review && <TabItem value={agentTabValue(review.key)} label={review.label} selected={agentTabValue(review.key) === view} onPick={review.onPick} />}
-        {last && <TabItem value={last.view} label={MAIN_LABELS[last.view]} selected={last.view === view} onPick={() => onChange(last.view)} />}
+        {agents?.map((agent) => {
+          const item = (
+            <TabItem
+              key={agent.key}
+              value={agentTabValue(agent.key)}
+              label={agent.label}
+              icon={agent.reviewer && <ReviewerIcon review={agent.reviewer.review} />}
+              after={agent.reviewer?.cloud && <Cloud size={12} className="reviewer-cloud" aria-label="Reviews every PR" />}
+              selected={agentTabValue(agent.key) === view}
+              onPick={agent.onPick}
+              onClose={agent.onClose}
+            />
+          );
+          return agent.menu ? (
+            <RightClickMenu key={agent.key} entries={agent.menu}>
+              {item}
+            </RightClickMenu>
+          ) : (
+            item
+          );
+        })}
         {/* + last, at the very right of the task's tabs. */}
         {onAddAgent && <NewAgent onAdd={onAddAgent} />}
         {children}
@@ -202,6 +226,8 @@ function TabItem({
   listeners,
   value,
   label,
+  icon,
+  after,
   selected,
   onPick,
   onClose,
@@ -213,6 +239,9 @@ function TabItem({
   listeners?: Record<string, unknown>;
   value: string;
   label: string;
+  /** Before its words (a reviewer's magnifier), and after them (its cloud). */
+  icon?: ReactNode;
+  after?: ReactNode;
   selected: boolean;
   onPick(): void;
   onClose?(): void;
@@ -240,7 +269,9 @@ function TabItem({
     >
       {/* Not picked as it's pressed, as a Radix tab is, but as it's clicked. */}
       <Tabs.Trigger value={value} className="main-tab" data-view={value} onMouseDown={(e) => e.preventDefault()} onClick={onPick}>
+        {icon}
         <span className="label">{label}</span>
+        {after}
       </Tabs.Trigger>
       {onClose && (
         <button type="button" className="main-tab-close" aria-label={`Close ${label}`} onClick={onClose}>
@@ -251,58 +282,19 @@ function TabItem({
   );
 }
 
-/** + after a task's agents (docs/design.md, A task): its menu, a new agent in a new worktree, or working here, in the task's. */
-function NewAgent({ onAdd }: { onAdd(where: AgentPlace): void }) {
-  const bounds = usePopupBounds();
+/** + after a task's agents (docs/design.md, A task): a new agent, in a new worktree, its tab shown; ⌘T does it too. */
+function NewAgent({ onAdd }: { onAdd(): void }) {
   return (
-    <DropdownMenu.Root>
-      <Tip label="New agent">
-        <DropdownMenu.Trigger asChild>
-          <button type="button" className="icon-button small main-tab-add" aria-label="New agent">
-            <Plus size={14} />
-          </button>
-        </DropdownMenu.Trigger>
-      </Tip>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content className="menu" align="start" sideOffset={4} {...bounds}>
-          <DropdownMenu.Item className="menu-item" onSelect={() => onAdd("worktree")}>
-            <span className="label">New worktree</span>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className="menu-item" onSelect={() => onAdd("here")}>
-            <span className="label">Work here</span>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
-}
-
-/** The place's closed chats, newest first; choosing one opens it again. */
-export function PastChats({ closed, onReopen }: { closed: Tab[]; onReopen(tab: Tab): void }) {
-  // The app's own chats leave a logo's space, to line up with other agents' when there are some.
-  const logos = closed.some((tab) => tab.kind === "agent");
-  const bounds = usePopupBounds();
-  return (
-    <DropdownMenu.Root>
-      <Tip label="Past chats">
-        <DropdownMenu.Trigger asChild>
-          <button type="button" className="icon-button" aria-label="Past chats">
-            <History size={16} />
-          </button>
-        </DropdownMenu.Trigger>
-      </Tip>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content className="menu chat-history" align="start" sideOffset={4} {...bounds}>
-          <div className="menu-scroll">
-            {closed.map((tab) => (
-              <DropdownMenu.Item key={tab.key} className="menu-item" data-tab={tab.key} onSelect={() => onReopen(tab)}>
-                {tab.kind === "agent" ? <AgentIcon agent={tab.thread.agent} /> : logos && <span className="agent-icon" />}
-                <span className="label">{tab.thread.title}</span>
-              </DropdownMenu.Item>
-            ))}
-          </div>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <Tip
+      label={
+        <>
+          New agent<span className="tip-keys">⌘T</span>
+        </>
+      }
+    >
+      <button type="button" className="icon-button small main-tab-add" aria-label="New agent" onClick={onAdd}>
+        <Plus size={14} />
+      </button>
+    </Tip>
   );
 }

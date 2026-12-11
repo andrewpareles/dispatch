@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { ChevronRight, Ellipsis } from "lucide-react";
+import { Check, ChevronRight, Ellipsis } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import { cloneElement, createContext, useCallback, useContext, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 import { usePopupBounds } from "./popups";
@@ -10,7 +10,7 @@ import { usePopupBounds } from "./popups";
  * what it runs. One with `submenu` opens more beside it.
  */
 export type MenuEntry =
-  | { label: string; run(): void; key?: string; danger?: boolean; icon?: ReactNode; keep?: boolean }
+  | { label: string; run(): void; key?: string; danger?: boolean; icon?: ReactNode; keep?: boolean; checked?: boolean }
   | { label: string; submenu: MenuEntry[] }
   | "separator";
 
@@ -53,6 +53,7 @@ function useEntries(entries: MenuEntry[], menu: typeof ContextMenu | typeof Drop
         >
           {entry.icon}
           <span className="label">{entry.label}</span>
+          {entry.checked && <Check size={14} className="menu-check" />}
           {entry.key && (
             <kbd className="menu-key" aria-hidden>
               {entry.key.toUpperCase()}
@@ -185,14 +186,14 @@ export function AnchoredMenu({ entries, open, onOpenChange, children }: { entrie
   );
 }
 
-/** A row's ⋯ button: the same menu as right-clicking it. No tooltip: ⋯ says what it is. */
-export function MoreMenu({ entries, className = "row-button" }: { entries: MenuEntry[]; className?: string }) {
+/** A row's ⋯ button (or another icon: `children`, named `label`): the same menu as right-clicking it. No tooltip: ⋯ says what it is. */
+export function MoreMenu({ entries, className = "row-button", label = "More", children = <Ellipsis size={14} /> }: { entries: MenuEntry[]; className?: string; label?: string; children?: ReactNode }) {
   const menu = useEntries(entries, DropdownMenu);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <button type="button" className={className} aria-label="More">
-          <Ellipsis size={14} />
+        <button type="button" className={className} aria-label={label}>
+          {children}
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

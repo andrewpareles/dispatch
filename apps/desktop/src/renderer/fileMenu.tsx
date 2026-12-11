@@ -10,7 +10,7 @@ const noEditors: Editor[] = [];
 /** The editors installed. */
 export const useEditors = (): Editor[] => useQuery({ queryKey: ["editors"], queryFn: api.editors, staleTime: Infinity }).data ?? noEditors;
 
-/** A menu's Open in, for a file or a folder: beside it, the editors installed, then the app the system opens it with. */
+/** A menu's Open in, for a file or a folder: beside it, the editors installed, then Finder (a folder opened there, a file shown in its folder). */
 export function useOpenIn(): (target: string) => MenuEntry {
   const editors = useEditors();
   return useCallback(
@@ -22,7 +22,7 @@ export function useOpenIn(): (target: string) => MenuEntry {
         submenu: [
           ...editors.map((editor): MenuEntry => ({ label: editor.name, run: () => open(editor.id, editor.name) })),
           ...(editors.length > 0 ? ["separator" as const] : []),
-          { label: "System default", run: () => open("system", "its app") },
+          { label: "Finder", run: () => open("finder", "Finder") },
         ],
       };
     },
@@ -30,7 +30,7 @@ export function useOpenIn(): (target: string) => MenuEntry {
   );
 }
 
-/** A file's entries in its menus: Open in, Open in Finder, and copying its path. One that's `gone` (deleted) only has its path to copy. */
+/** A file's entries in its menus: Open in (its editors, Finder), and copying its path. One that's `gone` (deleted) only has its path to copy. */
 export function useFileMenu(): (file: string, relative: string, gone?: boolean) => MenuEntry[] {
   const openIn = useOpenIn();
   return useCallback(
@@ -41,7 +41,7 @@ export function useFileMenu(): (file: string, relative: string, gone?: boolean) 
         { label: "Copy relative path", run: () => copy(relative) },
       ];
       if (gone) return copying;
-      return [openIn(file), { label: "Open in Finder", run: () => void api.revealFile(file) }, ...copying];
+      return [openIn(file), ...copying];
     },
     [openIn],
   );

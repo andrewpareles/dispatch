@@ -13,10 +13,11 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, w
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
-import type { AgentKind, AppState, CreateThreadInput, Message, Project, SortableKind, StateDelta, Thread, Worktree } from "../shared/types";
+import { hasSpec, isPriority, type AgentKind, type AppState, type CreateThreadInput, type Message, type Project, type SortableKind, type StateDelta, type Thread, type Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { exec, startReaper, stopChildren } from "./children";
-import { defaultChatMode, interrupt, isModel, liveReply, registerAiIpc, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
+import { defaultChatMode, interrupt, isModel, liveReply, onReplyEnded, pickSwarm, registerAiIpc, replyFailed, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
+import { registerReviews, replyEnded, userWrote } from "./reviewers";
 import { cloudState, registerCloud, remoteTasks } from "./cloud";
 import { registerAccount } from "./account";
 import { flushAnalytics, messageKind, newInstall, registerAnalytics, track } from "./analytics";
@@ -30,11 +31,13 @@ import { createProjectRepo, forgetPullRequests, gitHubAccount, pullRequest, repo
 import { fileContents, findFiles, listFiles, saveFile } from "./files";
 import { instructionsIn } from "./instructions";
 import { branchName, userMessage } from "./messages";
-import { isTaskBranch } from "./branches";
+import { changedLines, SpecFiles } from "./specFiles";
 import { origin } from "./origin";
 import { itemIds } from "../shared/spec";
 import { arrange, sameList, serialized } from "./layout";
 import { pendingRequests } from "./requests";
+import { recurringFrom, RecurringTasks } from "./recurring";
+import { RepoReviewers, swarmManagers } from "./repoReviewers";
 import { registerPluginsIpc } from "./plugins";
 import { isSkillId, Skills } from "./skills";
 import { PendingReviews } from "./reviews";
@@ -208,9 +211,77 @@ function loadState(): Promise<AppState> {
       requests: pendingRequests(),
       cloud: cloudState(),
       remoteTasks: remoteTasks(),
+      recurring: (await recurring.list()).filter((r) => shown.has(r.projectId)),
+      repoReviewers: (await repoReviewers.list()).filter((r) => shown.has(r.projectId)),
     };
   });
 }
+
+/** A new chat (a task: in a project with a folder, in a new worktree), saved; a spec's first reply asked for. Its id. */
+async function createThread(input: CreateThreadInput): Promise<string> {
+  const files = attachedFiles(input?.files);
+  // With a file, the message can be just that, and the chat is named after it.
+  const text = messageText(input?.text, files);
+  const name = text || path.parse(files[0]?.filename ?? "").name;
+  // Outside a project, or in one without a folder, the chat has none.
+  const project = input?.projectId === null ? null : (await store.projects()).find((p) => p.id === input?.projectId && !p.removedAt);
+  if (project === undefined) throw new Error("Project not found.");
+  if (project?.path && !existsSync(project.path)) throw new Error(`${project.path} isn’t there any more.`);
+
+  // Added to the Kanban's Unassigned: its worktree is made, and its agent starts, when it's started (thread:start).
+  const unassigned = input.start === false && input.worktreePath === null;
+  let worktree: Worktree | null = null;
+  if (project?.path && input.worktreePath === null && !unassigned) {
+    const branch = named(input.worktreeName) || named(input.title) || name;
+    worktree = await newWorktree(project.path, branch);
+  } else if (input.worktreePath !== null) {
+    worktree = (project?.path ? (await worktreesOf(project.path)).worktrees : []).find((w) => w.path === input.worktreePath) ?? null;
+    if (!worktree) throw new Error("Worktree not found.");
+  }
+
+  const now = Date.now();
+  const thread: Thread = {
+    id: randomUUID(),
+    projectId: project?.id ?? null,
+    worktreePath: worktree?.path ?? null,
+    worktreeLabel: worktree?.label ?? "",
+    title: (named(input.title) || name.split("\n")[0].trim()).slice(0, 80),
+    createdAt: now,
+    updatedAt: now,
+    model: isModel(input.model) ? input.model : undefined,
+    mode: input.spec ? "spec" : "legacy",
+    ...(unassigned ? { unassigned: true as const } : {}),
+    ...(input.visibility === "shared" || input.visibility === "private" ? { visibility: input.visibility } : {}),
+    ...(isPriority(input.priority) ? { priority: input.priority } : {}),
+    ...(await origin()),
+    // Its first message: item 1.
+    messages: [userMessage(text, files, now, [])],
+  };
+  await store.saveThread(thread);
+  // A new swarm: its repo's reviewers, each a reviewer agent of its.
+  if (worktree && input.worktreePath === null) await repoReviewers.forNewSwarm(thread);
+  // A chat (not a spec) works from a spec file, which its first message starts.
+  if (thread.mode === "legacy") await useSpecFile(thread.id);
+  track("chat_created", { mode: input.spec ? "spec" : "chat", new_worktree: input.worktreePath === null && !!worktree && !worktree.isMain, with_files: files.length > 0 });
+  // A spec's first reply is asked for here; a chat's, by the window that made it. An unassigned one waits to be started.
+  if (input.spec && !unassigned) replyTo(thread.id);
+  return thread.id;
+}
+
+/**
+ * The swarm a backlog task goes into as it's started: of its project's tasks going on (each its swarm manager, its worktree's
+ * first chat with no role: not an agent's branch's, nor archived), the one it belongs to (ai.ts pickSwarm); none, if none fits.
+ */
+async function swarmFor(thread: Thread): Promise<Thread | null> {
+  const managers = await swarmManagers(store, thread.projectId);
+  const said = [thread.title, ...thread.messages.filter((m) => m.role === "user").map((m) => m.text.replace(/^\[text \d+\] /, ""))].join("\n");
+  const swarms = await Promise.all(managers.map(async (m) => ({ id: m.id, title: m.title, spec: (await specFiles?.read(m.id)) ?? "" })));
+  const id = await pickSwarm(said, swarms);
+  return managers.find((m) => m.id === id) ?? null;
+}
+
+/** What a window sent as a name: trimmed, or empty. */
+const named = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
 /** A message's text; with a file, it can be just that. */
 function messageText(value: unknown, files: FileUIPart[]): string {
@@ -280,6 +351,41 @@ function updateThread(id: unknown, change: (thread: Thread) => void): Promise<vo
 function stopChat(threadId: string): void {
   interrupt(threadId);
   stopTasksOf(threadId);
+  specFiles?.stop(threadId);
+}
+
+/**
+ * Spec file mode's files (specFiles.ts): a chat's spec saved in the user's editor goes to the agent as a message of theirs,
+ * between the reply's steps if one's going, else in a reply of its own.
+ */
+let specFiles: SpecFiles | null = null;
+let recurring: RecurringTasks;
+let repoReviewers: RepoReviewers;
+
+async function specEdited(threadId: string, change: { before: string; after: string }): Promise<void> {
+  const lines = changedLines(change.before, change.after);
+  // A reviewer's are its instructions: its next review has them, nothing's said meanwhile.
+  if (lines && (await store.thread(threadId))?.role !== "reviewer") await say(threadId, `I changed the spec:\n\n${lines}`);
+}
+
+/** Says `text` in the chat as a message of the user's (a spec's change, a review's round), and has it replied to. */
+async function say(threadId: string, text: string): Promise<void> {
+  let sent: Message | null = null;
+  await updateThread(threadId, (thread) => {
+    const now = Date.now();
+    sent = userMessage(text, [], now, thread.messages);
+    thread.messages.push(sent);
+    thread.updatedAt = now;
+  }).catch(() => {});
+  if (!sent) return;
+  stateChanged();
+  specSent(threadId, sent);
+}
+
+/** A chat in chat mode with a spec (a task's own, a reviewer's: not an agent's): its spec file made if need be, and followed. */
+async function useSpecFile(threadId: string): Promise<void> {
+  const thread = await store.thread(threadId);
+  if (thread && hasSpec(thread) && specFiles) await specFiles.ensure(thread);
 }
 
 /** Tells every window the state changed without it asking, so it fetches it again. */
@@ -314,13 +420,78 @@ function handleState(channel: string, arity: number, handler: (event: IpcMainInv
 }
 
 async function registerIpc(): Promise<void> {
+  repoReviewers = new RepoReviewers(store, (id, change) => updateThread(id, change));
+  // A project's recurring tasks (recurring.ts): each made now, then again and again.
+  recurring = new RecurringTasks(path.join(store.dir, "recurring.json"), async (r) => {
+    const spec = (await defaultChatMode()) === "spec";
+    const threadId = await createThread({ projectId: r.projectId, worktreePath: null, text: r.text, title: r.title, priority: r.priority, visibility: r.visibility, spec });
+    if (!spec) replyTo(threadId);
+    stateChanged();
+  });
   await registerAiIpc(store, stateChanged);
+  specFiles = new SpecFiles(store.dir, (threadId, change) => void specEdited(threadId, change));
+  // A task's reviewers review once its other chats finish (reviews.ts).
+  registerReviews({ store, updateThread: (id, change) => updateThread(id, change), say, replying: replyingThreads, failed: replyFailed });
+  onReplyEnded((threadId) => void replyEnded(threadId).then(stateChanged, (err: unknown) => console.error("A review failed:", err)));
+  // An agent made a reviewer, or back (its tab's menu): a reviewer works from its instructions, its chat's spec file.
+  handleState("thread:set-reviewer", 2, async (_event, threadId: unknown, on: unknown) => {
+    await updateThread(threadId, (thread) => {
+      if (on === true) Object.assign(thread, { role: "reviewer", mode: "legacy" });
+      else {
+        thread.role = "agent";
+        delete thread.review;
+        delete thread.cloudBot;
+        delete thread.repoReviewer;
+      }
+    });
+    if (on === true && typeof threadId === "string") await useSpecFile(threadId);
+    return loadState();
+  });
+  // A reviewer that reviews every pull request in the cloud too: its bot there, or none.
+  // A swarm's reviewer saved to its project's repo (one of every swarm's there), or moved from running here to every pull
+  // request, or back.
+  handleState("reviewer:save", 2, async (_event, threadId: unknown, runs: unknown) => {
+    const thread = await requireThread(threadId);
+    if (thread.role !== "reviewer" || !thread.projectId || (runs !== "local" && runs !== "pr")) throw new Error("Only a reviewer can be saved to its repo.");
+    if (thread.repoReviewer && (await repoReviewers.list()).some((r) => r.id === thread.repoReviewer)) await repoReviewers.setRuns(thread.repoReviewer, runs);
+    else {
+      const instructions = (await specFiles?.read(thread.id))?.trim() ?? "";
+      if (!instructions) throw new Error("Say what it checks first: its instructions are empty.");
+      await repoReviewers.add({ projectId: thread.projectId, name: instructions.split("\n")[0].slice(0, 60), instructions, runs }, thread);
+    }
+    return loadState();
+  });
+  handleState("repo-reviewer:add", 1, async (_event, input: unknown) => {
+    const fields: Record<string, unknown> = typeof input === "object" && input !== null ? Object.fromEntries(Object.entries(input)) : {};
+    const { projectId, name, instructions, runs } = fields;
+    if (typeof projectId !== "string" || typeof instructions !== "string" || !instructions.trim() || (runs !== "local" && runs !== "pr")) throw new Error("A reviewer needs a project and what it checks.");
+    await repoReviewers.add({ projectId, name: named(name) || instructions.trim().split("\n")[0].slice(0, 60), instructions: instructions.trim(), runs });
+    return loadState();
+  });
+  handleState("repo-reviewer:delete", 1, async (_event, id: unknown) => {
+    await repoReviewers.remove(String(id));
+    return loadState();
+  });
+  // Chats' spec files made before, followed again (one's made for a chat as it's opened, or written to).
+  for (const thread of await store.threads()) if (thread.mode === "legacy" && !thread.archivedAt) specFiles.followIfMade(thread.id);
+  ipcMain.handle("spec-file:read", async (_event, threadId: unknown) => {
+    const thread = await requireThread(threadId);
+    if (!specFiles) throw new Error("Not ready yet.");
+    return { path: await specFiles.ensure(thread), text: await specFiles.read(thread.id) };
+  });
+  ipcMain.handle("spec-file:write", async (_event, threadId: unknown, text: unknown) => {
+    const thread = await requireThread(threadId);
+    if (!specFiles) throw new Error("Not ready yet.");
+    if (thread.mode !== "legacy") throw new Error("Only a chat in chat mode has a spec file.");
+    await specFiles.ensure(thread);
+    await specFiles.write(thread.id, String(text));
+  });
   registerPluginsIpc(store.dir);
   onTasksChange(stateChanged);
   registerTerminalIpc();
   await registerBrowserIpc(store.dir);
   registerEditorIpc();
-  // What's shared with the account's orgs: its shared tasks sent as they change, others' followed (cloud.ts).
+  // What's shared with the account's teams: its shared tasks sent as they change, others' followed (cloud.ts).
   registerCloud({
     store,
     dir: store.dir,
@@ -516,70 +687,51 @@ async function registerIpc(): Promise<void> {
   });
 
   handleState("thread:create", 1, async (_event, input: CreateThreadInput) => {
-    const files = attachedFiles(input?.files);
-    // With a file, the message can be just that, and the chat is named after it.
-    const text = messageText(input?.text, files);
-    const name = text || path.parse(files[0]?.filename ?? "").name;
-    // Outside a project, or in one without a folder, the chat has none.
-    const project = input?.projectId === null ? null : (await store.projects()).find((p) => p.id === input?.projectId && !p.removedAt);
-    if (project === undefined) throw new Error("Project not found.");
-    if (project?.path && !existsSync(project.path)) throw new Error(`${project.path} isn’t there any more.`);
-
-    // Added to the Kanban's Unassigned: its worktree is made, and its agent starts, when it's started (thread:start).
-    const unassigned = input.start === false && input.worktreePath === null;
-    let worktree: Worktree | null = null;
-    if (project?.path && input.worktreePath === null && !unassigned) {
-      const branch = typeof input.worktreeName === "string" && input.worktreeName.trim() ? input.worktreeName : name;
-      worktree = await newWorktree(project.path, branch);
-    } else if (input.worktreePath !== null) {
-      worktree = (project?.path ? (await worktreesOf(project.path)).worktrees : []).find((w) => w.path === input.worktreePath) ?? null;
-      if (!worktree) throw new Error("Worktree not found.");
-    }
-
-    const now = Date.now();
-    const thread: Thread = {
-      id: randomUUID(),
-      projectId: project?.id ?? null,
-      worktreePath: worktree?.path ?? null,
-      worktreeLabel: worktree?.label ?? "",
-      title: name.split("\n")[0].trim().slice(0, 80),
-      createdAt: now,
-      updatedAt: now,
-      model: isModel(input.model) ? input.model : undefined,
-      mode: input.spec ? "spec" : "legacy",
-      ...(unassigned ? { unassigned: true as const } : {}),
-      ...(input.visibility === "shared" || input.visibility === "private" ? { visibility: input.visibility } : {}),
-      ...(await origin()),
-      // Its first message: item 1.
-      messages: [userMessage(text, files, now, [])],
-    };
-    await store.saveThread(thread);
-    track("chat_created", { mode: input.spec ? "spec" : "chat", new_worktree: input.worktreePath === null && !!worktree && !worktree.isMain, with_files: files.length > 0 });
-    // A spec's first reply is asked for here; a chat's, by the window that made it. An unassigned one waits to be started.
-    if (input.spec && !unassigned) replyTo(thread.id);
-    return { state: await loadState(), threadId: thread.id };
+    const threadId = await createThread(input);
+    return { state: await loadState(), threadId };
   });
 
-  // An Unassigned task, started (its row's Start, or a message sent to it): its worktree's made, named after it, and a spec's
-  // agent starts on it; a chat's first reply, the window that started it asks for.
+  // A task's priority, from its row (none: null).
+  handleState("thread:priority", 2, async (_event, threadId: unknown, priority: unknown) => {
+    await updateThread(threadId, (thread) => {
+      if (isPriority(priority)) thread.priority = priority;
+      else delete thread.priority;
+    });
+    return loadState();
+  });
+
+  handleState("recurring:add", 1, async (_event, input: unknown) => {
+    await recurring.add(recurringFrom(input));
+    return loadState();
+  });
+  handleState("recurring:delete", 1, async (_event, id: unknown) => {
+    await recurring.remove(String(id));
+    return loadState();
+  });
+
+  // A backlog task, started (its row's Start, or a message sent to it): into the swarm it belongs to, as a subtask; else its
+  // worktree's made, named after it. Either way its agent starts on it.
   handleState("thread:start", 1, async (_event, threadId: string) => {
     const thread = await requireThread(threadId);
     if (!thread.unassigned) return loadState();
     const project = thread.projectId === null ? null : (await store.projects()).find((p) => p.id === thread.projectId && !p.removedAt);
     if (project === undefined) throw new Error("Project not found.");
     if (project?.path && !existsSync(project.path)) throw new Error(`${project.path} isn’t there any more.`);
-    const worktree = project?.path ? await newWorktree(project.path, thread.title) : null;
+    // Into the swarm it belongs to, a subtask (an agent of that task's, in its worktree); else a swarm of its own.
+    const swarm = project?.path ? await swarmFor(thread) : null;
+    const worktree = swarm ? null : project?.path ? await newWorktree(project.path, thread.title) : null;
     await updateThread(threadId, (t) => {
-      t.worktreePath = worktree?.path ?? null;
-      t.worktreeLabel = worktree?.label ?? "";
+      if (swarm) Object.assign(t, { worktreePath: swarm.worktreePath, worktreeLabel: swarm.worktreeLabel, role: "subtask", mode: "legacy" });
+      else Object.assign(t, { worktreePath: worktree?.path ?? null, worktreeLabel: worktree?.label ?? "" });
       t.updatedAt = Date.now();
       delete t.unassigned;
     });
-    if (thread.mode === "spec") replyTo(threadId);
+    if (!swarm && worktree) await repoReviewers.forNewSwarm(await requireThread(threadId));
+    replyTo(threadId);
     return loadState();
   });
 
-  // The eye: the task shared with the org, or kept on this Mac.
+  // The eye: the task shared with the team, or kept on this Mac.
   handleState("thread:visibility", 2, async (_event, threadId: string, visibility: unknown) => {
     if (visibility !== "shared" && visibility !== "private") throw new Error("Shared or private?");
     await updateThread(threadId, (thread) => {
@@ -588,57 +740,46 @@ async function registerIpc(): Promise<void> {
     return loadState();
   });
 
-  // A task's + (a new Agent tab): a branch of its own off the task's worktree, as its agent's start_branch makes, with a chat
-  // to write to first.
-  handleState("agent:create", 3, async (_event, projectId: unknown, task: unknown, where: unknown) => {
-    const project = (await store.projects()).find((p) => p.id === projectId && !p.removedAt);
-    if (!project?.path || typeof task !== "string") throw new Error("Project not found.");
-    if (await isTaskBranch(store, task)) throw new Error("An agent’s branch can’t have agents of its own.");
-    const of = (await worktreesOf(project.path)).worktrees.find((w) => w.path === task);
-    if (!of) throw new Error("Worktree not found.");
-    // Its number among the task's agents: those on branches of their own, and those in its worktree (its other chats).
-    const inTask = (await store.threads()).filter((t) => t.worktreePath === task && !t.archivedAt).sort((a, b) => a.createdAt - b.createdAt);
-    const count = Object.values((await store.layout()).branches).filter((t) => t === task).length + Math.max(0, inTask.length - 1);
-    // Here, in the task's worktree, at once; else in a new worktree, on a branch of its own off the task's.
-    const worktree =
-      where === "here" ? of : await createWorktree(project.path, branchName(`${of.label} agent ${count + 1}`), await store.worktreesFolder(), task);
-    if (where !== "here") {
-      await serialized(async () => {
-        const layout = await store.layout();
-        layout.branches[worktree.path] = task;
-        await store.saveLayout(layout);
-      });
-    }
-    // Its model and mode as the task's chat's.
-    const root = inTask[0];
+  // A task's + (a new Agent tab): a plain chat in the task's worktree, its swarm manager's model, there at once (nothing's
+  // made for it), to write to.
+  handleState("agent:create", 1, async (_event, task: unknown) => {
+    const inTask = (await store.threads()).filter((t) => t.worktreePath === task && !t.archivedAt);
+    const manager = inTask.find((t) => !t.role);
+    if (typeof task !== "string" || !manager) throw new Error("Task not found.");
     const now = Date.now();
     const thread: Thread = {
       id: randomUUID(),
-      projectId: project.id,
-      worktreePath: worktree.path,
-      worktreeLabel: worktree.label,
-      title: `Agent ${count + 1}`,
+      projectId: manager.projectId,
+      worktreePath: task,
+      worktreeLabel: manager.worktreeLabel,
+      title: `Agent ${inTask.filter((t) => t.role === "agent").length + 1}`,
       createdAt: now,
       updatedAt: now,
-      model: root?.model,
-      mode: root?.mode ?? (await defaultChatMode()),
+      model: manager.model,
+      mode: "legacy",
+      role: "agent",
       ...(await origin()),
       messages: [],
     };
     await store.saveThread(thread);
-    if (where !== "here") track("branch_started");
     return { state: await loadState(), threadId: thread.id };
   });
 
   handleState("thread:send", 3, async (_event, threadId: string, value: unknown, attached: unknown) => {
     const files = attachedFiles(attached);
     const text = messageText(value, files);
+    let fileMode = false;
     await updateThread(threadId, (thread) => {
       const now = Date.now();
       // Numbered (the page numbers it as it shows it).
       thread.messages.push(userMessage(text, files, now, thread.messages));
       thread.updatedAt = now;
+      fileMode = thread.mode === "legacy" && hasSpec(thread);
     });
+    // A chat's message goes into its spec file too.
+    if (fileMode && text.trim()) await specFiles?.append(threadId, text);
+    // The user wrote in a task: its reviews have their rounds again.
+    await userWrote(threadId).catch(() => {});
     track("message_sent", { mode: "chat", kind: "message", with_files: files.length > 0 });
     return loadState();
   });
@@ -659,6 +800,7 @@ async function registerIpc(): Promise<void> {
       thread.messages.push(sent);
       thread.updatedAt = now;
     });
+    if (sent && mode === "legacy" && typed.trim()) await specFiles?.append(threadId, typed);
     if (sent) {
       specSent(threadId, sent);
       // A chat's, while its reply goes, is a message, whatever it says.
@@ -695,6 +837,8 @@ async function registerIpc(): Promise<void> {
     await updateThread(threadId, (thread) => {
       thread.mode = mode;
     });
+    if (mode === "legacy") await useSpecFile(threadId);
+    else specFiles?.stop(threadId);
     // The app's mode, which new chats start in, can become this one (the page makes Spec it): the chats with none of their
     // own (from before chats had their own) keep how they show, but for one given its own meanwhile.
     if (mode !== was) {
@@ -1107,6 +1251,7 @@ app.whenReady().then(async () => {
   await registerSetup(store.dir);
   setMenu();
   createWindow();
+  recurring.start();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

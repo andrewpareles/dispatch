@@ -3,10 +3,11 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Blocks, Check, ChevronsUpDown, Download, Folder, FolderPlus, LoaderCircle, Settings, Users } from "lucide-react";
+import { Check, ChevronsUpDown, Download, Folder, FolderPlus, LoaderCircle, Plus, Settings, SquarePen } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
 import type { AppState, CloudState, NewProjectKind, Project, SortableKind } from "../shared/types";
+import type { Scope } from "./Kanban";
 import { usePopupBounds } from "./popups";
 import { api } from "./api";
 import { NameInput } from "./NameInput";
@@ -21,12 +22,12 @@ export interface SidebarActions {
   removeProject(projectId: string): void;
   reorder(kind: SortableKind, parent: string | null, ids: string[]): void;
   openSettings(): void;
-  /** Picks the org whose shared tasks show, and where tasks shared from now on go. */
-  switchOrg(orgId: string): void;
-  /** Settings, on Share with friends. */
+  /** Picks the team whose shared tasks show, and where tasks shared from now on go. */
+  switchTeam(teamId: string): void;
+  /** Settings, on Team. */
   openShare(): void;
-  /** The Plugins page, in the main area. */
-  openPlugins(): void;
+  /** A new task (⌘N): the board of the project shown (else the first), its input box ready to type in. */
+  newTask(): void;
   /** A new project, named: its row and its Kanban there at once, quiet while its folder (and GitHub repository) is made. */
   createProject(name: string, how: NewProjectKind): void;
   /** A project of a folder there is (a repository's, or a plain folder): `path`'s, else one picked in the system's folder picker. */
@@ -35,14 +36,14 @@ export interface SidebarActions {
   openPendingProject(key: string): void;
   openProjectSettings(projectId: string): void;
   renameProject(projectId: string, name: string): void;
+  /** Every project's tasks, on one board. */
+  openAll(): void;
 }
 
 interface SidebarProps {
   state: AppState;
-  /** The project what's shown is in (its Kanban, a task's page, a PR reviewer's): its id; null, No project; undefined, none (Plugins). */
-  shownProject: string | null | undefined;
-  /** The Plugins page is what's shown. */
-  pluginsShown: boolean;
+  /** The board shown (picked out in the sidebar): a project's, No project's, or every project's; null, none. */
+  shown: Scope | null;
   /** Projects being made, named: a row each under the others, as a project's (no spinner), until each is there. */
   pending: { key: string; name: string }[];
   /** The one of them whose page is shown. */
@@ -67,10 +68,10 @@ const DRAG = { activationConstraint: { distance: 5 } };
 const VERTICAL = [restrictToVerticalAxis];
 
 /**
- * The sidebar (docs/design.md, The sidebar's projects): the org picked and Plugins; then the projects, a row each, which
- * open their Kanbans, and No project while there are chats in none; at the bottom, New project and Settings.
+ * The sidebar (docs/design.md, The sidebar's projects): the team picked and New task (⌘N); then Projects, with + for a new
+ * one, a row each, which open their boards, and No project while there are chats in none; at the bottom, Settings.
  */
-export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown, pending, pendingShown, actions }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ state, shown, pending, pendingShown, actions }: SidebarProps) {
   /** A new project's name is being typed, where it will show (under the projects and No project), and how it'll be made. */
   const [naming, setNaming] = useState<NewProjectKind | null>(null);
   /** New project's menu is open: from its row, right-clicking under the projects, or double-clicking there. */
@@ -117,10 +118,31 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
     <TreeContext.Provider value={tree}>
       <nav className="sidebar">
         <div className="titlebar" />
-        {/* The org picked, then Plugins. */}
+        {/* The team picked, then New task. */}
         <div className="sidebar-top">
-          <OrgSwitcher cloud={state.cloud} onSwitch={actions.switchOrg} onShare={actions.openShare} />
-          <Row icon={<Blocks size={14} />} label="Plugins" selected={pluginsShown} onClick={actions.openPlugins} />
+          <TeamSwitcher cloud={state.cloud} onSwitch={actions.switchTeam} onShare={actions.openShare} />
+          <Row icon={<SquarePen size={14} />} label="New task" end={<span className="row-keys">⌘N</span>} onClick={actions.newTask} />
+        </div>
+        {/* Projects, and + for a new one: its menu (a new one's name typed in a row under the projects). */}
+        <div className="sidebar-head">
+          {/* Clicked, every project's tasks on one board; picked out while it shows. */}
+          <Tip label="Every project’s tasks">
+            <button type="button" className="sidebar-head-label" aria-pressed={shown?.kind === "all"} onClick={actions.openAll}>
+              Projects
+            </button>
+          </Tip>
+          <AnchoredMenu
+            entries={shownNew}
+            open={newOpen}
+            onOpenChange={(open) => {
+              setNewOpen(open);
+              newClosed(open);
+            }}
+          >
+            <button type="button" className="icon-button small" aria-label="New project">
+              <Plus size={14} />
+            </button>
+          </AnchoredMenu>
         </div>
         <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={VERTICAL} onDragEnd={onDragEnd}>
           {/* Right-clicking a row opens its own menu instead: the innermost menu wins. */}
@@ -135,16 +157,15 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
               <div className="tree-projects">
                 <SortableContext items={projectIds} strategy={verticalListSortingStrategy}>
                   {state.projects.map((project) => (
-                    <ProjectRow key={project.id} project={project} selected={shownProject === project.id} />
+                    <ProjectRow key={project.id} project={project} selected={shown?.kind === "project" && shown.project.id === project.id} />
                   ))}
                 </SortableContext>
                 {/* Chats in no project (from before every chat was a project's): a row as a project's, which opens their Kanban. */}
                 {freeform && (
                   <div className="group">
                     <Row
-                      icon={<span className="row-dot" />}
                       label="No project"
-                      selected={shownProject === null}
+                      selected={shown?.kind === "none"}
                       onClick={() => actions.openKanban(null)}
                     />
                   </div>
@@ -152,13 +173,12 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
                 {/* Under them all, No project's too: projects being made, each a row, as a project's, at once (its page quiet until it's there), no spinner; then a new one's name, typed. */}
                 {pending.map((p) => (
                   <div key={p.key} className="group">
-                    <Row icon={<span className="row-dot" />} label={p.name} selected={pendingShown === p.key} onClick={() => actions.openPendingProject(p.key)} />
+                    <Row label={p.name} selected={pendingShown === p.key} onClick={() => actions.openPendingProject(p.key)} />
                   </div>
                 ))}
                 {naming && (
                   <div className="group">
                     <Row
-                      icon={<span className="row-dot" />}
                       label=""
                       rename={{
                         value: "",
@@ -177,20 +197,9 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
             </div>
           </RightClickMenu>
         </DndContext>
-        {/* While a newer version's ready, the update button, over them all; then New project (its menu; a new one's name
-            typed in a row under the projects), and Settings. */}
+        {/* While a newer version's ready, the update button, over Settings. */}
         <div className="sidebar-bottom">
           <UpdateButton />
-          <AnchoredMenu
-            entries={shownNew}
-            open={newOpen}
-            onOpenChange={(open) => {
-              setNewOpen(open);
-              newClosed(open);
-            }}
-          >
-            <Row icon={<FolderPlus size={14} />} label="New project" />
-          </AnchoredMenu>
           <Row icon={<Settings size={14} />} label="Settings" onClick={actions.openSettings} />
         </div>
       </nav>
@@ -199,8 +208,7 @@ export const Sidebar = memo(function Sidebar({ state, shownProject, pluginsShown
 });
 
 /**
- * A project's row: its name (no dot: its tasks' states are its Kanban's), where an icon would be its place kept, so names line
- * up with Plugins'; clicked, its Kanban; dragged, it moves among the others. Chosen while what's shown is in it.
+ * A project's row: its name; clicked, its board; dragged, it moves among the others. Chosen while what's shown is in it.
  */
 const ProjectRow = memo(function ProjectRow({ project, selected }: { project: Project; selected: boolean }) {
   const { actions, renaming, setRenaming } = useContext(TreeContext);
@@ -208,7 +216,7 @@ const ProjectRow = memo(function ProjectRow({ project, selected }: { project: Pr
   // Everything that can be done to it, from right-clicking it or its ⋯ (clicked, it opens its Kanban).
   const menu: MenuEntry[] = [
     { label: "Rename", key: "r", run: () => setRenaming(project.id) },
-    { label: "View in Settings", key: "s", run: () => actions.openProjectSettings(project.id) },
+    { label: "Settings…", key: "s", run: () => actions.openProjectSettings(project.id) },
     "separator",
     { label: "Remove…", run: () => actions.removeProject(project.id) },
   ];
@@ -219,11 +227,12 @@ const ProjectRow = memo(function ProjectRow({ project, selected }: { project: Pr
       className={clsx("group", sortable.isDragging && "dragging")}
     >
       <Row
-        icon={<span className="row-dot" />}
         label={project.name}
         selected={selected}
         dragProps={{ ...sortable.attributes, ...sortable.listeners }}
         onClick={() => actions.openKanban(project.id)}
+        // Double-clicked: its name typed in place, as Rename does.
+        onDoubleClick={() => setRenaming(project.id)}
         menu={menu}
         rename={
           renaming === project.id
@@ -247,6 +256,7 @@ interface RowProps {
   label: string;
   selected?: boolean;
   onClick?(): void;
+  onDoubleClick?(): void;
   /** Drag listeners and attributes from dnd-kit. */
   dragProps?: object;
   /** Always shown at the right end, just left of the hover buttons. */
@@ -263,7 +273,7 @@ function Row({ menu, ...props }: RowProps) {
   return menu ? <RightClickMenu entries={menu}>{rowContent(props)}</RightClickMenu> : rowContent(props);
 }
 
-function rowContent({ icon, label, selected, onClick, dragProps, end, buttons, rename }: RowProps) {
+function rowContent({ icon, label, selected, onClick, onDoubleClick, dragProps, end, buttons, rename }: RowProps) {
   if (rename) {
     return (
       <div className="row">
@@ -281,6 +291,9 @@ function rowContent({ icon, label, selected, onClick, dragProps, end, buttons, r
       // their clicks up to the row though the menu isn't in it.
       onClick={(e) => {
         if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button")) onClick?.();
+      }}
+      onDoubleClick={(e) => {
+        if (onDoubleClick && e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest(".row-buttons")) onDoubleClick();
       }}
     >
       <button type="button" className="row-main" aria-current={selected || undefined} {...dragProps} onClick={onClick}>
@@ -320,32 +333,39 @@ function UpdateButton() {
   );
 }
 
+/** A team's mark: its first letter, on a square in the text's color. */
+function Mark({ name }: { name: string }) {
+  return <span className="mark">{name.trim().charAt(0).toUpperCase() || "?"}</span>;
+}
+
 /**
- * The org picked (docs/design.md, The org switcher): a row with its name over Plugins, which opens a menu of the account's
- * orgs (the one picked checked) and Share with friends…. Only once there's an account with orgs.
+ * The team picked (docs/design.md, The team switcher): a row with its letter and name over New task, which opens a menu of the
+ * account's teams (Owner beside those they own, the one picked checked) and Invite people…, which opens Settings › Team.
+ * Only once there's an account with teams.
  */
-function OrgSwitcher({ cloud, onSwitch, onShare }: { cloud: CloudState; onSwitch(orgId: string): void; onShare(): void }) {
+function TeamSwitcher({ cloud, onSwitch, onShare }: { cloud: CloudState; onSwitch(teamId: string): void; onShare(): void }) {
   const bounds = usePopupBounds();
-  const org = cloud.orgs.find((o) => o.id === cloud.currentOrg);
-  if (!cloud.available || !org) return null;
+  const team = cloud.teams.find((o) => o.id === cloud.currentTeam);
+  if (!cloud.available || !team) return null;
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <div className="org-switcher">
-          <Row icon={<Users size={14} />} label={org.name} end={<ChevronsUpDown size={12} className="org-switcher-chevron" />} />
+        <div className="team-switcher">
+          <Row icon={<Mark name={team.name} />} label={team.name} end={<ChevronsUpDown size={12} className="team-switcher-chevron" />} />
         </div>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className="menu" align="start" sideOffset={4} {...bounds}>
-          {cloud.orgs.map((o) => (
+        <DropdownMenu.Content className="menu team-menu" align="start" sideOffset={4} {...bounds}>
+          {cloud.teams.map((o) => (
             <DropdownMenu.Item key={o.id} className="menu-item" onSelect={() => onSwitch(o.id)}>
               <span className="label">{o.name}</span>
-              {o.id === cloud.currentOrg && <Check size={14} className="menu-check" />}
+              {o.role === "owner" && <span className="menu-value">Owner</span>}
+              {o.id === cloud.currentTeam && <Check size={14} className="menu-check" />}
             </DropdownMenu.Item>
           ))}
           <DropdownMenu.Separator className="menu-separator" />
           <DropdownMenu.Item className="menu-item" onSelect={onShare}>
-            <span className="label">Share with friends…</span>
+            <span className="label">Invite people…</span>
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

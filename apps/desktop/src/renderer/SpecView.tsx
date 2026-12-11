@@ -29,7 +29,7 @@ interface SpecViewProps {
   onAnswer(id: string, answer: RequestAnswer): void;
   /** Sends a message of the spec: an action on an item, or a reply to one. */
   onSend(text: string): Promise<void>;
-  /** Someone else's task, shared with the org: its items shown, nothing to mark, revoke or reply to. */
+  /** Someone else's task, shared with the team: its items shown, nothing to mark, revoke or reply to. */
   readOnly?: boolean;
 }
 

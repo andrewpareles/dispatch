@@ -11,6 +11,8 @@ import type { Store } from "./store";
 import { clip } from "./tasks";
 import { exec } from "./children";
 import { origin } from "./origin";
+import { makeReviewer } from "./repoReviewers";
+import { messageReviewer, reviewersOf, runReviewers } from "./reviewers";
 
 
 /** A task's branch, as the task's agent sees it. */
@@ -34,6 +36,11 @@ export interface BranchInfo {
 /** What a task's agent can do with its branches: each a worktree off its own, with an agent working there. */
 export interface BranchAccess {
   start(title: string, prompt: string): Promise<{ branch: string; worktree: string; link: string }>;
+  /** A reviewer agent of the task's, in its worktree, from what it checks. */
+  reviewer(instructions: string): Promise<{ link: string }>;
+  reviewers(): ReturnType<typeof reviewersOf>;
+  runReviewers(names: string[] | undefined, signal: AbortSignal, timeoutMs: number): ReturnType<typeof runReviewers>;
+  messageReviewer(name: string, text: string): Promise<void>;
   list(): Promise<BranchInfo[]>;
   message(branch: string, text: string): Promise<void>;
 }
@@ -92,6 +99,8 @@ export function taskBranches({ store, repo, task, projectId, model, window, repl
         createdAt: now,
         updatedAt: now,
         model,
+        mode: "legacy",
+        role: "agent",
         ...(await origin()),
         messages: [userMessage(prompt, [], now, [])],
       };
@@ -100,6 +109,17 @@ export function taskBranches({ store, repo, task, projectId, model, window, repl
       reply(thread.id);
       return { branch: worktree.label, worktree: worktree.path, link: chatLink(thread.title, thread.id) };
     },
+
+    async reviewer(instructions) {
+      const manager = (await chatsIn(task)).find((t) => !t.role);
+      if (!manager) throw new Error("This task has no Swarm manager.");
+      const made = await makeReviewer(store, manager, instructions);
+      onChange();
+      return { link: chatLink("Reviewer", made.id) };
+    },
+    reviewers: () => reviewersOf(task),
+    runReviewers: (names, signal, timeoutMs) => runReviewers(task, names, signal, timeoutMs),
+    messageReviewer: (name, text) => messageReviewer(task, name, text),
 
     async list() {
       const busy = new Set(replying());

@@ -1,0 +1,186 @@
+// The board's task box, filters and priorities (docs/design.md, The Kanban): rows most urgent first in each group, a row's
+// priority changed from its icon; the title bar's filters (who sees a task, who made it); the task box opened out by ⇧↩ to a
+// title (its first line's, unless typed), a priority and You, and what it makes under it (Run now, Backlog, Recurring: a
+// task made now and again every hour, day or week, listed in the project's settings, removed there).
+// Usage: node e2e/task-box.js
+const { _electron: electron } = require("playwright-core");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const APP = path.join(__dirname, "..");
+const ELECTRON = require("electron");
+const WORK = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e", "task-box");
+const DATA = path.join(WORK, "data");
+const BIN = path.join(WORK, "bin");
+const REPO = path.join(WORK, "demo");
+const HOME = path.join(WORK, "home");
+const TASK = path.join(HOME, ".void", "worktrees", "demo", "old");
+
+let failures = 0;
+function check(ok, what, got) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok || got === undefined ? "" : `\n     got: ${JSON.stringify(got).slice(0, 800)}`}`);
+  if (!ok) failures++;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+fs.rmSync(WORK, { recursive: true, force: true });
+for (const dir of [DATA, path.join(DATA, "threads"), REPO, BIN, HOME]) fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+const env = { ...process.env, HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString().trim();
+fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
+git(REPO, "init", "-qb", "main");
+git(REPO, "add", ".");
+git(REPO, "commit", "-qm", "init");
+git(REPO, "worktree", "add", "-qb", "old", TASK);
+fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }]));
+const at = Date.now() - 3_600_000;
+const chat = (n, title, extra) => ({
+  id: `aaaaaaaa-0000-4000-8000-00000000000${n}`,
+  projectId: "p-demo",
+  worktreePath: null,
+  worktreeLabel: "",
+  title,
+  createdAt: at + n,
+  updatedAt: at + n,
+  readAt: at + n,
+  mode: "spec",
+  visibility: "shared",
+  messages: [{ id: `m-${n}`, role: "user", text: `[text 1] ${title}`, createdAt: at }],
+  ...extra,
+});
+for (const t of [
+  chat(1, "Old shared task", { worktreePath: TASK, worktreeLabel: "old", creator: { id: "u1", name: "Ann Lee" }, messages: [{ id: "m-1", role: "user", text: "[text 1] Old", createdAt: at }, { id: "r-1", role: "assistant", text: "Done.", createdAt: at }] }),
+  chat(2, "Private chore", { unassigned: true, visibility: "private", creator: { id: "u2", name: "Bo Park" } }),
+  chat(3, "Low thing", { unassigned: true, priority: "low", creator: { id: "u1", name: "Ann Lee" } }),
+])
+  fs.writeFileSync(path.join(DATA, "threads", `${t.id}.json`), JSON.stringify(t));
+const saved = () => fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
+const titled = (title) => saved().find((t) => t.title === title);
+const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON.parse(fs.readFileSync(path.join(DATA, "recurring.json"), "utf8")) : []);
+
+(async () => {
+  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA } });
+  const page = await app.firstWindow();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
+  const logs = [];
+  page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && logs.push(`[error] ${m.text()}`));
+  await page.waitForSelector(".sidebar");
+  await page.evaluate(() => window.api.saveApiKey("anthropic", "sk-ant-e2e-fake-key-ABCD"));
+  const until = async (fn, ms = 8000) => {
+    const end = Date.now() + ms;
+    let got;
+    while (Date.now() < end) {
+      got = await fn();
+      if (got) return got;
+      await sleep(100);
+    }
+    return got;
+  };
+  const box = ".kanban .composer textarea";
+  const row = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
+  const shown = () => page.locator(".kanban .task-row").evaluateAll((rows) => rows.map((r) => r.dataset.title));
+  const inGroup = (group) => page.locator(`.kanban-group[data-group="${group}"] .task-row`).evaluateAll((rows) => rows.map((r) => r.dataset.title));
+  const menu = () => page.locator(".menu .menu-item .label").allInnerTexts();
+  const pick = async (pill, option) => {
+    await page.locator(`.kanban .pill[aria-label="${pill}"]`).click();
+    await page.locator(".select-menu .menu-item", { hasText: option }).click();
+    await page.locator(".select-menu").waitFor({ state: "detached" });
+  };
+
+  await page.locator(".tree .row-main", { hasText: "demo" }).click();
+  await row("Low thing").waitFor({ timeout: 15000 });
+
+  // ---- rows most urgent first in their group, then newest
+  check(same(await inGroup("unassigned"), ["Low thing", "Private chore"]), "in Backlog, the task with a priority (Low) over the newer one with none", await inGroup("unassigned"));
+
+  // ---- the filters: who sees a task (the team's, or just yours), who made it
+  const all = await shown();
+  await page.locator('.board-filters .segmented button[aria-label="Only just you"]').click();
+  check(same(await shown(), ["Private chore"]), "Only just you: the task made in Just me alone", await shown());
+  await page.locator('.board-filters .segmented button[aria-label="Only shared with your team"]').click();
+  check(!(await shown()).includes("Private chore") && (await shown()).length === all.length - 1, "Only shared: every task but it", await shown());
+  await page.locator('.board-filters .segmented button[aria-label="Only shared with your team"]').click();
+  check(same(await shown(), all), "clicked again, off: every task", await shown());
+  const faces = await page.locator(".board-filters .facepile .avatar").allInnerTexts();
+  await page.locator(".board-filters .facepile").click();
+  const people = await menu();
+  check(same(faces.sort(), ["AL", "BP"]) && same(people, ["Everyone", "Ann Lee", "Bo Park"]), "who made them: their faces; clicked, Everyone and each of them", { faces, people });
+  await page.locator(".menu .menu-item", { hasText: "Bo Park" }).click();
+  check(same(await shown(), ["Private chore"]), "Bo Park picked: only theirs", await shown());
+  await page.locator(".board-filters .facepile").click();
+  await page.locator(".menu .menu-item", { hasText: "Everyone" }).click();
+  check(same(await shown(), all), "Everyone: all again", await shown());
+
+  // ---- a row's priority, from its icon: saved, and the row moves up its group
+  await row("Private chore").hover();
+  await row("Private chore").locator(".task-priority button").click();
+  const priorities = await menu();
+  await page.locator(".menu .menu-item", { hasText: "Urgent" }).click();
+  const urgent = await until(() => titled("Private chore")?.priority === "urgent");
+  check(
+    same(priorities, ["No priority", "Urgent", "High", "Medium", "Low"]) && !!urgent && same(await inGroup("unassigned"), ["Private chore", "Low thing"]),
+    "its priority icon, clicked: No priority to Low; Urgent saved, the row now atop Backlog",
+    { priorities, saved: titled("Private chore")?.priority, order: await inGroup("unassigned") },
+  );
+  await row("Low thing").click({ button: "right" });
+  check((await menu())[0] === "Priority", "its right-click menu starts with Priority", await menu());
+  await page.keyboard.press("Escape");
+
+  // ---- ⇧↩ opens the box out: a title (its first line's, till one's typed), a priority and You; Backlog under it adds it
+  await page.fill(box, "Write the release notes");
+  await page.press(box, "Shift+Enter");
+  await page.keyboard.type("Keep them short.");
+  const title = page.locator(".kanban .composer-title");
+  await title.waitFor({ timeout: 3000 });
+  const opened = { placeholder: await title.getAttribute("placeholder"), props: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts() };
+  check(opened.placeholder === "Write the release notes" && same(opened.props.map((t) => t.trim()), ["Priority", "You"]), "⇧↩ opens the box out: its title its first line's, Priority and You by Send", opened);
+  await title.fill("Release notes");
+  await pick("Priority", "High");
+  const kinds = await (async () => {
+    await page.locator('.kanban .pill[aria-label="Makes"]').click();
+    const got = await page.locator(".select-menu .menu-item .label").allInnerTexts();
+    await page.keyboard.press("Escape");
+    return got;
+  })();
+  check(same(kinds, ["Run now", "Backlog", "Recurring"]), "under it, what it makes: Run now, Backlog, Recurring (PR reviewer only signed in, in a GitHub repository)", kinds);
+  await pick("Makes", "Backlog");
+  await page.press(box, "Enter");
+  const added = await until(() => titled("Release notes"));
+  check(
+    !!added && added.unassigned === true && added.priority === "high" && added.messages[0].text.endsWith("Write the release notes\nKeep them short."),
+    "Enter, on Backlog: the task added, not started, its title and priority as picked, its words as typed",
+    added && { unassigned: added.unassigned, priority: added.priority, text: added.messages[0].text },
+  );
+  check(
+    (await until(async () => (await title.count()) === 0)) && (await page.inputValue(box)) === "",
+    "sent, the box is one line again, empty",
+  );
+
+  // ---- Recurring: how often; made now, listed in the project's settings, removed there
+  await pick("Makes", "Recurring");
+  await pick("How often", "Every week");
+  await page.fill(box, "Update dependencies");
+  await page.press(box, "Enter");
+  const listed = await until(() => recurring().length === 1 && recurring()[0]);
+  const made = await until(() => titled("Update dependencies"), 15000);
+  check(!!listed && listed.title === "Update dependencies" && listed.every === "week" && listed.nextAt > Date.now() + 6 * 86_400_000, "Recurring, every week: kept, next made in a week", listed);
+  check(!!made && made.projectId === "p-demo" && !made.unassigned, "and made now, as a task started", made && { projectId: made.projectId, unassigned: made.unassigned });
+  const item = page.locator('.project-settings-modal [data-setting="Recurring"] li');
+  await item.waitFor({ timeout: 5000 });
+  check((await item.innerText()).replace(/\s+/g, " ").trim() === "Update dependencies every week", "the project's settings open, listing it", await item.innerText());
+  await item.locator('button[aria-label="Remove Update dependencies"]').click();
+  check(!!(await until(() => recurring().length === 0)), "× removes it", recurring());
+
+  check(logs.length === 0, "no errors", logs);
+  await app.close();
+  console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
+  process.exit(failures === 0 ? 0 : 1);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

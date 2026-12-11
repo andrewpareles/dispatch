@@ -160,6 +160,16 @@ export class Store {
     const kept = this.kept.get(name);
     if (kept && kept.size === info.size && kept.mtimeMs === info.mtimeMs) return kept.thread;
     const thread = asKnown(await readJson<Thread>(file));
+    // Shared with a team before teams were called teams (orgId): that team. A reviewer from before chats had roles: one.
+    const before = thread as (Thread & { orgId?: string; reviewer?: boolean }) | null;
+    if (before?.orgId) {
+      before.teamId ??= before.orgId;
+      delete before.orgId;
+    }
+    if (before?.reviewer) {
+      before.role = "reviewer";
+      delete before.reviewer;
+    }
     if (thread) {
       this.kept.set(name, { thread, size: info.size, mtimeMs: info.mtimeMs });
       this.versions.set(thread, ++this.version);
