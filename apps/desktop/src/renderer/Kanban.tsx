@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Check, ChevronRight, CircleAlert, CircleCheck, CircleDashed, GitMerge, GitPullRequest, LoaderCircle, User, Users, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, CircleCheck, CircleDashed, GitMerge, GitPullRequest, LoaderCircle, Play, User, Users, type LucideIcon } from "lucide-react";
 import { useQueries } from "@tanstack/react-query";
 import { DropdownMenu } from "radix-ui";
 import { useMemo, useState, type ReactNode } from "react";
@@ -216,7 +216,7 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
 
   return (
     <div className={clsx("kanban", incognito && "incognito")}>
-      {/* Its title bar, as a task's (docs/design.md, Bar): its name, double-clicked to rename; a person after it in Just me; its filters and ⋯ at its right. */}
+      {/* Its title bar, as a task's (docs/design.md, Bar): its name, double-clicked to rename; a person after it in Just me. */}
       <header className="bar page-title board-bar">
         {renamingProject && project ? (
           <NameInput
@@ -240,18 +240,22 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
             </span>
           </Tip>
         )}
-        <span className="board-head-space" />
-        {scope.kind !== "none" && <Filters filter={filter} people={people} onChange={setFilter} />}
-        {project && (
-          <MoreMenu
-            className="icon-button board-more"
-            entries={[
-              { label: "Settings…", run: () => onOpenSettings(project.id) },
-              { label: "Just me", checked: incognito, run: () => setIncognito(project.id, !incognito) },
-            ]}
-          />
-        )}
       </header>
+      {/* Its filters and a project's ⋯, at the top right of its column, kept there as its tasks scroll. */}
+      {scope.kind !== "none" && (
+        <div className="board-tools">
+          <Filters filter={filter} people={people} onChange={setFilter} />
+          {project && (
+            <MoreMenu
+              className="icon-button board-more"
+              entries={[
+                { label: "Settings…", run: () => onOpenSettings(project.id) },
+                { label: "Just me", checked: incognito, run: () => setIncognito(project.id, !incognito) },
+              ]}
+            />
+          )}
+        </div>
+      )}
       <div className="kanban-scroll">
         <div className="kanban-tasks">
           {groups.length === 0 && <p className="empty">{rows.length > 0 ? "No tasks match" : "No tasks yet"}</p>}
@@ -270,6 +274,7 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
                     <TaskRow
                       key={row.key}
                       row={row}
+                      shownIn={id}
                       menu={menuOf(row)}
                       priorityMenu={row.kind === "local" ? priorityMenu(row.task.chat) : row.kind === "subtask" ? priorityMenu(row.chat) : null}
                       renaming={renaming === row.key}
@@ -349,6 +354,7 @@ function Filters({ filter, people, onChange }: { filter: Filter; people: string[
  */
 function TaskRow({
   row,
+  shownIn,
   menu,
   priorityMenu,
   renaming,
@@ -357,6 +363,8 @@ function TaskRow({
   onStart,
 }: {
   row: Row;
+  /** The group it's listed under, whose heading has its state's icon. */
+  shownIn: TaskStatus;
   /** Its menu, right-clicked or from its ⋯; null, someone else's (only to read). */
   menu: MenuEntry[] | null;
   priorityMenu: MenuEntry[] | null;
@@ -365,9 +373,9 @@ function TaskRow({
   onOpen(): void;
   onStart: (() => void) | null;
 }) {
-  // Its state's icon, still (only its group's turns): a task's, its group's; a subtask's, its own.
-  const Icon = ICON[row.group];
+  // Its state is its group's heading's; only a subtask's own, under its task's group, is shown on it, if it's another (still).
   const sub = row.kind === "subtask";
+  const State = sub && row.group !== shownIn ? ICON[row.group] : null;
   const line = (
     <div
       className={clsx("list-item task-row", sub && "sub")}
@@ -394,8 +402,8 @@ function TaskRow({
           </MoreMenu>
         )}
       </span>
-      <Icon size={14} className="kanban-group-icon" data-group={row.group} />
       <span className="task-title">
+        {State && <State size={14} className="kanban-group-icon" data-group={row.group} />}
         {sub && row.priority && <PriorityIcon priority={row.priority} />}
         {renaming ? <NameInput className="row-input" label="Name" value={row.title} onDone={onRenamed} /> : <span className="label">{row.title}</span>}
         {row.pr && <span className="tag">#{row.pr}</span>}
@@ -423,9 +431,9 @@ function TaskRow({
       <span className="task-actions">
         <span className="row-buttons">
           {onStart && (
-            <Tip label="Into the swarm it belongs to, or one of its own">
-              <button type="button" className="row-button row-text-button" onClick={onStart}>
-                Start
+            <Tip label="Start">
+              <button type="button" className="row-button" aria-label="Start" onClick={onStart}>
+                <Play size={14} />
               </button>
             </Tip>
           )}

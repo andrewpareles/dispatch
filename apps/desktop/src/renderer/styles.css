@@ -179,39 +179,56 @@ textarea,
   padding: 0 8px 16px;
 }
 
-/* Projects, and its +: a small heading over them. */
+/*
+ * The projects' heading: a row of its own, as a project's is, all of it a button but New project's + at its right: clicked,
+ * every project's tasks on one board. Pointed at, --hover behind the whole row; --selected while that board shows.
+ */
 .sidebar-head {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  padding: 14px 10px 4px 16px;
+  height: 34px;
+  margin: 10px 8px 0;
+  padding-right: 2px;
   color: var(--faint);
-  font-size: var(--text-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
-/* Its name, a quiet button: clicked, every project's tasks on one board; a rounded --hover behind it pointed at, --selected while that board shows. */
-.sidebar-head-label {
-  margin-left: -6px;
-  padding: 2px 6px;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: none;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
+.sidebar-head::before {
+  content: "";
+  position: absolute;
+  inset: 1px 0;
+  z-index: -1;
+  border-radius: 7px;
 }
 
-.sidebar-head-label:hover {
+.sidebar-head:hover::before {
   background: var(--hover);
 }
 
-.sidebar-head-label[aria-pressed="true"] {
-  background: var(--selected);
+.sidebar-head:has(.sidebar-head-label[aria-pressed="true"]) {
   color: var(--text);
+}
+
+.sidebar-head:has(.sidebar-head-label[aria-pressed="true"])::before {
+  background: var(--selected);
+}
+
+/* Its name, small and quiet, where the projects' names start; the button's the row, all but its +. */
+.sidebar-head-label {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
 }
 
 /* A project's or a team's mark: its first letter on a square in the text's color. */
@@ -506,10 +523,11 @@ textarea,
   height: 32px;
 }
 
+/* As big and as dark as the Projects heading's +, its middle on the same line (14 in from the row's end, as a row's ⋯). */
 .team-switcher-chevron {
   flex: none;
-  margin-right: var(--inset-row);
-  color: var(--faint);
+  margin-right: 7px;
+  color: var(--muted);
 }
 
 /* The team picked, checked in the switcher's menu, at the item's right. */
@@ -625,6 +643,11 @@ textarea,
   padding: 12px max(28px, round(down, (100% - var(--kanban-width)) / 2, 1px)) 16px;
 }
 
+/* Under its filters, closer. */
+.board-tools + .kanban-scroll {
+  padding-top: 4px;
+}
+
 .kanban-scroll > * {
   width: 100%;
   max-width: var(--kanban-width);
@@ -665,22 +688,24 @@ textarea,
   color: var(--muted);
 }
 
-.board-head-space {
-  flex: 1;
-  align-self: stretch;
-}
-
-.board-more {
+/*
+ * Its filters, then a project's ⋯: under its title bar, at the top right of its column (as far in as its tasks), on its own
+ * background; they stay as its tasks scroll.
+ */
+.board-tools {
+  display: flex;
   flex: none;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  padding: 8px max(28px, round(down, (100% - var(--kanban-width)) / 2, 1px)) 0;
 }
 
-/* Its filters, at its right before ⋯: who sees them, then who made them. */
+/* Who sees them, then who made them. */
 .board-filters {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-right: 4px;
-  -webkit-app-region: no-drag;
 }
 
 .kanban-tasks {
@@ -693,8 +718,8 @@ textarea,
 }
 
 /*
- * A group's name over its rows, as Linear's: a quiet bar, its caret where its rows have their priority and its icon over
- * theirs, its name and count; clicked, it folds or opens.
+ * A group's name over its rows, on the board's own background (no bar): its caret where its rows have their priority, its
+ * state's icon where their titles start (theirs isn't on them), its name and count; clicked, it folds or opens.
  */
 .kanban-heading {
   display: grid;
@@ -706,8 +731,7 @@ textarea,
   margin-top: 8px;
   padding: 0 4px;
   border: 0;
-  border-radius: var(--radius-md);
-  background: var(--hover);
+  background: none;
   color: var(--text);
   font: inherit;
   font-size: var(--text-md);
@@ -984,15 +1008,7 @@ textarea,
   color: var(--faint);
 }
 
-/* The arrow at its bottom left: up, it opens the box out; down, back. */
-.composer-more > svg {
-  transition: transform 0.16s ease;
-}
-
-.composer-more.open > svg {
-  transform: rotate(180deg);
-}
-
+/* The arrows at its bottom left: out, they open the box out; in, back. */
 .icon-button.composer-more[aria-expanded="true"] {
   background: none;
 }

@@ -4,7 +4,7 @@
 // project and Settings is on their ⋯' column, at their right, in a row's height. On the Kanban's task rows, a table's,
 // where each is (a cloud or a laptop), next steps, who made it and its buttons sit on their name's lowercase letters too,
 // its smaller words (why it waits, PR numbers, when) and line counts on its baseline, every row's columns at the same
-// edges; each group's heading's caret and icon on its name's, its icon over its rows' places, its name over their names.
+// edges; each group's heading's caret and icon on its name's, its icon where its rows' titles start.
 // The title bar, the header's buttons under it, menus, tooltips, the Kanban box's suggestions, dialogs and Settings sit on
 // whole pixels, their icons on their words' lowercase letters too; renaming in place keeps the name where it was.
 // Text's lowercase middle: its baseline (a marker on it) less half the font's x-height (canvas).
@@ -509,8 +509,8 @@ function checkSidebar(theme, { rows, head, update }) {
  * The Kanban's task rows: their clouds or laptops, next steps, avatars and buttons on their names' lowercase letters'
  * middle, in their rows' middle; their smaller words (why it waits, the PR's number, when) and line counts' digits on their
  * names' baseline; all on whole pixels; a next step a button's size; names, places and every column each at one edge. Each
- * group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its icon over
- * its rows' places, its name over their names.
+ * group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its icon where
+ * its rows' titles start (their state is its).
  */
 function checkKanban(theme, { rows, headings }) {
   const at = (what) => `${theme}: ${what}`;
@@ -565,11 +565,12 @@ function checkKanban(theme, { rows, headings }) {
     return [
       ...offCenter([[`${h.group}'s caret`, h.caret, h.label], [`${h.group}'s icon`, h.icon, h.label]]),
       ...offBy([[`${h.group}'s caret off its middle`, h.caret.cy, middle], [`${h.group}'s icon off its middle`, h.icon.cy, middle]], 0.01),
-      ...offBy(under.map((r) => [`${h.group}'s name over ${named(r)} name`, h.label.left, r.label?.left])),
+      // Its icon (14) where its rows' titles start (their state is its): by its middle, as Working's turns.
+      ...offBy(under.map((r) => [`${h.group}'s icon where ${named(r)}'s title starts`, h.icon.cx - 7, r.columns[1]])),
       ...offPixels([[`${h.group}'s caret`, h.caret]]),
     ];
   });
-  check(shown.length > 1 && heads.length === 0, at("each group's heading: its caret and icon on its name's lowercase letters' middle, in its middle; its name over its rows' names"), heads);
+  check(shown.length > 1 && heads.length === 0, at("each group's heading: its caret and icon on its name's lowercase letters' middle, in its middle; its icon where its rows' titles start"), heads);
 }
 
 /**
@@ -594,13 +595,13 @@ function checkBars(theme, { title, header, side }, open) {
   const over = title
     ? [
         ...offPixels([["title bar", title.box, "yh"]]),
-        // The title bar is a page's, 20 taller than the header (--title-bar 52 over --bar 32).
-        ...offBy([["title bar's height − header's − 20", title.box.h - 20, header.box.h, 0.01], ["header's top − the title bar's bottom", header.box.y, title.box.b, 0.01]]),
+        // The title bar is a page's, 12 taller than the header (--title-bar 44 over --bar 32).
+        ...offBy([["title bar's height − header's − 12", title.box.h - 12, header.box.h, 0.01], ["header's top − the title bar's bottom", header.box.y, title.box.b, 0.01]]),
         // No buttons in it: its project's name (before its title) is what goes back to its board.
         ...(title.buttons.length ? [`title bar's buttons: ${title.buttons.map((b) => b.label)}`] : []),
       ]
     : ["no title bar"];
-  check(over.length === 0, at("over them, the title bar: 20 taller, on whole pixels, no buttons in it, the header right under it"), over);
+  check(over.length === 0, at("over them, the title bar: 12 taller, on whole pixels, no buttons in it, the header right under it"), over);
 }
 
 /** A menu's entries: on whole pixels down, icons on their words' lowercase letters, keys and numbers on their baseline. */

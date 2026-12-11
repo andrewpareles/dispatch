@@ -125,7 +125,7 @@ export const Sidebar = memo(function Sidebar({ state, shown, pending, pendingSho
         </div>
         {/* Projects, and + for a new one: its menu (a new one's name typed in a row under the projects). */}
         <div className="sidebar-head">
-          {/* Clicked, every project's tasks on one board; picked out while it shows. */}
+          {/* The row, all but its +: clicked, every project's tasks on one board; picked out while it shows. */}
           <Tip label="Every project’s tasks">
             <button type="button" className="sidebar-head-label" aria-pressed={shown?.kind === "all"} onClick={actions.openAll}>
               Projects
@@ -351,7 +351,7 @@ function TeamSwitcher({ cloud, onSwitch, onShare }: { cloud: CloudState; onSwitc
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <div className="team-switcher">
-          <Row icon={<Mark name={team.name} />} label={team.name} end={<ChevronsUpDown size={12} className="team-switcher-chevron" />} />
+          <Row icon={<Mark name={team.name} />} label={team.name} end={<ChevronsUpDown size={14} className="team-switcher-chevron" />} />
         </div>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

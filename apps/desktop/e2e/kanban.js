@@ -118,8 +118,8 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     };
   });
   check(
-    home.title === "demo" && home.more === 1 && home.tabs === 0 && home.toggles === 0 && home.boxAtBottom && JSON.stringify(home.under) === JSON.stringify(["More details", "Worktree", "Makes"]) && home.makes === "Run now" && home.eye === 0,
-    "the board: the project's name and ⋯, no tabs or column, the box at the bottom; under it, its arrow, its worktree and what it makes (Run now); nothing to say where a task goes",
+    home.title === "demo" && home.more === 1 && home.tabs === 0 && home.toggles === 0 && home.boxAtBottom && JSON.stringify(home.under) === JSON.stringify(["More details", "Worktree"]) && home.makes === undefined && home.eye === 0,
+    "the board: the project's name and ⋯, no tabs or column, the box at the bottom; under it, its arrows and its worktree (what it makes is in the box opened out); nothing to say where a task goes",
     home,
   );
   check((await groupOf("Plan the work")) === "ready", "the task already there is Ready", await groupOf("Plan the work"));
@@ -138,7 +138,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     docs && { unassigned: docs.unassigned, worktreePath: docs.worktreePath, visibility: docs.visibility, creator: docs.creator, deviceId: docs.deviceId, mode: docs.mode },
   );
   check((await groupOf("Write the docs")) === "unassigned" && (await page.locator(".kanban").count()) === 1 && (await page.inputValue(box)) === "", "it's in the Backlog, the board still shown, the box empty", await groupOf("Write the docs"));
-  check((await row("Write the docs").locator(".row-text-button", { hasText: "Start" }).count()) === 1, "its row has Start (shown on hover)");
+  check((await row("Write the docs").locator('button[aria-label="Start"]').count()) === 1, "its row has Start (shown on hover)");
   check(!(await page.evaluate(() => window.api.getState())).replying.includes(docs?.id), "and nothing's working on it yet");
 
   // ---- Just me, from the board's ⋯ (with Settings…): a person by its name and the window tinted; the next task made isn't
@@ -204,14 +204,14 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     };
   });
   check(
-    JSON.stringify(rowLook.columns) === JSON.stringify(["task-priority", "lucide lucide-circle-dashed kanban-group-icon", "task-title", "task-share", "task-person", "task-time", "task-actions"]) &&
+    JSON.stringify(rowLook.columns) === JSON.stringify(["task-priority", "task-title", "task-share", "task-person", "task-time", "task-actions"]) &&
       rowLook.priority === "Priority: None" &&
       rowLook.avatar === "S" &&
       rowLook.height === 36 &&
       rowLook.buttons === "hidden" &&
       rowLook.heading === "Backlog" &&
       rowLook.count === "2",
-    "a row: its priority (none) and group's icon, its title, who sees it, who made it (their face), when; Start and ⋯ only on hover; under Backlog, with its count",
+    "a row: its priority (none), its title (its state its group's heading's, not its own), who sees it, who made it (their face), when; Start and ⋯ only on hover; under Backlog, with its count",
     rowLook,
   );
   await row("Write the docs").hover();
@@ -331,12 +331,12 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   await page.locator(".kanban").waitFor({ timeout: 5000 });
   check((await page.locator(".kanban .board-title").innerText()) === "demo", "the project's row, clicked from a task, opens its Kanban");
 
-  // ---- few tasks: from the top all the same, just under the board's name; no PR Reviewers
+  // ---- few tasks: from the top all the same, just under the board's filters (under its title bar); no PR Reviewers
   const apart = await page.evaluate(() => {
     const box = (q) => document.querySelector(q).getBoundingClientRect();
-    return { over: box(".kanban-tasks").top - box(".board-bar").bottom, bots: document.querySelectorAll(".kanban-bots").length };
+    return { over: box(".kanban-tasks").top - box(".board-tools").bottom, tools: box(".board-tools").top - box(".board-bar").bottom, bots: document.querySelectorAll(".kanban-bots").length };
   });
-  check(apart.over >= 0 && apart.over < 16 && apart.bots === 0, "few, the tasks are from the top all the same, just under the board's title bar; no PR Reviewers", apart);
+  check(apart.over >= 0 && apart.over < 16 && apart.tools === 0 && apart.bots === 0, "few, the tasks are from the top all the same, just under the board's filters, which are right under its title bar; no PR Reviewers", apart);
 
   // ---- New project: how it's made first; Local, named, there at once (its row, its page), then made, with no GitHub remote
   await page.locator('.sidebar-head button[aria-label="New project"]').click();

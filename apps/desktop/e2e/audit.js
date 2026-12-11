@@ -105,14 +105,54 @@ const byId = (id) => saved().find((t) => t.id === id);
   check(projectRow.marks === 0 && projectRow.label === "demo", "1. Projects in the sidebar: their names alone, no letter on a square", projectRow);
   const sizes = { row: (await style(".kanban .task-row", "fontSize")).fontSize, title: (await style(".kanban .board-title", "fontSize", "fontWeight")) };
   check(sizes.row === "13px" && sizes.title.fontSize === "13px", "2. Smaller text: the board's rows and its title 13px", sizes);
+  await page.locator(".kanban-heading").first().hover();
   const looks = await page.evaluate(() => {
     const r = document.querySelector(".kanban .task-row");
-    const head = document.querySelector(".kanban-heading");
-    return { priority: !!r?.querySelector(".task-priority .priority-icon"), state: !!r?.querySelector(".kanban-group-icon"), bar: getComputedStyle(head).backgroundColor };
+    return {
+      priority: !!r?.querySelector(".task-priority .priority-icon"),
+      // A task's state is its group's heading's: not on its row too.
+      onRows: document.querySelectorAll(".kanban .task-row:not(.sub) .kanban-group-icon").length,
+      onHeadings: [...document.querySelectorAll(".kanban-heading")].every((h) => !!h.querySelector(".kanban-group-icon")),
+      headings: [...document.querySelectorAll(".kanban-heading")].map((h) => getComputedStyle(h).backgroundColor),
+    };
   });
-  check(looks.priority && looks.state && looks.bar !== "rgba(0, 0, 0, 0)", "3. The board, as Linear's: each row its priority and state's icon; each group a quiet bar", looks);
-  const filters = await page.evaluate(() => ({ seen: [...document.querySelectorAll(".board-filters .segmented button")].map((b) => b.getAttribute("aria-label")) }));
-  check(same(filters.seen, ["Only shared with your team", "Only just you"]), "4. Filters at the board's top right: shared, or just you (Just me)", filters);
+  check(
+    looks.priority && looks.onRows === 0 && looks.onHeadings && looks.headings.length > 0 && looks.headings.every((bg) => bg === "rgba(0, 0, 0, 0)"),
+    "3. The board: each row its priority; its state only on its group's heading, not on each row; the headings (Backlog and the rest) on no background, hovered too",
+    looks,
+  );
+  await page.locator(".kanban .task-row:not(.sub)").first().hover();
+  await page.locator(".kanban .task-row:not(.sub) .task-priority button").first().click();
+  const marks = await page.locator(".menu .menu-item").evaluateAll((items) =>
+    items.map((i) => ({ name: i.querySelector(".label")?.textContent, priority: i.querySelector(".priority-icon")?.dataset.priority, bars: i.querySelectorAll(".priority-icon rect").length, lines: i.querySelector(".priority-icon path")?.getAttribute("d") ?? null })),
+  );
+  await page.keyboard.press("Escape");
+  check(
+    same(marks.map((m) => [m.name, m.priority]), [["No priority", "none"], ["Urgent", "urgent"], ["High", "high"], ["Medium", "medium"], ["Low", "low"]]) &&
+      marks.every((m) => m.bars === 0 && !!m.lines) &&
+      new Set(marks.map((m) => m.lines)).size === 5,
+    "39. Priorities as arrows, not Linear's bars (they looked like Wi-Fi): urgent two up, high one up, medium =, low one down, none a dash",
+    marks,
+  );
+  const placed = await page.evaluate(() => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect();
+    return {
+      seen: [...document.querySelectorAll(".board-filters .segmented button")].map((b) => b.getAttribute("aria-label")),
+      inTitleBar: document.querySelectorAll(".kanban .board-bar :is(.board-filters, .board-more)").length,
+      under: Math.round(box(".board-tools").top - box(".board-bar").bottom),
+      // Its ⋯ as far in as the tasks' right edge.
+      right: Math.round(box(".kanban-tasks").right - box(".board-more").right),
+      titleBar: Math.round(box(".kanban .board-bar").height),
+      windowButtons: Math.round(box(".kanban .board-title").top + box(".kanban .board-title").height / 2),
+    };
+  });
+  check(
+    same(placed.seen, ["Only shared with your team", "Only just you"]) && placed.inTitleBar === 0 && placed.under === 0 && Math.abs(placed.right) <= 1,
+    "4. Filters (shared, or just you) and the project's ⋯ at the top right of the board, under its title bar, not in it",
+    placed,
+  );
+  // The window's buttons are 16 down, 14 tall: their middle 23 down.
+  check(placed.titleBar === 45 && Math.abs(placed.windowButtons - 23) <= 2, "38. The title bar not as tall: 44 over its line (it was 52), its name level with the window's buttons", placed);
   await page.locator(".board-more").click();
   check(same(await menu(), ["Settings…", "Just me"]), "5. Incognito is named Just me (nothing's deleted, nothing's kept from training)", await menu());
   const plain = { page: (await style(".kanban", "backgroundColor")).backgroundColor, sidebar: (await style(".sidebar", "backgroundColor")).backgroundColor };
@@ -138,30 +178,44 @@ const byId = (id) => saved().find((t) => t.id === id);
     title: await page.locator(".kanban .composer-title").getAttribute("placeholder"),
     pills: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts(),
   });
-  check(!!box && box.title === "Add a receipt page" && same(box.pills.map((p) => p.trim()), ["Priority", "You"]), "11. The task box, ⇧↩: a title (its first line's), a description, a priority, and You", box);
+  check(!!box && box.title === "Add a receipt page" && same(box.pills.map((p) => p.trim()), ["Run now", "Priority", "You"]), "11. The task box, ⇧↩: a title (its first line's), a description, what it makes (Run now), a priority, and You", box);
   const arrow = await page.evaluate(() => {
     const first = document.querySelector(".kanban .composer-footer .composer-options")?.firstElementChild;
-    return { arrow: first?.classList.contains("composer-more") ?? false };
+    return { arrow: first?.classList.contains("composer-more") ?? false, open: first?.querySelector("svg")?.getAttribute("class") ?? null };
   });
   // Closed by it, then pointed at: what its tooltip says; clicked, open again.
   await page.locator(".kanban .composer-more").click();
   await until(async () => (await page.locator(".kanban .composer-title").count()) === 0);
+  arrow.closed = await page.locator(".kanban .composer-more svg").getAttribute("class");
+  arrow.makesClosed = await page.locator('.kanban .pill[aria-label="Makes"]').count();
   await page.mouse.move(700, 300);
   await page.locator(".kanban .composer-more").hover();
   const tip = await page.getByRole("tooltip").textContent({ timeout: 3000 }).catch(() => null);
   await page.locator(".kanban .composer-more").click();
   const reopened = await until(async () => (await page.locator(".kanban .composer-title").count()) === 1, 3000);
-  check(arrow.arrow && /⇧↩/.test(tip ?? "") && !!reopened, "12. The arrow at its bottom left opens and closes it; its tooltip says ⇧↩", { ...arrow, tip, reopened });
+  check(
+    arrow.arrow && /lucide-maximize-2/.test(arrow.closed ?? "") && /lucide-minimize-2/.test(arrow.open ?? "") && /⇧↩/.test(tip ?? "") && !!reopened,
+    "12. Two arrows at an angle at its bottom left (out, it opens; in, it closes), not an up or down arrow; its tooltip says ⇧↩",
+    { ...arrow, tip, reopened },
+  );
+  const makes = (await page.locator('.kanban .pill[aria-label="Makes"] .pill-label').innerText()).trim();
   await page.locator('.kanban .pill[aria-label="Makes"]').click();
-  const kinds = await page.locator(".select-menu .menu-item .label").allInnerTexts();
+  const kinds = await page.locator(".select-menu .menu-item").evaluateAll((items) => items.map((i) => [i.querySelector(".label")?.textContent, i.querySelector(".menu-key")?.textContent ?? null]));
   await page.keyboard.press("Escape");
-  check(same(kinds, ["Run now", "Backlog", "Recurring"]), "13. What it makes: Run now, Backlog, Recurring (PR reviewer too, signed in to a team, in a GitHub repository)", kinds);
+  check(
+    makes === "Run now" && arrow.makesClosed === 0 && same(kinds, [["Run now", "↩"], ["Backlog", "⌘↩"], ["Recurring", null]]),
+    "13. What it makes, in the box opened out (not under it; Run now till then): Run now, Backlog, Recurring (PR reviewer too, signed in to a team, in a GitHub repository); its menu shows their keys: ↩, ⌘↩",
+    { makes, makesClosed: arrow.makesClosed, kinds },
+  );
   await page.fill(".kanban .composer textarea", "");
 
   // ---- A backlog task's Start, the board's subtask rows
   await row("Show a receipt on the checkout page").hover();
-  const start = row("Show a receipt on the checkout page").locator(".row-text-button");
-  check((await start.innerText()) === "Start", "14. A backlog row's button says Start", await start.innerText());
+  const start = row("Show a receipt on the checkout page").getByRole("button", { name: "Start", exact: true });
+  await start.hover();
+  const startTip = await page.getByRole("tooltip").textContent({ timeout: 3000 }).catch(() => null);
+  const startLook = await start.evaluate((b) => ({ words: b.textContent.trim(), icon: b.querySelector("svg")?.getAttribute("class") ?? null }));
+  check(startLook.words === "" && /lucide-play/.test(startLook.icon ?? "") && startTip === "Start", "14. A backlog row's Start: an icon (▷), its tooltip only “Start”", { ...startLook, tip: startTip });
   await start.click();
   const sub = await until(() => byId(BACKLOG.id)?.role === "subtask" && byId(BACKLOG.id), 15000);
   await until(async () => (await page.locator(".kanban .task-row.sub").count()) === 1, 5000);
@@ -201,8 +255,28 @@ const byId = (id) => saved().find((t) => t.id === id);
   );
 
   // ---- Every project's tasks
-  await page.locator(".sidebar-head-label").click();
+  // Clicked far from its word, by its +: the whole row's the button.
+  const headBox = await page.locator(".sidebar-head-label").boundingBox();
+  await page.locator(".sidebar-head-label").click({ position: { x: headBox.width - 6, y: headBox.height / 2 } });
   await until(async () => (await page.locator(".kanban .board-title").innerText()) === "All projects");
+  await page.mouse.move(700, 400);
+  const headRow = await page.evaluate(() => {
+    const head = document.querySelector(".sidebar-head");
+    const box = (el) => el.getBoundingClientRect();
+    return {
+      row: Math.round(box(head).width),
+      button: Math.round(box(head.querySelector(".sidebar-head-label")).width),
+      plus: Math.round(box(head.querySelector('button[aria-label="New project"]')).width),
+      height: Math.round(box(head).height),
+      picked: getComputedStyle(head, "::before").backgroundColor,
+      words: getComputedStyle(head).color === getComputedStyle(document.querySelector(".kanban .board-title")).color,
+    };
+  });
+  check(
+    headRow.button >= headRow.row - headRow.plus - 8 && headRow.height === 34 && headRow.picked !== "rgba(0, 0, 0, 0)" && headRow.words,
+    "40. The Projects heading's a row, as a project's: all of it clicks but its +; all of it picked out while every project's tasks show",
+    headRow,
+  );
   check((await page.locator(".sidebar-head-label").getAttribute("aria-pressed")) === "true" && (await page.locator(".tree .row.selected").count()) === 0, "18. Projects clicked: every project's tasks, Projects picked out, no project");
 
   // ---- A task's page

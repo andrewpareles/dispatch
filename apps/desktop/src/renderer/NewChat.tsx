@@ -1,6 +1,5 @@
 import type { FileUIPart } from "ai";
-import clsx from "clsx";
-import { ChevronUp, CircleDashed, CornerDownRight, GitBranch, Play, Plus, Repeat, Search } from "lucide-react";
+import { CircleDashed, CornerDownRight, GitBranch, Maximize2, Minimize2, Play, Plus, Repeat, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { PRIORITIES, type AgentThread, type AppState, type Every, type Priority, type Visibility } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
@@ -71,9 +70,10 @@ interface NewChatProps {
 }
 
 /**
- * The box at the bottom of a project's board that makes a task. One line at first; ⇧↩ (a second line) or the arrow at its
- * bottom left opens it out to a title (its first line's, unless one's typed), a description, a priority and who's making it.
- * Under it, what it makes: a task run now or kept in Backlog (⌘↩, either way), a PR reviewer, or a recurring task.
+ * The box at the bottom of a project's board that makes a task. One line at first, which makes a task run now (↩), or kept in
+ * Backlog (⌘↩); ⇧↩ (a second line) or the arrows at its bottom left open it out to a title (its first line's, unless one's
+ * typed), a description, what it makes (Run now at first; Backlog, a PR reviewer or a recurring task), a priority and who's
+ * making it.
  */
 export function NewChat({ state, target, initialText, autoSubmit, files, onAddFiles, onRemoveFile, onContinue, onTargetChange, onSubmit, onOpenSettings, onOpenProjectSettings, suggestion }: NewChatProps) {
   const setDefaultModel = useSetDefaultModel();
@@ -101,11 +101,13 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
     setError(null);
     setTitle("");
     setPriority(undefined);
+    setKind("run");
     setOpen(false);
   }
-  // What it can make here: a PR reviewer only in a repository, signed in to a team.
+  // What it can make here: a PR reviewer only in a repository, signed in to a team. Picked in the box opened out; else Run now.
   const kinds = KINDS.filter((k) => k.value !== "reviewer" || (!!project?.git && state.cloud.available));
-  const making = kinds.find((k) => k.value === kind) ?? KINDS[0];
+  const opened = newTask && open;
+  const making = (opened && kinds.find((k) => k.value === kind)) || KINDS[0];
   const type = (typed: string) => {
     // A second line (⇧↩) opens the box out.
     if (newTask && typed.includes("\n") && !text.includes("\n")) setOpen(true);
@@ -133,6 +135,7 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
       if (project && visibility === "private") setIncognito(project.id, false);
       setTitle("");
       setPriority(undefined);
+      setKind("run");
       setOpen(false);
     } catch (err) {
       setError(errorMessage(err));
@@ -143,7 +146,6 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
   };
 
   const me = state.cloud.me?.name ?? "You";
-  const opened = newTask && open;
   return (
     <div className="new-chat" {...dropProps}>
       <div className="new-chat-box">
@@ -175,6 +177,15 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
             opened && (
               <>
                 <Picker
+                  label="Makes"
+                  icon={making.icon}
+                  value={making.value}
+                  // Its keys by each: ↩ makes what's picked; ⌘↩ adds it to Backlog, whatever's picked.
+                  options={kinds.map((k) => (k.value === making.value ? { ...k, keys: "↩" } : k.value === "backlog" ? { ...k, keys: "⌘↩" } : k))}
+                  onChange={(value) => setKind(KINDS.find((k) => k.value === value)?.value ?? "run")}
+                />
+                {making.value === "recurring" && <Picker label="How often" value={every} options={EVERY} onChange={(value) => setEvery(EVERY.find((e) => e.value === value)?.value ?? "day")} />}
+                <Picker
                   label="Priority"
                   icon={<PriorityIcon priority={priority} />}
                   // None picked, it says Priority.
@@ -198,13 +209,13 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
             </>
           }
           onSubmit={send(making.value)}
-          // ⌘↩ adds a new task to Backlog, whatever's picked under the box.
+          // ⌘↩ adds a new task to Backlog, whatever's picked in the box.
           onSubmitAlt={newTask ? send("backlog") : undefined}
         >
           {newTask && (
             <Tip label={open ? "Fewer details" : "Title, priority and more  ⇧↩"}>
-              <button type="button" className={clsx("icon-button composer-more", open && "open")} aria-label={open ? "Fewer details" : "More details"} aria-expanded={open} onClick={() => setOpen(!open)}>
-                <ChevronUp size={14} />
+              <button type="button" className="icon-button composer-more" aria-label={open ? "Fewer details" : "More details"} aria-expanded={open} onClick={() => setOpen(!open)}>
+                {open ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
               </button>
             </Tip>
           )}
@@ -230,10 +241,6 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
               }}
             />
           )}
-          {newTask && (
-            <Picker label="Makes" icon={making.icon} value={making.value} options={kinds} onChange={(value) => setKind(KINDS.find((k) => k.value === value)?.value ?? "run")} />
-          )}
-          {newTask && making.value === "recurring" && <Picker label="How often" value={every} options={EVERY} onChange={(value) => setEvery(EVERY.find((e) => e.value === value)?.value ?? "day")} />}
         </Composer>
       </div>
       <div className="new-chat-under">

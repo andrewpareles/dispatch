@@ -8,6 +8,8 @@ export interface Option {
   label: string;
   /** Before the label in the list. */
   icon?: ReactNode;
+  /** The keys that do it from where it's picked for (as ↩ or ⌘↩), at its right in the list. */
+  keys?: string;
 }
 
 interface PickerProps {
@@ -60,7 +62,7 @@ export function Picker({ label, icon, value, placeholder, options = [], groups =
   );
 }
 
-function PickerItem({ value, label, icon }: Option) {
+function PickerItem({ value, label, icon, keys }: Option) {
   return (
     <Select.Item value={value} className="menu-item">
       {icon}
@@ -68,6 +70,11 @@ function PickerItem({ value, label, icon }: Option) {
       <Select.ItemText asChild>
         <span className="label">{label}</span>
       </Select.ItemText>
+      {keys && (
+        <kbd className="menu-key" aria-hidden>
+          {keys}
+        </kbd>
+      )}
       <Select.ItemIndicator className="menu-check">
         <Check size={12} />
       </Select.ItemIndicator>

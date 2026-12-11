@@ -1,7 +1,7 @@
 // The board's task box, filters and priorities (docs/design.md, The Kanban): rows most urgent first in each group, a row's
 // priority changed from its icon; the title bar's filters (who sees a task, who made it); the task box opened out by ⇧↩ to a
-// title (its first line's, unless typed), a priority and You, and what it makes under it (Run now, Backlog, Recurring: a
-// task made now and again every hour, day or week, listed in the project's settings, removed there).
+// title (its first line's, unless typed), what it makes (Run now at first; Backlog, Recurring: a task made now and again
+// every hour, day or week, listed in the project's settings, removed there), a priority and You.
 // Usage: node e2e/task-box.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -138,7 +138,7 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   const title = page.locator(".kanban .composer-title");
   await title.waitFor({ timeout: 3000 });
   const opened = { placeholder: await title.getAttribute("placeholder"), props: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts() };
-  check(opened.placeholder === "Write the release notes" && same(opened.props.map((t) => t.trim()), ["Priority", "You"]), "⇧↩ opens the box out: its title its first line's, Priority and You by Send", opened);
+  check(opened.placeholder === "Write the release notes" && same(opened.props.map((t) => t.trim()), ["Run now", "Priority", "You"]), "⇧↩ opens the box out: its title its first line's; what it makes (Run now), Priority and You by Send", opened);
   await title.fill("Release notes");
   await pick("Priority", "High");
   const kinds = await (async () => {
@@ -147,7 +147,7 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
     await page.keyboard.press("Escape");
     return got;
   })();
-  check(same(kinds, ["Run now", "Backlog", "Recurring"]), "under it, what it makes: Run now, Backlog, Recurring (PR reviewer only signed in, in a GitHub repository)", kinds);
+  check(same(kinds, ["Run now", "Backlog", "Recurring"]), "in it, what it makes: Run now, Backlog, Recurring (PR reviewer only signed in, in a GitHub repository)", kinds);
   await pick("Makes", "Backlog");
   await page.press(box, "Enter");
   const added = await until(() => titled("Release notes"));
@@ -157,11 +157,12 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
     added && { unassigned: added.unassigned, priority: added.priority, text: added.messages[0].text },
   );
   check(
-    (await until(async () => (await title.count()) === 0)) && (await page.inputValue(box)) === "",
-    "sent, the box is one line again, empty",
+    (await until(async () => (await title.count()) === 0)) && (await page.inputValue(box)) === "" && (await page.locator('.kanban .pill[aria-label="Makes"]').count()) === 0,
+    "sent, the box is one line again, empty; nothing under it says what it makes (Run now, till it's opened out)",
   );
 
-  // ---- Recurring: how often; made now, listed in the project's settings, removed there
+  // ---- Recurring: opened out, how often; made now, listed in the project's settings, removed there
+  await page.locator(".kanban .composer-more").click();
   await pick("Makes", "Recurring");
   await pick("How often", "Every week");
   await page.fill(box, "Update dependencies");

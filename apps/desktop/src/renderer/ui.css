@@ -374,13 +374,13 @@ textarea.input {
 }
 
 /*
- * A task on its project's board, as Linear has one: a row 36 tall, every row the same columns: its priority and its group's
- * icon; its title (its pull request's number after it); who sees it (the team, or just them), who made it (their face) and
+ * A task on its project's board: a row 36 tall, every row the same columns: its priority; its title (its pull request's
+ * number after it; its state is its group's heading's); who sees it (the team, or just them), who made it (their face) and
  * when it last changed; Start (a backlog task's) and its ⋯ at its end, on hover.
  */
 .list-item.task-row {
   display: grid;
-  grid-template-columns: var(--control-sm) 14px minmax(0, 1fr) 14px 20px 32px 76px;
+  grid-template-columns: var(--control-sm) minmax(0, 1fr) 14px 20px 32px 76px;
   gap: 10px;
   height: auto;
   min-height: 36px;
@@ -423,7 +423,7 @@ textarea.input {
   align-self: stretch;
 }
 
-/* A subtask's, under its task's row: a branch from that row's priority down and across to its own icon, as Linear marks a sub-issue. */
+/* A subtask's, under its task's row: a branch from that row's priority down and across to its title. */
 .task-row.sub > .task-priority::before {
   content: "";
   position: absolute;
@@ -434,15 +434,6 @@ textarea.input {
   border-bottom: 1px solid var(--border);
   border-left: 1px solid var(--border);
   border-bottom-left-radius: var(--radius-xs);
-}
-
-/* A row's button with words (a backlog task's Start), as small as its icon buttons. */
-.row-button.row-text-button {
-  width: auto;
-  padding: 0 8px;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-sm);
 }
 
 /* Who sees it, quietly: the team (Users), or just them (User). */
@@ -482,14 +473,22 @@ textarea.input {
   top: -1px;
 }
 
-/* A priority, as Linear draws it (Kanban.tsx): bars, dashes or urgent's square, in --muted; urgent's in --busy. */
+/* A priority (Priority.tsx): arrows up for higher, down for lower, = between, in --muted; urgent's red, high's orange; none faint. */
 .priority-icon {
   flex: none;
   color: var(--muted);
 }
 
 .priority-icon[data-priority="urgent"] {
+  color: var(--danger);
+}
+
+.priority-icon[data-priority="high"] {
   color: var(--busy);
+}
+
+.priority-icon[data-priority="none"] {
+  color: var(--faint);
 }
 
 /*
@@ -1096,6 +1095,11 @@ button.link {
 
 .menu-item:has(.menu-key) {
   padding-right: var(--inset-row);
+}
+
+/* A picker's choice's keys, before where its check goes. */
+.select-menu .menu-item:has(.menu-key) {
+  padding-right: 28px;
 }
 
 .menu-item.danger .menu-key {
