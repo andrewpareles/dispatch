@@ -224,7 +224,7 @@ const byId = (id) => saved().find((t) => t.id === id);
     "Projects, clicked: every project's tasks on one board, each with its project's name; Projects picked out",
     all,
   );
-  check((await page.locator(".kanban .new-chat").count()) === 0 && (await page.locator(".tree .row.selected").count()) === 0, "no task box there, and no project's row picked out");
+  check((await page.locator(".kanban .new-chat").count()) === 1 && (await page.locator(".tree .row.selected").count()) === 0, "the task box there, as on every board, and no project's row picked out");
   await page.locator(".tree .row-main", { hasText: "demo" }).click();
   await until(async () => (await page.locator(".kanban .board-title").innerText()) === "demo");
   check((await page.locator(".sidebar-head-label").getAttribute("aria-pressed")) === "false", "a project's row: its board, Projects no longer picked out");

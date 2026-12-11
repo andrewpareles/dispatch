@@ -712,6 +712,8 @@ export interface Api {
   createThread(input: CreateThreadInput, known?: KnownThreads): Promise<{ state: AppState; threadId: string }>;
   /** Starts an Unassigned task: its worktree is made and its agent starts on its spec. */
   startThread(threadId: string, known?: KnownThreads): Promise<AppState>;
+  /** The project a task typed on every project's board is for: the model's pick; null, none. */
+  pickProject(text: string): Promise<string | null>;
   /** Shares the task with the team, or keeps it on this Mac (the eye). */
   setThreadVisibility(threadId: string, visibility: Visibility, known?: KnownThreads): Promise<AppState>;
   setPriority(threadId: string, priority: Priority | null, known?: KnownThreads): Promise<AppState>;

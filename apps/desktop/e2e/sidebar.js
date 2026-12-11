@@ -510,8 +510,8 @@ const savedThreads = () =>
   await page.locator(".select-menu").waitFor({ state: "detached" });
   await page.locator(".kanban .composer-more").click();
   check(
-    same(noProjectBox, { props: ["Run mode", "Priority", "Just me", "You"], makes: ["Run mode", "Backlog"] }),
-    "No project's box is a project's: opened out, what it makes (Run mode or Backlog), a priority, Just me (only to read: nothing in no project is shared) and you",
+    same(noProjectBox, { props: ["Run mode", "Priority", "You"], makes: ["Run mode", "Backlog", "PR reviewer", "Recurring"] }),
+    "No project's box is a project's: opened out, what it makes, a priority and you",
     noProjectBox,
   );
   await shot("no-project.png", { x: 0, y: 0, width: 1200, height: 780 });
@@ -1191,8 +1191,8 @@ const savedThreads = () =>
   await projectRow("plain").locator(".row-main").click();
   const plainKanban = await page.locator(".kanban .board-title").innerText({ timeout: 5000 }).catch(() => null);
   check(
-    plainPage.title === "plain" && plainPage.worktreePicker === 0 && plainPage.alerts === 0 && plainPage.errors === 0 && plainKanban === "plain",
-    "a plain folder, not a git repository, is a project too: added, its Kanban shows, with no worktrees to pick for a task there; clicked, its Kanban, as every project",
+    plainPage.title === "plain" && plainPage.worktreePicker === 1 && plainPage.alerts === 0 && plainPage.errors === 0 && plainKanban === "plain",
+    "a plain folder, not a git repository, is a project too: added, its Kanban shows, its box as every board's (no worktrees to pick: its tasks work in the folder); clicked, its Kanban, as every project",
     { ...plainPage, plainKanban },
   );
   const beforePlain = new Set(savedThreads().map((t) => t.id));

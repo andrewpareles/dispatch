@@ -16,7 +16,7 @@ import type { FileUIPart } from "ai";
 import { hasSpec, isPriority, type AgentKind, type AppState, type CreateThreadInput, type Message, type Project, type SortableKind, type StateDelta, type Thread, type Worktree } from "../shared/types";
 import { findAgentThreads, isAgentKind, readAgentThread } from "./chats";
 import { exec, startReaper, stopChildren } from "./children";
-import { defaultChatMode, interrupt, isModel, liveReply, onReplyEnded, pickSwarm, registerAiIpc, replyFailed, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
+import { defaultChatMode, interrupt, isModel, liveReply, nameTask, onReplyEnded, pickProject, pickSwarm, registerAiIpc, replyFailed, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
 import { registerReviews, replyEnded, userWrote } from "./reviewers";
 import { cloudState, registerCloud, remoteTasks } from "./cloud";
 import { registerAccount } from "./account";
@@ -251,13 +251,16 @@ async function createThread(input: CreateThreadInput): Promise<string> {
     model: isModel(input.model) ? input.model : undefined,
     mode: input.spec ? "spec" : "legacy",
     ...(unassigned ? { unassigned: true as const } : {}),
-    ...(input.visibility === "shared" || input.visibility === "private" ? { visibility: input.visibility } : {}),
+    // Shared with the team, or not: a project's task's (one in no project never is).
+    ...(project && (input.visibility === "shared" || input.visibility === "private") ? { visibility: input.visibility } : {}),
     ...(isPriority(input.priority) ? { priority: input.priority } : {}),
     ...(await origin()),
     // Its first message: item 1.
     messages: [userMessage(text, files, now, [])],
   };
   await store.saveThread(thread);
+  // A new task with no name given: its first line's till the model's named it, if it isn't renamed meanwhile.
+  if (input.worktreePath === null && !named(input.title) && text) void nameByModel(thread.id, thread.title, text);
   // A new swarm: its repo's reviewers, each a reviewer agent of its.
   if (worktree && input.worktreePath === null) await repoReviewers.forNewSwarm(thread);
   // A chat (not a spec) works from a spec file, which its first message starts.
@@ -268,6 +271,19 @@ async function createThread(input: CreateThreadInput): Promise<string> {
   return thread.id;
 }
 
+/** A task named by the model (ai.ts nameTask), in place of `was`, its first line: unless it's been renamed since. */
+async function nameByModel(threadId: string, was: string, text: string): Promise<void> {
+  const name = await nameTask(text);
+  if (!name || name === was) return;
+  let renamed = false;
+  await updateThread(threadId, (thread) => {
+    if (thread.title !== was) return;
+    thread.title = name;
+    renamed = true;
+  }).catch(() => {});
+  if (renamed) stateChanged();
+}
+
 /**
  * The swarm a backlog task goes into as it's started: of its project's tasks going on (each its swarm manager, its worktree's
  * first chat with no role: not an agent's branch's, nor archived), the one it belongs to (ai.ts pickSwarm); none, if none fits.
@@ -275,7 +291,7 @@ async function createThread(input: CreateThreadInput): Promise<string> {
 async function swarmFor(thread: Thread): Promise<Thread | null> {
   const managers = await swarmManagers(store, thread.projectId);
   const said = [thread.title, ...thread.messages.filter((m) => m.role === "user").map((m) => m.text.replace(/^\[text \d+\] /, ""))].join("\n");
-  const swarms = await Promise.all(managers.map(async (m) => ({ id: m.id, title: m.title, spec: (await specFiles?.read(m.id)) ?? "" })));
+  const swarms = await Promise.all(managers.map(async (m) => ({ id: m.id, about: `${m.title}. ${(await specFiles?.read(m.id)) ?? ""}` })));
   const id = await pickSwarm(said, swarms);
   return managers.find((m) => m.id === id) ?? null;
 }
@@ -711,6 +727,13 @@ async function registerIpc(): Promise<void> {
 
   // A backlog task, started (its row's Start, or a message sent to it): into the swarm it belongs to, as a subtask; else its
   // worktree's made, named after it. Either way its agent starts on it.
+  // The project a task typed on every project's board is for: the model's pick, by each one's name and tasks; null, none.
+  ipcMain.handle("project:pick", async (_event, text: unknown) => {
+    const [projects, threads] = await Promise.all([store.projects(), store.threads()]);
+    const about = (projectId: string) => threads.filter((t) => t.projectId === projectId && !t.role).slice(-20).map((t) => t.title);
+    return pickProject(String(text), projects.filter((p) => !p.removedAt).map((p) => ({ id: p.id, about: [p.name, ...about(p.id)].join(". ") })));
+  });
+
   handleState("thread:start", 1, async (_event, threadId: string) => {
     const thread = await requireThread(threadId);
     if (!thread.unassigned) return loadState();

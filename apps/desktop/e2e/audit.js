@@ -178,7 +178,7 @@ const byId = (id) => saved().find((t) => t.id === id);
     title: await page.locator(".kanban .composer-title").getAttribute("placeholder"),
     pills: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts(),
   });
-  check(!!box && box.title === "Add a receipt page" && same(box.pills.map((p) => p.trim()), ["Run mode", "Priority", "Shared", "You"]), "11. The task box, ⇧↩: a title (its first line's), a description, what it makes (Run mode), a priority, who sees it, and You", box);
+  check(!!box && box.title === "Title, or AI will name it" && same(box.pills.map((p) => p.trim()), ["Run mode", "Priority", "You"]), "11. The task box, ⇧↩: a title (left blank, AI names it, as it says), a description, what it makes (Run mode), a priority, and You", box);
   const arrow = await page.evaluate(() => {
     const first = document.querySelector(".kanban .composer-footer .composer-options")?.firstElementChild;
     return { arrow: first?.classList.contains("composer-more") ?? false, open: first?.querySelector("svg")?.getAttribute("class") ?? null };
@@ -209,8 +209,8 @@ const byId = (id) => saved().find((t) => t.id === id);
   });
   await page.keyboard.press("Escape");
   check(
-    makes === "Run mode" && arrow.makesClosed === 0 && same(kinds, [["Run mode", "↩"], ["Backlog", "⌘↩"], ["Recurring", null]]),
-    "13. What it makes, in the box opened out (not under it; Run mode till then): Run mode, Backlog, Recurring (PR reviewer too, signed in to a team, in a GitHub repository); its menu shows their keys: ↩, ⌘↩",
+    makes === "Run mode" && arrow.makesClosed === 0 && same(kinds, [["Run mode", "↩"], ["Backlog", "⌘↩"], ["PR reviewer", null], ["Recurring", null]]),
+    "13. What it makes, in the box opened out (not under it; Run mode till then): Run mode, Backlog, PR reviewer, Recurring, on every board; its menu shows their keys: ↩, ⌘↩",
     { makes, makesClosed: arrow.makesClosed, kinds },
   );
   check(
@@ -218,22 +218,37 @@ const byId = (id) => saved().find((t) => t.id === id);
     "42. Its menu shows the one picked by a darker background, not a check",
     shades,
   );
-  // Who sees it, in the box: as the board's ⋯ › Just me.
-  const seen = async () => ({ pill: (await page.locator('.kanban .pill[aria-label="Who sees it"] .pill-label').innerText()).trim(), tinted: await page.locator(".app.incognito").count() });
-  const pickSeen = async (option) => {
-    await page.locator('.kanban .pill[aria-label="Who sees it"]').click();
-    await page.locator(".select-menu .menu-item", { hasText: option }).click();
-    await page.locator(".select-menu").waitFor({ state: "detached" });
-  };
-  const sharedFirst = await seen();
-  await pickSeen("Just me");
-  const justMe = await seen();
-  await pickSeen("Shared");
-  const sharedAgain = await seen();
+  // Just me in the box only while it's on: the board's ⋯ turns it on (a little hidden); the box shows it, opened out or one line,
+  // and only turns it off.
+  const chip = () => page.locator(".kanban .composer .just-me");
+  const offFirst = { chip: await chip().count(), choice: await page.locator('.kanban .pill[aria-label="Who sees it"]').count() };
+  await page.locator(".board-more").click();
+  await page.locator(".menu .menu-item", { hasText: "Just me" }).click();
+  await chip().waitFor({ timeout: 3000 });
+  const openedOut = { chip: await chip().count(), tinted: await page.locator(".app.incognito").count() };
+  await page.locator(".kanban .composer-more").click();
+  await until(async () => (await page.locator(".kanban .composer-title").count()) === 0);
+  const oneLine = { chip: await chip().count() };
+  await chip().locator('button[aria-label="Share it with your team"]').click();
+  await until(async () => (await chip().count()) === 0, 3000);
+  const removed = { chip: await chip().count(), tinted: await page.locator(".app.incognito").count() };
+  await page.locator(".kanban .composer-more").click();
+  await page.locator(".kanban .composer-title").waitFor({ timeout: 3000 });
   check(
-    sharedFirst.pill === "Shared" && sharedFirst.tinted === 0 && justMe.pill === "Just me" && justMe.tinted === 1 && sharedAgain.pill === "Shared" && sharedAgain.tinted === 0,
-    "41. Just me in the box opened out: Shared, or Just me (the board's ⋯ › Just me: the window tinted while it's on)",
-    { sharedFirst, justMe, sharedAgain },
+    offFirst.chip === 0 && offFirst.choice === 0 && openedOut.chip === 1 && openedOut.tinted === 1 && oneLine.chip === 1 && removed.chip === 0 && removed.tinted === 0,
+    "41. Just me in the box only while it's on (the board's ⋯ turns it on), by Send, opened out or one line; its × turns it off; the box never turns it on",
+    { offFirst, openedOut, oneLine, removed },
+  );
+  // Sent with no title, the model names it (the checks' model says the name an "AI title:" line gives it).
+  await page.fill(".kanban .composer textarea", "Tidy the footer links\nAI title: Footer links tidy");
+  await page.press(".kanban .composer textarea", "Meta+Enter");
+  const tidied = await until(() => saved().find((t) => t.messages?.[0]?.text?.includes("Tidy the footer links")), 8000);
+  const renamed = await until(() => byId(tidied?.id)?.title === "Footer links tidy" && byId(tidied.id), 15000);
+  await until(async () => (await row("Footer links tidy").count()) === 1, 5000);
+  check(
+    !!renamed && (await row("Footer links tidy").count()) === 1,
+    "43. A task sent with no title: named by AI (its row too)",
+    { title: byId(tidied?.id)?.title },
   );
   await page.fill(".kanban .composer textarea", "");
 
@@ -304,6 +319,16 @@ const byId = (id) => saved().find((t) => t.id === id);
     headRow.button >= headRow.row - headRow.plus - 8 && headRow.height === 34 && headRow.picked !== "rgba(0, 0, 0, 0)" && headRow.words,
     "40. The Projects heading's a row, as a project's: all of it clicks but its +; all of it picked out while every project's tasks show",
     headRow,
+  );
+  // Every project's board has the box too: a task sent there goes in the project it's for (the model's pick; the checks'
+  // model picks none, so it's by the words it shares with each project's tasks).
+  await page.fill(".kanban .composer textarea", "Email the checkout page receipt");
+  await page.press(".kanban .composer textarea", "Meta+Enter");
+  const emailed = await until(() => saved().find((t) => t.messages?.[0]?.text?.includes("Email the checkout page receipt")), 15000);
+  check(
+    !!emailed && emailed.projectId === "p-demo" && emailed.unassigned === true,
+    "44. Every project's board has the task box; a task sent there goes in the project it's for",
+    emailed && { projectId: emailed.projectId, unassigned: emailed.unassigned },
   );
   check((await page.locator(".sidebar-head-label").getAttribute("aria-pressed")) === "true" && (await page.locator(".tree .row.selected").count()) === 0, "18. Projects clicked: every project's tasks, Projects picked out, no project");
 

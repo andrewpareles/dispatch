@@ -138,7 +138,7 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   const title = page.locator(".kanban .composer-title");
   await title.waitFor({ timeout: 3000 });
   const opened = { placeholder: await title.getAttribute("placeholder"), props: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts() };
-  check(opened.placeholder === "Write the release notes" && same(opened.props.map((t) => t.trim()), ["Run mode", "Priority", "Shared", "You"]), "⇧↩ opens the box out: its title its first line's; what it makes (Run mode), Priority, who sees it and You by Send", opened);
+  check(opened.placeholder === "Title, or AI will name it" && same(opened.props.map((t) => t.trim()), ["Run mode", "Priority", "You"]), "⇧↩ opens the box out: a title (left blank, AI names it, as it says); what it makes (Run mode), Priority and You by Send", opened);
   await title.fill("Release notes");
   await pick("Priority", "High");
   const kinds = await (async () => {
@@ -147,7 +147,7 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
     await page.keyboard.press("Escape");
     return got;
   })();
-  check(same(kinds, ["Run mode", "Backlog", "Recurring"]), "in it, what it makes: Run mode, Backlog, Recurring (PR reviewer only signed in, in a GitHub repository)", kinds);
+  check(same(kinds, ["Run mode", "Backlog", "PR reviewer", "Recurring"]), "in it, what it makes: Run mode, Backlog, PR reviewer, Recurring", kinds);
   await pick("Makes", "Backlog");
   await page.press(box, "Enter");
   const added = await until(() => titled("Release notes"));

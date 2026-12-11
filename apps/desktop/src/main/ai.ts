@@ -177,46 +177,64 @@ export function replyStarts(): Record<string, number> {
 let appMode: () => Promise<ChatMode> = async () => "spec";
 export const defaultChatMode = () => appMode();
 
-/** The default model, for the app's own quick questions (which swarm a task goes in); null where it can't be called from here. */
-let quickModel: () => Promise<LanguageModel | null> = async () => null;
-
-type Swarm = { id: string; title: string; spec: string };
-
 /**
- * Of `swarms` (a project's tasks going on, each its swarm manager's id, title and spec), the one a backlog task belongs to,
- * by what it says: the model's pick; with no model to ask (or no answer), the one sharing the most words with it, two at
- * least; else none.
+ * The default model's short answer, told by `system`, to `prompt`, within `ms`: a language model's reply, or a coding agent's
+ * (a turn of its own with no tools, not kept); null with no model, or no answer.
  */
-export async function pickSwarm(task: string, swarms: Swarm[]): Promise<string | null> {
-  if (swarms.length === 0) return null;
-  const asked = await askSwarm(task, swarms).catch(() => undefined);
-  return asked === undefined ? byWords(task, swarms) : asked;
+let quickAsk: (system: string, prompt: string, ms: number) => Promise<string | null> = async () => null;
+
+/** How the model's told to name a task (the mock knows it by this). */
+const NAMING = "You name a task on a software project's board by what it asks. Reply with only its name: two to six plain words, no quotes, no period at its end.";
+
+/** A short name for a task, by what it asks (its first message): the default model's; null with none, or no answer in time. */
+export async function nameTask(text: string): Promise<string | null> {
+  const asked = await quickAsk(NAMING, text.slice(0, 4000), 60_000).catch(() => null);
+  const line = asked?.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  return line.replace(/^["'`*#\s]+|["'`*.\s]+$/g, "").slice(0, 80) || null;
 }
 
-async function askSwarm(task: string, swarms: Swarm[]): Promise<string | null | undefined> {
-  const model = await quickModel();
-  if (!model) return undefined;
-  const { streamText } = await import("ai");
-  const reply = await streamText({
-    model,
-    system:
-      'You put a task from a software project\'s backlog into the swarm it belongs to. A swarm is a task being worked on now: its title and its spec. Pick the swarm whose work this task is part of (the same feature, page or area), or none if no swarm clearly fits. Reply with only JSON: {"swarm":"<its id>"} or {"swarm":null}.',
-    prompt: `Swarms:\n${swarms.map((s) => `- ${s.id} | ${s.title} | ${s.spec.replace(/\s+/g, " ").slice(0, 400)}`).join("\n")}\n\nThe task:\n${task}`,
-    abortSignal: AbortSignal.timeout(10_000),
-  }).text;
-  const json = /\{[^{}]*\}/.exec(reply)?.[0];
-  const parsed: unknown = json ? JSON.parse(json) : undefined;
-  const swarm = typeof parsed === "object" && parsed !== null && "swarm" in parsed ? parsed.swarm : undefined;
-  return swarm === null ? null : swarms.find((s) => s.id === swarm)?.id;
+/** Something a task can go in (a swarm, a project): its id, and what it's about, in words. */
+export type Choice = { id: string; about: string };
+
+/**
+ * Of `choices`, the one `task` belongs to (as `told`): the default model's pick; with no answer, the one sharing the most
+ * words with it, two at least; else none.
+ */
+async function pick(told: string, task: string, choices: Choice[]): Promise<string | null> {
+  if (choices.length === 0) return null;
+  const listed = choices.map((c) => `- ${c.id} | ${c.about.replace(/\s+/g, " ").slice(0, 400)}`).join("\n");
+  const reply = await quickAsk(`${told} Reply with only JSON: {"pick":"<its id>"} or {"pick":null}.`, `${listed}\n\nThe task:\n${task}`, 20_000).catch(() => null);
+  const picked = pickIn(reply);
+  if (picked === null) return null;
+  return choices.find((c) => c.id === picked)?.id ?? byWords(task, choices);
+}
+
+/** The model's pick, in its reply: an id, null (none fits), or undefined (no answer to read). */
+function pickIn(reply: string | null): string | null | undefined {
+  try {
+    const parsed: unknown = JSON.parse(/\{[^{}]*\}/.exec(reply ?? "")?.[0] ?? "");
+    const picked = typeof parsed === "object" && parsed !== null && "pick" in parsed ? parsed.pick : undefined;
+    return picked === null || typeof picked === "string" ? picked : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const OFTEN = new Set(["the", "and", "for", "with", "that", "this", "from", "into", "add", "make", "fix", "should", "when"]);
-function byWords(task: string, swarms: Swarm[]): string | null {
+function byWords(task: string, choices: Choice[]): string | null {
   const words = (text: string) => new Set((text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !OFTEN.has(w)));
   const mine = words(task);
-  const [best] = swarms.map((s) => ({ id: s.id, shared: [...words(`${s.title} ${s.spec}`)].filter((w) => mine.has(w)).length })).sort((a, b) => b.shared - a.shared);
+  const [best] = choices.map((c) => ({ id: c.id, shared: [...words(c.about)].filter((w) => mine.has(w)).length })).sort((a, b) => b.shared - a.shared);
   return best && best.shared >= 2 ? best.id : null;
 }
+
+/** The swarm (a task being worked on: its title and spec) a backlog task belongs to, as it's started; none if none fits. */
+export const pickSwarm = (task: string, swarms: Choice[]) =>
+  pick("You put a task from a software project's backlog into the swarm it belongs to: a task being worked on now. Pick the one whose work it's part of (the same feature, page or area), or none if none clearly fits.", task, swarms);
+
+/** The project a task typed on every project's board is for (each its name and its tasks' titles); none if none fits. */
+export const pickProject = (task: string, projects: Choice[]) =>
+  pick("You put a new task into the software project it's for, by the project's name and what its tasks are about. Pick none if it's for none of them.", task, projects);
 
 /** Whether the chat's last reply failed (couldn't start, or ended in an error, saved as far as it got), and nothing's replying to it. */
 export function replyFailed(threadId: string): boolean {
@@ -270,12 +288,33 @@ export async function registerAiIpc(store: Store, onChange: () => void): Promise
   // in progress. An unreadable file means asking.
   let autoApprove = (await saved().catch(() => null))?.autoApprove === true;
   appMode = async () => modeOf((await saved().catch(() => null))?.mode);
-  quickModel = async () => {
+  quickAsk = async (system, prompt, ms) => {
     const { model: id, models, efforts } = await settings();
     const option = models.find((m) => m.id === id);
-    // A coding agent's model (Claude Code's, Codex's) only answers through its own program.
-    if (!option || (await providers.agentFor(option))) return null;
-    return providers.languageModel(option, efforts[option.id] ?? null, mockAi ? mockModel : undefined);
+    if (!option) return null;
+    const signal = AbortSignal.timeout(ms);
+    const via = await providers.agentFor(option);
+    if (!via) {
+      const { streamText } = await import("ai");
+      const model = await providers.languageModel(option, efforts[option.id] ?? null, mockAi ? mockModel : undefined);
+      return (await streamText({ model, system, prompt, abortSignal: signal }).text).trim() || null;
+    }
+    let said = "";
+    await via.agent.run(via.found, {
+      cwd: noFolder(),
+      model: via.model,
+      effort: null,
+      session: null,
+      prompt,
+      system,
+      mcp: null,
+      ephemeral: true,
+      approve: async () => false,
+      emit: (event) => void (event.type === "text" && (said += event.delta)),
+      signal,
+      env: await shellEnv(),
+    });
+    return said.trim() || null;
   };
 
   async function settings(): Promise<AiSettings> {
@@ -1065,6 +1104,11 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       if (asked.trim() === "/messages") {
         const lines = prompt.flatMap((m) => (m.role === "system" ? [] : [`${m.role}: ${textOf(m).replace(/\s+/g, " ").slice(0, 60)}`]));
         return { stream: simulateReadableStream({ initialDelayInMs: 50, chunkDelayInMs: 1, chunks: [...words(lines.join("\n\n")), finish("stop")] }) };
+      }
+      // Naming a task (nameTask): the name a line "AI title: …" of its gives, if it has one; else its first line, as it was.
+      if (prompt.some((m) => m.role === "system" && m.content === NAMING)) {
+        const name = /^AI title: (.+)$/m.exec(said)?.[1] ?? said.split("\n")[0];
+        return { stream: simulateReadableStream({ initialDelayInMs: 50, chunkDelayInMs: 1, chunks: [...words(name), finish("stop")] }) };
       }
       // "/system": the system prompt back, for checks of what the model is told.
       if (asked.trim() === "/system") {

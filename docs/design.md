@@ -380,7 +380,8 @@ tall with its icon (14) and words in `--muted`.
   Invite people…) and New task (⌘N, shown on hover at its right: the board of the project shown, else the first, its
   box ready to type in). Then Projects, a heading that's a row of its own, as tall as a project's (its words `--text-xs`, `--faint`, in
   capitals, where the projects' names start; the whole row a button but its +: clicked, every project's tasks on one
-  board, "All projects", each row with its project's name and no task box; the row's `--hover` behind it pointed at,
+  board, "All projects", each row with its project's name, and the task box as every board has it (what's sent there
+  goes in the project it's for: the default model's pick, by each one's name and tasks; else in none); the row's `--hover` behind it pointed at,
   `--selected` and its words `--text` while that board shows, as a project's row) with + at its right (New
   project's menu: Existing GitHub Repo, New GitHub Repo, Local), and under it a row per project: its name alone (no letter,
   where the heading's words start), nothing under it (its tasks are on its board); clicked, its
@@ -401,24 +402,29 @@ tall with its icon (14) and words in `--muted`.
   what's shared with the team; `User`, only what's just yours), then who made them (Facepile; its menu, Everyone and each
   one who made a task there); with none left, "No tasks match". Under it, scrolled, a column at most 1100 wide in the middle
   (28 in at least), its tasks (Task row) from the top, in groups, each its name over them on the board's own background,
-  no bar (32 tall, 8 over it; none on hover either), a button that folds or opens it: its caret where its rows have their priority, its
-  icon (14, its color) over theirs, its name (500) and count (`--faint`): Needs you (`CircleAlert`, `--busy`), Working
+  no bar (32 tall, 8 over it; none on hover either), a button that folds or opens it: its state's icon (14, its color; a row has none
+  of its own) in a column of its own, its name (500), its count (`--faint`), and its caret hanging in the margin at its
+  left; its rows in under its name, their priorities' icons starting where it does: Needs you (`CircleAlert`, `--busy`), Working
   (`LoaderCircle`, turning, `--busy`), Ready (`CircleCheck`, `--added`), In PR (`GitPullRequest`, `--pr-open`), Backlog
   (`CircleDashed`, `--faint`), Done (`GitMerge`, `--pr-merged`; folded at first). No column names, no tabs; the column
   beside it doesn't show. With none, "No tasks yet". Under the column, kept at the bottom, the task box, as wide
   (`--text-md`): one line at first. ⇧↩ (a second line) or its arrows (`Maximize2`, two at an angle, at the bottom left under it; its tooltip
-  "Title, priority and more ⇧↩") opens it out, growing into place: a title atop (`--text-lg` 600; its placeholder the
-  description's first line, which it's named after unless one's typed), the description a few lines at least, and along
+  "Title, priority and more ⇧↩") opens it out, growing up into place, nothing in it jumping (one grid either way: the
+  title grows in atop, the description to a few lines, the choices in along its bottom; Send stays at its bottom right; the
+  description as wide either way), and folds back the same way: a title atop (`--text-lg` 600; its placeholder "Title, or
+  AI will name it": left blank, the task's named by the default model (a coding agent's in a turn with no tools), its first
+  line till then; one typed is kept), the description a few lines at least, and along
   its bottom by Send: what it makes (Makes: Run mode, `Play`, at first; Backlog, `CircleDashed`; PR reviewer, `Search`,
   signed in to a team in a GitHub repository: a reviewer saved to the repo that runs on every pull request, the title its
   name, the description what it checks; Recurring, `Repeat`, then How often: Every hour, day or week; its menu shows the
-  keys by them: ↩ by the one picked, ⌘↩ by Backlog), its Priority (a pill, Priority icon, "Priority" till one's picked),
-  who sees it (Shared, `Users`, or Just me, `User`: the board's ⋯ › Just me) and who's making it (You, your Avatar; only
-  to read). Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
+  keys by them: ↩ by the one picked, ⌘↩ by Backlog), its Priority (a pill, Priority icon, "Priority" till one's picked)
+  and who's making it (You, your Avatar; only to read). Just me isn't a choice here: only while it's on (the board's ⋯
+  turns it on, a little hidden, as it's not for most tasks) the box says so, a pill (`User`, "Just me", an × that turns it
+  off: "Share it with your team"), left of Send one line, with the choices opened out. Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
   at), no check. Its arrows, turned in (`Minimize2`), close it; sending closes it, its title, priority and what it makes
   cleared. Under the box: its arrows, its Worktree picker (in a repository), the model and permissions; nothing says what
-  it makes (Run mode, till it's opened out). No project's board has the same box: its who-sees-it Just me, only to read
-  (nothing in no project is shared), and no Recurring (a recurring task's listed in its project's settings). Enter makes it as picked: Run mode starts a task and opens it; Backlog adds it
+  it makes (Run mode, till it's opened out). Every board has the same box, every choice in it (where one can't be made, sending says why:
+  a PR reviewer or a recurring task is a project's, a PR reviewer needs a GitHub repository and a team). Enter makes it as picked: Run mode starts a task and opens it; Backlog adds it
   to the board's Backlog (⌘Enter does, whatever's picked); a PR reviewer or a recurring task opens the project's
   settings, which list them. A recurring
   task is made now, as a task started, then again each hour, day or week while the app's open (one missed while it was

@@ -474,6 +474,12 @@ export function App() {
     client.setQueryData(stateKey, next);
     if (files?.length) setView((current) => (current?.kind === "new" ? { ...current, files: undefined } : current));
   };
+  /** A PR reviewer or a recurring task, a project's: made, and its settings, which list them, open. */
+  const addToProject = async (projectId: string | null, add: (projectId: string) => Promise<AppState>) => {
+    if (!projectId) throw new Error("PR reviewers and recurring tasks are a project's: make one on its board.");
+    await update(() => add(projectId));
+    actions.openProjectSettings(projectId);
+  };
   /** A backlog task's Start: into the swarm it belongs to, as a subtask, or a swarm of its own; its agent starts on it (main's). */
   const startTask = (chat: Thread) =>
     update(
@@ -1221,7 +1227,8 @@ export function App() {
       key={send?.id}
       state={state}
       suggestion={suggestion}
-      target={view.kind === "new" ? view.target : null}
+      // Every project's board's: in no project till it's sent, then in the one it's for (onSubmit).
+      target={(view.kind === "new" && view.target) || noProject}
       initialText={send?.text}
       autoSubmit={send !== undefined}
       files={files}
@@ -1243,8 +1250,20 @@ export function App() {
         setView({ kind: "new", target, send, files, tab: newKey ?? undefined });
       }}
       onOpenSettings={actions.openApiKeys}
-      onSubmit={(target, text, task) => (task.start ? startChat(target, text, { files, worktreeName: send?.worktreeName, ...task }) : addUnassigned(target, text, task))}
-      onOpenProjectSettings={actions.openProjectSettings}
+      onSubmit={async (target, text, task) => {
+        // On every project's board, the project it's for is the model's pick (or none).
+        const place = view.kind === "all" ? { projectId: await api.pickProject(text), worktreePath: null } : target;
+        switch (task.kind) {
+          case "run":
+            return startChat(place, text, { files, worktreeName: send?.worktreeName, title: task.title, priority: task.priority, visibility: task.visibility });
+          case "backlog":
+            return addUnassigned(place, text, task);
+          case "reviewer":
+            return addToProject(place.projectId, (projectId) => api.addRepoReviewer({ projectId, name: task.title, instructions: text, runs: "pr" }));
+          case "recurring":
+            return addToProject(place.projectId, (projectId) => api.addRecurring({ projectId, title: task.title, text, priority: task.priority, visibility: task.visibility, every: task.every }));
+        }
+      }}
     />
   );
 
@@ -1277,7 +1296,7 @@ export function App() {
               <Kanban
                 state={state}
                 scope={boardScope}
-                composer={view.kind === "all" ? null : newChat()}
+                composer={newChat()}
                 onOpen={(chat) => actions.openChat(chat.id)}
                 onStart={startTask}
                 onOpenRemote={(task) => setView({ kind: "remote", taskId: task.id })}

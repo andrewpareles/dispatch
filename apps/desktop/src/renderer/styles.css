@@ -718,12 +718,14 @@ textarea,
 }
 
 /*
- * A group's name over its rows, on the board's own background (no bar): its caret where its rows have their priority, its
- * state's icon where their titles start (theirs isn't on them), its name and count; clicked, it folds or opens.
+ * A group's name over its rows, on the board's own background (no bar): its state's icon (theirs isn't on them) in a column
+ * of its own, its name where their priorities start (they're in under it), its count; its caret hanging in the margin at
+ * its left. Clicked, it folds or opens.
  */
 .kanban-heading {
+  position: relative;
   display: grid;
-  grid-template-columns: var(--control-sm) 14px auto auto;
+  grid-template-columns: var(--control-sm) auto auto;
   justify-content: start;
   align-items: center;
   gap: 10px;
@@ -744,9 +746,24 @@ textarea,
 }
 
 .kanban-caret {
-  justify-self: center;
+  position: absolute;
+  top: calc(50% - 7px);
+  left: -18px;
   color: var(--faint);
   transition: transform 0.12s;
+}
+
+.kanban-heading > .kanban-group-icon {
+  justify-self: center;
+}
+
+/*
+ * Its rows, in under its name: their priorities' icons starting where its name does (its state's icon in a column of its
+ * own, left of theirs): in past its state's column and its gap, less the room around a priority's icon in its button.
+ */
+.kanban-group .task-row {
+  width: auto;
+  margin-left: calc(var(--control-sm) + 10px - (var(--control-sm) - 14px) / 2);
 }
 
 .kanban-caret.open {
@@ -943,27 +960,70 @@ textarea,
 }
 
 /*
- * Opened out (a new task's details, ⇧↩ or the arrow under it), growing into place: its title atop, its description a few
- * lines at least, its priority and maker along its bottom by Send.
+ * The board's task box (NewChat): one grid, one line or opened out (⇧↩, its arrows), so opening it only grows it, up: its
+ * title from nothing atop, its description to a few lines, its choices from nothing along its bottom, all at once; Send at
+ * its bottom right throughout, the description as wide either way (nothing jumps, nothing rewraps). Folding back
+ * (.closing), the same the other way.
  */
-.composer-box.opened {
+.new-chat .composer-box {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding-top: 10px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 0;
 }
 
-.composer-box.opened > :not(.composer-props, .send) {
+.new-chat .composer-box > * {
   grid-column: 1 / -1;
 }
 
+.new-chat .composer-box > .composer-head {
+  grid-row: 1;
+}
+
+.new-chat .composer-box > .composer-files {
+  grid-row: 2;
+  margin-bottom: 8px;
+}
+
+.new-chat .composer-box > textarea {
+  grid-row: 3;
+  grid-column: 1;
+}
+
+/* What's beside it (Just me, while it's on), one line. */
+.new-chat .composer-box > :not(.composer-head, .composer-files, textarea, .composer-props, .send) {
+  grid-row: 3;
+  grid-column: 2;
+  margin-left: 8px;
+}
+
+/* Send, down its last two rows: at its bottom right, one line or opened out. */
+.new-chat .composer-box > .send {
+  grid-row: 3 / 5;
+  grid-column: 3;
+  margin-left: 8px;
+}
+
+.new-chat .composer-box > .composer-props {
+  grid-row: 4;
+  grid-column: 1 / 3;
+}
+
+/* What grows: from nothing as it's put in, to nothing folding back. */
 .composer-head,
 .composer-props {
   height: auto;
+  min-height: 0;
   overflow: hidden;
   transition:
-    height 0.16s ease,
-    opacity 0.16s ease;
+    height 0.2s ease,
+    opacity 0.2s ease;
   interpolate-size: allow-keywords;
+}
+
+/* Its title as far under the box's top as the box's words are under it opened out; a gap, then the description. */
+.composer-head > * {
+  margin: 5px 0 8px;
 }
 
 .composer-props {
@@ -973,9 +1033,27 @@ textarea,
   margin-left: -10px;
 }
 
-.composer-box.opened textarea {
+/* Its choices a gap under the description. */
+.composer-props > * {
+  margin-top: 8px;
+}
+
+.new-chat .composer textarea {
+  min-height: 32px;
+  transition: min-height 0.2s ease;
+}
+
+.new-chat .composer-box.opened textarea {
   min-height: 63px;
-  transition: min-height 0.16s ease;
+}
+
+.new-chat .composer-box.opened.closing textarea {
+  min-height: 32px;
+}
+
+.composer-box.closing :is(.composer-head, .composer-props) {
+  height: 0;
+  opacity: 0;
 }
 
 @starting-style {
@@ -983,10 +1061,6 @@ textarea,
   .composer-props {
     height: 0;
     opacity: 0;
-  }
-
-  .composer-box.opened textarea {
-    min-height: 32px;
   }
 }
 
@@ -1009,6 +1083,11 @@ textarea,
 }
 
 /* The arrows at its bottom left: out, they open the box out; in, back. */
+/* Its icon over the box's text, as the pills' icons are. */
+.icon-button.composer-more {
+  margin-left: 1px;
+}
+
 .icon-button.composer-more[aria-expanded="true"] {
   background: none;
 }
@@ -1253,6 +1332,25 @@ textarea,
 
 /* Pointed at, a background behind it; its icon keeps its color (nothing pointed at darkens: docs/design.md, Icon button). */
 .file-chip-remove:hover {
+  background: var(--selected);
+}
+
+/* Just me, in the task box while it's on: its × (Share it with your team) turns it off. */
+.pill-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--muted);
+}
+
+.pill-remove:hover {
   background: var(--selected);
 }
 

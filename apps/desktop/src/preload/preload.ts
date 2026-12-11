@@ -22,6 +22,7 @@ const api: Api = {
   worktreeDeletion: (projectId, worktreePath) => ipcRenderer.invoke("worktree:deletion", projectId, worktreePath),
   createThread: (input, known) => ipcRenderer.invoke("thread:create", input, known),
   startThread: (threadId, known) => ipcRenderer.invoke("thread:start", threadId, known),
+  pickProject: (text) => ipcRenderer.invoke("project:pick", text),
   setThreadVisibility: (threadId, visibility, known) => ipcRenderer.invoke("thread:visibility", threadId, visibility, known),
   createAgent: (task, known) => ipcRenderer.invoke("agent:create", task, known),
   switchTeam: (teamId) => ipcRenderer.invoke("cloud:switch-team", teamId),

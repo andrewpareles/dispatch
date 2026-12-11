@@ -4,7 +4,7 @@
 // project and Settings is on their ⋯' column, at their right, in a row's height. On the Kanban's task rows, a table's,
 // where each is (a cloud or a laptop), next steps, who made it and its buttons sit on their name's lowercase letters too,
 // its smaller words (why it waits, PR numbers, when) and line counts on its baseline, every row's columns at the same
-// edges; each group's heading's caret and icon on its name's, its icon where its rows' titles start.
+// edges; each group's heading's caret and icon on its name's, its rows in under its name, their priorities where it starts.
 // The title bar, the header's buttons under it, menus, tooltips, the Kanban box's suggestions, dialogs and Settings sit on
 // whole pixels, their icons on their words' lowercase letters too; renaming in place keeps the name where it was.
 // Text's lowercase middle: its baseline (a marker on it) less half the font's x-height (canvas).
@@ -363,7 +363,8 @@ function newChat() {
       head: text(list.querySelector(".new-chat-agents-head")),
       items: [...list.querySelectorAll(".new-chat-agent")].map((b) => ({ box: box(b), icon: box(b.querySelector(".agent-icon")), label: text(b.querySelector(".label")) })),
       textLeft: textarea.getBoundingClientRect().left + parseFloat(getComputedStyle(textarea).paddingLeft),
-      pillIcon: box(document.querySelector(".new-chat .composer-footer .pill svg")),
+      // The first icon under the box (its arrows, then its pills').
+      pillIcon: box(document.querySelector(".new-chat .composer-footer .composer-options svg")),
     }
   );
 }
@@ -509,8 +510,8 @@ function checkSidebar(theme, { rows, head, update }) {
  * The Kanban's task rows: their clouds or laptops, next steps, avatars and buttons on their names' lowercase letters'
  * middle, in their rows' middle; their smaller words (why it waits, the PR's number, when) and line counts' digits on their
  * names' baseline; all on whole pixels; a next step a button's size; names, places and every column each at one edge. Each
- * group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its icon where
- * its rows' titles start (their state is its).
+ * group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its rows in
+ * under its name, their priorities where it starts, right of its icon (their state is its).
  */
 function checkKanban(theme, { rows, headings }) {
   const at = (what) => `${theme}: ${what}`;
@@ -565,12 +566,14 @@ function checkKanban(theme, { rows, headings }) {
     return [
       ...offCenter([[`${h.group}'s caret`, h.caret, h.label], [`${h.group}'s icon`, h.icon, h.label]]),
       ...offBy([[`${h.group}'s caret off its middle`, h.caret.cy, middle], [`${h.group}'s icon off its middle`, h.icon.cy, middle]], 0.01),
-      // Its icon (14) where its rows' titles start (their state is its): by its middle, as Working's turns.
-      ...offBy(under.map((r) => [`${h.group}'s icon where ${named(r)}'s title starts`, h.icon.cx - 7, r.columns[1]])),
+      // Its rows in under its name: their priorities' icons (14, in the middle of their 24) where its name starts; its own
+      // icon (by its middle, as Working's turns) left of them, in a column of its own.
+      ...offBy(under.map((r) => [`${h.group}'s name over ${named(r)}'s priority`, h.label.left, r.columns[0] + 5])),
+      ...(under.some((r) => h.icon.cx + 7 > r.columns[0] + 5) ? [`${h.group}'s icon not left of its rows' priorities`] : []),
       ...offPixels([[`${h.group}'s caret`, h.caret]]),
     ];
   });
-  check(shown.length > 1 && heads.length === 0, at("each group's heading: its caret and icon on its name's lowercase letters' middle, in its middle; its icon where its rows' titles start"), heads);
+  check(shown.length > 1 && heads.length === 0, at("each group's heading: its caret and icon on its name's lowercase letters' middle, in its middle; its rows in under its name, their priorities where it starts, right of its icon"), heads);
 }
 
 /**
@@ -635,7 +638,7 @@ function checkNewChat(theme, nc) {
         ...offBy([
           ["heading's left − logos'", nc.head.left, nc.items[0].icon.x],
           ["logos' left − the input box's text's", nc.items[0].icon.x, nc.textLeft],
-          ["logos' left − the pills' icons'", nc.items[0].icon.x, nc.pillIcon.x],
+          ["logos' left − the first icon under the box's", nc.items[0].icon.x, nc.pillIcon.x],
         ]),
       ]
     : ["no chats to go on with"];

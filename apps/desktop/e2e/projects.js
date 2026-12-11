@@ -298,8 +298,8 @@ const threads = () =>
   await projectRow("No project").locator(".row-main").click();
   await kanbanOf("No project");
   check(
-    same(await kanbanTasks(), [OLD]) && (await projectPicker.count()) === 0 && (await page.locator('.kanban .new-chat button[aria-label="Worktree"]').count()) === 0,
-    "the No project row opens its Kanban, the chat from before a task on it, whose box starts another chat in no project: no project to pick, no worktree",
+    same(await kanbanTasks(), [OLD]) && (await projectPicker.count()) === 0 && (await page.locator('.kanban .new-chat button[aria-label="Worktree"]').count()) === 1,
+    "the No project row opens its Kanban, the chat from before a task on it, whose box (every board's) starts another chat in no project: no project to pick, no worktrees in its picker",
     await kanbanTasks(),
   );
   const toolMessage = `/tool bash {"command": "touch ${TOUCHED}"}`;
