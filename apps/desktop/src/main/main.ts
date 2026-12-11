@@ -10,7 +10,7 @@ import { exec, startReaper, stopChildren } from "./children";
 import { defaultChatMode, interrupt, isModel, liveReply, nameTask, onReplyEnded, pickProject, pickSwarm, registerAiIpc, replyFailed, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
 import { registerReviews, replyEnded, userWrote } from "./reviewers";
 import { cloudState, registerCloud, remoteTasks } from "./cloud";
-import { registerAccount } from "./account";
+import { firstRun, registerAccount, registerSetup } from "./account";
 import { flushAnalytics, messageKind, newInstall, registerAnalytics, track } from "./analytics";
 import { appearance, windowBackground } from "./appearance";
 import { handleShortcuts } from "./shortcuts";
@@ -37,7 +37,6 @@ import { defaultBranchOf, projectStatus } from "./status";
 import { Store, type Layout, type StoredProject } from "./store";
 import { suggestProjects } from "./suggestions";
 import { onTasksChange, run, runningSubagents, stopAllTasks, stopTasksOf } from "./tasks";
-import { firstRun, registerSetup, setUpBefore } from "./setup";
 import { closeTerminal, closeTerminals, smokeShell, terminalHandlers } from "./terminal";
 import { keepUpdated, updateHandlers } from "./updates";
 import { registerWidgetScheme, serveWidgets } from "./widget";
@@ -486,8 +485,6 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
   onTasksChange(stateChanged);
   const cloud = registerCloud({
     store,
-    dir: store.dir,
-    changed: () => emit("state:changed"),
     replying: replyingThreads,
     requests: pendingRequests,
     subagents: runningSubagents,
@@ -943,7 +940,7 @@ void app.whenReady().then(async () => {
   store = new Store(DATA_DIR);
   // First, so app_opened is the run's first event, and the account's if one's signed in.
   const analytics = await registerAnalytics(store.dir);
-  await registerAccount(store.dir, await setUpBefore(store.dir));
+  await registerAccount(store.dir);
   track("app_opened", { first_open: newInstall() && (await firstRun(store.dir)) });
   serveWidgets();
   serve(await handlers(analytics), (thread) => store.versionOf(thread));

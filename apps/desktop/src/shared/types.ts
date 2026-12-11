@@ -457,8 +457,8 @@ export interface RemoteTask {
 }
 
 /** A PR reviewer's color: its robot's, its badges', and its comments' tag ("[red-bot]: …"), one bot to a color in a project. */
-export type BotColor = "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
-export const BOT_COLORS: BotColor[] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+export const BOT_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
+export type BotColor = (typeof BOT_COLORS)[number];
 
 /** A project's PR reviewer (the team's, in the cloud): it reviews every pull request its members open in the project's repository. */
 export interface PrBot {
@@ -467,23 +467,6 @@ export interface PrBot {
   color: BotColor;
   systemPrompt: string;
   enabled: boolean;
-}
-
-/** One bot's review of one pull request's commit, as the runner (AWS) saved it. */
-export interface BotRun {
-  id: string;
-  botId: string;
-  prNumber: number;
-  prTitle: string | null;
-  headSha: string;
-  status: "queued" | "running" | "passed" | "failed" | "errored" | "skipped";
-  summary: string | null;
-  /** Its feedback, as it commented it on the pull request (a fail's). */
-  comment: string | null;
-  commentUrl: string | null;
-  error: string | null;
-  queuedAt: number;
-  finishedAt: number | null;
 }
 
 /** One of a shared task's chats, as the team's cloud has it now. */

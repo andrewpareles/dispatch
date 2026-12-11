@@ -20,10 +20,7 @@ interface ProjectSettingsProps {
 
 const EVERY: Record<Every, string> = { hour: "every hour", day: "every day", week: "every week" };
 
-/**
- * A project's (repo's) settings, in a modal of their own: what its board's ⋯ and its sidebar row's ⋯ open (Settings…), not
- * the app's Settings. Its name over them; Escape, × or clicking outside closes it.
- */
+/** The board's and the sidebar row's ⋯ › Settings…, not the app's Settings. */
 export function ProjectSettingsModal({ project, onClose, ...props }: ProjectSettingsProps & { onClose: () => void }) {
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
@@ -40,7 +37,7 @@ export function ProjectSettingsModal({ project, onClose, ...props }: ProjectSett
           </div>
           <div className="modal-body">
             <ProjectSettings project={project} {...props} />
-            <RepoBots projectId={project.id} />
+            <RepoSettings projectId={project.id} />
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -48,40 +45,36 @@ export function ProjectSettingsModal({ project, onClose, ...props }: ProjectSett
   );
 }
 
-/** What's removed, from a list's ×: its failure shown. */
 const removing = (what: string, call: () => Promise<unknown>) => () => void call().catch((err: unknown) => showError(`Couldn’t remove ${what}`, err));
 
-/**
- * A project's settings, here and in Settings: its name, its folder (which its chats' worktrees are made from), the
- * environment variables its agents asked for.
- */
+/** Saved as it loses focus (Enter); empty or the same, put back. */
+export function NameSetting({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+  const done = (input: HTMLInputElement) => {
+    const typed = input.value.replace(/\s+/g, " ").trim();
+    if (typed && typed !== name) onRename(typed);
+    else input.value = name;
+  };
+  return (
+    <label className="setting">
+      <span className="setting-label">Name</span>
+      <input defaultValue={name} onBlur={(e) => done(e.currentTarget)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+    </label>
+  );
+}
+
+/** Here and in Settings. */
 export function ProjectSettings({ project, onRename, onSetFolder }: ProjectSettingsProps) {
   const client = useQueryClient();
   const envVars = useQuery({ queryKey: ["env-vars", project.id], queryFn: () => api.envVarNames(project.id) }).data ?? [];
   const setFolder = (path?: string | null) =>
     void onSetFolder(path).then(
-      (why) => void (why && showError("Couldn’t use that folder", why)),
+      (why) => why && showError("Couldn’t use that folder", why),
       (err: unknown) => showError("Couldn’t use that folder", err),
     );
-  const rename = (input: HTMLInputElement) => {
-    const name = input.value.replace(/\s+/g, " ").trim();
-    if (name && name !== project.name) onRename(name);
-    else input.value = project.name;
-  };
   return (
     <>
-      <label className="setting">
-        <span className="setting-label">Name</span>
-        <input
-          // Shows a name changed elsewhere.
-          key={project.name}
-          defaultValue={project.name}
-          onBlur={(e) => rename(e.currentTarget)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-        />
-      </label>
+      {/* Keyed to show a name changed elsewhere. */}
+      <NameSetting key={project.name} name={project.name} onRename={onRename} />
       <div className="setting">
         <span className="setting-label">Folder</span>
         {project.path ? (
@@ -117,20 +110,15 @@ export function ProjectSettings({ project, onRename, onSetFolder }: ProjectSetti
   );
 }
 
-/**
- * A repository's own, in its settings' modal: its reviewers (saved from a swarm's reviewer agent, running on every swarm here
- * or on every pull request; and the team's PR reviewers from elsewhere) and recurring tasks, each to remove; its memories and
- * skills, to come.
- */
-function RepoBots({ projectId }: { projectId: string }) {
+function RepoSettings({ projectId }: { projectId: string }) {
   const update = useUpdateState();
   const state = useAppState();
-  const bots = useQuery({ queryKey: ["bots", projectId], queryFn: () => api.bots(projectId) });
-  useEffect(() => on("cloud:bots-changed", () => void bots.refetch()), [bots.refetch]);
+  const { data: bots, refetch } = useQuery({ queryKey: ["bots", projectId], queryFn: () => api.bots(projectId) });
+  useEffect(() => on("cloud:bots-changed", () => void refetch()), [refetch]);
   const recurring = state?.recurring.filter((r) => r.projectId === projectId) ?? [];
   const saved = state?.repoReviewers.filter((r) => r.projectId === projectId) ?? [];
   // The team's PR reviewers saved from elsewhere (another computer, the cloud's own): not one of these.
-  const others = (bots.data ?? []).filter((bot) => !saved.some((r) => r.runs.kind === "pr" && r.runs.bot === bot.id));
+  const others = (bots ?? []).filter((bot) => !saved.some((r) => r.runs.kind === "pr" && r.runs.bot === bot.id));
   return (
     <>
       <ListSetting
@@ -149,20 +137,14 @@ function RepoBots({ projectId }: { projectId: string }) {
             name: bot.name,
             detail: "on every pull request",
             icon: <Search size={14} style={{ color: `var(--bot-${bot.color})` }} />,
-            onRemove: removing(bot.name, () => api.deleteBot(bot.id).then(() => bots.refetch())),
+            onRemove: removing(bot.name, () => api.deleteBot(bot.id).then(() => refetch())),
           })),
         ]}
       />
       <ListSetting
         label="Recurring"
         empty="None yet: pick Recurring under a task box"
-        items={recurring.map((r) => ({
-          id: r.id,
-          name: r.title,
-          detail: EVERY[r.every],
-          icon: <Repeat size={14} />,
-          onRemove: removing(r.title, () => update(() => api.deleteRecurring(r.id))),
-        }))}
+        items={recurring.map((r) => ({ id: r.id, name: r.title, detail: EVERY[r.every], icon: <Repeat size={14} />, onRemove: removing(r.title, () => update(() => api.deleteRecurring(r.id))) }))}
       />
       <ListSetting label="Memories" empty="Coming soon" items={[]} />
       <ListSetting label="Skills" empty="Coming soon" items={[]} />
@@ -170,7 +152,6 @@ function RepoBots({ projectId }: { projectId: string }) {
   );
 }
 
-/** A setting that's a list (env variables, PR reviewers, recurring tasks): each item its icon, name and ×; with none, `empty`. */
 function ListSetting({ label, items, empty = "None", mono = false }: { label: string; items: { id: string; name: string; detail?: string; icon: ReactNode; onRemove: () => void }[]; empty?: string; mono?: boolean }) {
   return (
     <div className="setting list-setting" data-setting={label}>

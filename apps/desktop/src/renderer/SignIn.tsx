@@ -7,30 +7,26 @@ import { useErrorPopup } from "./ui/ErrorPopups";
 import { accountQuery } from "./queries";
 import "./SignIn.css";
 
-/**
- * Signing in to GitHub, as the GitHub CLI does it, through the browser: a code to enter on GitHub's page, then approving it
- * there; once it's approved, the account (accountQuery) is signed in. For the page to sign in on, here and in getting started.
- */
+type Code = { code: string; url: string };
+
+/** The GitHub CLI's sign-in: a code to enter on GitHub's page, then approving it there. Here and in getting started. */
 export function useGitHubSignIn() {
   const client = useQueryClient();
-  const [signingIn, setSigningIn] = useState(false);
-  const [code, setCode] = useState<{ code: string; url: string } | null>(null);
+  const [going, setGoing] = useState<"starting" | Code | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Cancelled: its call ends in an error, which isn't one.
+  // Cancelled, its call ends in an error that isn't one.
   const cancelled = useRef(false);
-  useEffect(() => on("github:code", (code, url) => setCode({ code, url })), []);
-
+  useEffect(() => on("github:code", (code, url) => setGoing({ code, url })), []);
+  useErrorPopup(error, "Couldn’t sign in to GitHub");
   const signIn = () => {
     cancelled.current = false;
     setError(null);
-    setCode(null);
-    setSigningIn(true);
+    setGoing("starting");
     api.signInToGitHub().then(
       (next) => client.setQueryData(accountQuery.queryKey, next),
       (err: unknown) => {
         if (!cancelled.current) setError(errorMessage(err));
-        setSigningIn(false);
-        setCode(null);
+        setGoing(null);
       },
     );
   };
@@ -38,65 +34,56 @@ export function useGitHubSignIn() {
     cancelled.current = true;
     void api.cancelGitHubSignIn();
   };
-  /** The code to the clipboard, and GitHub's page to enter it on in the browser. */
-  const copyAndOpen = (shown: { code: string; url: string }) => {
+  const copyAndOpen = (shown: Code) => {
     void navigator.clipboard.writeText(shown.code).catch(() => {});
     void api.openExternal(shown.url);
   };
-  /** Looks for the GitHub CLI again, once it's installed. */
+  // Looks for the GitHub CLI again, once it's installed.
   const retry = () => void client.refetchQueries({ queryKey: accountQuery.queryKey });
-  useErrorPopup(error, "Couldn’t sign in to GitHub");
-  return { signingIn, code, signIn, cancel, copyAndOpen, retry };
+  return { starting: going === "starting", code: typeof going === "object" ? going : null, signIn, cancel, copyAndOpen, retry };
 }
 
-/**
- * The app until there's a GitHub account, each new project being a private repository on it (docs/design.md, Sign in). Signing
- * in goes through the browser, as the GitHub CLI does it: a code to enter on GitHub's page, then approving it there. With no
- * GitHub CLI, how to get it.
- */
+/** The app until there's a GitHub account (each new project is a private repository on it). */
 export function SignIn({ account }: { account: GitHubAccount }) {
-  const { signingIn, code, signIn, cancel, copyAndOpen, retry } = useGitHubSignIn();
-
+  const { starting, code, signIn, cancel, copyAndOpen, retry } = useGitHubSignIn();
+  if (!account.gh) {
+    return (
+      <main className="sign-in">
+        <h1 className="sign-in-title">Sign in to GitHub</h1>
+        <p className="sign-in-text">Dispatch signs in with the GitHub CLI, which isn’t installed. Install it, then try again.</p>
+        <code className="sign-in-command">brew install gh</code>
+        <button type="button" className="button large" onClick={retry}>
+          Try again
+        </button>
+      </main>
+    );
+  }
+  if (code) {
+    return (
+      <main className="sign-in">
+        <h1 className="sign-in-title">Enter this code on GitHub</h1>
+        <p className="sign-in-code">{code.code}</p>
+        <button type="button" className="button primary large" onClick={() => copyAndOpen(code)}>
+          Copy code and open GitHub
+        </button>
+        <p className="sign-in-waiting">
+          <LoaderCircle size={14} className="spin" />
+          Waiting for you to approve it
+        </p>
+        <button type="button" className="button ghost" onClick={cancel}>
+          Cancel
+        </button>
+      </main>
+    );
+  }
   return (
     <main className="sign-in">
-      {!account.gh ? (
-        <>
-          <h1 className="sign-in-title">Sign in to GitHub</h1>
-          <p className="sign-in-text">Dispatch signs in with the GitHub CLI, which isn’t installed. Install it, then try again.</p>
-          <code className="sign-in-command">brew install gh</code>
-          <button type="button" className="button large" onClick={retry}>
-            Try again
-          </button>
-        </>
-      ) : code ? (
-        <>
-          <h1 className="sign-in-title">Enter this code on GitHub</h1>
-          <p className="sign-in-code">{code.code}</p>
-          <button
-            type="button"
-            className="button primary large"
-            onClick={() => copyAndOpen(code)}
-          >
-            Copy code and open GitHub
-          </button>
-          <p className="sign-in-waiting">
-            <LoaderCircle size={14} className="spin" />
-            Waiting for you to approve it
-          </p>
-          <button type="button" className="button ghost" onClick={cancel}>
-            Cancel
-          </button>
-        </>
-      ) : (
-        <>
-          <h1 className="sign-in-title">Sign in to GitHub</h1>
-          <p className="sign-in-text">Each project you make is a private repository on your GitHub.</p>
-          <button type="button" className="button primary large" disabled={signingIn} onClick={signIn}>
-            {signingIn && <LoaderCircle size={14} className="spin" />}
-            Sign in with GitHub
-          </button>
-        </>
-      )}
+      <h1 className="sign-in-title">Sign in to GitHub</h1>
+      <p className="sign-in-text">Each project you make is a private repository on your GitHub.</p>
+      <button type="button" className="button primary large" disabled={starting} onClick={signIn}>
+        {starting && <LoaderCircle size={14} className="spin" />}
+        Sign in with GitHub
+      </button>
     </main>
   );
 }
