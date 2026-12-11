@@ -122,7 +122,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     "the board: the project's name and ⋯, no tabs or column, the box at the bottom; under it, its arrows and its worktree (what it makes is in the box opened out); nothing to say where a task goes",
     home,
   );
-  check((await groupOf("Plan the work")) === "ready", "the task already there is Ready", await groupOf("Plan the work"));
+  check((await groupOf("Plan the work")) === "in_review", "the task already there is In Review", await groupOf("Plan the work"));
   const ends = { top: await page.locator(".sidebar-top .row-main .label").allInnerTexts(), bottom: await page.locator(".sidebar-bottom .row-main .label").allInnerTexts() };
   check(JSON.stringify(ends) === JSON.stringify({ top: ["New task"], bottom: ["Settings"] }), "New task is at the sidebar's top, Settings at its bottom (New project is the + by Projects)", ends);
   await shot("kanban");
@@ -137,7 +137,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     "⌘Enter adds it, not started: no worktree, shared, its creator and computer on it",
     docs && { unassigned: docs.unassigned, worktreePath: docs.worktreePath, visibility: docs.visibility, creator: docs.creator, deviceId: docs.deviceId, mode: docs.mode },
   );
-  check((await groupOf("Write the docs")) === "unassigned" && (await page.locator(".kanban").count()) === 1 && (await page.inputValue(box)) === "", "it's in the Backlog, the board still shown, the box empty", await groupOf("Write the docs"));
+  check((await groupOf("Write the docs")) === "backlog" && (await page.locator(".kanban").count()) === 1 && (await page.inputValue(box)) === "", "it's in the Backlog, the board still shown, the box empty", await groupOf("Write the docs"));
   check((await row("Write the docs").locator('button[aria-label="Start"]').count()) === 1, "its row has Start (shown on hover)");
   check(!(await page.evaluate(() => window.api.getState())).replying.includes(docs?.id), "and nothing's working on it yet");
 
@@ -224,8 +224,8 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     return t && !t.unassigned && t.worktreePath ? t : null;
   }, 10000);
   check(!!started && fs.existsSync(started.worktreePath), "Start makes its worktree", started?.worktreePath);
-  const moved = await until(async () => ((await groupOf("Write the docs")) !== "unassigned" ? groupOf("Write the docs") : null), 10000);
-  check(moved === "working" || moved === "ready" || moved === "needs_you", "and it leaves the Backlog", moved);
+  const moved = await until(async () => ((await groupOf("Write the docs")) !== "backlog" ? groupOf("Write the docs") : null), 10000);
+  check(["in_progress", "in_review", "todo"].includes(moved), "and it leaves the Backlog", moved);
   await until(async () => savedTitled("Write the docs")?.messages.some((m) => m.role === "assistant"), 20000);
   check(!!savedTitled("Write the docs")?.messages.some((m) => m.role === "assistant"), "its agent replies to its spec");
 

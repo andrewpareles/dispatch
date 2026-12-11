@@ -163,7 +163,7 @@ const T = {
   plan: thread("p-demo", TASK, "Plan the work", { minutesAgo: 90 }),
   tests: thread("p-demo", TASK, "Write the tests", { minutesAgo: 80 }),
   old: thread("p-demo", TASK, "An old idea", { minutesAgo: 70, archived: true }),
-  // Nothing in its task waits on the user (which would put it under Needs you, not Working, as its replies do): a message sent
+  // Nothing in its task waits on the user (which would put it under Todo, not In Progress, as its replies do): a message sent
   // in a spec is an item of its own, which leaves another's question open.
   api: thread("p-demo", API, "Build the API", { minutesAgo: 60 }),
   schema: thread("p-demo", API, "Check the schema", { minutesAgo: 55 }),
@@ -304,7 +304,7 @@ function kanbanRows() {
       // Its box: what's in it is in its middle.
       background: { y: b.y, b: b.b },
       caret: box(caret),
-      // Its icon's middle (Working's turns, its box with it, but not its middle).
+      // Its icon's middle.
       icon: icon && { cx: box(icon).cx, cy: box(icon).cy },
       label: words(heading.querySelector(":scope > .label")),
     };
@@ -567,7 +567,7 @@ function checkKanban(theme, { rows, headings }) {
       ...offCenter([[`${h.group}'s caret`, h.caret, h.label], [`${h.group}'s icon`, h.icon, h.label]]),
       ...offBy([[`${h.group}'s caret off its middle`, h.caret.cy, middle], [`${h.group}'s icon off its middle`, h.icon.cy, middle]], 0.01),
       // Its rows in under its name: their priorities' icons (14, in the middle of their 24) where its name starts; its own
-      // icon (by its middle, as Working's turns) left of them, in a column of its own.
+      // icon (by its middle) left of them, in a column of its own.
       ...offBy(under.map((r) => [`${h.group}'s name over ${named(r)}'s priority`, h.label.left, r.columns[0] + 5])),
       ...(under.some((r) => h.icon.cx + 7 > r.columns[0] + 5) ? [`${h.group}'s icon not left of its rows' priorities`] : []),
       ...offPixels([[`${h.group}'s caret`, h.caret]]),
@@ -771,7 +771,7 @@ function checkSettings(theme, page, s) {
 
     // ---- the Kanban's task rows, its project's row clicked; then the task's chat again
     await openKanban("demo");
-    await until(async () => (await page.evaluate((title) => document.querySelector(`.kanban .task-row[data-title="${title}"]`)?.closest(".kanban-group")?.dataset.group, T.plan.title)) === "working");
+    await until(async () => (await page.evaluate((title) => document.querySelector(`.kanban .task-row[data-title="${title}"]`)?.closest(".kanban-group")?.dataset.group, T.plan.title)) === "in_progress");
     await away();
     await sleep(200);
     checkKanban(theme, await page.evaluate(kanbanRows));

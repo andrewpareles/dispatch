@@ -111,8 +111,8 @@ const byId = (id) => saved().find((t) => t.id === id);
     return {
       priority: !!r?.querySelector(".task-priority .priority-icon"),
       // A task's state is its group's heading's: not on its row too.
-      onRows: document.querySelectorAll(".kanban .task-row:not(.sub) .kanban-group-icon").length,
-      onHeadings: [...document.querySelectorAll(".kanban-heading")].every((h) => !!h.querySelector(".kanban-group-icon")),
+      onRows: document.querySelectorAll(".kanban .task-row:not(.sub) .status-icon").length,
+      onHeadings: [...document.querySelectorAll(".kanban-heading")].every((h) => !!h.querySelector(".status-icon")),
       headings: [...document.querySelectorAll(".kanban-heading")].map((h) => getComputedStyle(h).backgroundColor),
     };
   });
@@ -120,6 +120,23 @@ const byId = (id) => saved().find((t) => t.id === id);
     looks.priority && looks.onRows === 0 && looks.onHeadings && looks.headings.length > 0 && looks.headings.every((bg) => bg === "rgba(0, 0, 0, 0)"),
     "3. The board: each row its priority; its state only on its group's heading, not on each row; the headings (Backlog and the rest) on no background, hovered too",
     looks,
+  );
+  // Linear's statuses, its names and icons, in its colors: Todo (waits on you), In Progress, In Review, Backlog, Done.
+  const statuses = await page.evaluate(() =>
+    [...document.querySelectorAll(".kanban-heading")].map((h) => {
+      const icon = h.querySelector("svg.status-icon");
+      return [h.querySelector(".label")?.textContent, icon?.dataset.status, icon && getComputedStyle(icon).color];
+    }),
+  );
+  const LINEAR = { Todo: "todo", "In Progress": "in_progress", "In Review": "in_review", Backlog: "backlog", Done: "done" };
+  const COLOR = { in_progress: "rgb(242, 201, 76)", in_review: "rgb(76, 183, 130)", done: "rgb(94, 106, 210)" };
+  const names = Object.keys(LINEAR);
+  check(
+    statuses.length > 1 &&
+      statuses.every(([name, status, color]) => LINEAR[name] === status && (!COLOR[status] || COLOR[status] === color)) &&
+      statuses.every(([name], i) => i === 0 || names.indexOf(statuses[i - 1][0]) < names.indexOf(name)),
+    "45. The board's groups are Linear's statuses, its names and icons in its colors, in its order: Todo, In Progress, In Review, Backlog, Done",
+    statuses,
   );
   await page.locator(".kanban .task-row:not(.sub)").first().hover();
   await page.locator(".kanban .task-row:not(.sub) .task-priority button").first().click();
@@ -178,25 +195,35 @@ const byId = (id) => saved().find((t) => t.id === id);
     title: await page.locator(".kanban .composer-title").getAttribute("placeholder"),
     pills: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts(),
   });
-  check(!!box && box.title === "Title, or AI will name it" && same(box.pills.map((p) => p.trim()), ["Run mode", "Priority", "You"]), "11. The task box, ⇧↩: a title (left blank, AI names it, as it says), a description, what it makes (Run mode), a priority, and You", box);
+  check(!!box && box.title === "Title, generated if blank" && same(box.pills.map((p) => p.trim()), ["Priority", "You", "Run mode"]), "11. The task box, ⇧↩: a title (generated if left blank, as it says), a description, a priority, You, and what it makes (Run mode)", box);
   const arrow = await page.evaluate(() => {
     const first = document.querySelector(".kanban .composer-footer .composer-options")?.firstElementChild;
     return { arrow: first?.classList.contains("composer-more") ?? false, open: first?.querySelector("svg")?.getAttribute("class") ?? null };
   });
-  // Closed by it, then pointed at: what its tooltip says; clicked, open again.
-  await page.locator(".kanban .composer-more").click();
-  await until(async () => (await page.locator(".kanban .composer-title").count()) === 0);
+  // More than a line, it's opened out and its arrows can't fold it; one line again, it folds (its arrows didn't open it).
+  arrow.offWhileLines = await page.locator(".kanban .composer-more").isDisabled();
+  await page.fill(".kanban .composer textarea", "Add a receipt page");
+  arrow.foldsOneLine = !!(await until(async () => (await page.locator(".kanban .composer-title").count()) === 0, 3000));
   arrow.closed = await page.locator(".kanban .composer-more svg").getAttribute("class");
   arrow.makesClosed = await page.locator('.kanban .pill[aria-label="Makes"]').count();
+  // Pointed at: what its tooltip says; clicked, open; clicked, folded; clicked, open again, a line added and taken away.
   await page.mouse.move(700, 300);
   await page.locator(".kanban .composer-more").hover();
   const tip = await page.getByRole("tooltip").textContent({ timeout: 3000 }).catch(() => null);
   await page.locator(".kanban .composer-more").click();
-  const reopened = await until(async () => (await page.locator(".kanban .composer-title").count()) === 1, 3000);
+  arrow.opens = !!(await until(async () => (await page.locator(".kanban .composer-title").count()) === 1, 3000));
+  await page.locator(".kanban .composer-more").click();
+  arrow.folds = !!(await until(async () => (await page.locator(".kanban .composer-title").count()) === 0, 3000));
+  await page.locator(".kanban .composer-more").click();
+  await page.fill(".kanban .composer textarea", "Add a receipt page\nWith its total");
+  await page.fill(".kanban .composer textarea", "Add a receipt page");
+  await sleep(200);
+  arrow.staysOpen = (await page.locator(".kanban .composer-title").count()) === 1;
   check(
-    arrow.arrow && /lucide-maximize-2/.test(arrow.closed ?? "") && /lucide-minimize-2/.test(arrow.open ?? "") && /⇧↩/.test(tip ?? "") && !!reopened,
-    "12. Two arrows at an angle at its bottom left (out, it opens; in, it closes), not an up or down arrow; its tooltip says ⇧↩",
-    { ...arrow, tip, reopened },
+    arrow.arrow && /lucide-maximize-2/.test(arrow.closed ?? "") && /lucide-minimize-2/.test(arrow.open ?? "") && /⇧↩/.test(tip ?? "") &&
+      arrow.offWhileLines && arrow.foldsOneLine && arrow.opens && arrow.folds && arrow.staysOpen,
+    "12. Two arrows at an angle at its bottom left (out, it opens; in, it folds), not an up or down arrow; its tooltip says ⇧↩. More than a line, it's opened out, its arrows off",
+    { ...arrow, tip },
   );
   const makes = (await page.locator('.kanban .pill[aria-label="Makes"] .pill-label').innerText()).trim();
   await page.locator('.kanban .pill[aria-label="Makes"]').click();
@@ -208,6 +235,22 @@ const byId = (id) => saved().find((t) => t.id === id);
     return { checks: document.querySelectorAll(".select-menu .menu-check").length, picked: bg('.select-menu .menu-item[data-state="checked"]'), pointed: bg(".select-menu .menu-item[data-highlighted]") };
   });
   await page.keyboard.press("Escape");
+  // What it makes, the last choice, right by Send (its right edge a gap from Send's left), level with it.
+  const byRun = await page.evaluate(() => {
+    const box = (el) => el?.getBoundingClientRect();
+    const makes = box(document.querySelector('.kanban .pill[aria-label="Makes"]'));
+    const send = box(document.querySelector(".kanban .composer-box > .send"));
+    const last = [...document.querySelectorAll(".kanban .composer-props .pill")].at(-1)?.getAttribute("aria-label");
+    return makes && send && { last, gap: Math.round(send.left - makes.right), level: Math.round(makes.top + makes.height / 2 - (send.top + send.height / 2)) };
+  });
+  check(!!byRun && byRun.last === "Makes" && byRun.gap >= 0 && byRun.gap <= 10 && Math.abs(byRun.level) <= 2, "46. What it makes (Run mode) right by Send, at its left, the last of its choices", byRun);
+  // Opened out, the description is the box's whole width, as the title is: its scrollbar at the box's right.
+  const wide = await page.evaluate(() => {
+    const r = (q) => document.querySelector(q).getBoundingClientRect();
+    const [title, text] = [r(".kanban .composer-title"), r(".kanban .composer textarea")];
+    return { left: [Math.round(title.left), Math.round(text.left)], right: [Math.round(title.right), Math.round(text.right)] };
+  });
+  check(wide.left[0] === wide.left[1] && Math.abs(wide.right[0] - wide.right[1]) <= 1, "48. Opened out, the description as wide as the title, the box's whole width (its scrollbar at the box's right)", wide);
   check(
     makes === "Run mode" && arrow.makesClosed === 0 && same(kinds, [["Run mode", "↩"], ["Backlog", "⌘↩"], ["PR reviewer", null], ["Recurring", null]]),
     "13. What it makes, in the box opened out (not under it; Run mode till then): Run mode, Backlog, PR reviewer, Recurring, on every board; its menu shows their keys: ↩, ⌘↩",
@@ -225,7 +268,13 @@ const byId = (id) => saved().find((t) => t.id === id);
   await page.locator(".board-more").click();
   await page.locator(".menu .menu-item", { hasText: "Just me" }).click();
   await chip().waitFor({ timeout: 3000 });
-  const openedOut = { chip: await chip().count(), tinted: await page.locator(".app.incognito").count() };
+  const openedOut = {
+    chip: await chip().count(),
+    tinted: await page.locator(".app.incognito").count(),
+    // Left of what it makes, which is still last, by Send.
+    beforeMakes: await page.evaluate(() => document.querySelector('.kanban .composer-props .pill[aria-label="Makes"]')?.previousElementSibling?.classList.contains("just-me") ?? false),
+    makesLast: await page.evaluate(() => [...document.querySelectorAll(".kanban .composer-props .pill")].at(-1)?.getAttribute("aria-label")),
+  };
   await page.locator(".kanban .composer-more").click();
   await until(async () => (await page.locator(".kanban .composer-title").count()) === 0);
   const oneLine = { chip: await chip().count() };
@@ -235,9 +284,49 @@ const byId = (id) => saved().find((t) => t.id === id);
   await page.locator(".kanban .composer-more").click();
   await page.locator(".kanban .composer-title").waitFor({ timeout: 3000 });
   check(
-    offFirst.chip === 0 && offFirst.choice === 0 && openedOut.chip === 1 && openedOut.tinted === 1 && oneLine.chip === 1 && removed.chip === 0 && removed.tinted === 0,
-    "41. Just me in the box only while it's on (the board's ⋯ turns it on), by Send, opened out or one line; its × turns it off; the box never turns it on",
+    offFirst.chip === 0 && offFirst.choice === 0 && openedOut.chip === 1 && openedOut.tinted === 1 && openedOut.beforeMakes && openedOut.makesLast === "Makes" && oneLine.chip === 1 && removed.chip === 0 && removed.tinted === 0,
+    "41. Just me in the box only while it's on (the board's ⋯ turns it on): right by Send one line, left of what it makes opened out; its × turns it off; the box never turns it on",
     { offFirst, openedOut, oneLine, removed },
+  );
+  // Only opening (⇧↩) and folding ease the box: typed in, or narrowed by Just me, its description is as tall as its text at
+  // once, no height in between (each frame's height, while it's done).
+  const heightsWhile = async (act, ms = 500) => {
+    await page.evaluate((ms) => {
+      window.__heights = [];
+      const start = performance.now();
+      const tick = () => {
+        window.__heights.push(Math.round(document.querySelector(".kanban .composer textarea").getBoundingClientRect().height * 10) / 10);
+        if (performance.now() - start < ms) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }, ms);
+    await act();
+    await sleep(ms + 150);
+    return [...new Set(await page.evaluate(() => window.__heights))];
+  };
+  const textarea = page.locator(".kanban .composer textarea");
+  await page.locator(".kanban .composer-more").click();
+  await until(async () => (await page.locator(".kanban .composer-title").count()) === 0);
+  await textarea.fill("Write the release notes for the next version, with every change since the last one, grouped by what it's for");
+  await textarea.press("End");
+  await sleep(300);
+  const eases = {
+    opening: await heightsWhile(() => textarea.press("Shift+Enter")),
+    typing: await heightsWhile(async () => {
+      await page.keyboard.type("one more line", { delay: 15 });
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("and another", { delay: 15 });
+    }, 800),
+    justMeOn: await heightsWhile(async () => {
+      await page.locator(".board-more").click();
+      await page.locator(".menu .menu-item", { hasText: "Just me" }).click();
+    }),
+    justMeOff: await heightsWhile(() => chip().locator('button[aria-label="Share it with your team"]').click()),
+  };
+  check(
+    eases.opening.length >= 5 && eases.typing.length <= 3 && eases.justMeOn.length <= 2 && eases.justMeOff.length <= 2,
+    "47. Only opening it (⇧↩) eases the box: typed in, or Just me turned on or off, its description's as tall as its text at once, no jitter",
+    eases,
   );
   // Sent with no title, the model names it (the checks' model says the name an "AI title:" line gives it).
   await page.fill(".kanban .composer textarea", "Tidy the footer links\nAI title: Footer links tidy");

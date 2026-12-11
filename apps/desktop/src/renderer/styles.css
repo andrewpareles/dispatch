@@ -753,7 +753,7 @@ textarea,
   transition: transform 0.12s;
 }
 
-.kanban-heading > .kanban-group-icon {
+.kanban-heading > .status-icon {
   justify-self: center;
 }
 
@@ -776,26 +776,26 @@ textarea,
   font-weight: normal;
 }
 
-/* A state's icon, a group's and its rows', in its color: what needs you and what's working in orange, Ready green, In PR and Done their pull requests'. */
-.kanban-group-icon {
+/* A status's icon, a group's (and a subtask's, if it's another), in Linear's colors: Backlog and Todo gray, In Progress yellow, In Review green, Done indigo. */
+.status-icon {
   flex: none;
+  color: var(--muted);
+}
+
+.status-icon[data-status="backlog"] {
   color: var(--faint);
 }
 
-.kanban-group-icon:is([data-group="needs_you"], [data-group="working"]) {
-  color: var(--busy);
+.status-icon[data-status="in_progress"] {
+  color: var(--in-progress);
 }
 
-.kanban-group-icon[data-group="ready"] {
-  color: var(--added);
+.status-icon[data-status="in_review"] {
+  color: var(--in-review);
 }
 
-.kanban-group-icon[data-group="in_pr"] {
-  color: var(--pr-open);
-}
-
-.kanban-group-icon[data-group="done"] {
-  color: var(--pr-merged);
+.status-icon[data-status="done"] {
+  color: var(--done);
 }
 
 /* Something being made (a chat being started, a project): its bars as it'll have them, then its page, quiet (.page-loading). */
@@ -960,10 +960,9 @@ textarea,
 }
 
 /*
- * The board's task box (NewChat): one grid, one line or opened out (⇧↩, its arrows), so opening it only grows it, up: its
- * title from nothing atop, its description to a few lines, its choices from nothing along its bottom, all at once; Send at
- * its bottom right throughout, the description as wide either way (nothing jumps, nothing rewraps). Folding back
- * (.closing), the same the other way.
+ * The board's task box (NewChat): one grid, one line or opened out (its arrows, or a second line), so opening it only grows
+ * it, up: its title from nothing atop, its description to a few lines and the box's whole width, its choices from nothing
+ * along its bottom, all at once; Send at its bottom right throughout (nothing jumps). Folded, it's one line again at once.
  */
 .new-chat .composer-box {
   display: grid;
@@ -990,6 +989,11 @@ textarea,
   grid-column: 1;
 }
 
+/* Opened out, the description as wide as the title, its scrollbar at the box's right (Send's under it, by the choices). */
+.new-chat .composer-box.opened > textarea {
+  grid-column: 1 / -1;
+}
+
 /* What's beside it (Just me, while it's on), one line. */
 .new-chat .composer-box > :not(.composer-head, .composer-files, textarea, .composer-props, .send) {
   grid-row: 3;
@@ -1009,7 +1013,7 @@ textarea,
   grid-column: 1 / 3;
 }
 
-/* What grows: from nothing as it's put in, to nothing folding back. */
+/* What grows in from nothing as it's put in. */
 .composer-head,
 .composer-props {
   height: auto;
@@ -1038,22 +1042,20 @@ textarea,
   margin-top: 8px;
 }
 
+/* What it makes, at the row's end: right by Send. */
+.composer-makes {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
 .new-chat .composer textarea {
   min-height: 32px;
-  transition: min-height 0.2s ease;
 }
 
+/* Opened out, a few lines at least (NewChat eases it there as it opens). */
 .new-chat .composer-box.opened textarea {
   min-height: 63px;
-}
-
-.new-chat .composer-box.opened.closing textarea {
-  min-height: 32px;
-}
-
-.composer-box.closing :is(.composer-head, .composer-props) {
-  height: 0;
-  opacity: 0;
 }
 
 @starting-style {
@@ -1082,7 +1084,7 @@ textarea,
   color: var(--faint);
 }
 
-/* The arrows at its bottom left: out, they open the box out; in, back. */
+/* The arrows at its bottom left: out, they open the box out; in, back (off while it's more than a line). */
 /* Its icon over the box's text, as the pills' icons are. */
 .icon-button.composer-more {
   margin-left: 1px;

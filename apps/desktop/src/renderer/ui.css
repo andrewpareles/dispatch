@@ -107,6 +107,9 @@
   color: var(--text);
 }
 
+/* Off: disabled, or aria-disabled when a tooltip says why. */
+.icon-button:disabled,
+.icon-button:disabled:hover,
 .icon-button[aria-disabled="true"],
 .icon-button[aria-disabled="true"]:hover {
   background: none;

@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Check, ChevronRight, CircleAlert, CircleCheck, CircleDashed, GitMerge, GitPullRequest, LoaderCircle, Play, User, Users, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, Play, User, Users } from "lucide-react";
 import { useQueries } from "@tanstack/react-query";
 import { DropdownMenu } from "radix-ui";
 import { useMemo, useState, type ReactNode } from "react";
@@ -18,16 +18,39 @@ import { Tip } from "./Tip";
 import { Avatar } from "./ui/Avatar";
 import { showError } from "./ui/ErrorPopups";
 
-/** Each state's icon (its color is its state's, styles.css), and the board's groups, in order. */
-const ICON: Record<TaskStatus, LucideIcon> = { needs_you: CircleAlert, working: LoaderCircle, ready: CircleCheck, in_pr: GitPullRequest, unassigned: CircleDashed, done: GitMerge };
-const GROUPS: { id: TaskStatus; label: string }[] = [
-  { id: "needs_you", label: "Needs you" },
-  { id: "working", label: "Working" },
-  { id: "ready", label: "Ready" },
-  { id: "in_pr", label: "In PR" },
-  { id: "unassigned", label: "Backlog" },
+/**
+ * Linear's statuses, as the board shows a task's (its TaskStatus, shared/kanban.ts: worked out, and shared with the team): Todo,
+ * it waits on you; In Progress, an agent's at work on it; In Review, its agents are done, its pull request open or not;
+ * Backlog, not started; Done, merged. Its groups, in this order.
+ */
+type Status = "todo" | "in_progress" | "in_review" | "backlog" | "done";
+const STATUS: Record<TaskStatus, Status> = { needs_you: "todo", working: "in_progress", ready: "in_review", in_pr: "in_review", unassigned: "backlog", done: "done" };
+const GROUPS: { id: Status; label: string }[] = [
+  { id: "todo", label: "Todo" },
+  { id: "in_progress", label: "In Progress" },
+  { id: "in_review", label: "In Review" },
+  { id: "backlog", label: "Backlog" },
   { id: "done", label: "Done" },
 ];
+
+/** Each status's icon as Linear draws it, 14 square: a ring (dashed, Backlog's), half or three quarters filled as it goes; Done's, a disc with a check cut out. */
+const RING = <circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" strokeWidth="2" />;
+const DRAWN: Record<Status, ReactNode> = {
+  todo: RING,
+  in_progress: <>{RING}<path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" /></>,
+  in_review: <>{RING}<path d="M7 7V3.5a3.5 3.5 0 1 1-3.5 3.5z" fill="currentColor" /></>,
+  backlog: <circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="1.571 1.571" strokeDashoffset="0.785" />,
+  done: <path d="M7 0a7 7 0 1 0 0 14A7 7 0 0 0 7 0Zm4.1 5.1a.85.85 0 0 0-1.2-1.2L5.5 8.3 4.1 6.9a.85.85 0 0 0-1.2 1.2l2 2a.85.85 0 0 0 1.2 0Z" fill="currentColor" fillRule="evenodd" />,
+};
+
+/** A status's icon, in its color (styles.css). */
+function StatusIcon({ status }: { status: Status }) {
+  return (
+    <svg className="status-icon" data-status={status} width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+      {DRAWN[status]}
+    </svg>
+  );
+}
 
 /** A task: its swarm manager (the chat its row opens), all of its chats (its agents' on its branches too), and its subtasks. */
 export interface KanbanTask {
@@ -138,7 +161,7 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
   const [renamingProject, setRenamingProject] = useState(false);
   // The task whose name is being typed in place (its chat's id), from its menu's Rename.
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [folded, setFolded] = useState<ReadonlySet<TaskStatus>>(() => new Set(["done"]));
+  const [folded, setFolded] = useState<ReadonlySet<Status>>(() => new Set(["done"]));
   // Each board's filters, kept as it's left.
   const [filters, setFilters] = useState<Readonly<Record<string, Filter>>>({});
   const scopeKey = project?.id ?? scope.kind;
@@ -187,9 +210,9 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
       (chat): Row => ({ kind: "subtask", chat, key: chat.id, title: chat.title, group: taskStatus([chat], { replying, requests: state.requests, subagents: state.subagents }), at: chat.updatedAt, person: row.person, shared: row.shared, priority: chat.priority, pr: null, place: null }),
     ),
   ];
-  const groups = GROUPS.map((g) => ({ ...g, rows: shown.filter((r) => r.group === g.id).flatMap(withSubtasks) })).filter((g) => g.rows.length > 0);
+  const groups = GROUPS.map((g) => ({ ...g, rows: shown.filter((r) => STATUS[r.group] === g.id).flatMap(withSubtasks) })).filter((g) => g.rows.length > 0);
 
-  const fold = (id: TaskStatus) =>
+  const fold = (id: Status) =>
     setFolded((was) => {
       const next = new Set(was);
       if (!next.delete(id)) next.add(id);
@@ -259,36 +282,33 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
       <div className="kanban-scroll">
         <div className="kanban-tasks">
           {groups.length === 0 && <p className="empty">{rows.length > 0 ? "No tasks match" : "No tasks yet"}</p>}
-          {groups.map(({ id, label, rows: inGroup }) => {
-            const Icon = ICON[id];
-            return (
-              <section key={id} className="kanban-group" data-group={id}>
-                <button type="button" className="kanban-heading" aria-expanded={!folded.has(id)} onClick={() => fold(id)}>
-                  <ChevronRight size={14} className={clsx("kanban-caret", !folded.has(id) && "open")} />
-                  <Icon size={14} className={clsx("kanban-group-icon", id === "working" && "spin")} data-group={id} />
-                  <span className="label">{label}</span>
-                  <span className="kanban-count">{inGroup.length}</span>
-                </button>
-                {!folded.has(id) &&
-                  inGroup.map((row) => (
-                    <TaskRow
-                      key={row.key}
-                      row={row}
-                      shownIn={id}
-                      menu={menuOf(row)}
-                      priorityMenu={row.kind === "local" ? priorityMenu(row.task.chat) : row.kind === "subtask" ? priorityMenu(row.chat) : null}
-                      renaming={renaming === row.key}
-                      onRenamed={(title) => {
-                        setRenaming(null);
-                        actions.finishRename(row.key, title);
-                      }}
-                      onOpen={() => (row.kind === "remote" ? onOpenRemote(row.task) : onOpen(row.kind === "local" ? row.task.chat : row.chat))}
-                      onStart={row.kind === "local" && row.group === "unassigned" ? () => onStart(row.task.chat) : null}
-                    />
-                  ))}
-              </section>
-            );
-          })}
+          {groups.map(({ id, label, rows: inGroup }) => (
+            <section key={id} className="kanban-group" data-group={id}>
+              <button type="button" className="kanban-heading" aria-expanded={!folded.has(id)} onClick={() => fold(id)}>
+                <ChevronRight size={14} className={clsx("kanban-caret", !folded.has(id) && "open")} />
+                <StatusIcon status={id} />
+                <span className="label">{label}</span>
+                <span className="kanban-count">{inGroup.length}</span>
+              </button>
+              {!folded.has(id) &&
+                inGroup.map((row) => (
+                  <TaskRow
+                    key={row.key}
+                    row={row}
+                    shownIn={id}
+                    menu={menuOf(row)}
+                    priorityMenu={row.kind === "local" ? priorityMenu(row.task.chat) : row.kind === "subtask" ? priorityMenu(row.chat) : null}
+                    renaming={renaming === row.key}
+                    onRenamed={(title) => {
+                      setRenaming(null);
+                      actions.finishRename(row.key, title);
+                    }}
+                    onOpen={() => (row.kind === "remote" ? onOpenRemote(row.task) : onOpen(row.kind === "local" ? row.task.chat : row.chat))}
+                    onStart={row.kind === "local" && row.group === "unassigned" ? () => onStart(row.task.chat) : null}
+                  />
+                ))}
+            </section>
+          ))}
         </div>
       </div>
       {composer}
@@ -363,8 +383,8 @@ function TaskRow({
   onStart,
 }: {
   row: Row;
-  /** The group it's listed under, whose heading has its state's icon. */
-  shownIn: TaskStatus;
+  /** The group it's listed under, whose heading has its status's icon. */
+  shownIn: Status;
   /** Its menu, right-clicked or from its ⋯; null, someone else's (only to read). */
   menu: MenuEntry[] | null;
   priorityMenu: MenuEntry[] | null;
@@ -373,9 +393,9 @@ function TaskRow({
   onOpen(): void;
   onStart: (() => void) | null;
 }) {
-  // Its state is its group's heading's; only a subtask's own, under its task's group, is shown on it, if it's another (still).
+  // Its status is its group's heading's; only a subtask's own, under its task's group, is shown on it, if it's another (still).
   const sub = row.kind === "subtask";
-  const State = sub && row.group !== shownIn ? ICON[row.group] : null;
+  const own = sub && STATUS[row.group] !== shownIn ? STATUS[row.group] : null;
   const line = (
     <div
       className={clsx("list-item task-row", sub && "sub")}
@@ -403,7 +423,7 @@ function TaskRow({
         )}
       </span>
       <span className="task-title">
-        {State && <State size={14} className="kanban-group-icon" data-group={row.group} />}
+        {own && <StatusIcon status={own} />}
         {sub && row.priority && <PriorityIcon priority={row.priority} />}
         {renaming ? <NameInput className="row-input" label="Name" value={row.title} onDone={onRenamed} /> : <span className="label">{row.title}</span>}
         {row.pr && <span className="tag">#{row.pr}</span>}

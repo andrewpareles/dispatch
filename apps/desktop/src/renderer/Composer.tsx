@@ -40,10 +40,8 @@ interface ComposerProps {
   beside?: ReactNode;
   /** Atop the box, a line of its own: a new task's title, the box opened out. */
   head?: ReactNode;
-  /** Along the box's bottom, left of Send: a new task's priority, and who's making it. */
+  /** Along the box's bottom, left of Send: a new task's priority, who's making it, and what it makes. */
   props?: ReactNode;
-  /** Opened out, folding back: its head and props shrinking away, still there till they've gone. */
-  closing?: boolean;
 }
 
 const noFiles: FileUIPart[] = [];
@@ -70,7 +68,6 @@ export function Composer({
   beside,
   head,
   props,
-  closing = false,
 }: ComposerProps) {
   useErrorPopup(error, "That didn’t work");
   const [own, setOwn] = useState(initialText);
@@ -109,7 +106,7 @@ export function Composer({
       {suggestion && <div className="composer-suggestion">{suggestion}</div>}
       {/* Clicking around the text still puts the cursor in it. */}
       <div
-        className={clsx("composer-box", dropping && "dropping", head && "opened", closing && "closing")}
+        className={clsx("composer-box", dropping && "dropping", head && "opened")}
         onMouseDown={(e) => {
           if (e.target !== e.currentTarget) return;
           e.preventDefault();

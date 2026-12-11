@@ -19,8 +19,8 @@ import { Tip } from "./Tip";
 import { Avatar } from "./ui/Avatar";
 
 const NEW_WORKTREE = "__new_worktree__";
-/** How long the box opened out takes to fold back (styles.css, .composer-box.closing). */
-const FOLD_MS = 200;
+/** How long the box takes to open out (styles.css: its title and choices growing in as long). */
+const OPEN_MS = 200;
 
 /** What the box makes of what's typed: a task run now, or kept in Backlog; a PR reviewer; a recurring task. */
 export type Kind = "run" | "backlog" | "reviewer" | "recurring";
@@ -65,9 +65,9 @@ interface NewChatProps {
 
 /**
  * The box at the bottom of every board, the same on each, that makes a task: one line at first (↩ runs it, ⌘↩ adds it to
- * Backlog); ⇧↩ (a second line) or the arrows at its bottom left open it out to a title (left blank, the model names it), a
- * description, what it makes, a priority and who's making it. While Just me's on (only the board's ⋯ turns it on), it
- * says so, its × turning it off.
+ * Backlog); opened out, by the arrows at its bottom left or while what's typed is more than a line (⇧↩ adds one), a title
+ * (generated if left blank), the description, a priority, who's making it and what it makes. While Just me's on (only the
+ * board's ⋯ turns it on), it says so, its × turning it off.
  */
 export function NewChat({ state, target, initialText, autoSubmit, files, onAddFiles, onRemoveFile, onContinue, onTargetChange, onSubmit, onOpenSettings, suggestion }: NewChatProps) {
   const setDefaultModel = useSetDefaultModel();
@@ -76,14 +76,8 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
   const { dropProps, dragging } = useFileDrop(onAddFiles, setError);
   const project = state.projects.find((p) => p.id === target.projectId);
   const justMe = useIncognito(project?.id) ? project : undefined;
-  const [open, setOpen] = useState(false);
-  // Folding back: opened out still, till it's shrunk away.
-  const [closing, setClosing] = useState(false);
-  const fold = () => {
-    setOpen(false);
-    setClosing(true);
-    window.setTimeout(() => setClosing(false), FOLD_MS);
-  };
+  // Opened by its arrows (folded by them too, unless what's typed is more than a line).
+  const [arrowsOpen, setArrowsOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<Priority | undefined>(undefined);
   const [kind, setKind] = useState<Kind>("run");
@@ -101,23 +95,28 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
     setTitle("");
     setPriority(undefined);
     setKind("run");
-    setOpen(false);
+    setArrowsOpen(false);
   }
-  const opened = open || closing;
-  // Its description grows and shrinks with its text eased (a line typed, ⇧↩'s), not at once: from the height it had.
+  // Opened out, everything shown (its title, description and every choice): by its arrows, or while what's typed is more
+  // than a line.
+  const multiline = text.includes("\n");
+  const open = arrowsOpen || multiline;
+  // Opening out, its description eases from the height it had; else it's as tall as its text at once.
   const area = useRef<HTMLDivElement>(null);
-  const height = useRef(0);
+  const was = useRef({ open, height: 0 });
   useLayoutEffect(() => {
     const textarea = area.current?.querySelector("textarea");
-    const to = textarea?.getBoundingClientRect().height ?? 0;
-    if (textarea && height.current && height.current !== to) textarea.animate([{ height: `${height.current}px` }, { height: `${to}px` }], { duration: FOLD_MS, easing: "ease" });
-    height.current = to;
+    if (!textarea) return;
+    const height = textarea.getBoundingClientRect().height;
+    const from = `${was.current.height}px`;
+    if (open && !was.current.open) textarea.animate([{ height: from, minHeight: from }, { height: `${height}px`, minHeight: `${height}px` }], { duration: OPEN_MS, easing: "ease" });
+    was.current = { open, height };
   });
   // Picked in the box opened out; else Run mode.
-  const making: Kind = opened ? kind : "run";
+  const making: Kind = open ? kind : "run";
+  // Just me, while it's on: right by Send one line; opened out, left of what it makes.
+  const justMePill = justMe && <JustMe onOff={() => setIncognito(justMe.id, false)} />;
   const type = (typed: string) => {
-    // A second line (⇧↩) opens the box out.
-    if (typed.includes("\n") && !text.includes("\n")) setOpen(true);
     setText(typed);
     if (key) setDraft(key, typed);
   };
@@ -134,7 +133,7 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
       setTitle("");
       setPriority(undefined);
       setKind("run");
-      fold();
+      setArrowsOpen(false);
     } catch (err) {
       setError(errorMessage(err));
       throw err;
@@ -158,23 +157,10 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
           onRemoveFile={onRemoveFile}
           dropping={dragging}
           suggestion={suggestion}
-          closing={closing && !open}
-          head={opened && <input className="composer-title" aria-label="Title" value={title} placeholder="Title, or AI will name it" onChange={(e) => setTitle(e.target.value)} />}
+          head={open && <input className="composer-title" aria-label="Title" value={title} placeholder="Title, generated if blank" onChange={(e) => setTitle(e.target.value)} />}
           props={
-            opened && (
+            open && (
               <>
-                <Picker
-                  label="Makes"
-                  picked="shade"
-                  icon={KIND[making].icon}
-                  value={making}
-                  // Its keys by each: ↩ makes what's picked; ⌘↩ adds it to Backlog, whatever's picked.
-                  options={Object.entries(KIND).map(([value, k]) => ({ value, ...k, keys: value === making ? "↩" : value === "backlog" ? "⌘↩" : undefined }))}
-                  onChange={(value) => isKind(value) && setKind(value)}
-                />
-                {making === "recurring" && (
-                  <Picker label="How often" picked="shade" value={every} options={Object.entries(EVERY).map(([value, label]) => ({ value, label }))} onChange={(value) => isEvery(value) && setEvery(value)} />
-                )}
                 <Picker
                   label="Priority"
                   picked="shade"
@@ -189,11 +175,26 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
                   <Avatar name={state.cloud.me?.name ?? "You"} />
                   <span className="pill-label">You</span>
                 </span>
+                {/* What it makes, right by Send (How often, a recurring task's, before it; Just me, while it's on, before them). */}
+                <span className="composer-makes">
+                  {justMePill}
+                  {making === "recurring" && (
+                    <Picker label="How often" picked="shade" value={every} options={Object.entries(EVERY).map(([value, label]) => ({ value, label }))} onChange={(value) => isEvery(value) && setEvery(value)} />
+                  )}
+                  <Picker
+                    label="Makes"
+                    picked="shade"
+                    icon={KIND[making].icon}
+                    value={making}
+                    // Its keys by each: ↩ makes what's picked; ⌘↩ adds it to Backlog, whatever's picked.
+                    options={Object.entries(KIND).map(([value, k]) => ({ value, ...k, keys: value === making ? "↩" : value === "backlog" ? "⌘↩" : undefined }))}
+                    onChange={(value) => isKind(value) && setKind(value)}
+                  />
+                </span>
               </>
             )
           }
-          // Just me, while it's on: by Send.
-          beside={justMe && <JustMe onOff={() => setIncognito(justMe.id, false)} />}
+          beside={!open && justMePill}
           // Picking one here makes it the default, as in Settings.
           trailing={
             <>
@@ -206,7 +207,7 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
           onSubmitAlt={send("backlog")}
         >
           <Tip label={open ? "Fewer details" : "Title, priority and more  ⇧↩"}>
-            <button type="button" className="icon-button composer-more" aria-label={open ? "Fewer details" : "More details"} aria-expanded={open} onClick={() => (open ? fold() : setOpen(true))}>
+            <button type="button" className="icon-button composer-more" aria-label={open ? "Fewer details" : "More details"} aria-expanded={open} disabled={multiline} onClick={() => setArrowsOpen(!open)}>
               {open ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           </Tip>

@@ -96,7 +96,7 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   await row("Low thing").waitFor({ timeout: 15000 });
 
   // ---- rows most urgent first in their group, then newest
-  check(same(await inGroup("unassigned"), ["Low thing", "Private chore"]), "in Backlog, the task with a priority (Low) over the newer one with none", await inGroup("unassigned"));
+  check(same(await inGroup("backlog"), ["Low thing", "Private chore"]), "in Backlog, the task with a priority (Low) over the newer one with none", await inGroup("backlog"));
 
   // ---- the filters: who sees a task (the team's, or just yours), who made it
   const all = await shown();
@@ -123,9 +123,9 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   await page.locator(".menu .menu-item", { hasText: "Urgent" }).click();
   const urgent = await until(() => titled("Private chore")?.priority === "urgent");
   check(
-    same(priorities, ["No priority", "Urgent", "High", "Medium", "Low"]) && !!urgent && same(await inGroup("unassigned"), ["Private chore", "Low thing"]),
+    same(priorities, ["No priority", "Urgent", "High", "Medium", "Low"]) && !!urgent && same(await inGroup("backlog"), ["Private chore", "Low thing"]),
     "its priority icon, clicked: No priority to Low; Urgent saved, the row now atop Backlog",
-    { priorities, saved: titled("Private chore")?.priority, order: await inGroup("unassigned") },
+    { priorities, saved: titled("Private chore")?.priority, order: await inGroup("backlog") },
   );
   await row("Low thing").click({ button: "right" });
   check((await menu())[0] === "Priority", "its right-click menu starts with Priority", await menu());
@@ -138,7 +138,7 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   const title = page.locator(".kanban .composer-title");
   await title.waitFor({ timeout: 3000 });
   const opened = { placeholder: await title.getAttribute("placeholder"), props: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts() };
-  check(opened.placeholder === "Title, or AI will name it" && same(opened.props.map((t) => t.trim()), ["Run mode", "Priority", "You"]), "⇧↩ opens the box out: a title (left blank, AI names it, as it says); what it makes (Run mode), Priority and You by Send", opened);
+  check(opened.placeholder === "Title, generated if blank" && same(opened.props.map((t) => t.trim()), ["Priority", "You", "Run mode"]), "⇧↩ opens the box out: a title (generated if left blank, as it says); Priority, You, and what it makes (Run mode) right by Send", opened);
   await title.fill("Release notes");
   await pick("Priority", "High");
   const kinds = await (async () => {

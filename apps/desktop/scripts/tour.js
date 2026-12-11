@@ -208,7 +208,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
     await page.keyboard.press("Escape");
     await page.mouse.move(0, 400);
   }
-  // The task box opened out (⇧↩): a title, its description, Priority and You by Send; what it makes under it.
+  // The task box opened out (⇧↩): a title, its description, Priority, You, and what it makes by Send.
   if (!ONLY.length || ONLY.includes("kanban-box")) {
     await page.fill(".kanban .composer textarea", "Add a receipt page");
     await page.press(".kanban .composer textarea", "Shift+Enter");
@@ -216,7 +216,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
     await page.locator(".kanban .composer-title").waitFor();
     await sleep(300);
     await shot("kanban-box");
-    await page.click(".kanban .composer-more");
+    // Emptied, it's one line again (its arrows don't fold it while it's more than a line).
     await page.fill(".kanban .composer textarea", "");
   }
   // A worktree picked in the Kanban's box: the Kanban still, its box for a chat in that worktree.

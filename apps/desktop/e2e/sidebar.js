@@ -339,7 +339,7 @@ const savedThreads = () =>
       name: h.querySelector(".label")?.textContent,
       count: h.querySelector(".kanban-count")?.textContent ?? null,
       caret: !!h.querySelector(".kanban-caret"),
-      icon: !!h.querySelector(".kanban-group-icon"),
+      icon: !!h.querySelector(".status-icon"),
       rows: String(h.closest(".kanban-group").querySelectorAll(".task-row").length),
     })),
   );
@@ -433,7 +433,7 @@ const savedThreads = () =>
   check(!fitted.scrolls && fitted.start === "0px" && fitted.end === "0px", "made tall enough to fit while scrolled to its end, it's sharp at both edges, its top no longer faded", fitted);
 
   // ---- a project's row has no state dot, its place before its name kept empty, whatever its chats' state: that's on its Kanban,
-  // each task under its state's group (waiting on the user, Needs you, its row saying why; a reply in progress, Working), with
+  // each task under its state's group (waiting on the user, Todo, its row saying why; a reply in progress, In Progress), with
   // nothing at its row's left
   /** Each sidebar row's dot's place: what's in it. */
   const dots = () => page.evaluate(() => [...document.querySelectorAll(".tree .row")].map((r) => r.querySelectorAll(".row-main > :not(.mark, .label)").length));
@@ -445,10 +445,10 @@ const savedThreads = () =>
   const blogState = await stateOf("Blog chat");
   await openKanban("notes");
   const notesStates = { draft: await stateOf("Draft a post"), jot: await stateOf("Jot down ideas") };
-  const ready = { group: "ready", why: null, first: "task-priority" };
+  const ready = { group: "in_review", why: null, first: "task-priority" };
   check(
-    same(blogState, { group: "needs_you", why: null, first: "task-priority" }) && same(notesStates, { draft: ready, jot: ready }),
-    "their tasks' groups on their Kanbans have it: blog's chat waits on you, its task under Needs you (no words after its title: the group says it); notes' are Ready; no row has a mark at its left",
+    same(blogState, { group: "todo", why: null, first: "task-priority" }) && same(notesStates, { draft: ready, jot: ready }),
+    "their tasks' groups on their Kanbans have it: blog's chat waits on you, its task under Todo (no words after its title: the group says it); notes' are In Review; no row has a mark at its left",
     { blogState, notesStates },
   );
   await openTask("Refactor the DB");
@@ -463,12 +463,12 @@ const savedThreads = () =>
     for (const end = Date.now() + ms; Date.now() < end && (await groupOf(title)) !== group; ) await page.waitForTimeout(100);
     return groupOf(title);
   };
-  const busy = await groupSoon("Refactor the DB", "working", 5000);
-  check(busy === "working" && same(await dots(), [0, 0, 0, 0]), "a reply in progress: its task's under Working on the Kanban; its project's row, still nothing", { busy, dots: await dots() });
+  const busy = await groupSoon("Refactor the DB", "in_progress", 5000);
+  check(busy === "in_progress" && same(await dots(), [0, 0, 0, 0]), "a reply in progress: its task's under In Progress on the Kanban; its project's row, still nothing", { busy, dots: await dots() });
   await away();
   await shot("in-progress.png", { x: 0, y: 0, width: 1200, height: 780 });
-  const doneAway = await groupSoon("Refactor the DB", "ready", 20000);
-  check(doneAway === "ready", "done while it's not shown: out of Working, back under Ready", doneAway);
+  const doneAway = await groupSoon("Refactor the DB", "in_review", 20000);
+  check(doneAway === "in_review", "done while it's not shown: out of In Progress, back under In Review", doneAway);
 
   // ---- a project's row is the selected one while anything of it shows: its Kanban, its tasks' pages, whichever of their tabs
   await openKanban("shop");
@@ -510,7 +510,7 @@ const savedThreads = () =>
   await page.locator(".select-menu").waitFor({ state: "detached" });
   await page.locator(".kanban .composer-more").click();
   check(
-    same(noProjectBox, { props: ["Run mode", "Priority", "You"], makes: ["Run mode", "Backlog", "PR reviewer", "Recurring"] }),
+    same(noProjectBox, { props: ["Priority", "You", "Run mode"], makes: ["Run mode", "Backlog", "PR reviewer", "Recurring"] }),
     "No project's box is a project's: opened out, what it makes, a priority and you",
     noProjectBox,
   );

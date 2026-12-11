@@ -54,7 +54,8 @@ new, and GitHub's for pull requests.
 Pull requests (`--pr-*`, `--banner-*`), files' icons (`--seti-*`) and code (`--tok-*`) keep their own colors: GitHub's,
 VS Code's and GitHub's. PR Reviewers (`--bot-red`, `--bot-orange`, `--bot-yellow`, `--bot-green`, `--bot-teal`, `--bot-blue`,
 `--bot-purple`, `--bot-pink`) have the color their makers pick, one bot to a color in a project: on their robot, their
-badges and the tag their comments start with.
+badges and the tag their comments start with. A board's statuses keep Linear's: `--in-progress` (yellow), `--in-review`
+(green) and `--done` (indigo), the same light or dark.
 
 ### Type
 
@@ -127,7 +128,8 @@ still be pointed at.
 
 28 square (`.small`: 24), `--radius-sm`, its icon in `--muted`; `--hover` behind it when pointed at, its icon's color as
 it was (pointing at a thing, or its tooltip showing, never darkens it: not a row's ⋯, nor a tab's or a chip's ×);
-`--selected` while pressed (`.on`, its icon then `--text`) or its menu's open. Always named by a tooltip (`Tip`).
+`--selected` while pressed (`.on`, its icon then `--text`) or its menu's open; off (disabled, or aria-disabled when its
+tooltip says why), its icon `--faint`, nothing behind it. Always named by a tooltip (`Tip`).
 
 ### Field — `.input`
 
@@ -238,12 +240,12 @@ has the same one.
 
 A task on its project's board, as Linear has one: a row 36 tall at least (`--text-md`), every row's columns the same, 10
 apart: its priority (a button 24 wide, its icon, Priority icon; clicked, its menu: No priority, Urgent, High, Medium, Low,
-checked as it is; someone else's task's, empty), its group's icon (14, its color), its title, cut short, then its pull
-request's number (`.tag`); nothing says why it waits on you (its group does, Needs you). Then who sees it (14: Just me),
+checked as it is; someone else's task's, empty), its title, cut short, then its pull request's number (`.tag`); no
+status of its own, nor why it waits on you (its group says it, Todo). Then who sees it (14: Just me),
 who made it (their Avatar alone, their name its tooltip), when it last changed (32, at its right, `--text-sm` in
 `--faint`: "now", "5m", "3h", "2d"), and Start (a backlog task's: `Play`, its tooltip only "Start") and its ⋯, at its right,
 shown on hover only. A task's subtasks are rows of their own right under it, whatever group theirs would be: a branch (1px
-`--border`, rounded) from its row down and across, where a task's priority is, then their own state's icon. Its
+`--border`, rounded) from its row down and across, where a task's priority is, then their own status's icon (if it's another). Its
 background (`--hover`, `--radius-md`) is 1 in from its top and bottom, the rows touching. In its group, the most urgent
 first, then the newest. Clicking it opens the task; right-clicking it, or its ⋯, gives its menu: Priority (its menu, as
 the icon's), Merge branches (while its agents' branches have work it hasn't), Open in (the editors installed, then
@@ -255,8 +257,16 @@ new worktree. Either way its agent starts on it.
 
 ### Priority icon — `PriorityIcon`, `.priority-icon`
 
-A task's priority as Linear draws it, 14 square, `--muted`: none, three short dashes (half seen); Low, Medium, High, one,
-two or three of three rising bars lit (the rest at 0.3); Urgent, a filled rounded square with "!" in `--bg`, in `--busy`.
+A task's priority, 14 square, in lines 2 wide, rounded (not Linear's bars, which read as signal strength): Urgent, two
+arrows up (`--danger`); High, an arrow up (`--busy`); Medium, two level lines (`--muted`); Low, an arrow down (`--muted`);
+none, a short dash (`--faint`).
+
+### Status icon — `StatusIcon`, `.status-icon`
+
+A board's status, as Linear draws it, 14 square: a ring 2 wide; Backlog's dashed (`--faint`); Todo's empty (`--muted`);
+In Progress's half filled (`--in-progress`) and In Review's three quarters (`--in-review`), the fill a disc in the ring
+with a gap around it; Done, a disc with a check cut out (`--done`). On a group's heading (and a subtask's row, if it's
+another's).
 
 ### Segmented — `.segmented`
 
@@ -402,27 +412,33 @@ tall with its icon (14) and words in `--muted`.
   what's shared with the team; `User`, only what's just yours), then who made them (Facepile; its menu, Everyone and each
   one who made a task there); with none left, "No tasks match". Under it, scrolled, a column at most 1100 wide in the middle
   (28 in at least), its tasks (Task row) from the top, in groups, each its name over them on the board's own background,
-  no bar (32 tall, 8 over it; none on hover either), a button that folds or opens it: its state's icon (14, its color; a row has none
+  no bar (32 tall, 8 over it; none on hover either), a button that folds or opens it: its status's icon (14, its color; a row has none
   of its own) in a column of its own, its name (500), its count (`--faint`), and its caret hanging in the margin at its
-  left; its rows in under its name, their priorities' icons starting where it does: Needs you (`CircleAlert`, `--busy`), Working
-  (`LoaderCircle`, turning, `--busy`), Ready (`CircleCheck`, `--added`), In PR (`GitPullRequest`, `--pr-open`), Backlog
-  (`CircleDashed`, `--faint`), Done (`GitMerge`, `--pr-merged`; folded at first). No column names, no tabs; the column
+  left; its rows in under its name, their priorities' icons starting where it does. The groups are Linear's statuses, its
+  names and icons (`StatusIcon`: a ring, dashed for Backlog, filled a half or three quarters as it goes; Done a disc with a
+  check cut out) in its colors: Todo, it waits on you (a ring, `--muted`); In Progress, an agent's at work on it (half,
+  `--in-progress`, yellow); In Review, its agents are done, its pull request open or not (three quarters, `--in-review`,
+  green); Backlog, not started (dashed, `--faint`); Done, merged (`--done`, indigo; folded at first). A task's state as it's
+  worked out and shared with the team stays its own (needs you, working, ready, in PR, backlog, done: `TaskStatus`); the
+  board shows each as one of these. No column names, no tabs; the column
   beside it doesn't show. With none, "No tasks yet". Under the column, kept at the bottom, the task box, as wide
-  (`--text-md`): one line at first. ⇧↩ (a second line) or its arrows (`Maximize2`, two at an angle, at the bottom left under it; its tooltip
-  "Title, priority and more ⇧↩") opens it out, growing up into place, nothing in it jumping (one grid either way: the
-  title grows in atop, the description to a few lines, the choices in along its bottom; Send stays at its bottom right; the
-  description as wide either way), and folds back the same way: a title atop (`--text-lg` 600; its placeholder "Title, or
-  AI will name it": left blank, the task's named by the default model (a coding agent's in a turn with no tools), its first
+  (`--text-md`): one line at first. It's opened out, everything shown, while what's typed is more than a line (⇧↩ adds
+  one) or once its arrows open it (`Maximize2`, two at an angle, at the bottom left under it; its tooltip "Title, priority
+  and more ⇧↩"); nothing else opens or folds it. Opening, it grows up into place, nothing in it jumping (one grid either
+  way: the title grows in atop, the description to a few lines and the box's whole width, as wide as the title, its
+  scrollbar at the box's right; the choices in along its bottom; Send stays at its bottom right); nothing else in it eases (folded, typed in, or narrowed by Just me, it's as
+  it'll be at once): a title atop (`--text-lg` 600; its placeholder "Title,
+  generated if blank": left blank, the task's named by the default model (a coding agent's in a turn with no tools), its first
   line till then; one typed is kept), the description a few lines at least, and along
-  its bottom by Send: what it makes (Makes: Run mode, `Play`, at first; Backlog, `CircleDashed`; PR reviewer, `Search`,
-  signed in to a team in a GitHub repository: a reviewer saved to the repo that runs on every pull request, the title its
-  name, the description what it checks; Recurring, `Repeat`, then How often: Every hour, day or week; its menu shows the
-  keys by them: ↩ by the one picked, ⌘↩ by Backlog), its Priority (a pill, Priority icon, "Priority" till one's picked)
-  and who's making it (You, your Avatar; only to read). Just me isn't a choice here: only while it's on (the board's ⋯
+  its bottom: its Priority (a pill, Priority icon, "Priority" till one's picked) and who's making it (You, your Avatar; only
+  to read), then at its right end, right by Send, what it makes (Makes: Run mode, `Play`, at first; Backlog,
+  `CircleDashed`; PR reviewer, `Search`, signed in to a team in a GitHub repository: a reviewer saved to the repo that runs
+  on every pull request, the title its name, the description what it checks; Recurring, `Repeat`, with How often before
+  it: Every hour, day or week; its menu shows the keys by them: ↩ by the one picked, ⌘↩ by Backlog). Just me isn't a choice here: only while it's on (the board's ⋯
   turns it on, a little hidden, as it's not for most tasks) the box says so, a pill (`User`, "Just me", an × that turns it
-  off: "Share it with your team"), left of Send one line, with the choices opened out. Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
-  at), no check. Its arrows, turned in (`Minimize2`), close it; sending closes it, its title, priority and what it makes
-  cleared. Under the box: its arrows, its Worktree picker (in a repository), the model and permissions; nothing says what
+  off: "Share it with your team"), right by Send one line, left of what it makes (and How often) opened out. Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
+  at), no check. Its arrows, turned in (`Minimize2`), fold it, but not while it's more than a line (they're off then);
+  sending folds it, its title, priority and what it makes cleared. Under the box: its arrows, its Worktree picker (in a repository), the model and permissions; nothing says what
   it makes (Run mode, till it's opened out). Every board has the same box, every choice in it (where one can't be made, sending says why:
   a PR reviewer or a recurring task is a project's, a PR reviewer needs a GitHub repository and a team). Enter makes it as picked: Run mode starts a task and opens it; Backlog adds it
   to the board's Backlog (⌘Enter does, whatever's picked); a PR reviewer or a recurring task opens the project's
