@@ -1,346 +1,320 @@
+import fs from "node:fs";
+import { z } from "zod";
 import type { PluginInput, RegistryPage, RegistryServer } from "../../shared/types";
-import { curated, curatedNamed, type CuratedServer } from "./curated";
 
-/**
- * The MCP registry the Plugins page searches, past the curated plugins: GitHub's, which serves the official MCP Registry's
- * API and its entries' server.json, sorted by its repositories' stars (or, for checks, the one given).
- */
+/** GitHub's mirror of the official MCP Registry: sorted by its repositories' stars. */
 const REGISTRY = (process.env.DISPATCH_MCP_REGISTRY || "https://api.mcp.github.com").replace(/\/$/, "");
+const OFFICIAL = "io.modelcontextprotocol.registry/official";
 
-/** An input in server.json: a header, an environment variable, an argument, or a variable in one of their values. */
-interface Input {
-  name?: string;
-  description?: string;
-  isRequired?: boolean;
-  isSecret?: boolean;
-  value?: string;
-  default?: string;
-  type?: "positional" | "named";
-  valueHint?: string;
-  variables?: Record<string, Input>;
-}
+const Text = z.string().optional();
+const Flag = z.boolean().optional();
+const InputSchema = z.object({
+  name: Text,
+  description: Text,
+  isRequired: Flag,
+  isSecret: Flag,
+  value: Text,
+  default: Text,
+  type: Text,
+  valueHint: Text,
+  get variables() {
+    return z.record(z.string(), InputSchema).optional();
+  },
+});
+type Input = z.infer<typeof InputSchema>;
+const Inputs = z.array(InputSchema).optional();
+const PackageSchema = z.object({
+  registryType: z.string(),
+  identifier: z.string(),
+  version: Text,
+  transport: z.object({ type: Text }).optional(),
+  environmentVariables: Inputs,
+  packageArguments: Inputs,
+  runtimeArguments: Inputs,
+});
+const RemoteSchema = z.object({ type: z.string(), url: Text, headers: Inputs, variables: z.record(z.string(), InputSchema).optional() });
+/** server.json, as far as the app reads it; `logo`: a curated one's Simple Icons slug (renderer/plugins/logos.ts). */
+const ServerJsonSchema = z.object({
+  name: z.string().min(1),
+  title: Text,
+  description: Text,
+  logo: Text,
+  icons: z.array(z.object({ src: Text, theme: Text })).optional(),
+  remotes: z.array(RemoteSchema).optional(),
+  packages: z.array(PackageSchema).optional(),
+});
+type ServerJson = z.infer<typeof ServerJsonSchema>;
+const ListingSchema = z.object({
+  servers: z.array(z.object({ server: z.unknown(), _meta: z.object({ [OFFICIAL]: z.object({ status: Text }).optional() }).optional() })).default([]),
+  metadata: z.object({ nextCursor: z.string().nullish() }).optional(),
+});
 
-interface Remote {
-  type: string;
-  url: string;
-  headers?: Input[];
-  variables?: Record<string, Input>;
-}
+export const BuiltSchema = z.object({
+  transport: z.discriminatedUnion("kind", [
+    z.object({ kind: z.enum(["http", "sse"]), url: z.string() }),
+    z.object({ kind: z.literal("stdio"), command: z.string(), args: z.array(z.string()), cwd: z.string().exactOptional() }),
+  ]),
+  headers: z.record(z.string(), z.string()),
+  env: z.record(z.string(), z.string()),
+});
+export type Built = z.infer<typeof BuiltSchema>;
 
-interface Package {
-  registryType: string;
-  identifier: string;
-  version?: string;
-  transport?: { type?: string };
-  environmentVariables?: Input[];
-  packageArguments?: Input[];
-  runtimeArguments?: Input[];
-}
-
-/** A registry entry's server.json, as far as the app reads it. */
-export interface ServerJson {
-  name: string;
-  title?: string;
-  description?: string;
-  version?: string;
-  icons?: { src?: string; mimeType?: string; theme?: string }[];
-  remotes?: Remote[];
-  packages?: Package[];
-}
-
-/** How a plugin's server is reached: at an address (OAuth, if it asks), or by running a command on this computer. */
-export type Transport = { kind: "http" | "sse"; url: string } | { kind: "stdio"; command: string; args: string[]; cwd?: string };
-
-/** What adding a server makes, given its inputs' values: how it's reached, and the headers or environment it's given. */
-export interface Built {
-  transport: Transport;
-  headers: Record<string, string>;
-  env: Record<string, string>;
-}
-
-/** How a registry entry is added: its kind, what it needs given, where it is (its address, or command), and what it makes of those. */
-export interface AddPlan {
+interface AddPlan {
   kind: "remote" | "package";
   inputs: PluginInput[];
   where: string;
-  build(values: Record<string, string>): Built;
+  build: (values: Record<string, string>) => Built;
 }
 
-/** Entries listed, by name, for adding one: what the page shows is what's added. */
+/**
+ * Each maker's own server on the web, picked by hand: one whose sign-in the app can do (auth.ts), that takes a key, or needs none.
+ * Its logo's Simple Icons slug, or its icon's address; the headers it takes.
+ */
+const CURATED = (
+  [
+    // GitHub's takes no OAuth an app can register for: a personal access token.
+    ["io.github.github/github-mcp-server", "GitHub", "Repositories, issues, pull requests and Actions", "https://api.githubcopilot.com/mcp/", "github", [
+      { name: "Authorization", value: "Bearer {Personal access token}", description: "One made in GitHub’s settings, under Developer settings", isSecret: true, isRequired: true },
+    ]],
+    ["app.linear/linear", "Linear", "Issues, projects and cycles", "https://mcp.linear.app/mcp", "linear"],
+    ["com.notion/mcp", "Notion", "Pages, databases and comments", "https://mcp.notion.com/mcp", "notion"],
+    ["io.github.getsentry/sentry-mcp", "Sentry", "Errors, traces and releases", "https://mcp.sentry.dev/mcp", "sentry"],
+    ["com.supabase/mcp", "Supabase", "Databases, auth, storage and edge functions", "https://mcp.supabase.com/mcp", "supabase"],
+    // Asked to, it answers that the user should sign in (AWS's sign-in, in the browser); else it lets anyone start.
+    ["io.github.aws/aws-mcp", "AWS", "AWS’s services and documentation", "https://aws-mcp.us-east-1.api.aws/mcp?oauth=initialize", { src: "https://a0.awsstatic.com/libra-css/images/site/touch-icon-ipad-144-smile.png" }],
+    ["com.vercel/vercel-mcp", "Vercel", "Projects, deployments and their logs", "https://mcp.vercel.com", "vercel"],
+    ["com.stripe/mcp", "Stripe", "Payments, customers and subscriptions", "https://mcp.stripe.com", "stripe"],
+    ["com.atlassian/atlassian-mcp-server", "Atlassian", "Jira and Confluence", "https://mcp.atlassian.com/v2/mcp", "atlassian"],
+    ["com.posthog/mcp", "PostHog", "Analytics, feature flags and experiments", "https://mcp.posthog.com/mcp", "posthog"],
+    ["com.cloudflare.mcp/mcp", "Cloudflare", "Workers, KV, R2 and D1", "https://bindings.mcp.cloudflare.com/mcp", "cloudflare"],
+    ["com.neon/mcp", "Neon", "Postgres projects and branches", "https://mcp.neon.tech/mcp", "neon"],
+    ["io.github.upstash/context7", "Context7", "Libraries’ up-to-date docs", "https://mcp.context7.com/mcp", { src: "https://raw.githubusercontent.com/upstash/context7/master/public/icon.png" }],
+    ["com.datadoghq/mcp", "Datadog", "Logs, metrics, traces and monitors", "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp", "datadog"],
+    ["co.huggingface/hf-mcp-server", "Hugging Face", "Models, datasets and Spaces", "https://huggingface.co/mcp?login", "huggingface"],
+    ["com.gitlab/mcp", "GitLab", "Projects, issues and merge requests", "https://gitlab.com/api/v4/mcp", "gitlab"],
+    ["io.prisma/mcp", "Prisma", "Prisma Postgres databases", "https://mcp.prisma.io/mcp", "prisma"],
+    ["io.github.planetscale/mcp-server", "PlanetScale", "Databases, branches and queries", "https://mcp.pscale.dev/mcp/planetscale", "planetscale"],
+    ["com.clerk/mcp", "Clerk", "Users, organizations and sign-in", "https://mcp.clerk.com/mcp", "clerk"],
+    ["com.resend/mcp", "Resend", "Emails, contacts and domains", "https://mcp.resend.com/mcp", "resend"],
+    ["io.github.upstash/upstash-mcp-server", "Upstash", "Redis, QStash and Vector", "https://mcp.upstash.com/mcp", "upstash"],
+    ["com.postman/postman-mcp-server", "Postman", "APIs, collections and tests", "https://mcp.postman.com/mcp", "postman"],
+    ["com.railway/mcp", "Railway", "Projects, services and deployments", "https://mcp.railway.com/", "railway"],
+    ["com.netlify/mcp", "Netlify", "Sites, deploys and forms", "https://netlify-mcp.netlify.app/mcp", "netlify"],
+    ["com.digitalocean/mcp", "DigitalOcean", "Droplets, apps and databases", "https://mcp.digitalocean.com/mcp", "digitalocean"],
+    ["io.github.grafana/mcp-grafana", "Grafana", "Dashboards, alerts and queries", "https://mcp.grafana.com/mcp", "grafana", [
+      { name: "X-Grafana-URL", value: "{Grafana address}", description: "Your Grafana Cloud stack’s, as https://you.grafana.net", isRequired: true },
+    ]],
+    ["io.github.PagerDuty/pagerduty-mcp", "PagerDuty", "Incidents, on-call and services", "https://mcp.pagerduty.com/mcp", "pagerduty"],
+    ["com.circleci/mcp", "CircleCI", "Pipelines, jobs and test results", "https://mcp.circleci.com/v1/mcp", "circleci"],
+    ["io.github.buildkite/buildkite-mcp-server", "Buildkite", "Pipelines, builds and test runs", "https://mcp.buildkite.com/mcp", "buildkite"],
+    ["com.airtable/mcp", "Airtable", "Bases, tables and records", "https://mcp.airtable.com/mcp", "airtable"],
+    ["com.zapier/mcp", "Zapier", "Actions in thousands of apps", "https://mcp.zapier.com/api/v1/connect", "zapier"],
+    ["ai.exa/exa", "Exa", "Web search and pages’ contents", "https://mcp.exa.ai/mcp", { src: "https://exa.ai/images/logo/exa-logomark-blue.svg" }],
+  ] satisfies [name: string, title: string, description: string, url: string, look: string | { src: string }, headers?: Input[]][]
+).map(([name, title, description, url, look, headers]): ServerJson => {
+  const remotes = [{ type: "streamable-http", url, ...(headers && { headers }) }];
+  return { name, title, description, remotes, ...(typeof look === "string" ? { logo: look } : { icons: [look] }) };
+});
+
+let loaded: ServerJson[] | undefined;
+function curated(): ServerJson[] {
+  const file = process.env.DISPATCH_CURATED_PLUGINS;
+  loaded ??= file ? z.array(ServerJsonSchema).parse(JSON.parse(fs.readFileSync(file, "utf8"))) : CURATED;
+  return loaded;
+}
+const curatedNamed = (name: string) => curated().find((server) => server.name === name);
+
+/** What the page shows is what's added. */
 const listed = new Map<string, ServerJson>();
 
-async function get<T>(path: string): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${REGISTRY}${path}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
-  } catch {
+async function get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+  const response = await fetch(`${REGISTRY}${path}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) }).catch(() => {
     throw new Error("Couldn’t reach the plugin registry.");
-  }
+  });
   if (!response.ok) throw new Error(`The plugin registry answered ${response.status}.`);
-  return (await response.json()) as T;
+  return schema.parse(await response.json());
 }
 
-interface Listing {
-  servers?: { server?: ServerJson; _meta?: Record<string, { status?: string }> }[];
-  metadata?: { nextCursor?: string | null };
+/** The curated plugins that match, then (searched) the registry's that can be added, but the deleted, the curated, and any twice. */
+export async function registryPage(search: string, cursor: string | null): Promise<RegistryPage> {
+  const words = search.trim().toLowerCase();
+  const matches = (server: ServerJson) => [server.name, server.title ?? "", server.description ?? ""].some((text) => text.toLowerCase().includes(words));
+  const picked = cursor === null ? curated().filter(matches) : [];
+  if (!words) return { servers: picked.flatMap(shown), next: null };
+  const page = await get(`/v0.1/servers?${new URLSearchParams({ limit: "30", search: search.trim(), ...(cursor && { cursor }) })}`, ListingSchema);
+  const urls = new Set(curated().flatMap((s) => (s.remotes ?? []).map((r) => r.url)));
+  const addable = page.servers.flatMap(({ server, _meta }) => {
+    const parsed = ServerJsonSchema.safeParse(server).data;
+    if (!parsed || _meta?.[OFFICIAL]?.status === "deleted" || curatedNamed(parsed.name)) return [];
+    return parsed.remotes?.some((r) => urls.has(r.url)) || !planFor(parsed) ? [] : [parsed];
+  });
+  const found = addable.filter((server, i) => addable.findIndex((s) => s.name === server.name) === i);
+  for (const server of found) listed.set(server.name, server);
+  return { servers: [...picked, ...found].flatMap(shown), next: page.metadata?.nextCursor || null };
 }
 
-/**
- * A page of the registry's entries that can be added, searched, but for the curated ones (by name, or address); the next
- * page's cursor.
- */
-export async function listServers(search: string, cursor: string | null): Promise<{ servers: ServerJson[]; next: string | null }> {
-  const query = new URLSearchParams({ limit: "30" });
-  if (search.trim()) query.set("search", search.trim());
-  if (cursor) query.set("cursor", cursor);
-  const page = await get<Listing>(`/v0.1/servers?${query}`);
-  const picked = new Set(curated().flatMap((s) => (s.remotes ?? []).map((r) => r.url)));
-  const servers: ServerJson[] = [];
-  for (const { server, _meta } of page.servers ?? []) {
-    if (!server?.name || _meta?.["io.modelcontextprotocol.registry/official"]?.status === "deleted") continue;
-    if (curatedNamed(server.name) || server.remotes?.some((r) => picked.has(r.url))) continue;
-    if (!planFor(server) || servers.some((s) => s.name === server.name)) continue;
-    listed.set(server.name, server);
-    servers.push(server);
-  }
-  return { servers, next: page.metadata?.nextCursor || null };
+function shown(server: ServerJson): RegistryServer[] {
+  const plan = planFor(server);
+  if (!plan) return [];
+  const about = { name: server.name, title: titleOf(server), description: server.description?.trim() ?? "", icon: iconOf(server), inputs: plan.inputs };
+  return [plan.kind === "package" ? { ...about, add: "package", command: plan.where } : { ...about, add: "remote" }];
 }
 
-/**
- * A server by name: a curated one's (unless what was added of it is another `kind`: one added from the registry before it
- * was curated); else a registry entry, as it was listed, else as the registry has it now.
- */
+/** A curated one, unless what was added of it is another `kind` (added from the registry before it was curated); else the registry's. */
 export async function serverNamed(name: string, kind?: AddPlan["kind"]): Promise<ServerJson> {
   const picked = curatedNamed(name);
   if (picked && (!kind || planFor(picked)?.kind === kind)) return picked;
   const known = listed.get(name);
   if (known) return known;
-  const { server } = await get<{ server?: ServerJson }>(`/v0.1/servers/${encodeURIComponent(name)}/versions/latest`);
-  if (!server?.name) throw new Error(`The registry has no server named ${name}.`);
+  const latest = await get(`/v0.1/servers/${encodeURIComponent(name)}/versions/latest`, z.object({ server: z.unknown() }));
+  const server = ServerJsonSchema.safeParse(latest.server).data;
+  if (!server) throw new Error(`The registry has no server named ${name}.`);
   return server;
 }
 
-/** What it's called: its title, else its name's last part. */
 export const titleOf = (server: ServerJson) => server.title?.trim() || server.name.split("/").pop() || server.name;
 
-/**
- * Its icon's address: a curated one's bundled logo ("logo:" and its Simple Icons slug, which the page draws), else an https
- * (or, for checks, local) one; one for any theme first.
- */
+/** A curated one's bundled logo ("logo:" and its slug), else an http(s) icon, one for any theme first. */
 export function iconOf(server: ServerJson): string | null {
-  const logo = (server as CuratedServer).logo;
-  if (logo) return `logo:${logo}`;
-  const icons = (server.icons ?? []).filter((icon) => typeof icon.src === "string" && /^https?:\/\//.test(icon.src));
-  return (icons.find((icon) => !icon.theme) ?? icons[0])?.src ?? null;
+  if (server.logo) return `logo:${server.logo}`;
+  const icons = (server.icons ?? []).filter((icon) => /^https?:\/\//.test(icon.src ?? ""));
+  return (icons.find((icon) => !icon.theme) ?? icons.at(0))?.src ?? null;
 }
 
-/** An entry as the page lists it. */
-export function shown(server: ServerJson): RegistryServer {
-  const plan = planFor(server)!;
-  return {
-    name: server.name,
-    title: titleOf(server),
-    description: server.description?.trim() ?? "",
-    icon: iconOf(server),
-    add: plan.kind,
-    inputs: plan.inputs,
-    ...(plan.kind === "package" && { command: plan.where }),
-  };
-}
+type Command = (id: string, version: string | null, runtime: string[], env: string[]) => string[];
+const COMMANDS = new Map<string, Command>([
+  ["npm", (id, version, runtime) => ["npx", "-y", ...runtime, version ? `${id}@${version}` : id]],
+  ["pypi", (id, version, runtime) => ["uvx", ...runtime, version && !runtime.includes("--from") ? `${id}==${version}` : id]],
+  [
+    "oci",
+    (id, version, runtime, env) => {
+      // An image named with its tag or digest already is run as it's named.
+      const image = /[:@][^/]*$/.test(id) || !version ? id : `${id}:${version}`;
+      return ["docker", "run", "-i", "--rm", ...env.flatMap((name) => ["-e", name]), ...runtime, image];
+    },
+  ],
+]);
 
-/** How it's added: connected to, if it's on the web (streamable HTTP first, then SSE); else its package run, if one runs here. */
+/** On the web (streamable HTTP first, then SSE), else its first package that runs here. */
 export function planFor(server: ServerJson): AddPlan | null {
   const remote = server.remotes?.find((r) => r.type === "streamable-http") ?? server.remotes?.find((r) => r.type === "sse");
-  if (remote?.url) return remotePlan(remote);
+  if (remote?.url) return remotePlan(remote.url, remote.type === "sse" ? "sse" : "http", remote);
   for (const pkg of server.packages ?? []) {
-    const plan = packagePlan(pkg);
-    if (plan) return plan;
+    const command = COMMANDS.get(pkg.registryType);
+    if (command && pkg.identifier && (pkg.transport?.type || "stdio") === "stdio") return packagePlan(pkg, command);
   }
   return null;
 }
 
-/** The {names} in a value. */
-const placeholders = (value: string) => [...value.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1]);
-
-/** Collects what values ask for: their variables, as inputs, once each. */
-class Inputs {
-  readonly list: PluginInput[] = [];
-  private defaults = new Map<string, string>();
-
-  add(input: PluginInput, fallback?: string) {
-    if (this.list.some((i) => i.id === input.id)) return;
-    this.list.push(input);
-    if (fallback !== undefined) this.defaults.set(input.id, fallback);
-  }
-
-  /** A value's {variables}, each an input: as declared, else as the value it's in says. */
-  variablesOf(value: string, declared: Record<string, Input> | undefined, of: Input) {
-    for (const name of placeholders(value)) {
-      const v = declared?.[name] ?? {};
-      this.add({ id: `var:${name}`, name, description: v.description ?? of.description ?? "", secret: v.isSecret ?? of.isSecret ?? false, required: v.isRequired ?? of.isRequired ?? true }, v.default);
-    }
-  }
-
-  /** The value given for an input, or its default; "" for neither. */
-  value(values: Record<string, string>, id: string): string {
-    return values[id]?.trim() || this.defaults.get(id) || "";
-  }
-
-  /** Throws for a required one not given. */
-  check(values: Record<string, string>) {
-    const missing = this.list.find((i) => i.required && !this.value(values, i.id));
-    if (missing) throw new Error(`${missing.name} is needed.`);
-  }
-
-  /** A value with its variables filled in; null if one of them isn't given. */
-  fill(template: string, values: Record<string, string>): string | null {
-    let empty = false;
-    const filled = template.replace(/\{([^{}]+)\}/g, (_, name: string) => {
-      const value = this.value(values, `var:${name}`);
-      if (!value) empty = true;
-      return value;
-    });
-    return empty ? null : filled;
-  }
-}
-
-function remotePlan(remote: Remote): AddPlan {
-  const inputs = new Inputs();
-  inputs.variablesOf(remote.url, remote.variables, { isRequired: true });
-  const templated: [string, string][] = [];
-  for (const header of remote.headers ?? []) {
-    if (!header.name) continue;
-    if (header.value) {
-      inputs.variablesOf(header.value, header.variables, header);
-      templated.push([header.name, header.value]);
-    } else {
-      inputs.add({ id: `header:${header.name}`, name: header.name, description: header.description ?? "", secret: header.isSecret ?? false, required: header.isRequired ?? false }, header.default);
-    }
-  }
-  return {
-    kind: "remote",
-    inputs: inputs.list,
-    where: remote.url,
-    build(values) {
-      inputs.check(values);
-      const url = inputs.fill(remote.url, values);
-      if (!url || !/^https?:\/\//.test(url)) throw new Error("That address isn’t a web address.");
-      const headers: Record<string, string> = {};
-      for (const [name, template] of templated) {
-        const value = inputs.fill(template, values);
-        if (value) headers[name] = value;
-      }
-      for (const input of inputs.list) {
-        const value = inputs.value(values, input.id);
-        if (input.id.startsWith("header:") && value) headers[input.name] = value;
-      }
-      return { transport: { kind: remote.type === "sse" ? "sse" : "http", url }, headers, env: {} };
-    },
+/** What a server's values ask for, each input once with its default; and those values filled in with what's typed. */
+function form() {
+  const inputs: PluginInput[] = [];
+  const defaults = new Map<string, string>();
+  const ask = (input: PluginInput, fallback?: string) => {
+    if (inputs.some((i) => i.id === input.id)) return;
+    inputs.push(input);
+    if (fallback !== undefined) defaults.set(input.id, fallback);
   };
+  const field = (id: string, name: string, of: Input, required = of.isRequired ?? false): PluginInput => {
+    return { id, name, description: of.description ?? "", secret: of.isSecret ?? false, required };
+  };
+  const variables = (value: string, of: Input) => {
+    for (const match of value.match(/\{[^{}]+\}/g) ?? []) {
+      const name = match.slice(1, -1);
+      const v = of.variables?.[name] ?? {};
+      const required = v.isRequired ?? of.isRequired ?? true;
+      ask({ id: `var:${name}`, name, description: v.description ?? of.description ?? "", secret: v.isSecret ?? of.isSecret ?? false, required }, v.default);
+    }
+  };
+  /** Headers or env: one with a value has its {variables} asked for; one without is asked for itself ("<prefix>:<name>"). */
+  const named = (list: Input[] | undefined, prefix: "header" | "env") =>
+    (list ?? []).flatMap((item): [string, string][] => {
+      if (!item.name) return [];
+      if (!item.value) {
+        ask(field(`${prefix}:${item.name}`, item.name, item), item.default);
+        return [];
+      }
+      variables(item.value, item);
+      return [[item.name, item.value]];
+    });
+  const filled = (values: Record<string, string>) => {
+    const value = (id: string) => values[id]?.trim() || defaults.get(id) || "";
+    const missing = inputs.find((input) => input.required && !value(input.id));
+    if (missing) throw new Error(`${missing.name} is needed.`);
+    const fill = (template: string) => {
+      const given = (template.match(/\{[^{}]+\}/g) ?? []).every((m) => value(`var:${m.slice(1, -1)}`));
+      return given ? template.replace(/\{([^{}]+)\}/g, (_, name: string) => value(`var:${name}`)) : null;
+    };
+    // Those empty left out.
+    const entries = (fixed: [string, string][], prefix: string) => {
+      const asked = inputs.filter((i) => i.id.startsWith(`${prefix}:`)).map((i): [string, string] => [i.name, value(i.id)]);
+      return Object.fromEntries([...fixed.map(([name, template]): [string, string] => [name, fill(template) ?? ""]), ...asked].filter(([, v]) => v));
+    };
+    return { fill, entries };
+  };
+  return { inputs, ask, field, variables, named, filled };
 }
 
-/** What runs a package of each kind. */
-const RUNNERS: Record<string, string> = { npm: "npx", pypi: "uvx", oci: "docker" };
+function remotePlan(url: string, kind: "http" | "sse", remote: Pick<z.infer<typeof RemoteSchema>, "headers" | "variables">): AddPlan {
+  const f = form();
+  f.variables(url, { isRequired: true, variables: remote.variables });
+  const headers = f.named(remote.headers, "header");
+  const build = (values: Record<string, string>): Built => {
+    const { fill, entries } = f.filled(values);
+    const address = fill(url);
+    if (!address || !/^https?:\/\//.test(address)) throw new Error("That address isn’t a web address.");
+    return { transport: { kind, url: address }, headers: entries(headers, "header"), env: {} };
+  };
+  return { kind: "remote", inputs: f.inputs, where: url, build };
+}
 
-function packagePlan(pkg: Package): AddPlan | null {
-  const runner = RUNNERS[pkg.registryType];
-  if (!runner || !pkg.identifier || (pkg.transport?.type && pkg.transport.type !== "stdio")) return null;
-  const inputs = new Inputs();
-  const fixedEnv: [string, string][] = [];
-  for (const variable of pkg.environmentVariables ?? []) {
-    if (!variable.name) continue;
-    if (variable.value) {
-      inputs.variablesOf(variable.value, variable.variables, variable);
-      fixedEnv.push([variable.name, variable.value]);
-    } else {
-      inputs.add({ id: `env:${variable.name}`, name: variable.name, description: variable.description ?? "", secret: variable.isSecret ?? false, required: variable.isRequired ?? false }, variable.default);
-    }
-  }
-  // An argument: a named one's name, then its value (if it has one); a positional one's value. One whose value isn't
-  // written, and has no default, is asked for if it's required, else left out.
+function packagePlan(pkg: z.infer<typeof PackageSchema>, command: Command): AddPlan {
+  const f = form();
+  const env = f.named(pkg.environmentVariables, "env");
+  // A named one's name, then its value (if it has one); a positional one's value. One whose value isn't written, and has no
+  // default, is asked for if it's required, else left out.
   const argument = (arg: Input, i: number): string[] => {
     const value = arg.value ?? arg.default;
-    if (value !== undefined) inputs.variablesOf(value, arg.variables, arg);
-    if (arg.type === "named") return arg.name ? [arg.name, ...(value !== undefined ? [value] : [])] : [];
+    if (value !== undefined) f.variables(value, arg);
+    if (arg.type === "named") return arg.name ? [arg.name, ...(value === undefined ? [] : [value])] : [];
     if (value !== undefined) return [value];
     if (!arg.isRequired) return [];
     const name = arg.valueHint || arg.name || `argument ${i + 1}`;
-    inputs.add({ id: `var:${name}`, name, description: arg.description ?? "", secret: arg.isSecret ?? false, required: true });
+    f.ask(f.field(`var:${name}`, name, arg, true));
     return [`{${name}}`];
   };
   const runtime = (pkg.runtimeArguments ?? []).flatMap(argument);
   const after = (pkg.packageArguments ?? []).flatMap(argument);
-  const version = pkg.version && pkg.version !== "latest" ? pkg.version : null;
-  const envNames = [...fixedEnv.map(([name]) => name), ...inputs.list.filter((i) => i.id.startsWith("env:")).map((i) => i.name)];
-  let argv: string[];
-  if (pkg.registryType === "npm") argv = ["npx", "-y", ...runtime, version ? `${pkg.identifier}@${version}` : pkg.identifier, ...after];
-  else if (pkg.registryType === "pypi") argv = ["uvx", ...runtime, version && !runtime.includes("--from") ? `${pkg.identifier}==${version}` : pkg.identifier, ...after];
-  else {
-    // An image named with its tag or digest already is run as it's named.
-    const tagged = /[:@][^/]*$/.test(pkg.identifier);
-    argv = ["docker", "run", "-i", "--rm", ...envNames.flatMap((name) => ["-e", name]), ...runtime, tagged || !version ? pkg.identifier : `${pkg.identifier}:${version}`, ...after];
-  }
-  return {
-    kind: "package",
-    inputs: inputs.list,
-    where: commandLine(argv),
-    build(values) {
-      inputs.check(values);
-      const filled = argv.map((arg) => inputs.fill(arg, values));
-      if (filled.some((arg) => arg === null)) throw new Error("A value the command needs isn’t given.");
-      const env: Record<string, string> = {};
-      for (const [name, template] of fixedEnv) {
-        const value = inputs.fill(template, values);
-        if (value) env[name] = value;
-      }
-      for (const input of inputs.list) {
-        const value = inputs.value(values, input.id);
-        if (input.id.startsWith("env:") && value) env[input.name] = value;
-      }
-      const [command, ...args] = filled as string[];
-      return { transport: { kind: "stdio", command, args }, headers: {}, env };
-    },
+  const envNames = [...env.map(([name]) => name), ...f.inputs.filter((i) => i.id.startsWith("env:")).map((i) => i.name)];
+  const argv = [...command(pkg.identifier, pkg.version && pkg.version !== "latest" ? pkg.version : null, runtime, envNames), ...after];
+  const build = (values: Record<string, string>): Built => {
+    const { fill, entries } = f.filled(values);
+    const filled = argv.flatMap((arg) => fill(arg) ?? []);
+    if (filled.length < argv.length) throw new Error("A value the command needs isn’t given.");
+    const [run = "", ...args] = filled;
+    return { transport: { kind: "stdio", command: run, args }, headers: {}, env: entries(env, "env") };
   };
+  return { kind: "package", inputs: f.inputs, where: commandLine(argv), build };
 }
 
-/** A command as a shell would take it: each argument with anything a shell reads in it quoted. */
+/** As a shell would take it. */
 export function commandLine(argv: string[]): string {
   return argv.map((arg) => (/^[\w@%+=:,./{}-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`)).join(" ");
 }
 
-/**
- * A page as the Plugins page lists it: first the curated plugins (searched, those that match); then, searched, the
- * registry's, a page at a time. Not searched, the curated ones are all (the registry isn't read).
- */
-export async function registryPage(search: string, cursor: string | null): Promise<RegistryPage> {
-  const words = search.trim().toLowerCase();
-  const picked =
-    cursor === null ? curated().filter((server) => !words || [server.name, server.title ?? "", server.description ?? ""].some((text) => text.toLowerCase().includes(words))) : [];
-  if (!words) return { servers: picked.map((server) => shown(server)), next: null };
-  const { servers, next } = await listServers(search, cursor);
-  return { servers: [...picked, ...servers].map((server) => shown(server)), next };
-}
-
-/** Icons read, by address, as data: URLs (null: unreadable). */
+/** As data: URLs, for the page loads no images from the web; null for one unreadable, or not a small image it shows. */
 const icons = new Map<string, Promise<string | null>>();
-
-/** An icon as a data: URL, for the page (which loads no images from the web): a small image of a kind it shows, else null. */
 export function iconData(url: string): Promise<string | null> {
   if (!/^https?:\/\//.test(url)) return Promise.resolve(null);
-  let icon = icons.get(url);
-  if (!icon) {
-    icon = (async () => {
-      try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-        const type = response.headers.get("content-type")?.split(";")[0].trim() ?? "";
-        if (!response.ok || !/^image\/(png|svg\+xml|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon)$/.test(type)) return null;
-        const bytes = Buffer.from(await response.arrayBuffer());
-        return bytes.length > 512 * 1024 ? null : `data:${type};base64,${bytes.toString("base64")}`;
-      } catch {
-        return null;
-      }
-    })();
-    icons.set(url, icon);
-  }
+  const icon =
+    icons.get(url) ??
+    fetch(url, { signal: AbortSignal.timeout(10_000) })
+      .then(async (response) => {
+        const type = /^\s*(image\/(?:png|svg\+xml|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon))\s*(?:;|$)/.exec(response.headers.get("content-type") ?? "")?.[1];
+        const bytes = response.ok && type ? Buffer.from(await response.arrayBuffer()) : null;
+        return type && bytes && bytes.length <= 512 * 1024 ? `data:${type};base64,${bytes.toString("base64")}` : null;
+      })
+      .catch(() => null);
+  icons.set(url, icon);
   return icon;
 }

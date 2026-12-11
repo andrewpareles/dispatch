@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { redact } from "../envVars";
 import { commandShellName } from "../shellEnv";
-import { run, startTask } from "../tasks";
-import { approve, tool, type WorktreeContext } from "./context";
+import { run, startTask, stopTask, taskOutput } from "../tasks";
+import { approve, tool, type ToolContext, type WorktreeContext } from "./context";
 
-/** Shell commands, run to completion or in the background, with the project's environment variables. */
+/** The project's environment variables: commands get them, and their values are hidden from what they print. */
+const envOf = async (ctx: ToolContext) => (await ctx.env?.values()) ?? {};
+
 export function shellTools(ctx: WorktreeContext) {
-  const env = async () => (await ctx.env?.values()) ?? {};
   return {
     bash: tool({
       description:
@@ -18,13 +19,27 @@ export function shellTools(ctx: WorktreeContext) {
       }),
       execute: async ({ command, timeout_seconds = 120, run_in_background }, { toolCallId }) => {
         await approve(ctx, toolCallId, "bash", command);
-        const vars = await env();
-        if (run_in_background) {
-          const task = await startTask(command, ctx.cwd, ctx.threadId, vars);
-          return { task, note: "Running in the background. task_output shows its output; task_stop stops it." };
-        }
-        return redact(await run(command, ctx.cwd, timeout_seconds * 1000, ctx.signal, vars), vars);
+        const vars = await envOf(ctx);
+        if (!run_in_background) return redact(await run(command, ctx.cwd, timeout_seconds * 1000, ctx.signal, vars), vars);
+        return { task: await startTask(command, ctx.cwd, ctx.threadId, vars), note: "Running in the background. task_output shows its output; task_stop stops it." };
       },
+    }),
+  };
+}
+
+/** Following and stopping what works on in the background: commands and subagents alike. */
+export function taskTools(ctx: ToolContext) {
+  return {
+    task_output: tool({
+      description:
+        "A background task's output so far (a command's), or its report (a subagent's, once it's done), and whether it's still working. wait_seconds first waits that long for it to finish.",
+      inputSchema: z.object({ id: z.string().describe("e.g. task-1"), wait_seconds: z.number().int().min(0).max(600).optional() }),
+      execute: async ({ id, wait_seconds = 0 }) => redact(await taskOutput(id, ctx.threadId, wait_seconds * 1000), await envOf(ctx)),
+    }),
+    task_stop: tool({
+      description: "Stop a background task: a command and everything it started, or a subagent.",
+      inputSchema: z.object({ id: z.string() }),
+      execute: async ({ id }) => redact(stopTask(id, ctx.threadId), await envOf(ctx)),
     }),
   };
 }

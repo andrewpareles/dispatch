@@ -4,7 +4,7 @@
 // project and Settings is on their ⋯' column, at their right, in a row's height. On the Kanban's task rows, a table's,
 // where each is (a cloud or a laptop), next steps, who made it and its buttons sit on their name's lowercase letters too,
 // its smaller words (why it waits, PR numbers, when) and line counts on its baseline, every row's columns at the same
-// edges; each group's heading's caret and icon on its name's, its icon over its rows' places, its name over their names.
+// edges; each group's heading's caret and icon on its name's, its rows in under its name, their priorities where it starts.
 // The title bar, the header's buttons under it, menus, tooltips, the Kanban box's suggestions, dialogs and Settings sit on
 // whole pixels, their icons on their words' lowercase letters too; renaming in place keeps the name where it was.
 // Text's lowercase middle: its baseline (a marker on it) less half the font's x-height (canvas).
@@ -229,7 +229,7 @@ function install() {
   /** A row's or an item's leading icon: an svg, an agent's logo, a dot's slot. */
   const iconOf = (el) => {
     const first = el?.firstElementChild;
-    return first && first.matches("svg, .agent-icon, .row-dot") ? first : null;
+    return first && first.matches("svg, .agent-icon, .mark") ? first : null;
   };
   window.__align = { box, text, iconOf };
 }
@@ -243,10 +243,9 @@ function sidebarRows() {
       name: main?.querySelector(".label")?.textContent.slice(0, 30),
       where: row.closest(".sidebar-top") ? "top" : row.closest(".sidebar-bottom") ? "bottom" : "tree",
       row: box(row),
-      icon: icon && !icon.matches(".row-dot") ? box(icon) : null,
-      slot: icon?.matches(".row-dot") ? box(icon) : null,
-      // Anything in its icon's place (a project's is kept empty: its chats' state is on its Kanban).
-      dot: icon?.matches(".row-dot") && icon.firstElementChild ? { kind: icon.firstElementChild.getAttribute("class"), box: box(icon.firstElementChild) } : null,
+      icon: icon ? box(icon) : null,
+      // Anything after its name but its buttons (a project's row has none: its chats' state is on its board).
+      extra: [...(main?.children ?? [])].filter((el) => !el.matches("svg, .agent-icon, .mark, .label, .row-keys")).map((el) => el.className),
       label: text(main?.querySelector(":scope > .label")),
       buttons: [...row.querySelectorAll(":scope > .row-buttons > button")].map((b) => ({ label: b.getAttribute("aria-label"), box: box(b), svg: box(b.querySelector("svg")) })),
     };
@@ -255,7 +254,7 @@ function sidebarRows() {
   const bottom = document.querySelector(".sidebar-bottom");
   const update = bottom.querySelector(":scope > .update-button");
   const top = bottom.getBoundingClientRect().top + parseFloat(getComputedStyle(bottom).paddingTop);
-  return { rows, update: update && { box: box(update), svg: box(update.querySelector("svg")), top } };
+  return { rows, head: text(document.querySelector(".sidebar-head-label")), update: update && { box: box(update), svg: box(update.querySelector("svg")), top } };
 }
 
 /**
@@ -281,22 +280,18 @@ function kanbanRows() {
   };
   const rows = [...document.querySelectorAll(".kanban .task-row")].map((row) => {
     const title = row.querySelector(":scope > .task-title");
-    const counts = row.querySelector(":scope > .task-changes > .line-counts");
-    const pr = row.querySelector(":scope > .task-pr");
-    const action = pr?.querySelector(":scope > .pr-action");
     return {
       name: row.dataset.title.slice(0, 30),
       group: row.closest(".kanban-group")?.dataset.group,
       row: box(row),
       // Each column's left edge.
       columns: [...row.children].map((el) => box(el).x),
-      place: box(title?.querySelector(":scope > .task-place svg")),
+      // Who sees it, between who made it and when: the team, or just them.
+      ghost: box(row.querySelector(":scope > .task-share svg")),
       label: text(title?.querySelector(":scope > .label")),
-      why: text(title?.querySelector(":scope > .task-why")),
-      counts: counts && { box: box(counts), added: text(counts.querySelector(".added")), removed: text(counts.querySelector(".removed")) },
-      action: action && { kind: action.dataset.kind, box: box(action), svg: box(action.querySelector("svg")) },
-      number: text([...(pr?.children ?? [])].find((el) => el.textContent.startsWith("#"))),
+      number: text(title?.querySelector(":scope > .tag")),
       person: box(row.querySelector(":scope > .task-person .avatar")),
+      personName: text(row.querySelector(":scope > .task-person .label")),
       time: words(row.querySelector(":scope > .task-time")),
       buttons: [...row.querySelectorAll(":scope > .task-actions button")].map((b) => ({ label: b.getAttribute("aria-label"), box: box(b), svg: box(b.querySelector("svg")) })),
     };
@@ -304,11 +299,10 @@ function kanbanRows() {
   const headings = [...document.querySelectorAll(".kanban .kanban-heading")].map((heading) => {
     const [caret, icon] = heading.querySelectorAll(":scope > svg");
     const b = box(heading);
-    const before = getComputedStyle(heading, "::before");
     return {
       group: heading.closest(".kanban-group")?.dataset.group,
-      // Its background (its ::before), inset from its top and bottom: what's in it is in its middle.
-      background: { y: b.y + parseFloat(before.top), b: b.b - parseFloat(before.bottom) },
+      // Its box: what's in it is in its middle.
+      background: { y: b.y, b: b.b },
       caret: box(caret),
       // Its icon's middle (Working's turns, its box with it, but not its middle).
       icon: icon && { cx: box(icon).cx, cy: box(icon).cy },
@@ -369,7 +363,8 @@ function newChat() {
       head: text(list.querySelector(".new-chat-agents-head")),
       items: [...list.querySelectorAll(".new-chat-agent")].map((b) => ({ box: box(b), icon: box(b.querySelector(".agent-icon")), label: text(b.querySelector(".label")) })),
       textLeft: textarea.getBoundingClientRect().left + parseFloat(getComputedStyle(textarea).paddingLeft),
-      pillIcon: box(document.querySelector(".new-chat .composer-footer .pill svg")),
+      // The first icon under the box (its arrows, then its pills').
+      pillIcon: box(document.querySelector(".new-chat .composer-footer .composer-options svg")),
     }
   );
 }
@@ -397,7 +392,7 @@ function dialogs() {
       nav: [...m.querySelectorAll(".settings-nav-item")].map((i) => ({ box: box(i), icon: box(iconOf(i)), label: text(i.querySelector(".label")) })),
       closed: [...(page?.querySelectorAll(".archived li") ?? [])].map((li) => ({ label: text(li.querySelector(".label")), svgs: [...li.querySelectorAll(".icon-button svg")].map(box) })),
       folder: folder && { icons: [...folder.querySelectorAll(":scope > svg, :scope > .icon-button svg")].map(box), name: text(folder.querySelector(".folder-name")), label: text(folder.closest(".setting").querySelector(".setting-label")) },
-      envVars: [...(page?.querySelectorAll(".env-vars li") ?? [])].map((li) => ({ box: box(li), icons: [...li.querySelectorAll("svg")].map(box), name: text(li.querySelector(".env-var-name")) })),
+      envVars: [...(page?.querySelectorAll('[data-setting="Env variables"] .setting-list li') ?? [])].map((li) => ({ box: box(li), icons: [...li.querySelectorAll("svg")].map(box), name: text(li.querySelector(".setting-list-name")) })),
       back: head && { svg: box(head.querySelector(".icon-button svg")), title: text(head.querySelector(".connect-title")), column: text(page.querySelector(".setting-label"))?.left },
       methods: [...m.querySelectorAll(".connect-method")].map((l) => ({ radio: box(l.querySelector(".radio")), label: text(l.querySelector(":scope > span")) })),
     },
@@ -449,12 +444,12 @@ async function crispTop(b, scale) {
   return { crisp: inked.length === scale && inked.every((v) => Math.abs(v - inked[0]) < 0.05), rows: rows.map(r2) };
 }
 
-function checkSidebar(theme, { rows, update }) {
+function checkSidebar(theme, { rows, head, update }) {
   const at = (what) => `${theme}: ${what}`;
   const named = (r) => `"${r.name}"`;
-  // Its chats' state is on their tasks' rows, on its Kanban: a project's row has no dot, its place kept, empty.
-  const dotted = rows.filter((r) => r.dot).map(named);
-  check(rows.some((r) => r.slot) && dotted.length === 0, at("no project's row has a state dot: its place kept, empty, as an icon's"), dotted);
+  // Its chats' state is on their tasks' rows, on its board: a project's row is its letter and name alone.
+  const marked = rows.filter((r) => r.extra.length > 0).map(named);
+  check(marked.length === 0, at("no row has a state mark: its icon or letter, and its name"), marked);
   const centered = offCenter(
     rows.flatMap((r) => [
       [`${named(r)} icon`, r.icon, r.label],
@@ -475,22 +470,26 @@ function checkSidebar(theme, { rows, update }) {
     ]),
   );
   check(pixels.length === 0, at("the rows' icons and buttons are on whole pixels"), pixels);
-  // Columns: every row's name at one edge (Plugins', the projects', New project's, Settings'), and their icons, a project's dot's
-  // place in its icon's, at another.
-  const lefts = (pick) => [...new Set(rows.map(pick).filter((v) => v !== undefined).map(r2))];
-  const columns = [lefts((r) => r.label?.left), lefts((r) => (r.icon ?? r.slot)?.x)].filter((l) => l.length > 1).map((l) => `not one edge: ${l}`);
+  // Columns: New task's and Settings' names at one edge, their icons' middles at another; the projects' names (no letter
+  // before them) where their Projects heading's words start.
+  const lefts = (among, pick) => [...new Set(among.map(pick).filter((v) => v !== undefined).map(r2))];
+  const iconed = rows.filter((r) => r.where !== "tree");
+  const projects = rows.filter((r) => r.where === "tree");
+  const columns = [lefts(iconed, (r) => r.label?.left), lefts(iconed, (r) => r.icon?.cx), lefts([...projects.map((r) => r.label), head], (l) => l?.left)]
+    .filter((l) => l.length > 1)
+    .map((l) => `not one edge: ${l}`);
   check(
-    ["top", "tree", "bottom"].every((where) => rows.some((r) => r.where === where)) && columns.length === 0,
-    at("every row's name starts at one edge, Plugins', the projects', New project's, Settings'; their icons, and the projects' dots' places, at another"),
+    ["top", "tree", "bottom"].every((where) => rows.some((r) => r.where === where)) && projects.every((r) => !r.icon) && columns.length === 0,
+    at("New task's and Settings' names start at one edge, their icons' middles at another; the projects' names, alone, where their heading's words do"),
     columns,
   );
-  // The update button, over the sidebar's bottom rows (New project, Settings), at their right: on the rows' ⋯' column (the
-  // projects'), in the middle of a line a row's height, right over New project.
+  // The update button, over the sidebar's bottom row (Settings), at its right: on the rows' ⋯' column (the projects'), in the
+  // middle of a line a row's height, right over Settings.
   const first = rows.find((r) => r.where === "bottom");
   const more = rows.flatMap((r) => r.buttons.filter((b) => b.label === "More"));
   const off = update && more.length > 0
     ? [
-        ...(first.name === "New project" ? [] : [`the first row under it: ${first.name}`]),
+        ...(first.name === "Settings" ? [] : [`the first row under it: ${first.name}`]),
         ...offPixels([["the update button", update.box], ["its icon", update.svg]]),
         ...offBy(
           [
@@ -498,68 +497,56 @@ function checkSidebar(theme, { rows, update }) {
             ["its icon's middle − its middle, across", update.svg.cx, update.box.cx],
             ["its icon's middle − its middle", update.svg.cy, update.box.cy],
             ["its middle − its line's", update.box.cy, update.top + first.row.h / 2],
-            ["New project's top − its line's top (a row's height)", first.row.y - update.top, first.row.h],
+            ["Settings' top − its line's top (a row's height)", first.row.y - update.top, first.row.h],
           ],
           0.01,
         ),
       ]
     : [update ? "no row's ⋯" : "no update button"];
-  check(off.length === 0, at("the update button, over New project and Settings at their right, is on the rows' ⋯' column, in the middle of a line a row's height, on whole pixels"), off);
+  check(off.length === 0, at("the update button, over Settings at its right, is on the rows' ⋯' column, in the middle of a line a row's height, on whole pixels"), off);
 }
 
 /**
  * The Kanban's task rows: their clouds or laptops, next steps, avatars and buttons on their names' lowercase letters'
  * middle, in their rows' middle; their smaller words (why it waits, the PR's number, when) and line counts' digits on their
  * names' baseline; all on whole pixels; a next step a button's size; names, places and every column each at one edge. Each
- * group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its icon over
- * its rows' places, its name over their names.
+ * group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its rows in
+ * under its name, their priorities where it starts, right of its icon (their state is its).
  */
 function checkKanban(theme, { rows, headings }) {
   const at = (what) => `${theme}: ${what}`;
   const named = (r) => `"${r.name}"`;
-  const kinds = new Set(rows.flatMap((r) => [r.place && "place", r.why && "why", r.counts && "counts", r.action && "action", r.number && "number", r.person && "person", r.time && "time", r.buttons.length > 0 && "buttons"]));
-  const want = ["place", "why", "counts", "action", "number", "person", "time", "buttons"];
-  check(want.every((k) => kinds.has(k)), at("the Kanban's task rows have every kind of indicator"), [...kinds]);
+  const kinds = new Set(rows.flatMap((r) => [r.ghost && "who sees it", r.number && "number", r.person && "person", r.time && "time", r.buttons.length > 0 && "buttons"]));
+  const want = ["who sees it", "number", "person", "time", "buttons"];
+  check(want.every((k) => kinds.has(k)), at("the board's task rows have every kind of indicator"), [...kinds]);
   const centered = offCenter(
     rows.flatMap((r) => [
-      [`${named(r)} cloud or laptop`, r.place, r.label],
-      [`${named(r)} next step`, r.action?.svg, r.label],
+      [`${named(r)} who sees it`, r.ghost, r.label],
       [`${named(r)} avatar`, r.person, r.label],
       ...r.buttons.map((b) => [`${named(r)} ${b.label}`, b.svg, r.label]),
     ]),
   );
-  check(centered.length === 0, at("on every task's row, its cloud or laptop, next step, avatar and buttons sit on the middle of its name's lowercase letters"), centered);
+  check(centered.length === 0, at("on every task's row, who sees it, its avatar and buttons sit on the middle of its name's lowercase letters"), centered);
   const words = offBy(
     rows.flatMap((r) => [
-      [`${named(r)} why's baseline`, r.why?.baseline, r.label?.baseline],
-      [`${named(r)} PR number's baseline`, r.number?.baseline, r.label?.baseline],
+      [`${named(r)} person's baseline`, r.personName?.baseline, r.label?.baseline],
       [`${named(r)} time's baseline`, r.time?.baseline, r.label?.baseline],
     ]),
   );
-  check(words.length === 0, at("its smaller words, why it waits, its PR's number and when, on its name's baseline"), words);
-  const counts = rows.filter((r) => r.counts);
-  const countsOff = [
-    ...offBy(counts.flatMap((r) => ["added", "removed"].map((k) => [`${named(r)} ${k}'s digits' middle`, r.counts[k].digitMid, r.label.xMid]))),
-    ...offBy(counts.flatMap((r) => ["added", "removed"].map((k) => [`${named(r)} ${k}'s baseline`, r.counts[k].baseline, r.label.baseline]))),
-  ];
-  check(countsOff.length === 0, at("line counts' digits sit on the name's lowercase letters' middle, on its baseline"), countsOff);
+  check(words.length === 0, at("its other words, who made it and when, on its name's baseline"), words);
   const middles = offBy(
     rows.flatMap((r) => [
-      [`${named(r)} cloud or laptop`, r.place?.cy, r.row.cy],
-      [`${named(r)} next step`, r.action?.box.cy, r.row.cy],
+      [`${named(r)} who sees it`, r.ghost?.cy, r.row.cy],
       [`${named(r)} avatar`, r.person?.cy, r.row.cy],
       ...r.buttons.map((b) => [`${named(r)} ${b.label}`, b.box.cy, r.row.cy]),
     ]),
     0.01,
   );
-  check(middles.length === 0, at("clouds, laptops, next steps, avatars and buttons are in the middle of their row, its background as far over them as under"), middles);
+  check(middles.length === 0, at("who sees each, avatars and buttons are in the middle of their row"), middles);
   const pixels = offPixels(
     rows.flatMap((r) => [
       [`${named(r)} row`, r.row],
-      [`${named(r)} cloud or laptop`, r.place],
-      [`${named(r)} next step`, r.action?.box],
-      [`${named(r)} next step's icon`, r.action?.svg],
-      [`${named(r)} line counts`, r.counts?.box, "yh"],
+      [`${named(r)} who sees it`, r.ghost],
       [`${named(r)} avatar`, r.person],
       ...r.buttons.flatMap((b) => [
         [`${named(r)} ${b.label}`, b.box],
@@ -567,32 +554,26 @@ function checkKanban(theme, { rows, headings }) {
       ]),
     ]),
   );
-  check(pixels.length === 0, at("the task rows' clouds, laptops, next steps, line counts, avatars and buttons are on whole pixels"), pixels);
-  const sizes = rows.flatMap((r) => (r.action ? [`${named(r)} ${r.action.box.w}×${r.action.box.h}`] : [])).filter((s) => !s.endsWith(" 24×24"));
-  check(sizes.length === 0, at("a task's next step is as big as its buttons (24px)"), sizes);
+  check(pixels.length === 0, at("the task rows' who-sees-it icons, avatars and buttons are on whole pixels"), pixels);
   const lefts = (pick) => [...new Set(rows.map(pick).filter((v) => v !== undefined && v !== null).map(r2))];
-  const columns = [
-    lefts((r) => r.label?.left),
-    lefts((r) => r.place?.x),
-    ...rows[0].columns.map((_, i) => lefts((r) => r.columns[i])),
-  ]
-    .filter((l) => l.length > 1)
-    .map((l) => `not one edge: ${l}`);
-  check(rows.length > 1 && columns.length === 0, at("the task rows' names, their clouds or laptops, and each of their columns start at one edge"), columns);
-  // Each group's heading over its rows: its caret and icon on its name, in its background's middle; its icon over their
-  // places, its name over their names.
+  const columns = [lefts((r) => r.label?.left), ...rows[0].columns.map((_, i) => lefts((r) => r.columns[i]))].filter((l) => l.length > 1).map((l) => `not one edge: ${l}`);
+  check(rows.length > 1 && columns.length === 0, at("the task rows' names, and each of their columns, start at one edge"), { columns, rows: rows.map((r) => [r.name, r2(r.label?.left ?? 0), ...r.columns.map(r2)]) });
+  // Each group's heading over its rows: its caret and icon on its name, in its middle; its name over their names.
   const shown = headings.filter((h) => rows.some((r) => r.group === h.group));
   const heads = shown.flatMap((h) => {
     const under = rows.filter((r) => r.group === h.group);
     const middle = (h.background.y + h.background.b) / 2;
     return [
       ...offCenter([[`${h.group}'s caret`, h.caret, h.label], [`${h.group}'s icon`, h.icon, h.label]]),
-      ...offBy([[`${h.group}'s caret off its background's middle`, h.caret.cy, middle], [`${h.group}'s icon off its background's middle`, h.icon.cy, middle]], 0.01),
-      ...offBy(under.flatMap((r) => [[`${h.group}'s icon over ${named(r)} place, across`, h.icon.cx, r.place?.cx], [`${h.group}'s name over ${named(r)} name`, h.label.left, r.label?.left]])),
+      ...offBy([[`${h.group}'s caret off its middle`, h.caret.cy, middle], [`${h.group}'s icon off its middle`, h.icon.cy, middle]], 0.01),
+      // Its rows in under its name: their priorities' icons (14, in the middle of their 24) where its name starts; its own
+      // icon (by its middle, as Working's turns) left of them, in a column of its own.
+      ...offBy(under.map((r) => [`${h.group}'s name over ${named(r)}'s priority`, h.label.left, r.columns[0] + 5])),
+      ...(under.some((r) => h.icon.cx + 7 > r.columns[0] + 5) ? [`${h.group}'s icon not left of its rows' priorities`] : []),
       ...offPixels([[`${h.group}'s caret`, h.caret]]),
     ];
   });
-  check(shown.length > 1 && heads.length === 0, at("each group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its icon over its rows' places, its name over their names"), heads);
+  check(shown.length > 1 && heads.length === 0, at("each group's heading: its caret and icon on its name's lowercase letters' middle, in its middle; its rows in under its name, their priorities where it starts, right of its icon"), heads);
 }
 
 /**
@@ -617,11 +598,13 @@ function checkBars(theme, { title, header, side }, open) {
   const over = title
     ? [
         ...offPixels([["title bar", title.box, "yh"]]),
-        ...offBy([["title bar's height − header's", title.box.h, header.box.h, 0.01], ["header's top − the title bar's bottom", header.box.y, title.box.b, 0.01]]),
+        // The title bar is a page's, 12 taller than the header (--title-bar 44 over --bar 32).
+        ...offBy([["title bar's height − header's − 12", title.box.h - 12, header.box.h, 0.01], ["header's top − the title bar's bottom", header.box.y, title.box.b, 0.01]]),
+        // No buttons in it: its project's name (before its title) is what goes back to its board.
         ...(title.buttons.length ? [`title bar's buttons: ${title.buttons.map((b) => b.label)}`] : []),
       ]
     : ["no title bar"];
-  check(over.length === 0, at("over them, the title bar: as tall, on whole pixels, with nothing to click, the header right under it"), over);
+  check(over.length === 0, at("over them, the title bar: 12 taller, on whole pixels, no buttons in it, the header right under it"), over);
 }
 
 /** A menu's entries: on whole pixels down, icons on their words' lowercase letters, keys and numbers on their baseline. */
@@ -655,7 +638,7 @@ function checkNewChat(theme, nc) {
         ...offBy([
           ["heading's left − logos'", nc.head.left, nc.items[0].icon.x],
           ["logos' left − the input box's text's", nc.items[0].icon.x, nc.textLeft],
-          ["logos' left − the pills' icons'", nc.items[0].icon.x, nc.pillIcon.x],
+          ["logos' left − the first icon under the box's", nc.items[0].icon.x, nc.pillIcon.x],
         ]),
       ]
     : ["no chats to go on with"];
@@ -724,7 +707,7 @@ function checkSettings(theme, page, s) {
   /** A project's Kanban (No project's too), from its row in the sidebar. */
   const openKanban = async (name) => {
     await projectRow(name).locator(".row-main").click();
-    await page.waitForFunction((t) => document.querySelector(".kanban .bar-title")?.textContent === t, name === "No project" ? name : `Project ${name}`);
+    await page.waitForFunction((t) => document.querySelector(".kanban .board-title")?.textContent === t, name === "No project" ? name : `${name}`);
   };
   // The task's agents (its other chat, its branches' first chats), oldest first, have no rows: each is a tab over its chat.
   const AGENT_TABS = { [T.tests.title]: "Agent 1", [T.api.title]: "Agent 2" };
@@ -736,7 +719,7 @@ function checkSettings(theme, page, s) {
     await taskRow(title).click();
     await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, title);
     if (tab) await page.locator(".main-header .main-tab", { hasText: tab }).click();
-    await page.locator(".main-header .main-tab-item.selected", { hasText: tab ?? "Spec Manager" }).waitFor();
+    await page.locator(".main-header .main-tab-item.selected", { hasText: tab ?? "Swarm manager" }).waitFor();
   };
   /** The tooltips shown on hovering it: away and back again, a few times, as one doesn't always open at once. */
   /** `locator`'s tooltip, hovered; `within`, hovered first, for a button that shows only while its row is. */
@@ -761,7 +744,7 @@ function checkSettings(theme, page, s) {
     return got;
   };
   // The app opens on the first project's Kanban: its tasks' next steps and line counts, once its worktrees' status is read.
-  await until(async () => (await page.locator(".kanban .pr-action").count()) >= 2 && (await page.locator(".kanban .line-counts").count()) >= 1, 20000);
+  await until(async () => (await page.locator(".kanban .task-row .tag").count()) >= 1, 20000);
   // Replies in progress, long enough to last the checks: a task's other chat's and a branch's agent's, both its agents, so
   // both on its row on the Kanban: its spinner.
   for (const t of [T.tests, T.api]) {
@@ -773,9 +756,9 @@ function checkSettings(theme, page, s) {
   // A newer version of the app, ready: the update button, over Settings.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("update:changed", { version: "9.9.9", downloaded: true }));
   await page.locator(".sidebar-bottom .update-button").waitFor();
-  // The task's own chat is shown: its Past chats are in the header.
+  // The task's own chat is shown.
   await show(T.plan);
-  await page.locator('.main-header button[aria-label="Past chats"]').waitFor();
+  await page.locator(".main-header .main-tab-add").waitFor();
 
   for (const theme of ["light", "dark"]) {
     await page.evaluate((t) => window.api.setTheme(t), theme);
@@ -792,7 +775,6 @@ function checkSettings(theme, page, s) {
     await away();
     await sleep(200);
     checkKanban(theme, await page.evaluate(kanbanRows));
-    checkTips(theme, "a task's place", await tip(featureRow.locator(".task-place")));
     await show(T.plan);
 
     // ---- the header, with the column beside the chat open and closed
@@ -802,14 +784,14 @@ function checkSettings(theme, page, s) {
       await sleep(400);
     }
 
-    // ---- tooltips: a button's (the update button's), a toggle's keys (the side panel's; a task's place's: on the Kanban, above)
+    // ---- tooltips: a button's (the update button's), a toggle's keys (the side panel's)
     checkTips(theme, "the update button", await tip(page.locator(".sidebar-bottom .update-button")));
     checkTips(theme, "the side panel toggle", await tip(page.locator('button[aria-label="Side panel"]')));
     await away();
 
-    // ---- menus: Past chats, a task's right-click menu (on the Kanban), a project's ⋯
-    checkMenu(theme, "Past chats", await menu(() => page.locator('.main-header button[aria-label="Past chats"]').click()));
+    // ---- menus: the board's ⋯, a task's right-click menu (on the Kanban), a project's ⋯
     await openKanban("demo");
+    checkMenu(theme, "the board's ⋯ menu", await menu(() => page.locator(".board-more").click()));
     checkMenu(theme, "a task's right-click menu", await menu(() => featureRow.click({ button: "right" })));
     checkMenu(
       theme,
@@ -833,6 +815,7 @@ function checkSettings(theme, page, s) {
       const top = Math.ceil(before.row.cy - 11);
       const strip = { x: Math.round(before.left) + 1, y: top, width: 14, height: Math.floor(before.row.cy + 11) - top };
       const inkBefore = await inkOf(strip);
+      if (process.env.ALIGN_DEBUG) fs.writeFileSync(path.join(TMP, `align-${theme}-${name.replace(" ", "-")}-before.png`), Buffer.from(await capture({ x: Math.max(0, strip.x - 60), y: strip.y - 20, width: 300, height: strip.height + 40 }), "base64")), console.log("DEBUG", name, JSON.stringify({ before, strip }));
       await target.click({ button: "right" });
       await page.locator(".menu .menu-item").first().waitFor();
       await page.keyboard.press("r");
@@ -897,7 +880,7 @@ function checkSettings(theme, page, s) {
     await page.locator(".settings-page:not([data-state=inactive]) .archived li").first().waitFor();
     checkSettings(theme, "closed chats", (await page.evaluate(dialogs)).settings);
     await page.locator(".settings-nav-item", { hasText: "demo" }).click();
-    await page.locator(".settings-page:not([data-state=inactive]) .env-vars li").first().waitFor();
+    await page.locator('.settings-page:not([data-state=inactive]) [data-setting="Env variables"] .setting-list li').first().waitFor();
     checkSettings(theme, "a project's", (await page.evaluate(dialogs)).settings);
     await page.keyboard.press("Escape");
     await page.locator(".page.settings").waitFor({ state: "detached" });

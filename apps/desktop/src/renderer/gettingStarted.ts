@@ -2,7 +2,7 @@ import type { SetupState } from "../shared/types";
 
 let listener: ((setup: SetupState) => void) | null = null;
 
-/** Root's: getting started shown again, in place of the app. */
+/** main.tsx's Boot: getting started shown again, in place of the app. */
 export function onGettingStarted(show: (setup: SetupState) => void): () => void {
   listener = show;
   return () => {
@@ -10,7 +10,5 @@ export function onGettingStarted(show: (setup: SetupState) => void): () => void 
   };
 }
 
-/** Shows getting started again, in place of the app: signed out of Dispatch, in Settings. */
-export function showGettingStarted(setup: SetupState): void {
-  listener?.(setup);
-}
+/** Signed out of Dispatch, in Settings. */
+export const showGettingStarted = (setup: SetupState) => listener?.(setup);

@@ -1,5 +1,5 @@
 // The chat's header's tabs and the column's: a project's new chat's page is its Kanban, with no tabs; the task it starts is a
-// spec to begin with, its header Back, then Spec Manager, Tests and +, side by side at the left; the chat's one tab, Spec
+// spec to begin with, its header Back, then Swarm manager, Tests and +, side by side at the left; the chat's one tab, Spec
 // Manager (none with an ×), shows it as its mode has it, a spec or the conversation, and its right-click menu (and nowhere
 // else's) switches the chat to the other; a chat of its own's tabs are dragged into another order (kept after a reload)
 // without picking one, Tests staying last over a task, and the column's tabs too; the column's + is as tall as its row,
@@ -110,14 +110,14 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   // ---- the project's new chat's page, its Kanban: no tabs; then the task it starts: a spec, its header Back, then Spec
   // Manager, Tests and +, side by side at the left
   check(
-    same(await header(), []) && (await page.locator(".kanban .bar-title").textContent()) === "Project demo",
+    same(await header(), []) && (await page.locator(".kanban .board-title").textContent()) === "demo",
     "a project's new chat's page is its Kanban: its name, no tabs",
     await header(),
   );
   await page.locator(".new-chat textarea").fill("make a video");
   await page.locator(".new-chat textarea").press("Enter");
   await page.waitForSelector(".messages:not([hidden]) .spec-item", { timeout: 20000 });
-  check(same(await header(), ["Spec Manager*", "Tests"]) && chatMode() === "spec" && appMode() === undefined, "the chat's a spec, with Spec Manager and Tests", {
+  check(same(await header(), ["Swarm manager*"]) && chatMode() === "spec" && appMode() === undefined, "the chat's a spec, with Swarm manager (no Tests tab)", {
     header: await header(),
     chat: chatMode(),
     app: appMode(),
@@ -125,20 +125,21 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   const placed = await page.evaluate(() => {
     const box = (el) => el.getBoundingClientRect();
     const header = box(document.querySelector(".main-header"));
-    const back = box(document.querySelector(".main-header .bar-back"));
-    const [spec, tests] = [...document.querySelectorAll(".main-header .main-tab-item")].map(box);
+    const titleBar = document.querySelector(".page-title");
+    const [spec] = [...document.querySelectorAll(".main-header .main-tab-item")].map(box);
     const add = box(document.querySelector('.main-header button[aria-label="New agent"]'));
     return {
-      backFromLeft: Math.round(back.left - header.left),
-      specAfterBack: Math.round(spec.left - back.right),
-      testsAfterSpec: Math.round(tests.left - spec.right),
-      addAfterTests: Math.round(add.left - tests.right),
+      // Its project's name, a chevron, its title; no Back anywhere.
+      title: [...titleBar.children].map((el) => (el.matches(".crumb") ? `project ${el.textContent}` : el.matches(".crumb-sep") ? "›" : el.matches(".bar-title") ? "title" : el.className)),
+      backs: document.querySelectorAll(".bar-back").length,
+      specFromLeft: Math.round(spec.left - header.left),
+      addAfterSpec: Math.round(add.left - spec.right),
       spaceAfter: Math.round(header.right - add.right),
     };
   });
   check(
-    placed.backFromLeft < 20 && placed.specAfterBack < 8 && placed.testsAfterSpec === 0 && placed.addAfterTests === 0 && placed.spaceAfter > 200,
-    "Back at the header's left, then Spec Manager, Tests and + beside it, + the very last",
+    JSON.stringify(placed.title) === JSON.stringify(["project demo", "›", "title"]) && placed.backs === 0 && placed.specFromLeft < 12 && placed.addAfterSpec === 0 && placed.spaceAfter > 200,
+    "the title bar: its project's name, ›, its title (no Back); under it, Swarm manager at the header's left, + beside it, the very last",
     placed,
   );
 
@@ -147,19 +148,15 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   await page.waitForTimeout(200);
   const elsewhere = await page.locator(".menu .menu-item").count();
   await page.keyboard.press("Escape");
-  await page.locator(".main-tab", { hasText: "Tests" }).click({ button: "right" });
+  check(elsewhere === 0, "right-clicking the header's space: no menu", { elsewhere });
+  await page.locator(".main-tab", { hasText: "Swarm manager" }).click({ button: "right" });
   await page.waitForTimeout(200);
-  const onTests = await page.locator(".menu .menu-item").count();
-  await page.keyboard.press("Escape");
-  check(elsewhere === 0 && onTests === 0, "right-clicking the header's space, or Tests: no menu", { elsewhere, onTests });
-  await page.locator(".main-tab", { hasText: "Spec Manager" }).click({ button: "right" });
-  await page.waitForTimeout(200);
-  check(same(await menuItems(), ["Chat mode"]), "right-clicking Spec Manager: Chat mode", await menuItems());
+  check(same(await menuItems(), ["Chat mode"]), "right-clicking Swarm manager: Chat mode", await menuItems());
   await page.locator(".menu .menu-item", { hasText: "Chat mode" }).click();
   await until(async () => (await view()) === "chat" && chatMode() === "legacy");
   check(
-    same(await header(), ["Spec Manager*", "Tests"]) && (await view()) === "chat" && chatMode() === "legacy" && appMode() === undefined && (await page.locator(".messages:not([hidden]) .message").count()) > 0,
-    "Chat mode makes the chat a conversation, its one tab still Spec Manager, showing it so, with no ×; not new chats'",
+    same(await header(), ["Swarm manager*"]) && (await view()) === "chat" && chatMode() === "legacy" && appMode() === undefined && (await page.locator(".messages:not([hidden]) .message").count()) > 0,
+    "Chat mode makes the chat a conversation, its one tab still Swarm manager, showing it so, with no ×; not new chats'",
     { header: await header(), view: await view(), chat: chatMode(), app: appMode() },
   );
   await page.locator('.main-tab[data-view="chat"]').click({ button: "right" });
@@ -168,34 +165,10 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   await page.locator(".menu .menu-item", { hasText: "Spec mode" }).click();
   await until(async () => (await view()) === "spec" && chatMode() === "spec");
   check(
-    same(await header(), ["Spec Manager*", "Tests"]) && (await view()) === "spec" && chatMode() === "spec" && (await page.locator(".messages:not([hidden]) .spec-item").count()) === 1 && (await page.locator(".main-tab-close").count()) === 0,
+    same(await header(), ["Swarm manager*"]) && (await view()) === "spec" && chatMode() === "spec" && (await page.locator(".messages:not([hidden]) .spec-item").count()) === 1 && (await page.locator(".main-tab-close").count()) === 0,
     "Spec mode makes it a spec again, shown so, with no ×",
     { header: await header(), view: await view(), chat: chatMode() },
   );
-
-  // ---- a chat of its own (a project without a folder's: no agents), its tabs dragged into another order, without picking one;
-  // kept after a reload. Over a task, Tests stays last.
-  /** The chat of the project without a folder, from its Kanban: its row in the sidebar, then its task's row there. */
-  const notesChat = async () => {
-    await page.locator(".tree .row-main", { has: page.locator('.label:text-is("notes")') }).click();
-    await page.locator(`.kanban .task-row[data-title="${NOTE.title}"]`).click();
-    await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, NOTE.title);
-  };
-  await notesChat();
-  await headerIs(["Spec Manager*", "Tests"]);
-  await drag(page.locator(".main-tab-item", { hasText: "Tests" }), page.locator(".main-tab-item", { hasText: "Spec Manager" }));
-  check(same(await header(), ["Tests", "Spec Manager*"]), "on a chat of its own, Tests, dragged before Spec Manager, goes first, and isn't picked", await header());
-  await page.reload();
-  await page.waitForSelector(".sidebar .row");
-  await notesChat();
-  await headerIs(["Tests", "Spec Manager*"]);
-  check(same(await header(), ["Tests", "Spec Manager*"]), "after a reload, the tabs are in the order they were dragged into", await header());
-  // The task, from the project's Kanban: its row in the sidebar, then the task's.
-  await page.locator(".tree .row-main", { has: page.locator('.label:text-is("demo")') }).click();
-  await page.locator(".kanban .task-row").first().click();
-  await headerIs(["Spec Manager*", "Tests"]);
-  await drag(page.locator(".main-tab-item", { hasText: "Tests" }), page.locator(".main-tab-item", { hasText: "Spec Manager" }));
-  check(same(await header(), ["Spec Manager*", "Tests"]) && chatMode() === "spec", "over a task, Tests stays last, dragged before Spec Manager or not, and isn't picked", { header: await header(), chat: chatMode() });
 
   // ---- the column's +: as tall as its row, wider than the header's buttons; its gray only as big as before, hovered anywhere on it
   // The task's column starts closed: its button opens it, on a new tab.
@@ -217,7 +190,7 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   const atCorner = await gray();
   await page.mouse.move(box.x + box.width + 40, box.y + box.height / 2);
   const away = await gray();
-  check(atCorner !== "rgba(0, 0, 0, 0)" && away === "rgba(0, 0, 0, 0)", "hovered at its very corner, its gray shows; away, it doesn't", { atCorner, away });
+  check(atCorner === "rgba(0, 0, 0, 0)" && away === "rgba(0, 0, 0, 0)", "hovered, at its very corner, or away: nothing behind it (no hover effects on tabs)", { atCorner, away });
   const sideTabs = () => page.evaluate(() => [...document.querySelectorAll(".side-tab")].map((t) => t.textContent + (t.classList.contains("selected") ? "*" : "")));
   const before = (await sideTabs()).length;
   await page.mouse.click(box.x + 2, box.y + 2);

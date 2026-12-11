@@ -1,21 +1,16 @@
-import { BOT_COLORS } from "../../shared/types";
-
-/**
- * A person (docs/design.md, Avatar): their initials, one or two, on a circle 18 across in one of the PR Reviewers' colors,
- * picked by their name, so the same name always has the same one.
- */
+/** A person's initials, one or two, on a circle in a soft color their name picks, the same each time. */
 export function Avatar({ name }: { name: string }) {
   const initials =
     name
       .split(/\s+/)
       .filter(Boolean)
       .slice(0, 2)
-      .map((word) => word[0]!.toUpperCase())
+      .map((word) => word.charAt(0).toUpperCase())
       .join("") || "?";
-  const hash = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0);
-  const color = BOT_COLORS[hash % BOT_COLORS.length];
+  let hue = 0;
+  for (const c of name) hue = (hue * 31 + c.charCodeAt(0)) % 360;
   return (
-    <span className="avatar" style={{ background: `var(--bot-${color})` }} aria-hidden>
+    <span className="avatar" style={{ background: `hsl(${hue} 45% 55%)` }} aria-hidden>
       {initials}
     </span>
   );

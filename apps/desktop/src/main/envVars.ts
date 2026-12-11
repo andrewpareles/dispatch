@@ -7,10 +7,7 @@ type Saved = Record<string, Record<string, string>>;
 
 export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/**
- * Environment variables the user typed in when an agent asked for them, per project: set for
- * the commands its agents run, and never shown to the agents or the page. Encrypted on disk.
- */
+/** Typed in when an agent asked for them: set for the commands the project's agents run, never shown to the agents or the page. */
 export class EnvVars {
   constructor(
     private readonly file: string,
@@ -24,40 +21,49 @@ export class EnvVars {
   async set(projectId: string, name: string, value: string): Promise<void> {
     if (!ENV_NAME.test(name)) throw new Error("That isn’t a variable name.");
     const encrypted = (await this.encryptor.encrypt(value)).toString("base64");
-    await serialized(async () => {
-      const saved = await this.read();
+    await this.edit((saved) => {
       saved[projectId] = { ...saved[projectId], [name]: encrypted };
-      await writeJson(this.file, saved);
     });
   }
 
-  async remove(projectId: string, name: string): Promise<void> {
-    await serialized(async () => {
-      const saved = await this.read();
-      if (!saved[projectId]?.[name]) return;
-      delete saved[projectId][name];
-      await writeJson(this.file, saved);
+  remove(projectId: string, name: string): Promise<void> {
+    return this.edit((saved) => {
+      delete saved[projectId]?.[name];
     });
   }
 
-  /** The values, for the environment of the project's agents' commands. */
   async values(projectId: string): Promise<Record<string, string>> {
-    const entries = Object.entries((await this.read())[projectId] ?? {});
-    const values = await Promise.all(
-      entries.map(async ([name, encrypted]) => [name, (await this.encryptor.decrypt(Buffer.from(encrypted, "base64"))).result] as const),
-    );
-    return Object.fromEntries(values);
+    const decrypt = async ([name, encrypted]: [string, string]): Promise<[string, string]> => {
+      return [name, (await this.encryptor.decrypt(Buffer.from(encrypted, "base64"))).result];
+    };
+    return Object.fromEntries(await Promise.all(Object.entries((await this.read())[projectId] ?? {}).map(decrypt)));
   }
 
   private async read(): Promise<Saved> {
     return (await readJson<Saved>(this.file)) ?? {};
   }
+
+  private edit(change: (saved: Saved) => void): Promise<void> {
+    return serialized(async () => {
+      const saved = await this.read();
+      change(saved);
+      await writeJson(this.file, saved);
+    });
+  }
 }
 
-/** `output` with each value in its strings replaced by its variable's name, so command output doesn't show them to the agent. */
-export function redact<T>(output: T, env: Record<string, string>): T {
+/** Each value in `output`'s strings replaced by its variable's name, so command output doesn't show them to the agent. */
+export function redact<T extends object>(output: T, env: Record<string, string>): T {
   const secrets = Object.entries(env).filter(([, value]) => value.length >= 4);
   if (secrets.length === 0) return output;
-  const hide = (text: string) => secrets.reduce((s, [name, value]) => s.split(value).join(`[${name}]`), text);
-  return JSON.parse(JSON.stringify(output), (_key, value: unknown) => (typeof value === "string" ? hide(value) : value)) as T;
+  const hide = (value: unknown): void => {
+    if (typeof value !== "object" || value === null) return;
+    for (const [key, item] of Object.entries(value)) {
+      if (typeof item === "string") Reflect.set(value, key, secrets.reduce((text, [name, secret]) => text.split(secret).join(`[${name}]`), item));
+      else hide(item);
+    }
+  };
+  const copy = structuredClone(output);
+  hide(copy);
+  return copy;
 }

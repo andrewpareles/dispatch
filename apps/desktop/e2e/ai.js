@@ -120,7 +120,7 @@ async function replyFailed(page, words) {
   await page.waitForSelector(".page.settings .connect-list");
   const tabs = await page.locator(".settings-nav-item").allTextContents();
   check(
-    JSON.stringify(tabs) === JSON.stringify(["Account", "Share with friends", "Providers", "Configurations", "Skills", "Closed chats", "Archived worktrees", "New projects", "dispatch"]),
+    JSON.stringify(tabs) === JSON.stringify(["Account", "Team", "Providers", "Plugins", "Configurations", "Skills", "Closed chats", "Archived worktrees", "New projects", "dispatch"]),
     "settings: a sidebar of sections, then each project's",
     tabs,
   );
@@ -234,7 +234,7 @@ async function replyFailed(page, words) {
   const themeSource = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
   await pickTheme("Dark");
   await page.waitForFunction(() => matchMedia("(prefers-color-scheme: dark)").matches);
-  check((await background()) === "rgb(20, 20, 22)", "theme: Dark turns the app dark", await background());
+  check((await background()) === "rgb(25, 24, 23)", "theme: Dark turns the app dark", await background());
   await page.waitForTimeout(300);
   check((await themeSource()) === "dark" && readJson("appearance.json").theme === "dark", "theme: for the whole app (menus, dialogs too), and remembered");
   await shot(app, "3c-settings-dark.png");
@@ -385,14 +385,18 @@ async function replyFailed(page, words) {
   check(failed?.message === "The mock request failed.", "failed request: a popup says the reply failed, and why", failed);
   await page.waitForTimeout(300);
   await shot(app, "5-error.png");
-  // At the window's top right, 16 in and 8 under its two bars (each --bar and its line): an ⚠, Retry under what failed and why, × at its top right.
+  // At the window's top right, 16 in and 8 under its two bars (the title bar, --title-bar, and the tab bar, --bar, each with its
+  // line): an ⚠, Retry under what failed and why, × at its top right.
   const look = await page.locator('.error-popup[data-state="open"]').evaluate((el) => {
     const box = el.getBoundingClientRect();
     return {
       icon: !!el.querySelector(":scope > .error-popup-icon"),
       retry: el.querySelector(".error-popup-retry")?.textContent,
       close: el.querySelector(".error-popup-close")?.getAttribute("aria-label"),
-      topRight: Math.round(box.top) === 2 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar")) + 1) + 8 && Math.round(window.innerWidth - box.right) === 16,
+      topRight:
+        Math.round(box.top) ===
+          ["--title-bar", "--bar"].reduce((sum, bar) => sum + parseFloat(getComputedStyle(document.documentElement).getPropertyValue(bar)) + 1, 0) + 8 &&
+        Math.round(window.innerWidth - box.right) === 16,
       inChat: document.querySelector(".messages:not([hidden])").textContent.includes("The mock request failed."),
     };
   });
@@ -417,10 +421,6 @@ async function replyFailed(page, words) {
   });
   console.log("  a long failure's popup:", JSON.stringify(fits));
   check(fits.inside && fits.across && fits.lines > 1, "a long failure, a long word in it, wraps inside its popup, in the window", fits);
-  // Back to the chat from its Tests tab: its tab, showing it as the conversation it is.
-  await page.locator(".main-header .main-tab", { hasText: "Tests" }).click();
-  await page.locator(".tests-view").waitFor();
-  await page.locator('.main-header .main-tab[data-view="chat"]').click();
   await page.locator(".messages:not([hidden])").waitFor();
   // Retry asks again: the first try's connection dropped, the second goes.
   const savedOnce = async (holds) => {
@@ -473,7 +473,7 @@ async function replyFailed(page, words) {
   const queuedBox = await page.locator(".queued").boundingBox();
   const composerBox = await page.locator(".thread-composer").boundingBox();
   check(
-    /^\[text \d+\] Also add a footer$/.test(queuedShown) && queuedInChat === 0 && boxAfter === "" && !!queuedBox && Math.round(composerBox.y - (queuedBox.y + queuedBox.height)) <= 1,
+    queuedShown === "Also add a footer" && queuedInChat === 0 && boxAfter === "" && !!queuedBox && Math.round(composerBox.y - (queuedBox.y + queuedBox.height)) <= 1,
     "sent while the reply goes: just over the input box, apart from the chat; the box emptied",
     { queuedShown, queuedInChat, boxAfter, queuedBox, composerBox },
   );
@@ -583,13 +583,13 @@ async function replyFailed(page, words) {
     };
   });
   check(
-    working && JSON.stringify(marks) === JSON.stringify({ group: "working", first: "task-title", before: ["task-place"], spinners: 0 }),
-    `status: its task's under Working on the Kanban while the agent's reply streams, its row with no mark of its own: only where it is before its name (${JSON.stringify(marks)})`,
+    working && JSON.stringify(marks) === JSON.stringify({ group: "working", first: "task-priority", before: [], spinners: 0 }),
+    `status: its task's under Working on the Kanban while the agent's reply streams, its row its priority and its group's icon, still (only the group's turns), nothing before its name (${JSON.stringify(marks)})`,
   );
-  check((await projectRow.locator(".row-dot").evaluate((el) => el.childElementCount)) === 0, "status: the project's row in the sidebar has none, its dot's place empty");
+  check((await projectRow.locator(".row-main > :not(.label)").count()) === 0, "status: the project's row in the sidebar has none: its name alone");
   const finished = await groupIs("ready", 20000);
   await shot(app, "8-finished.png");
-  check(finished && (await projectRow.locator(".row-dot").evaluate((el) => el.childElementCount)) === 0, "status: once it's done, its task's out of Working, Ready, the project's row still with nothing");
+  check(finished && (await projectRow.locator(".row-main > :not(.mark, .label)").count()) === 0, "status: once it's done, its task's out of Working, Ready, the project's row still with nothing");
 
   await app.close();
 

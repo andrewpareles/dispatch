@@ -157,7 +157,7 @@ const pastConnections = async (page) => {
       };
     });
     check(
-      (await words(page)) === LOG_IN && theme.source === "dark" && theme.dark && look.background === "rgb(20, 20, 22)" && look.inked > 2000,
+      (await words(page)) === LOG_IN && theme.source === "dark" && theme.dark && look.background === "rgb(25, 24, 23)" && look.inked > 2000,
       "titled Welcome to Dispatch, with its words, over the cube in dots, in the dark theme",
       { title: await title(page), words: await words(page), theme, look },
     );

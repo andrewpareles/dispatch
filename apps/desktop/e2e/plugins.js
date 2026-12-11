@@ -327,6 +327,12 @@ async function browse(url) {
   const opened = () => app.evaluate(() => globalThis.__opened.shift() ?? null);
   const plugins = () => readJson(path.join(DATA, "plugins.json")) ?? [];
   const secrets = () => readJson(path.join(DATA, "plugin-secrets.json")) ?? {};
+  /** Settings, on Plugins. */
+  const openPlugins = async () => {
+    await page.locator(".sidebar .row-main", { hasText: "Settings" }).click();
+    await page.locator(".settings-nav").getByRole("button", { name: "Plugins", exact: true }).click();
+    await page.locator(".plugins-page").waitFor();
+  };
   const row = (id) => page.locator(`.plugin-row[data-plugin="${id}"]`);
   /** A row's button, by its words. */
   const button = (id, name) => row(id).getByRole("button", { name, exact: true });
@@ -334,14 +340,11 @@ async function browse(url) {
   const part = (title) => page.locator(".plugins-scroll section", { has: page.locator(`h2.divider:text-is("${title}")`) });
   const registryNames = () => part("All plugins").locator(".plugin-row").evaluateAll((rows) => rows.map((r) => r.dataset.plugin));
 
-  // ---- the sidebar's Plugins row opens the page; the curated plugins
-  const pluginsRow = page.locator(".sidebar-top .row-main", { hasText: "Plugins" });
+  // ---- Settings › Plugins (not the sidebar, whose top row is New task); the curated plugins
   const topRows = () => page.locator(".sidebar-top .row-main").allInnerTexts();
-  check((await topRows()).map((t) => t.trim()).join(",") === "Plugins", "Plugins is the sidebar's top row (no New chat; New project is at its bottom)", await topRows());
-  await pluginsRow.click();
-  await page.locator(".plugins-page").waitFor();
-  check((await pluginsRow.getAttribute("aria-current")) === "true", "its row is selected while the page shows");
-  check((await page.locator(".plugins-page .bar-title").textContent()) === "Plugins", "the page's bar says Plugins");
+  check((await topRows()).map((t) => t.trim()).join(",") === "New task", "New task is the sidebar's top row; Plugins is in Settings", await topRows());
+  await openPlugins();
+  check((await page.locator('.settings-nav-item[aria-current="true"]').textContent()) === "Plugins", "Settings shows its Plugins section");
   await until(async () => (await registryNames()).length > 0, "the curated plugins");
   const first = await registryNames();
   check(same(first, CURATED), "not searched, the curated plugins alone, in their order (the registry's are searched)", first);
@@ -382,10 +385,11 @@ async function browse(url) {
     "searched, the curated that match first, then the registry's first page: none twice, nor the server that only has a bundle",
     searched,
   );
-  await page.locator(".plugins-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  // Settings scrolls its sections as one page: the plugins' list's end scrolled to, as a person scrolling the list would.
+  await page.locator(".plugins-page .plugins-more").last().evaluate((el) => el.scrollIntoView({ block: "end" }));
   await until(async () => (await registryNames()).length === 45, "the registry's second page", 10000).catch(() => {});
   check((await registryNames()).length === 45, "scrolled to its end, the next page comes", (await registryNames()).length);
-  await page.locator(".plugins-scroll").evaluate((el) => el.scrollTo(0, 0));
+  await page.locator(".plugins-page").evaluate((el) => el.scrollIntoView({ block: "start" }));
 
   // ---- searched
   await page.fill('.plugins-page input[aria-label="Search plugins"]', "weath");
@@ -491,7 +495,9 @@ async function browse(url) {
       .readdirSync(path.join(DATA, "threads"))
       .filter((f) => f.endsWith(".json"))
       .map((f) => JSON.parse(fs.readFileSync(path.join(DATA, "threads", f), "utf8")));
-  // A new chat: from the project's Kanban, its row in the sidebar.
+  // A new chat: Settings closed, from the project's Kanban, its row in the sidebar.
+  await page.keyboard.press("Escape");
+  await page.locator(".page.settings").waitFor({ state: "detached" });
   await page.locator(".tree .row-main", { has: page.locator('.label:text-is("notes")') }).click();
   await page.waitForSelector(".kanban .new-chat");
   let threadId = null;
@@ -545,7 +551,7 @@ async function browse(url) {
   // ---- after a restart, signed in still: no sign-in asked for again
   await app.close();
   ({ app, page, shot } = await launch());
-  await page.locator(".sidebar-top .row-main", { hasText: "Plugins" }).click();
+  await openPlugins();
   await until(async () => (await row("tickets").count()) && (await detail("tickets")) === "1 tool" && (await detail("notes")) === "2 tools", "connected again after a restart");
   check((await detail("tickets")) === "1 tool" && (await detail("weather")) === "1 tool" && (await opened()) === null, "after a restart, they connect again with what's kept: no sign-in, no key asked for");
 

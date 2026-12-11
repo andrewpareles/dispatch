@@ -108,16 +108,16 @@ const saved = (t) => JSON.parse(threadFile(t));
   const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
   /** A task's row on the project's Kanban, by its first chat's title; clicked, it opens that chat. */
   const taskRow = (title) => page.locator(`.kanban .task-row[data-title="${title}"]`);
-  /** The shown task's tab over its chat: its own chat's (Spec Manager), or an agent's (Agent 1…). */
+  /** The shown task's tab over its chat: its own chat's (Swarm manager), or an agent's (Agent 1…). */
   const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText({ timeout: 2000 }).catch(() => null);
   // Its other chats, its agents, have no rows: they're its tabs (Fix the tests, Plan the API's agent).
   const AGENTS = { "Fix the tests": ["Plan the API", "Agent 1"] };
   const open = async (title) => {
-    const [task, tab] = AGENTS[title] ?? [title, "Spec Manager"];
+    const [task, tab] = AGENTS[title] ?? [title, "Swarm manager"];
     await projectRow.locator(".row-main").click();
     await taskRow(task).click();
     await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, task);
-    if (tab !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
+    if (tab !== "Swarm manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
     await until(async () => (await shownTab()) === tab);
   };
   const send = async (text) => {
@@ -198,11 +198,10 @@ const saved = (t) => JSON.parse(threadFile(t));
   check(asking === "Answer questions · Plan the API", "a notification says it waits on the user: for what, and which chat", asking);
   await shot("light-questions");
   const askedRow = await onKanban("Plan the API", "Plan the API");
-  check(askedRow.why === "Answer questions" && askedRow.group === "needs_you", "its task's row on the project's Kanban says why, as the notification does (Answer questions), the task under Needs you", askedRow);
-  check(askedRow.color === "rgb(234, 122, 12)", "in orange", askedRow.color);
+  check(askedRow.why === null && askedRow.group === "needs_you", "its task's row on the project's Kanban is under Needs you (no words after its title: the group says it)", askedRow);
   check(
-    (await projectRow.locator(".row-main").innerText()).trim() === "demo" && (await projectRow.locator(".row-dot > *").count()) === 0,
-    "the project's row in the sidebar is its name alone: no dot, no words under it",
+    (await projectRow.locator(".row-main").innerText()).trim() === "demo" && (await projectRow.locator(".row-main .mark").count()) === 0,
+    "the project's row in the sidebar is its name alone: no letter, no dot, no words under it",
     await projectRow.locator(".row-main").innerText(),
   );
   await page.locator(".questions").waitFor({ timeout: 5000 });
@@ -305,15 +304,15 @@ const saved = (t) => JSON.parse(threadFile(t));
 
   await projectRow.hover();
   await projectRow.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: /^View in Settings/ }).click();
-  await page.locator(".env-vars").waitFor();
-  check((await page.locator(".env-vars li").allInnerTexts()).map((t) => t.trim()).join() === "DEMO_TOKEN", "the project's settings list it by name");
+  await page.getByRole("menuitem", { name: /^Settings…/ }).click();
+  await page.locator('[data-setting="Env variables"] .setting-list').waitFor();
+  check((await page.locator('[data-setting="Env variables"] .setting-list li').allInnerTexts()).map((t) => t.trim()).join() === "DEMO_TOKEN", "the project's settings list it by name");
   await shot("light-env-settings");
   await page.click('button[aria-label="Remove DEMO_TOKEN"]');
-  await until(async () => (await page.locator(".env-vars").count()) === 0);
+  await until(async () => (await page.locator('[data-setting="Env variables"] .setting-list').count()) === 0);
   check(!JSON.parse(fs.readFileSync(path.join(DATA, "env-vars.json"), "utf8"))["p-demo"]?.DEMO_TOKEN, "and Remove takes it away");
   await page.keyboard.press("Escape");
-  await until(async () => (await page.locator(".page.settings").count()) === 0);
+  await until(async () => (await page.locator(".project-settings-modal").count()) === 0);
 
   // ---- ask_user_text: the reply ends, and a notification says what the chat waits for
   await clearNotes();
@@ -332,12 +331,12 @@ const saved = (t) => JSON.parse(threadFile(t));
   check(runner === "Pick a test runner · Fix the tests", "another of the task's chats waiting: a notification for it, with its chat", runner);
   // The project's row opens its Kanban: their task under Needs you, one why on its row for both, its first chat's that waits.
   const needsYou = await onKanban("Plan the API");
-  check(needsYou.group === "needs_you" && needsYou.why === "Review the plan", "with two waiting, the project's Kanban has their task under Needs you, one why on its row for both: its own chat's, Review the plan", needsYou);
+  check(needsYou.group === "needs_you" && needsYou.why === null, "with two waiting, the project's Kanban has their task under Needs you", needsYou);
   await shot("light-waiting-two");
   await taskRow("Plan the API").click();
-  await until(async () => (await shownTab()) === "Spec Manager", 3000);
+  await until(async () => (await shownTab()) === "Swarm manager", 3000);
   check(
-    (await page.locator(".page-title .bar-title").textContent()) === "Plan the API" && (await shownTab()) === "Spec Manager",
+    (await page.locator(".page-title .bar-title").textContent()) === "Plan the API" && (await shownTab()) === "Swarm manager",
     "whose row opens the task's own chat",
     await shownTab(),
   );
@@ -345,14 +344,14 @@ const saved = (t) => JSON.parse(threadFile(t));
   await send("Looks good");
   await replyDone(A);
   const left = await onKanban("Plan the API");
-  check(left.group === "needs_you" && left.why === "Pick a test runner", "replying to one of them, the task still waits on the other: its why, Pick a test runner", left);
+  check(left.group === "needs_you", "replying to one of them, the task still waits on the other: under Needs you", left);
   // The task's row on the Kanban is its own chat, always: not the one of its chats that waits.
   await open("Other work");
   await projectRow.locator(".row-main").click();
   await taskRow("Plan the API").click();
-  await until(async () => (await shownTab()) === "Spec Manager", 3000);
+  await until(async () => (await shownTab()) === "Swarm manager", 3000);
   check(
-    (await page.locator(".page-title .bar-title").textContent()) === "Plan the API" && (await shownTab()) === "Spec Manager",
+    (await page.locator(".page-title .bar-title").textContent()) === "Plan the API" && (await shownTab()) === "Swarm manager",
     "with another of its chats waiting, its task's row still opens its own chat",
     await shownTab(),
   );
@@ -378,12 +377,12 @@ const saved = (t) => JSON.parse(threadFile(t));
     wc.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["meta"] });
     wc.sendInputEvent({ type: "keyUp", keyCode: "W", modifiers: ["meta"] });
   });
-  const kanbanBack = await page.waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project demo", null, { timeout: 5000 }).then(() => true, () => false);
+  const kanbanBack = await page.waitForFunction(() => document.querySelector(".kanban .board-title")?.textContent === "demo", null, { timeout: 5000 }).then(() => true, () => false);
   await sleep(300);
   const back = await taskRow("Plan the API").evaluate((el) => el.querySelector(".task-title > .task-why")?.textContent ?? null).catch(() => null);
   check(
-    kanbanBack && !saved(B).archivedAt && back === "Pick a test runner",
-    "⌘W on an agent's tab goes back to the project's Kanban, as Back does; it closes no chat: its wait still counts, its task's why",
+    kanbanBack && !saved(B).archivedAt && back === null && (await taskRow("Plan the API").evaluate((el) => el.closest(".kanban-group")?.dataset.group)) === "needs_you",
+    "⌘W on an agent's tab goes back to the project's Kanban; it closes no chat: its wait still counts (its task under Needs you)",
     { kanbanBack, archived: saved(B).archivedAt, back },
   );
   // A closed chat's wait doesn't count: the agent's, closed (with no row on the Kanban, nor its menu, it's closed from here; the

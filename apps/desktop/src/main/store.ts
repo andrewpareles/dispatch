@@ -4,78 +4,69 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { FileUIPart } from "ai";
 import { callText, itemIds } from "../shared/spec";
-import type { FolderSetting, Thread, WorktreesFolder } from "../shared/types";
-
-const defaultWorktreesFolder = () => path.join(homedir(), ".void", "worktrees");
-
-/**
- * Where new projects' folders go unless another's chosen: the Desktop. With data of its own (DISPATCH_DATA_DIR, as the tests
- * have), a folder in that, so such a run never makes projects on the real Desktop.
- */
-const defaultProjectsFolder = (dataDir: string) => (process.env.DISPATCH_DATA_DIR ? path.join(dataDir, "projects") : path.join(homedir(), "Desktop"));
+import type { FolderSetting, Thread } from "../shared/types";
 
 export interface StoredProject {
   id: string;
   name: string;
-  /** Its folder, a repository's own checkout; none for a project without one. */
+  /** A repository's own checkout, or a plain folder; none for a project without one. */
   path?: string;
-  /** Set while removed from the app. Its chats are kept, and come back if it's added again. */
+  /** Removed from the app: its chats are kept, and come back if it's added again. */
   removedAt?: number;
 }
 
-/** The order the sidebar's lists were dragged into, and which other agents' chats are tabs. */
+/** The order the sidebar's lists were dragged into, and what else it keeps. */
 export interface Layout {
   projects: string[];
   /** Project id -> worktree paths. */
   worktrees: Record<string, string[]>;
   /** See `AppState.agentTabs`. */
   agentTabs: Record<string, boolean>;
-  /** Worktrees archived out of the sidebar, by the path they go back to: their folders in .archived beside it (archiveFolder), or still there if archived before archiving moved them. */
+  /** By the path they go back to: their folders moved into .archived beside it (or not, if archived before that moved them). */
   archivedWorktrees: string[];
   /** Branches tasks started: each one's worktree path -> its task's. */
   branches: Record<string, string>;
 }
 
-/** An item of a chat's spec as an earlier version kept it: apart from the chat, which it joined once started. */
-interface EarlierItem {
-  id: string;
-  text: string;
-  files?: FileUIPart[];
-  createdAt: number;
-  started?: boolean;
-}
+/** A thread file as older versions wrote it. */
+type Earlier = Thread & {
+  /** Spec items apart from the chat (those not started yet join it, numbered). */
+  spec?: { id: string; text: string; files?: FileUIPart[]; createdAt: number; started?: boolean }[];
+  /** Teams were orgs. */
+  orgId?: string;
+  /** Before chats had roles. */
+  reviewer?: boolean;
+};
 
-/** A saved thread as this version knows it: an earlier version's spec items that hadn't started join the chat, numbered, in order. */
-function asKnown(thread: Thread | null): Thread | null {
-  const earlier = (thread as { spec?: EarlierItem[] } | null)?.spec;
-  if (!thread || !earlier) return thread;
-  delete (thread as { spec?: unknown }).spec;
-  let last = Math.max(0, ...itemIds(thread.messages));
-  for (const item of earlier) {
+function current(thread: Earlier): Thread {
+  const { spec, orgId, reviewer, ...now } = thread;
+  let last = Math.max(0, ...itemIds(now.messages));
+  for (const item of spec ?? []) {
     if (item.started) continue;
     const text = callText({ name: "text", id: ++last, text: item.text });
     const files = item.files ?? [];
-    thread.messages.push({ id: item.id, role: "user", text, parts: files.length > 0 ? [...files, { type: "text", text }] : undefined, createdAt: item.createdAt });
+    now.messages.push({ id: item.id, role: "user", text, ...(files.length ? { parts: [...files, { type: "text", text }] } : {}), createdAt: item.createdAt });
   }
-  return thread;
+  if (orgId) now.teamId ??= orgId;
+  if (reviewer) now.role = "reviewer";
+  return now;
 }
 
-/** A thread as its file had it when it was last read or saved, with the file's size and time then. */
-interface Kept {
-  thread: Thread;
-  size: number;
-  mtimeMs: number;
-}
+const isThreadId = (id: string) => /^[0-9a-f-]{36}$/.test(id);
+const missing = (err: unknown) => err instanceof Error && "code" in err && err.code === "ENOENT";
+/** A file system call's error handler: `none` for a file or folder that isn't there; any other error thrown again. */
+const orNone =
+  <T>(none: T) =>
+  (err: unknown): T => {
+    if (missing(err)) return none;
+    throw err;
+  };
 
-/** Plain JSON on disk: `projects.json`, plus one file per thread in `threads/`. */
+/** Plain JSON in `dir`: projects.json, sidebar.json, one file per thread in threads/. */
 export class Store {
-  /**
-   * Threads as last read or saved, by file name: a file is read again only once its size or time
-   * says it changed (so a change made outside the app is still read). Not to be changed in place,
-   * but by saving: `thread` reads a copy to change.
-   */
-  private kept = new Map<string, Kept>();
-  /** Each thread's version, a new one each time it's read anew or saved: what the window has needn't be sent again. */
+  /** Threads as last read or saved, by file name, read again only once the file's size or time changes. Never changed in place. */
+  private kept = new Map<string, { thread: Thread; size: number; mtimeMs: number }>();
+  /** Each thread's version, new each time it's read anew or saved: what the page has needn't be sent again. */
   private versions = new WeakMap<Thread, number>();
   private version = 0;
   /** Each thread file's writes, one after another, so what's kept is what's on disk. */
@@ -87,58 +78,49 @@ export class Store {
     return (await readJson<StoredProject[]>(this.file("projects.json"))) ?? [];
   }
 
-  async saveProjects(projects: StoredProject[]): Promise<void> {
-    await writeJson(this.file("projects.json"), projects);
+  saveProjects(projects: StoredProject[]): Promise<void> {
+    return writeJson(this.file("projects.json"), projects);
   }
 
   /** Every thread, as kept: not to be changed in place. */
   async threads(): Promise<Thread[]> {
-    let names: string[];
-    try {
-      names = (await readdir(this.file("threads"))).filter((name) => name.endsWith(".json"));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      names = [];
-    }
+    const names = (await readdir(this.file("threads")).catch(orNone([]))).filter((name) => name.endsWith(".json"));
     const listed = new Set(names);
     for (const name of this.kept.keys()) if (!listed.has(name)) this.kept.delete(name);
     const threads = await Promise.all(
       names.map((name) =>
-        this.read(name).catch((err) => {
+        this.read(name).catch((err: unknown) => {
           console.error(`skipping unreadable thread ${name}:`, err);
           return null;
         }),
       ),
     );
-    return threads.filter((thread): thread is Thread => thread !== null);
+    return threads.filter((thread) => thread !== null);
   }
 
   /** A thread, a copy of its own to change and save. */
   async thread(id: string): Promise<Thread | null> {
-    if (!/^[0-9a-f-]{36}$/.test(id)) return null;
-    const thread = await this.read(`${id}.json`);
+    const thread = isThreadId(id) ? await this.read(`${id}.json`) : null;
     return thread && structuredClone(thread);
   }
 
-  /** The thread's version, as `threads` gave it. */
   versionOf(thread: Thread): number {
     return this.versions.get(thread) ?? 0;
   }
 
   /** Saves the thread, which is then kept as it is: not to be changed after. */
-  async saveThread(thread: Thread): Promise<void> {
+  saveThread(thread: Thread): Promise<void> {
     const name = `${thread.id}.json`;
-    await this.writing(name, async () => {
+    return this.writing(name, async () => {
       const file = this.file("threads", name);
       await writeJson(file, thread);
       const { size, mtimeMs } = await stat(file);
-      this.kept.set(name, { thread, size, mtimeMs });
-      this.versions.set(thread, ++this.version);
+      this.keep(name, thread, size, mtimeMs);
     });
   }
 
   async deleteThread(id: string): Promise<void> {
-    if (!/^[0-9a-f-]{36}$/.test(id)) return;
+    if (!isThreadId(id)) return;
     const name = `${id}.json`;
     await this.writing(name, async () => {
       await rm(this.file("threads", name), { force: true });
@@ -146,28 +128,28 @@ export class Store {
     });
   }
 
+  private keep(name: string, thread: Thread, size: number, mtimeMs: number): void {
+    this.kept.set(name, { thread, size, mtimeMs });
+    this.versions.set(thread, ++this.version);
+  }
+
   /** The thread file as kept, unless it's changed since (or isn't kept yet): then as it's read now. */
   private async read(name: string): Promise<Thread | null> {
     const file = this.file("threads", name);
-    const info = await stat(file).catch((err: NodeJS.ErrnoException) => {
-      if (err.code === "ENOENT") return null;
-      throw err;
-    });
+    const info = await stat(file).catch(orNone(null));
     if (!info) {
       this.kept.delete(name);
       return null;
     }
     const kept = this.kept.get(name);
     if (kept && kept.size === info.size && kept.mtimeMs === info.mtimeMs) return kept.thread;
-    const thread = asKnown(await readJson<Thread>(file));
-    if (thread) {
-      this.kept.set(name, { thread, size: info.size, mtimeMs: info.mtimeMs });
-      this.versions.set(thread, ++this.version);
-    }
+    const saved = await readJson<Earlier>(file);
+    if (!saved) return null;
+    const thread = current(saved);
+    this.keep(name, thread, info.size, info.mtimeMs);
     return thread;
   }
 
-  /** Runs `write` once the file's earlier writes are done. */
   private writing(name: string, write: () => Promise<void>): Promise<void> {
     const run = (this.writes.get(name) ?? Promise.resolve()).then(write, write);
     const settled = run.catch(() => {});
@@ -180,50 +162,40 @@ export class Store {
 
   async layout(): Promise<Layout> {
     const saved = await readJson<Partial<Layout>>(this.file("sidebar.json"));
-    // Only what's known, so anything older versions saved (like purple dots) is dropped.
-    return {
-      projects: saved?.projects ?? [],
-      worktrees: saved?.worktrees ?? {},
-      agentTabs: saved?.agentTabs ?? {},
-      archivedWorktrees: saved?.archivedWorktrees ?? [],
-      branches: saved?.branches ?? {},
-    };
+    // Only what's known: anything older versions saved is dropped.
+    return { projects: saved?.projects ?? [], worktrees: saved?.worktrees ?? {}, agentTabs: saved?.agentTabs ?? {}, archivedWorktrees: saved?.archivedWorktrees ?? [], branches: saved?.branches ?? {} };
   }
 
-  async saveLayout(layout: Layout): Promise<void> {
-    await writeJson(this.file("sidebar.json"), layout);
+  saveLayout(layout: Layout): Promise<void> {
+    return writeJson(this.file("sidebar.json"), layout);
   }
 
-  /** Where new worktrees go: the folder chosen in Settings, else ~/.void/worktrees (in the home the app sees). */
-  async worktreesFolder(): Promise<WorktreesFolder> {
-    const saved = await readJson<{ path?: unknown }>(this.file("worktrees.json")).catch(() => null);
-    const chosen = typeof saved?.path === "string" && path.isAbsolute(saved.path) ? saved.path : null;
-    return { path: chosen ?? defaultWorktreesFolder(), custom: chosen !== null };
-  }
+  /** Where new worktrees go: the folder chosen in Settings, else ~/.void/worktrees. */
+  worktreesFolder = (): Promise<FolderSetting> => this.folder("worktrees.json", defaultWorktreesFolder());
+  saveWorktreesFolder = (folder: string | null): Promise<FolderSetting> => this.saveFolder("worktrees.json", folder, defaultWorktreesFolder());
+  /** Where new projects go: the folder chosen in Settings, else the Desktop (with data of its own, as the checks have, in it). */
+  projectsFolder = (): Promise<FolderSetting> => this.folder("projects-folder.json", this.defaultProjectsFolder());
+  saveProjectsFolder = (folder: string | null): Promise<FolderSetting> => this.saveFolder("projects-folder.json", folder, this.defaultProjectsFolder());
 
-  /** The folders Dispatch makes worktrees in: the one chosen in Settings, and the default one (as it may have been before). */
+  /** The folders Dispatch makes worktrees in: the one chosen, and the default one (as it may have been before). */
   async ownWorktreeFolders(): Promise<string[]> {
     return [...new Set([(await this.worktreesFolder()).path, defaultWorktreesFolder()])];
   }
 
-  /** Keeps the folder chosen; null, or the default folder itself, goes back to the default. */
-  async saveWorktreesFolder(folder: string | null): Promise<WorktreesFolder> {
-    const custom = folder !== null && path.resolve(folder) !== defaultWorktreesFolder();
-    await writeJson(this.file("worktrees.json"), custom ? { path: folder } : {});
-    return this.worktreesFolder();
+  private defaultProjectsFolder(): string {
+    return process.env.DISPATCH_DATA_DIR ? path.join(this.dir, "projects") : path.join(homedir(), "Desktop");
   }
 
-  async projectsFolder(): Promise<FolderSetting> {
-    const saved = await readJson<{ path?: unknown }>(this.file("projects-folder.json")).catch(() => null);
+  private async folder(name: string, fallback: string): Promise<FolderSetting> {
+    const saved = await readJson<{ path?: unknown }>(this.file(name)).catch(() => null);
     const chosen = typeof saved?.path === "string" && path.isAbsolute(saved.path) ? saved.path : null;
-    return { path: chosen ?? defaultProjectsFolder(this.dir), custom: chosen !== null };
+    return { path: chosen ?? fallback, custom: chosen !== null };
   }
 
   /** Keeps the folder chosen; null, or the default folder itself, goes back to the default. */
-  async saveProjectsFolder(folder: string | null): Promise<FolderSetting> {
-    const custom = folder !== null && path.resolve(folder) !== defaultProjectsFolder(this.dir);
-    await writeJson(this.file("projects-folder.json"), custom ? { path: folder } : {});
-    return this.projectsFolder();
+  private async saveFolder(name: string, folder: string | null, fallback: string): Promise<FolderSetting> {
+    await writeJson(this.file(name), folder !== null && path.resolve(folder) !== fallback ? { path: folder } : {});
+    return this.folder(name, fallback);
   }
 
   private file(...parts: string[]): string {
@@ -231,16 +203,19 @@ export class Store {
   }
 }
 
+const defaultWorktreesFolder = () => path.join(homedir(), ".void", "worktrees");
+
+/** A JSON file the app wrote, as `T` (unchecked); null if there's none. */
 export async function readJson<T>(file: string): Promise<T | null> {
   try {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the app's own files, as it wrote them
     return JSON.parse(await readFile(file, "utf8")) as T;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw err;
+    return orNone(null)(err);
   }
 }
 
-/** Write to a temp file and rename it into place, so a crash never leaves half a file. */
+/** Written to a temp file, then renamed into place, so a crash never leaves half a file. */
 export async function writeJson(file: string, data: unknown): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${randomUUID()}.tmp`;

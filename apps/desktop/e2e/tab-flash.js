@@ -129,15 +129,15 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
   });
 
   const LONG = "Write the long description of every product in the store's catalog";
-  // Each chat by what shows it: an agent's, its tab over the task's chat; the task's own (Spec Manager), its row on the Kanban
+  // Each chat by what shows it: an agent's, its tab over the task's chat; the task's own (Swarm manager), its row on the Kanban
   // (gone to first, by the project's row).
-  const clicks = [["Fix the cart", "Agent 1"], [LONG, "Agent 2"], ["Plan the store", "Spec Manager"], [LONG, "Agent 2"], ["Fix the cart", "Agent 1"]];
+  const clicks = [["Fix the cart", "Agent 1"], [LONG, "Agent 2"], ["Plan the store", "Swarm manager"], [LONG, "Agent 2"], ["Fix the cart", "Agent 1"]];
   for (const [i, [title, tab]] of clicks.entries()) {
-    if (tab === "Spec Manager") {
+    if (tab === "Swarm manager") {
       await projectRow.locator(".row-main").click();
       await taskRow(title).waitFor();
     }
-    const target = tab === "Spec Manager" ? taskRow(title) : page.locator(".main-header .main-tab", { hasText: tab });
+    const target = tab === "Swarm manager" ? taskRow(title) : page.locator(".main-header .main-tab", { hasText: tab });
     const box = await target.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await sleep(300);
@@ -160,7 +160,7 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
     const ups = frames.findIndex((f) => f.mark === "up");
     check(
       shown.length > 0 && shown.every(right) && frames.slice(0, ups).every((f) => !f.state),
-      `clicking "${title}" (${i + 1}, ${tab === "Spec Manager" ? "its task's row on the Kanban" : `its tab, ${tab}`}) shows it at its bottom from the first frame (pressing alone changes nothing)`,
+      `clicking "${title}" (${i + 1}, ${tab === "Swarm manager" ? "its task's row on the Kanban" : `its tab, ${tab}`}) shows it at its bottom from the first frame (pressing alone changes nothing)`,
       frames.map((f) => (f.mark ? `-- ${f.mark}` : `${Math.round(f.t - frames[0].t)}ms ${f.state}`)),
     );
   }
@@ -181,8 +181,8 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
         cut: label.scrollWidth > label.clientWidth,
       };
     });
-  // Away from the rows: over the Kanban's bar.
-  const bar = await page.locator(".kanban .bar").boundingBox();
+  // Away from the rows: over the board's name.
+  const bar = await page.locator(".kanban .board-bar").boundingBox();
   for (const title of [LONG_TASK, "Plan the store"]) {
     await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
     await sleep(200);
@@ -201,7 +201,9 @@ fs.writeFileSync(path.join(claudeDir, `${randomUUID()}.jsonl`), lines.map((e) =>
     check(hovered.mask === "none" && hovered.labelRight <= hovered.moreLeft, `"${title}": no fade; the title stops before the ⋯`, hovered);
     check(before.width === hovered.width && before.labelRight === hovered.labelRight, `"${title}": the ⋯'s room is kept while it's hidden, so nothing moves`, { before, hovered });
   }
-  check((await look(LONG_TASK)).cut, "a long title ends in an ellipsis, before the ⋯'s room");
+  // The board's column is wide (up to 1100): a long title's cut with an ellipsis once it doesn't fit.
+  const longLook = await taskRow(LONG_TASK).locator(".label").evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, ellipsis: getComputedStyle(el).textOverflow === "ellipsis" && getComputedStyle(el).whiteSpace === "nowrap" }));
+  check(longLook.ellipsis, "a long title ends in an ellipsis when it doesn't fit, before the ⋯'s room", longLook);
 
   await app.close();
   console.log(failures ? `\n${failures} failed` : "\nall passed");

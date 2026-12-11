@@ -197,10 +197,12 @@ async function launch(providerEnv) {
   );
   check(
     same(listed, [
+      // The coding agents, run as their own programs on the user's own plans, first (cli-agents).
+      ["Coding agents, on your own plan", require(path.join(APP, "dist/main/cli-agents/index.js")).AGENTS.map((a) => a.name)],
       ["Popular", ["Anthropic", "OpenAI", "Amazon Bedrock", "OpenRouter"]],
       ["All providers", ["Cloudflare Workers AI", "DeepSeek", "Groq", "Other (OpenAI-compatible)"]],
     ]),
-    "with none connected, straight to the list: popular ones first, then the rest by name, then any OpenAI-compatible API; not one that signs in only with its maker's app, nor one the app has no package for",
+    "with none connected, straight to the list: the coding agents, then popular ones, then the rest by name, then any OpenAI-compatible API; not one that signs in only with its maker's app, nor one the app has no package for",
     listed,
   );
   check(

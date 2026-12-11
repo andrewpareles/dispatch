@@ -222,7 +222,7 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
   // ---- a new project: a folder of its name there, its README committed, a private repository of the name on GitHub, pushed
   const projectRow = (name) => page.locator(".tree .row", { has: page.locator(`.row-main .label:text-is("${name}")`) });
   const newProject = async (name) => {
-    await page.locator(".sidebar-bottom .row-main", { hasText: "New project" }).click();
+    await page.locator('.sidebar-head button[aria-label="New project"]').click();
     await page.getByRole("menuitem", { name: "New GitHub Repo" }).click();
     await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
     await page.keyboard.type(name);
@@ -235,14 +235,14 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
       (name) =>
         [...document.querySelectorAll(".tree .row .label")].some((l) => l.textContent === name) &&
         document.querySelectorAll(".tree .spin, .tree .row-input").length === 0 &&
-        document.querySelector(".page-pending .bar-title, .kanban .bar-title")?.textContent === `Project ${name}`,
+        document.querySelector(".page-pending .bar-title, .kanban .board-title")?.textContent === `${name}`,
       "Hello World",
       { timeout: 1000 },
     )
     .then(() => true, () => false);
   await projectRow("Hello World").waitFor({ timeout: 15000 });
   // Then it's made: its Kanban shows.
-  await page.waitForFunction(() => document.querySelector(".kanban .bar-title")?.textContent === "Project Hello World", null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".kanban .board-title")?.textContent === "Hello World", null, { timeout: 15000 });
   const folder = path.join(CHOSEN, "Hello-World");
   const made = {
     saved: projects().find((p) => p.name === "Hello World")?.path,
@@ -252,11 +252,11 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
     origin: fs.existsSync(folder) ? git(folder, "remote", "get-url", "origin") : null,
     pushed: fs.existsSync(path.join(REMOTES, "Hello-World.git")) ? git(REMOTES, "--git-dir", "Hello-World.git", "log", "--format=%s", "main") : null,
     asked: calls().find((c) => c.startsWith("repo create")),
-    kanban: await page.locator(".kanban .bar-title").textContent(),
+    kanban: await page.locator(".kanban .board-title").textContent(),
   };
   check(atOnce, "made, it's there at once: its row, as a project's, with no spinner, and its page, named for it");
   check(
-    made.saved === folder && made.readme === "# Hello World\n" && made.log === "Initial commit" && made.branch === "main" && made.kanban === "Project Hello World",
+    made.saved === folder && made.readme === "# Hello World\n" && made.log === "Initial commit" && made.branch === "main" && made.kanban === "Hello World",
     "New project: a folder of its name (as a repository's: Hello-World) in the folder chosen, a git repository on main with its README committed, and its Kanban shown",
     made,
   );
@@ -309,7 +309,7 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env }).toString()
   );
 
   // The two it was refused, and the one it couldn't push, reported as such (the last as an error shown); nothing else.
-  check(logs.length === 3 && logs.every((l) => /project:create|pushing its first commit/.test(l)), "no other errors or warnings in the page", logs);
+  check(logs.length === 3 && logs.every((l) => /createProject|pushing its first commit/.test(l)), "no other errors or warnings in the page", logs);
   await app.close();
   console.log(failures ? `\n${failures} failed` : "\nall passed");
   process.exit(failures ? 1 : 0);

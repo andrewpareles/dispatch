@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { CodeKind, GitHubAccount, SetupState } from "../../shared/types";
 import { api, errorMessage } from "../api";
@@ -11,61 +11,49 @@ import { drawHalftone } from "./halftone";
 import "../SignIn.css";
 import "./Welcome.css";
 
-/**
- * Step 3, AI connections: the Plugins page's ConnectStep (plugins/ConnectStep.tsx), where the app has it; it calls `onDone`
- * once what's chosen is brought over, or skipped. Found as the app's built: without it, the step's left out.
- */
-const connectStep = Object.values(import.meta.glob<{ ConnectStep: ComponentType<{ onDone(): void }> }>("../plugins/ConnectStep.tsx"))[0];
+type Connect = ComponentType<{ onDone: () => void }>;
+/** Step 3, AI connections: the Plugins page's ConnectStep, where the app's built with it. */
+const connectStep = Object.values(import.meta.glob<{ ConnectStep: Connect }>("../plugins/ConnectStep.tsx")).at(0);
 
-/**
- * Getting started (docs/design.md, Layouts), before the app opens: over the cube in dots with the V through it, a step at a
- * time, each skipped once it's done. 1, a Dispatch account (signing up or logging in: Google, or an email and a password);
- * 2, GitHub (as the app signs in to it); 3, AI connections, where the app has them. Then the app.
- */
-export function Welcome({ state: first, onDone }: { state: SetupState; onDone(): void }) {
+/** Getting started: 1, a Dispatch account; 2, GitHub; 3, AI connections; each step done skipped. */
+export function Welcome({ state: first, onDone }: { state: SetupState; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLCanvasElement>(null);
   const copy = useRef<HTMLElement>(null);
   const [state, setState] = useState(first);
   const github = useQuery(accountQuery).data;
-  const [Connect, setConnect] = useState<ComponentType<{ onDone(): void }> | null>(null);
+  const [Connect, setConnect] = useState<Connect | null>(null);
   useEffect(() => {
-    if (!connectStep || state.connectionsDone) return;
-    // Not loaded, the step's skipped this time rather than holding up the rest.
+    if (!connectStep || first.connectionsDone) return;
     connectStep().then(
       (loaded) => setConnect(() => loaded.ConnectStep),
+      // Not loaded, it's skipped this time rather than holding up the rest.
       () => setState((now) => ({ ...now, connectionsDone: true })),
     );
-  }, []);
-  // The steps in order, each with whether it's done; undefined, not known yet (GitHub's account, being read).
-  const steps: [string, boolean | undefined][] = [
-    ["account", !!state.email],
-    ["github", github?.signedIn],
-    ["connections", !connectStep || state.connectionsDone || (Connect ? false : undefined)],
-  ];
-  const next = steps.find(([, done]) => done !== true);
-  const step = !next ? "done" : next[1] === undefined ? null : next[0];
-  // What the column shows: the step, as it changes, the one before fading out as it fades in.
+  }, [first.connectionsDone]);
+  // The first step not done; null while that's not known yet (GitHub's account, or step 3, loading).
+  const step = !state.email ? "account" : !github ? null : !github.signedIn ? "github" : !connectStep || state.connectionsDone ? "done" : Connect ? "connections" : null;
   const [shown, setShown] = useState(step);
   useEffect(() => {
     if (step === "done") void api.finishSetup().finally(onDone);
-    else if (step !== shown) fade(() => setShown(step));
-  }, [step]);
+  }, [step, onDone]);
+  useEffect(() => {
+    if (step !== "done" && step !== shown) fade(() => setShown(step));
+  }, [step, shown]);
 
-  // The art, drawn for the window's size before it's first shown, and again as the window's resized or the theme's colors
-  // change (its inks are the theme's).
+  // Drawn before it's first shown, and again as the window's resized or the theme's colors (its inks) change.
   useLayoutEffect(() => {
     const el = root.current;
     const canvas = art.current;
     if (!el || !canvas) return;
     let drawn = "";
     let frame = 0;
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
     const draw = () => {
       const { width: w, height: h } = el.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      const scheme = matchMedia("(prefers-color-scheme: dark)").matches;
-      if (drawn === `${w}×${h}@${dpr} ${scheme}`) return;
-      drawn = `${w}×${h}@${dpr} ${scheme}`;
+      const dpr = window.devicePixelRatio;
+      if (drawn === `${w}×${h}@${dpr} ${scheme.matches}`) return;
+      drawn = `${w}×${h}@${dpr} ${scheme.matches}`;
       drawHalftone(canvas, { w, h, dpr, copyRight: copy.current?.getBoundingClientRect().right ?? 0 });
     };
     const later = () => {
@@ -75,11 +63,10 @@ export function Welcome({ state: first, onDone }: { state: SetupState; onDone():
     draw();
     const resized = new ResizeObserver(later);
     resized.observe(el);
-    const colors = matchMedia("(prefers-color-scheme: dark)");
-    colors.addEventListener("change", later);
+    scheme.addEventListener("change", later);
     return () => {
       resized.disconnect();
-      colors.removeEventListener("change", later);
+      scheme.removeEventListener("change", later);
       cancelAnimationFrame(frame);
     };
   }, []);
@@ -101,17 +88,14 @@ export function Welcome({ state: first, onDone }: { state: SetupState; onDone():
   );
 }
 
-/**
- * Changes what getting started shows, the screen before fading out, then the next fading in (Welcome.css): a view
- * transition. For reduced motion, at once. Another begun before it's done skips it, the change still made: no error.
- */
+/** The screen before fades out, then the next in (Welcome.css). */
 function fade(change: () => void) {
-  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) change();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) change();
+  // Another begun before it's done skips it, the change still made.
   else document.startViewTransition(() => flushSync(change)).ready.catch(() => {});
 }
 
-/** A step's title and words, then what it asks. */
-function Step({ title, words, children }: { title: ReactNode; words?: ReactNode; children: ReactNode }) {
+function Step({ title, words, children }: { title: ReactNode; words?: string; children: ReactNode }) {
   return (
     <>
       <h1>{title}</h1>
@@ -121,10 +105,22 @@ function Step({ title, words, children }: { title: ReactNode; words?: ReactNode;
   );
 }
 
-/** Where step 1 is: logging in (its first screen) or signing up; a code emailed; a forgotten password; Google, in the browser. */
+function Field({ onSubmit, button, ready, links, ...input }: InputHTMLAttributes<HTMLInputElement> & { onSubmit: (event: FormEvent) => void; button: string; ready: boolean; links?: ReactNode }) {
+  return (
+    <>
+      <form className="welcome-form" onSubmit={onSubmit} noValidate>
+        <input className="input large" aria-label={input.placeholder} autoFocus {...input} />
+        <button type="submit" className="button primary large" disabled={!ready}>
+          {button}
+        </button>
+      </form>
+      {links && <div className="welcome-links">{links}</div>}
+    </>
+  );
+}
+
 type AccountView = "log in" | "sign up" | "code" | "forgot" | "new password" | "google";
 
-/** What failed, by the step it failed on. */
 const FAILED: Record<AccountView, string> = {
   "log in": "Couldn’t log in",
   "sign up": "Couldn’t sign up",
@@ -134,24 +130,24 @@ const FAILED: Record<AccountView, string> = {
   google: "Couldn’t sign in with Google",
 };
 
-/**
- * Step 1, a Dispatch account, from its first screen: Google (in the browser, then back), or an email and a password, logging
- * in, or signing up instead. A new account's email is confirmed with the code emailed to it, as is choosing a new password
- * once it's forgotten. Back, and Google's Cancel, go back to where they came from.
- */
-function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | null; onSignedIn(state: SetupState): void }) {
+const FORMS = {
+  "log in": { verb: "Log in", submit: "Continue", password: "current-password", other: "sign up", ask: "Don’t have an account? ", instead: "Sign up" },
+  "sign up": { verb: "Sign up", submit: "Create account", password: "new-password", other: "log in", ask: "Already have an account? ", instead: "Log in" },
+} as const;
+
+/** A new account's email is confirmed with a code emailed to it, as is a new password once it's forgotten. */
+function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | null; onSignedIn: (state: SetupState) => void }) {
   const [view, setView] = useState<AccountView>("log in");
-  // Where Back (and Google's Cancel) go: the view the form was, signing up or logging in.
-  const [form, setForm] = useState<"sign up" | "log in">("log in");
+  // Where Back and Google's Cancel go back to.
+  const [form, setForm] = useState<keyof typeof FORMS>("log in");
   const [email, setEmail] = useState(suggestedEmail ?? "");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [codeKind, setCodeKind] = useState<CodeKind>("signup");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Google's sign-in going, by which click: only the last one's end is acted on (another begun in its place ends it).
-  const googling = useRef(0);
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const address = email.trim();
+  useErrorPopup(error, FAILED[view]);
 
   const go = (next: AccountView) =>
     fade(() => {
@@ -159,69 +155,36 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
       if (next === "sign up" || next === "log in") setForm(next);
       setView(next);
     });
-  /** Runs `work`, the step busy meanwhile; its error shown. */
-  const run = <T,>(work: () => Promise<T>, then: (result: T) => void) => {
+  const run = (work: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
     setError(null);
-    work().then(
-      (result) => {
-        setBusy(false);
-        then(result);
-      },
-      (err: unknown) => {
-        setBusy(false);
-        setError(errorMessage(err));
-      },
-    );
+    void work()
+      .catch((err: unknown) => setError(errorMessage(err)))
+      .finally(() => setBusy(false));
+  };
+  const submit = (work: () => Promise<void>) => (event: FormEvent) => {
+    event.preventDefault();
+    run(work);
   };
   const askForCode = (kind: CodeKind) => {
     setCodeKind(kind);
     setCode("");
     go("code");
   };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (view === "log in") run(() => api.signIn(email.trim(), password), (result) => (result.confirm ? askForCode("signup") : onSignedIn(result.state)));
-    else if (view === "sign up") run(() => api.signUp(email.trim(), password), () => askForCode("signup"));
-    else if (view === "code")
-      run(
-        () => api.verifyCode(email.trim(), code, codeKind),
-        (state) => {
-          setPassword("");
-          if (codeKind === "recovery") go("new password");
-          else onSignedIn(state);
-        },
-      );
-    else if (view === "forgot") run(() => api.forgotPassword(email.trim()), () => askForCode("recovery"));
-    else if (view === "new password") run(() => api.newPassword(password), onSignedIn);
-  };
-  /** Google, in the browser: signed in, the next step; cancelled, back to the form quietly; failed, back to it, saying why. */
+  // Cancel ends Google's sign-in, which comes back cancelled (null): back to the form, quietly.
   const google = () => {
-    const mine = ++googling.current;
     const from = form;
     go("google");
     api.signInWithGoogle().then(
-      (state) => {
-        if (mine !== googling.current) return;
-        if (state) onSignedIn(state);
-        else go(from);
-      },
-      (err: unknown) => {
-        if (mine !== googling.current) return;
+      (state) => (state ? onSignedIn(state) : go(from)),
+      (err: unknown) =>
         fade(() => {
           setView(from);
           setError(errorMessage(err));
-        });
-      },
+        }),
     );
   };
-  const cancelGoogle = () => {
-    googling.current++;
-    void api.cancelGoogle();
-    go(form);
-  };
-  useErrorPopup(error, FAILED[view]);
   const back = (to: AccountView) => (
     <button type="button" className="button ghost" onClick={() => go(to)}>
       Back
@@ -236,7 +199,7 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
           Waiting for Google
         </p>
         <div className="welcome-links">
-          <button type="button" className="button ghost" onClick={cancelGoogle}>
+          <button type="button" className="button ghost" onClick={() => void api.cancelGoogle()}>
             Cancel
           </button>
         </div>
@@ -244,67 +207,90 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
     );
   }
   if (view === "code") {
+    const verify = async () => {
+      const state = await api.verifyCode(address, code, codeKind);
+      setPassword("");
+      if (codeKind === "recovery") go("new password");
+      else onSignedIn(state);
+    };
+    const links = (
+      <>
+        <button type="button" className="button ghost" disabled={busy} onClick={() => run(() => api.resendCode(address, codeKind))}>
+          Send it again
+        </button>
+        {back(codeKind === "recovery" ? "forgot" : form)}
+      </>
+    );
     return (
-      <Step title="Check your email" words={<>A code’s on its way to {email.trim()}.</>}>
-        <form className="welcome-form" onSubmit={submit} noValidate>
-          <input
-            className="input large"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="Code"
-            aria-label="Code"
-            autoFocus
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-          />
-          <button type="submit" className="button primary large" disabled={code.trim().length < 6 || busy}>
-            Continue
-          </button>
-        </form>
-        <div className="welcome-links">
-          <button type="button" className="button ghost" disabled={busy} onClick={() => run(() => api.resendCode(email.trim(), codeKind), () => {})}>
-            Send it again
-          </button>
-          {back(codeKind === "recovery" ? "forgot" : form)}
-        </div>
+      <Step title="Check your email" words={`A code’s on its way to ${address}.`}>
+        <Field
+          onSubmit={submit(verify)}
+          button="Continue"
+          ready={code.trim().length >= 6 && !busy}
+          links={links}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          placeholder="Code"
+          value={code}
+          onChange={(event) => setCode(event.target.value)}
+        />
       </Step>
     );
   }
   if (view === "forgot") {
+    const send = async () => {
+      await api.forgotPassword(address);
+      askForCode("recovery");
+    };
     return (
       <Step title="Forgot your password?" words="We’ll email you a code to choose a new one with.">
-        <form className="welcome-form" onSubmit={submit} noValidate>
-          <input className="input large" type="email" placeholder="Email" aria-label="Email" autoComplete="email" spellCheck={false} autoFocus value={email} onChange={(event) => setEmail(event.target.value)} />
-          <button type="submit" className="button primary large" disabled={!validEmail || busy}>
-            Send code
-          </button>
-        </form>
-        <div className="welcome-links">{back("log in")}</div>
+        <Field
+          onSubmit={submit(send)}
+          button="Send code"
+          ready={isEmail(address) && !busy}
+          links={back("log in")}
+          type="email"
+          placeholder="Email"
+          autoComplete="email"
+          spellCheck={false}
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
       </Step>
     );
   }
   if (view === "new password") {
     return (
       <Step title="Choose a new password">
-        <form className="welcome-form" onSubmit={submit} noValidate>
-          <input className="input large" type="password" placeholder="New password" aria-label="New password" autoComplete="new-password" autoFocus value={password} onChange={(event) => setPassword(event.target.value)} />
-          <button type="submit" className="button primary large" disabled={!password || busy}>
-            Continue
-          </button>
-        </form>
+        <Field
+          onSubmit={submit(async () => onSignedIn(await api.newPassword(password)))}
+          button="Continue"
+          ready={!!password && !busy}
+          type="password"
+          placeholder="New password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
       </Step>
     );
   }
-  const signingUp = view === "sign up";
+  const shape = FORMS[view];
+  const enter = async () => {
+    const result = view === "sign up" ? await api.signUp(address, password) : await api.signIn(address, password);
+    // Signed in; else a code's been emailed to confirm the email.
+    if (result?.confirm === false) onSignedIn(result.state);
+    else askForCode("signup");
+  };
   return (
-    <Step title="Welcome to Dispatch" words={`${signingUp ? "Sign up" : "Log in"} to start working with specs, swarms, and dispatch agents.`}>
+    <Step title="Welcome to Dispatch" words={`${shape.verb} to start working with specs, swarms, and dispatch agents.`}>
       <div className="welcome-column">
         <button type="button" className="button primary large" disabled={busy} onClick={google}>
           <GoogleMark />
           Continue with Google
         </button>
         <div className="divider middle">or</div>
-        <form className="welcome-column" onSubmit={submit} noValidate>
+        <form className="welcome-column" onSubmit={submit(enter)} noValidate>
           <input className="input large" type="email" placeholder="Email" aria-label="Email" autoComplete="email" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} />
           <div className="welcome-row">
             <input
@@ -312,15 +298,15 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
               type="password"
               placeholder="Password"
               aria-label="Password"
-              autoComplete={signingUp ? "new-password" : "current-password"}
+              autoComplete={shape.password}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
-            <button type="submit" className="button primary large" disabled={!validEmail || !password || busy}>
-              {signingUp ? "Create account" : "Continue"}
+            <button type="submit" className="button primary large" disabled={!isEmail(address) || !password || busy}>
+              {shape.submit}
             </button>
           </div>
-          {!signingUp && (
+          {view === "log in" && (
             <button type="button" className="link welcome-forgot" onClick={() => go("forgot")}>
               Forgot password?
             </button>
@@ -328,16 +314,17 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
         </form>
       </div>
       <p className="welcome-switch">
-        {signingUp ? "Already have an account? " : "Don’t have an account? "}
-        <button type="button" className="link" onClick={() => go(signingUp ? "log in" : "sign up")}>
-          {signingUp ? "Log in" : "Sign up"}
+        {shape.ask}
+        <button type="button" className="link" onClick={() => go(shape.other)}>
+          {shape.instead}
         </button>
       </p>
     </Step>
   );
 }
 
-/** Google's G, in its colors, for Continue with Google. */
+const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
 function GoogleMark() {
   return (
     <svg width="14" height="14" viewBox="0 0 48 48" aria-hidden>
@@ -349,12 +336,18 @@ function GoogleMark() {
   );
 }
 
-/** Step 2, GitHub, as the app signs in to it (useGitHubSignIn); with no GitHub CLI, how to get it. */
 function GitHubStep({ account }: { account: GitHubAccount }) {
-  const { signingIn, code, signIn, cancel, copyAndOpen, retry } = useGitHubSignIn();
+  const { starting, code, signIn, cancel, copyAndOpen, retry } = useGitHubSignIn();
+  const yourGitHub = (
+    <>
+      Your
+      <br />
+      GitHub
+    </>
+  );
   if (!account.gh) {
     return (
-      <Step title={<>Your<br />GitHub</>} words="Dispatch signs in with the GitHub CLI, which isn’t installed. Install it, then try again.">
+      <Step title={yourGitHub} words="Dispatch signs in with the GitHub CLI, which isn’t installed. Install it, then try again.">
         <code className="sign-in-command welcome-command">brew install gh</code>
         <div className="welcome-links">
           <button type="button" className="button large" onClick={retry}>
@@ -384,10 +377,10 @@ function GitHubStep({ account }: { account: GitHubAccount }) {
     );
   }
   return (
-    <Step title={<>Your<br />GitHub</>} words="Dispatch opens your pull requests, and makes new projects’ repositories, as you.">
+    <Step title={yourGitHub} words="Dispatch opens your pull requests, and makes new projects’ repositories, as you.">
       <div className="welcome-links welcome-actions">
-        <button type="button" className="button primary large" disabled={signingIn} onClick={signIn}>
-          {signingIn && <LoaderCircle size={14} className="spin" />}
+        <button type="button" className="button primary large" disabled={starting} onClick={signIn}>
+          {starting && <LoaderCircle size={14} className="spin" />}
           Sign in with GitHub
         </button>
       </div>

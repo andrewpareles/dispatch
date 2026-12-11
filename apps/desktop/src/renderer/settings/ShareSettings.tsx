@@ -1,91 +1,113 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { CloudState } from "../../shared/types";
+import type { CloudState, Team } from "../../shared/types";
 import { api } from "../api";
-import { useConfirm } from "../ConfirmDialog";
+import { useConfirm, type Confirmation } from "../ConfirmDialog";
+import { NameInput } from "../NameInput";
 import { showError } from "../ui/ErrorPopups";
+import { Avatar } from "../ui/Avatar";
 import { stateKey } from "../queries";
+import { NameSetting } from "./ProjectSettings";
 import "./Settings.css";
 
-/**
- * Settings › Share with friends: the org picked (everyone has their own; its invite link joins someone else's), its invite
- * link to copy (its owner can make a new one, the old one then stopping), and who's in it (its owner can take people out).
- * Leaving an org that isn't the account's own takes them back to theirs.
- */
+/** Settings › Team: the team picked in the sidebar; its owners rename it, make a new invite link and take others out. */
 export function ShareSettings({ cloud }: { cloud: CloudState }) {
+  const team = cloud.teams.find((o) => o.id === cloud.currentTeam);
+  // Settings is only ever open signed in: no teams means Dispatch's servers weren't reached (offline, or the checks' stand-in).
+  if (!cloud.available || !team) return <p className="empty">Teams aren’t available right now</p>;
+  return <TeamSettings key={team.id} team={team} me={cloud.me?.id} />;
+}
+
+function TeamSettings({ team, me }: { team: Team; me: string | undefined }) {
   const client = useQueryClient();
   const confirm = useConfirm();
-  const org = cloud.orgs.find((o) => o.id === cloud.currentOrg) ?? null;
-  const owner = org?.role === "owner";
-  const link = useQuery({ queryKey: ["invite-link", org?.id], queryFn: () => api.inviteLink(org!.id), enabled: !!org, staleTime: Infinity });
-  const members = useQuery({ queryKey: ["org-members", org?.id], queryFn: () => api.orgMembers(org!.id), enabled: !!org });
+  const owner = team.role === "owner";
+  const link = useQuery({ queryKey: ["invite-link", team.id], queryFn: () => api.inviteLink(team.id), staleTime: Infinity }).data;
+  const members = useQuery({ queryKey: ["team-members", team.id], queryFn: () => api.teamMembers(team.id) }).data ?? [];
   const [copied, setCopied] = useState(false);
+  const [naming, setNaming] = useState(false);
   const attempt = (failed: string, action: () => Promise<unknown>) => void action().catch((err: unknown) => showError(failed, err));
-  // Settings is only ever open signed in: no orgs means Dispatch's servers weren't reached (offline, or the checks' stand-in).
-  if (!cloud.available || !org) return <p className="empty">Sharing isn’t available right now</p>;
-
-  const copy = () =>
+  const asked = (question: Confirmation, failed: string, action: () => Promise<unknown>) => void confirm(question).then((yes) => yes && attempt(failed, action));
+  const reset = () =>
+    asked({ title: "Make a new invite link?", description: "The current link will stop working.", action: "New link" }, "Couldn’t make a new link", async () =>
+      client.setQueryData(["invite-link", team.id], await api.resetInvite(team.id)),
+    );
+  const remove = (userId: string, name: string) =>
+    asked({ title: `Remove ${name}?`, description: `${name} won’t see ${team.name}’s shared tasks any more.`, action: "Remove", danger: true }, `Couldn’t remove ${name}`, async () => {
+      await api.removeMember(team.id, userId);
+      await client.invalidateQueries({ queryKey: ["team-members", team.id] });
+    });
+  const leave = () =>
+    asked({ title: `Leave ${team.name}?`, description: "You won’t see its shared tasks, until someone invites you again.", action: "Leave", danger: true }, `Couldn’t leave ${team.name}`, async () => {
+      await api.leaveTeam(team.id);
+      await client.invalidateQueries({ queryKey: stateKey });
+    });
+  const copy = (text: string) =>
     attempt("Couldn’t copy the link", async () => {
-      if (!link.data) return;
-      await navigator.clipboard.writeText(link.data);
+      await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     });
-  const reset = () =>
-    void confirm({ title: "Make a new invite link?", description: "The current link will stop working.", action: "New link" }).then((yes) => {
-      if (yes) attempt("Couldn’t make a new link", async () => client.setQueryData(["invite-link", org.id], await api.resetInvite(org.id)));
-    });
-  const remove = (userId: string, name: string) =>
-    void confirm({ title: `Remove ${name}?`, description: `${name} won’t see ${org.name}’s shared tasks any more.`, action: "Remove", danger: true }).then((yes) => {
-      if (yes) attempt(`Couldn’t remove ${name}`, async () => {
-        await api.removeMember(org.id, userId);
-        await client.invalidateQueries({ queryKey: ["org-members", org.id] });
-      });
-    });
-  const leave = () =>
-    void confirm({ title: `Leave ${org.name}?`, description: "You won’t see its shared tasks, until someone invites you again.", action: "Leave", danger: true }).then((yes) => {
-      if (yes) attempt(`Couldn’t leave ${org.name}`, async () => {
-        await api.leaveOrg(org.id);
+  const create = (name: string | null) => {
+    setNaming(false);
+    if (name) {
+      attempt("Couldn’t make the team", async () => {
+        await api.createTeam(name);
         await client.invalidateQueries({ queryKey: stateKey });
       });
-    });
+    }
+  };
   return (
     <>
-      <div className="setting">
-        <span className="setting-label">Org</span>
-        <span className="setting-value">{org.name}</span>
-        {!owner && (
+      {owner ? (
+        <NameSetting key={team.name} name={team.name} onRename={(name) => attempt("Couldn’t rename the team", () => api.renameTeam(team.id, name))} />
+      ) : (
+        <div className="setting">
+          <span className="setting-label">Name</span>
+          <span className="setting-value">{team.name}</span>
           <button type="button" className="button" onClick={leave}>
             Leave
           </button>
-        )}
-      </div>
+        </div>
+      )}
       <div className="setting">
         <span className="setting-label">Invite link</span>
-        <span className="setting-value share-link">{link.data ?? ""}</span>
-        <button type="button" className="button" disabled={!link.data} onClick={copy}>
+        <span className="setting-value share-link">{link ?? ""}</span>
+        <button type="button" className="button" disabled={!link} onClick={() => link && copy(link)}>
           {copied ? "Copied" : "Copy"}
         </button>
         {owner && (
-          <button type="button" className="button ghost" disabled={!link.data} onClick={reset}>
+          <button type="button" className="button ghost" disabled={!link} onClick={reset}>
             New link
           </button>
         )}
       </div>
-      {(members.data ?? []).map((member) => (
+      {members.map((member, i) => (
         <div key={member.userId} className="setting share-member">
-          <span className="setting-label">{member.role === "owner" ? "Owner" : "Member"}</span>
-          <span className="setting-value">
-            {member.name}
+          <span className="setting-label">{i === 0 ? "Members" : ""}</span>
+          <span className="setting-value share-person">
+            <Avatar name={member.name} />
+            <span className="share-name">{member.name}</span>
             {member.githubLogin && <span className="share-detail">{member.githubLogin}</span>}
+            {member.role === "owner" && <span className="share-detail">Owner</span>}
           </span>
-          {owner && member.userId !== cloud.me?.id && (
+          {owner && member.userId !== me && (
             <button type="button" className="button" onClick={() => remove(member.userId, member.name)}>
               Remove
             </button>
           )}
         </div>
       ))}
+      <div className="setting share-new">
+        <span className="setting-label" />
+        {naming ? (
+          <NameInput className="share-new-name" label="New team’s name" placeholder="New team’s name" value="" onDone={create} />
+        ) : (
+          <button type="button" className="button ghost" onClick={() => setNaming(true)}>
+            Create a team
+          </button>
+        )}
+      </div>
     </>
   );
 }

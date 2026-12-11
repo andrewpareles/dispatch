@@ -1,11 +1,11 @@
 // Settings as one page, in the built app, hidden, with a mock model (--mock-ai): every section one under the other, 24
 // apart, each its name in a divider over its rows; the one at the page's top chosen in its sidebar as it
-// scrolls (and at its end, the last), and one chosen there (or shown, for a project's View in Settings) scrolled to and kept
+// scrolls (and at its end, the last), and one chosen there scrolled to and kept
 // chosen, then shown again as Settings opens again. Configurations' last row, the app's Version, with Check for updates
 // (Update once one's known). Skills'
 // read-only System prompt, the app's own part of each agent's. The lists of closed chats and archived worktrees naming
-// their projects only when there's more than one. And atop a spec (and its tests), its System prompt: only the
-// worktree's AGENTS.md and CLAUDE.md, as a chat still has the whole of it.
+// their projects only when there's more than one. And no system prompt atop a spec or a chat: Settings has it; the
+// model still gets the whole of it.
 // Usage: node e2e/settings.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -162,25 +162,18 @@ thread("aaaaaaaa-0000-4000-8000-000000000006", "Draft posts", "p-blog", DRAFTS, 
     return !!s && s.top === (got.scrolled === 0 ? 0 : got.padding) && s.top >= got.fade && same(got.chosen, [label]) && got;
   }, 4000);
 
-  // ---- a project's View in Settings (its menu's S) as Settings first opens: its section, scrolled to at once (the others
-  // above still loading), and chosen, though at the page's end, where the last is the one in view; the last, as far down as
-  // it goes
-  const projectSettings = async (name) => {
+  // ---- a project's Settings… (its menu's S): its own settings in a modal, not this page
+  for (const name of ["shop", "blog"]) {
     await projectRow(name).click({ button: "right" });
     await page.locator('[role="menu"]').waitFor();
     await page.keyboard.press("s");
-    await modal.waitFor();
-    await sleep(1200);
-    const got = await layout();
+    const repo = page.locator(".project-settings-modal");
+    await repo.waitFor();
+    const title = await repo.locator(".modal-title").textContent();
+    check(title === name && (await modal.count()) === 0, `${name}'s Settings… (S): its own settings in a modal, not the app's Settings`, title);
     await page.keyboard.press("Escape");
-    await modal.waitFor({ state: "detached" });
-    return got;
-  };
-  let got = await projectSettings("shop");
-  check(got.end && inView(got, "project:p-shop") && same(got.chosen, ["shop"]), "a project's View in Settings opens at its section, the page as far down as it goes, chosen, as what's above it loads", got);
-  got = await projectSettings("blog");
-  const blog = sectionOf(got, "project:p-blog");
-  check(got.end && blog?.top > 0 && blog.top + blog.height + 32 === got.view && same(got.chosen, ["blog"]), "the last project's: scrolled to the page's end, 32 under it, chosen", got);
+    await repo.waitFor({ state: "detached" });
+  }
 
   // ---- one page: every section, each its name in a divider over its rows, as tall as they are, the next 24 under it
   await page.locator(".sidebar .row-main", { hasText: /^Settings$/ }).click();
@@ -188,7 +181,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000006", "Draft posts", "p-blog", DRAFTS, 
   await page.locator(".page.settings .settings-nav-item", { hasText: /^Account$/ }).click();
   got = (await atTop("account", "Account")) || (await layout());
   check(
-    same(got.sections.map((s) => s.id), ["account", "share", "providers", "configurations", "skills", "archived", "worktrees", "projects", "project:p-shop", "project:p-blog"]),
+    same(got.sections.map((s) => s.id), ["account", "share", "providers", "plugins", "configurations", "skills", "archived", "worktrees", "projects", "project:p-shop", "project:p-blog"]),
     "every section, in the sidebar's order, the projects' last",
     got.sections.map((s) => s.id),
   );
@@ -280,7 +273,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000006", "Draft posts", "p-blog", DRAFTS, 
     );
   await scrollTo("configurations", -1.1);
   const chosen = async (label) => until(async () => same((await layout()).chosen, [label]), 3000);
-  check(await chosen("Providers"), "scrolled to where a section's top is just below the line: the one above it's chosen", await layout());
+  check(await chosen("Plugins"), "scrolled to where a section's top is just below the line: the one above it's chosen", await layout());
   await scrollTo("configurations", -0.9);
   check(await chosen("Configurations"), "and where it's just above it: that one", await layout());
   await page.mouse.move(900, 500);
@@ -362,32 +355,15 @@ thread("aaaaaaaa-0000-4000-8000-000000000006", "Draft posts", "p-blog", DRAFTS, 
   await page.keyboard.press("Escape");
   await modal.waitFor({ state: "detached" });
 
-  // ---- atop a spec, its System prompt: only the worktree's AGENTS.md and CLAUDE.md
+  // ---- no system prompt atop a spec or a chat (it's in Settings › Skills); the model still gets the whole of it
   await openTask("shop", "Plan");
-  await page.locator(".spec .spec-item").first().waitFor({ timeout: 10000 });
-  const card = page.locator(".messages:not([hidden]) .instructions");
-  await card.waitFor({ timeout: 8000 });
-  check(
-    (await card.locator(".instructions-label").innerText()) === "System prompt" && same(await card.locator(".instructions-file").allInnerTexts(), ["AGENTS.md", "CLAUDE.md"]),
-    "atop a spec: its System prompt, the worktree's AGENTS.md and CLAUDE.md",
-    await card.innerText(),
-  );
-  check((await page.locator(".messages:not([hidden]) .system-prompt-card").count()) === 0, "and not the app's part");
-  await card.locator(".instructions-head").click();
-  await card.locator(".instructions-body").waitFor();
-  const body = await card.locator(".instructions-body").innerText();
-  check(body.includes("Keep the cart fast.") && body.includes("Prefer small commits.") && !body.includes("coding agent"), "opened: just what those files say", body);
-  await shot("spec");
-  await openTask("blog", "Posts");
   await page.locator(".spec .spec-item").first().waitFor({ timeout: 10000 });
   await sleep(500);
-  check((await page.locator(".messages:not([hidden]) :is(.instructions, .system-prompt-card)").count()) === 0, "a worktree with neither: no System prompt atop its spec");
-
-  // ---- a chat still has the whole of it, exactly as the model gets it, and the files apart: Talk, Plan's task's agent, on its tab
-  await openTask("shop", "Plan");
+  check((await page.locator(".messages:not([hidden]) :is(.instructions, .system-prompt-card)").count()) === 0, "atop a spec: no system prompt, no instruction files");
+  await shot("spec");
   await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
-  await page.locator(".messages:not([hidden]) .system-prompt-card").waitFor({ timeout: 8000 });
-  check((await page.locator(".messages:not([hidden]) .instructions .instructions-label").innerText()) === "Instructions", "a chat: its whole system prompt, and the instruction files apart");
+  await sleep(500);
+  check((await page.locator(".messages:not([hidden]) :is(.instructions, .system-prompt-card)").count()) === 0, "atop a chat: none either");
   const TALK = "aaaaaaaa-0000-4000-8000-000000000002";
   const replying = () => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), TALK);
   const talk = () => JSON.parse(fs.readFileSync(path.join(DATA, "threads", `${TALK}.json`), "utf8"));
@@ -396,23 +372,7 @@ thread("aaaaaaaa-0000-4000-8000-000000000006", "Draft posts", "p-blog", DRAFTS, 
   await until(replying, 3000);
   await until(async () => !(await replying()) && talk().messages.at(-1).role === "assistant", 20000);
   const modelGot = talk().messages.at(-1).text;
-  // Whether it first showed empty, to be filled after (as it once did, and jumped).
-  await page.evaluate(() => {
-    window.__openedEmpty = null;
-    const seen = new MutationObserver(() => {
-      const body = document.querySelector(".messages:not([hidden]) .system-prompt-body");
-      if (body && window.__openedEmpty === null) window.__openedEmpty = !body.querySelector(".system-prompt")?.textContent;
-    });
-    seen.observe(document.body, { childList: true, subtree: true, characterData: true });
-    window.__stopSeeing = () => seen.disconnect();
-  });
-  await page.locator(".messages:not([hidden]) .system-prompt-head").click();
-  const shownPrompt = page.locator(".messages:not([hidden]) .system-prompt");
-  await until(async () => (await shownPrompt.innerText().catch(() => "")).length > 0, 5000);
-  check((await page.evaluate(() => (window.__stopSeeing(), window.__openedEmpty))) === false, "it opens with the prompt already in it, at its whole height, not empty and then full");
-  const whole = await shownPrompt.innerText();
-  check(whole === modelGot, "exactly as the model got it", { shown: whole.slice(-200), got: modelGot.slice(-200) });
-  check(whole.includes("coding agent in Dispatch") && whole.includes("Keep the cart fast."), "the whole: the app's and the worktree's", whole.slice(-200));
+  check(modelGot.includes("coding agent in Dispatch") && modelGot.includes("Keep the cart fast."), "the model gets the whole: the app's and the worktree's", modelGot.slice(-200));
 
   check(logs.length === 0, "no errors or warnings in the page", logs);
   await app.close();

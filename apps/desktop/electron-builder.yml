@@ -14,6 +14,8 @@ files:
   - package.json
 asarUnpack:
   - "**/node_modules/node-pty/**/*"
+  # The Claude Code the Agent SDK comes with (src/main/cli-agents/claude-code.ts), which has to run from a file of its own.
+  - "**/node_modules/@anthropic-ai/claude-agent-sdk-*/**/*"
 # The copy-on-write tool new worktrees are made with (src/main/git.ts), outside the asar, where python3 can read it.
 extraResources:
   - from: ../../packages/cow-worktree/cow_worktree.py

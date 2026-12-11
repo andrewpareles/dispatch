@@ -185,19 +185,18 @@ const HELPERS = () => {
   const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
   // Conversation is its task's own chat, its row's on the Kanban; Spec and Asks are its agents, oldest first, each a tab over
   // its chat.
-  const TABS = { Conversation: "Spec Manager", Spec: "Agent 1", Asks: "Agent 2" };
+  const TABS = { Conversation: "Swarm manager", Spec: "Agent 1", Asks: "Agent 2" };
   const open = async (title) => {
     await projectRow.locator(".row-main").click();
     await page.locator('.kanban .task-row[data-title="Conversation"]').click();
     await page.waitForFunction(() => document.querySelector(".page-title .bar-title")?.textContent === "Conversation");
-    if (TABS[title] !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: TABS[title] }).click();
+    if (TABS[title] !== "Swarm manager") await page.locator(".main-header .main-tab", { hasText: TABS[title] }).click();
     await page.locator(".main-header .main-tab-item.selected", { hasText: TABS[title] }).waitFor();
   };
 
-  // ---- a conversation: tool calls' lines, a run of them, a checklist, the instructions, files sent, a shell block, the composer
+  // ---- a conversation: tool calls' lines, a run of them, a checklist, files sent, a shell block, the composer
   await open("Conversation");
   await page.locator(".messages .reply .tool-group").waitFor({ timeout: 10000 });
-  await page.locator(".instructions-head").waitFor({ timeout: 10000 });
   await page.locator(".reply .tool-group > .tool-group-head").click();
   await page.locator(".reply .tool-group-body .tool-call-head").first().waitFor();
   await themes("conversation", async (theme) => {
@@ -213,7 +212,6 @@ const HELPERS = () => {
         runLines: [...group.querySelectorAll(".tool-group-body .tool-call-head > svg:first-child")].map((svg) => a.round(a.box(svg).left - a.words(q(".tool-group-title", group)).left)),
         rule: a.round(q(".tool-group-body", group).getBoundingClientRect().left + 0.5 - a.box(q(".tool-group-head > svg", group)).center),
         steps: [...document.querySelectorAll(".pinned-plan .todo-step")].map((s) => a.off(q(":scope > svg", s), q(":scope > span", s))),
-        instructions: ["svg:first-child", ".instructions-file", ".tool-call-chevron"].map((s) => a.off(q(`.instructions-head ${s}`), q(".instructions-label"))),
         sentFile: a.off(q(".messages .file-chip svg"), q(".messages .file-chip-name")),
         sentFileInChip: a.centered(q(".messages .file-chip"), q(".messages .file-chip svg")),
         runButton: a.off(q(".messages .run-button svg"), q(".messages .code-block code")),
@@ -240,7 +238,6 @@ const HELPERS = () => {
     check(near(got.icons) && near(got.chevrons), `${theme}: tool calls' and runs' icons and chevrons on their words' lowercase letters' middle`, { icons: got.icons, chevrons: got.chevrons });
     check(near(got.runLines) && near([got.rule]), `${theme}: a run's lines' icons under its title's words, along a rule under its icon`, { runLines: got.runLines, rule: got.rule });
     check(near(got.steps), `${theme}: a checklist's icons on their steps' lowercase letters' middle`, got.steps);
-    check(near(got.instructions), `${theme}: the instructions' icon, file and chevron on its words' lowercase letters' middle`, got.instructions);
     check(near([got.sentFile, got.sentFileInChip]), `${theme}: a file sent: its icon on its name's lowercase letters' middle, in the chip's middle`, { icon: got.sentFile, inChip: got.sentFileInChip });
     check(near([got.runButton]), `${theme}: a shell block's run button on its command's lowercase letters' middle`, got.runButton);
     check(near([send.off]) && new Set(send.inset).size === 1, `${theme}: the composer's ↵ on its line's lowercase letters' middle, as far in from the box's right as from its top and bottom`, send);

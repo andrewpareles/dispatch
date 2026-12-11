@@ -134,15 +134,16 @@ fs.writeFileSync(
   check(projectLabel.oneLine && projectLabel.cut && projectLabel.ellipsis, "a long project name is one line in the sidebar, cut with an ellipsis", projectLabel);
   // A task's row, on the Kanban, is named for its chat.
   const taskLabel = await line(taskRow.locator(".label"));
-  check(taskLabel.oneLine && taskLabel.cut && taskLabel.ellipsis, "so is a long task name on the Kanban, its chat's", taskLabel);
+  // The board's rows are wide (its column up to 1100): one line, cut with an ellipsis once it doesn't fit.
+  check(taskLabel.oneLine && taskLabel.ellipsis, "so is a long task name on the Kanban, its chat's: one line, cut with an ellipsis when it doesn't fit", taskLabel);
 
   // A task's page, opened from its project's Kanban: the project's row; Back, its Kanban: the project's; a worktree picked in
   // the Kanban's box (the Kanban stays, its box set to start a chat there) keeps the project's.
   await projectRow.locator(".row-main").click();
   await taskRow.click();
   await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, TITLE);
-  check(JSON.stringify(await selectedRows()) === JSON.stringify([PROJECT]), "a task's page selects its project's row", await selectedRows());
-  await page.locator(".bar-back").click();
+  check(JSON.stringify(await selectedRows()) === JSON.stringify([]), "a task's page picks out no project's row (its title says its project)", await selectedRows());
+  await page.locator(".page-title .crumb").click();
   await page.locator(".kanban").waitFor();
   check(JSON.stringify(await selectedRows()) === JSON.stringify([PROJECT]), "Back from there, the project's Kanban, selects the project", await selectedRows());
   // Its box's worktree picker: a long name is one line, cut with an ellipsis.
@@ -187,7 +188,7 @@ fs.writeFileSync(
   const folder = await line(active.locator(".folder-name"));
   check(folder.oneLine && folder.cut && folder.ellipsis, "a long folder name is one line, cut with an ellipsis", folder);
   check((await active.locator(".folder-path").evaluate((el) => el.getBoundingClientRect().width)) >= 0, "with its path after it, in what room's left");
-  const variable = await line(active.locator(".env-var-name"));
+  const variable = await line(active.locator('[data-setting="Env variables"] .setting-list-name'));
   check(variable.oneLine && variable.cut && variable.ellipsis, "a long environment variable's name is one line, cut with an ellipsis", variable);
   const labels = await active.locator(".setting-label").evaluateAll((els) => els.map((el) => ({ text: el.textContent, cut: el.scrollWidth > el.clientWidth })));
   check(labels.length === 3 && labels.every((l) => !l.cut) && labels.some((l) => l.text === "Env variables"), "the rows' labels fit, Env variables included", labels);

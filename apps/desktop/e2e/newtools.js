@@ -195,14 +195,14 @@ const server = http.createServer((req, res) => {
   const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("demo")') });
   /** The title of the task whose page shows (its first chat's). */
   const taskShown = () => page.evaluate(() => document.querySelector(".page-title .bar-title")?.textContent ?? null);
-  /** The shown task's tab over its chat: its own chat's (Spec Manager), or an agent's. */
+  /** The shown task's tab over its chat: its own chat's (Swarm manager), or an agent's. */
   const shownTab = () => page.locator(".main-header .main-tab-item.selected .label").innerText({ timeout: 2000 }).catch(() => null);
   const open = async (label, title) => {
-    const tab = AGENTS[title] ?? "Spec Manager";
+    const tab = AGENTS[title] ?? "Swarm manager";
     await projectRow.locator(".row-main").click();
     await page.locator(`.kanban .task-row[data-title="${NAMES[label]}"]`).click();
     await page.waitForFunction((t) => document.querySelector(".page-title .bar-title")?.textContent === t, NAMES[label]);
-    if (tab !== "Spec Manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
+    if (tab !== "Swarm manager") await page.locator(".main-header .main-tab", { hasText: tab }).click();
     await until(async () => (await shownTab()) === tab);
   };
   const replying = (t) => page.evaluate((id) => window.api.getState().then((s) => s.replying.includes(id)), t.id);
@@ -226,21 +226,11 @@ const server = http.createServer((req, res) => {
     await page.locator(`.approval button:text-is("${button}")`).last().click();
   };
 
-  // ---- AGENTS.md and CLAUDE.md: atop each chat, closed to a line; and the model is told to follow them
+  // ---- AGENTS.md and CLAUDE.md: the model is told to follow them (the system prompt isn't shown atop the chat: it's in
+  // Settings › Skills)
   await open("feature", "Read the docs");
-  const card = page.locator(".instructions:visible");
-  await card.waitFor({ timeout: 8000 });
-  const chips = await card.locator(".instructions-file").allInnerTexts();
-  check(JSON.stringify(chips) === JSON.stringify(["AGENTS.md", "CLAUDE.md"]), "atop the chat: the instruction files its agent follows", chips);
-  check((await card.locator(".instructions-label").innerText()) === "Instructions", "under a plain label");
-  check(!(await card.locator(".instructions-body").isVisible().catch(() => false)), "closed at first");
-  await card.locator(".instructions-head").click();
-  const body = card.locator(".instructions-body");
-  await body.waitFor();
-  check((await body.locator("li").allInnerTexts()).includes("Never edit generated files."), "opened, each file as Markdown", await body.innerText());
-  check((await body.locator("code").allInnerTexts()).includes("pnpm test"), "code and all");
-  check(JSON.stringify(await body.locator(".instructions-path").allInnerTexts()) === JSON.stringify(["AGENTS.md", "CLAUDE.md"]), "under each file's name");
-  await shot("instructions");
+  await sleep(500);
+  check((await page.locator(".messages:not([hidden]) :is(.instructions, .system-prompt-card)").count()) === 0, "atop the chat, no instructions or system prompt");
   let { message } = await ask(A, "/system");
   check(message.text.includes("The project's instructions for agents, from its AGENTS.md and CLAUDE.md; follow them:"), "the model is told to follow them", message.text.slice(-600));
   check(
@@ -251,7 +241,6 @@ const server = http.createServer((req, res) => {
   check(message.text.includes("keep a checklist with todo_write"), "and about the checklist");
   await open("other", "Other work");
   await sleep(500);
-  check((await page.locator(".instructions:visible").count()) === 0, "a worktree without any shows none");
   ({ message } = await ask(B, "/system"));
   check(!message.text.includes("instructions for agents"), "and tells the model of none", message.text.slice(-300));
   // They're read for each reply, so one added now applies to the next.
@@ -430,7 +419,7 @@ const server = http.createServer((req, res) => {
   await open("other", "Other work");
   await app.evaluate(() => globalThis.notes[0].emit("click"));
   check(
-    !!(await until(async () => (await taskShown()) === "Read the docs" && (await shownTab()) === "Spec Manager")),
+    !!(await until(async () => (await taskShown()) === "Read the docs" && (await shownTab()) === "Swarm manager")),
     "clicking one opens its chat",
     { task: await taskShown(), tab: await shownTab() },
   );

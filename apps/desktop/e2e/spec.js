@@ -1,5 +1,5 @@
 // Spec mode, driven through the mock model (--mock-ai) in the built app, hidden: the header's
-// mode tab, Chat or Spec Manager, switched from its right-click menu; the chat as the spec, each message "[text n] …" an item (or more about item n),
+// mode tab, Chat or Swarm manager, switched from its right-click menu; the chat as the spec, each message "[text n] …" an item (or more about item n),
 // and "[revoke n]" and "[done n]" what's done with one; each item's state read from the chat (the
 // agent's item_status, the user's actions), shown as done or revoked, as an orange dot while
 // something waits on the user about it (done or not), and else in the works while a reply's going and
@@ -67,7 +67,7 @@ for (const args of [["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "in
   execFileSync("git", args, { cwd: MAIN, env });
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: MAIN }]));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
-// Its chats show as conversations (Chat) until it picks Spec Manager.
+// Its chats show as conversations (Chat) until it picks Swarm manager.
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ autoApprove: true, mode: "legacy" }));
 const CHAT = randomUUID();
 const at = Date.now() - 60_000;
@@ -184,11 +184,11 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await openTask("Plan the app");
   await page.locator(".messages .message", { hasText: "Plan the app" }).waitFor();
 
-  // ---- the chat's header, at its left: Back, then its tabs side by side, its mode's (Chat, or Spec Manager) and Tests, then +
+  // ---- the chat's header, at its left: Back, then its tabs side by side, its mode's (Chat, or Swarm manager) and Tests, then +
   // (a new agent); Chat at first
   const toggle = page.locator(".main-header .main-tab-list");
   const onItem = () => toggle.locator('.main-tab[data-state="active"]').innerText();
-  // What it shows: its conversation (chat) or its spec; its name is Spec Manager either way.
+  // What it shows: its conversation (chat) or its spec; its name is Swarm manager either way.
   const onView = () => toggle.locator('.main-tab[data-state="active"]').getAttribute("data-view");
   /** Switches the chat's mode, "Chat" or "Spec": its tab's right-click menu. */
   const switchTo = async (mode) => {
@@ -199,27 +199,29 @@ const status = (id, state) => ["item_status", { id, status: state }];
   const placed = await page.evaluate(() => {
     const header = document.querySelector(".main-header").getBoundingClientRect();
     const tabs = [...document.querySelectorAll(".main-header .main-tab")].map((t) => ({ text: t.textContent, ...t.getBoundingClientRect().toJSON() }));
-    const items = [...document.querySelectorAll(".main-header :is(.bar-back, .main-tab-item, .main-tab-add)")].map((el) => ({
-      what: el.matches(".bar-back") ? "Back" : el.matches(".main-tab-add") ? "+" : el.textContent,
+    const items = [...document.querySelectorAll(".main-header :is(.main-tab-item, .main-tab-add)")].map((el) => ({
+      what: el.matches(".main-tab-add") ? "+" : el.textContent,
       ...el.getBoundingClientRect().toJSON(),
     }));
     return {
       tabs: tabs.map((t) => t.text),
       order: items.map((r) => r.what),
       allLeft: tabs.at(-1).right < header.left + header.width / 2,
-      // After Back, each against the one before it.
-      inRow: items.every((r, i) => i < 2 || Math.abs(r.left - items[i - 1].right) < 0.5),
+      // Each against the one before it.
+      inRow: items.every((r, i) => i < 1 || Math.abs(r.left - items[i - 1].right) < 0.5),
+      // Back over them, in the title bar, before the title.
+      back: !!document.querySelector(".page-title > .crumb:first-child") && !document.querySelector(".bar-back"),
     };
   });
   check(
-    (await onItem()) === "Spec Manager" && (await onView()) === "chat" && same(placed.order, ["Back", "Spec Manager", "Tests", "+"]) && placed.allLeft && placed.inRow,
-    "the chat's header has Back, then its mode's tab, Chat, Tests and + side by side at its left, on Chat",
+    (await onItem()) === "Swarm manager" && (await onView()) === "chat" && same(placed.order, ["Swarm manager", "+"]) && placed.allLeft && placed.inRow && placed.back,
+    "its project › its title in the title bar (no Back); the chat's header has its mode's tab, Chat, Tests and + side by side at its left, on Chat",
     { on: await onItem(), placed },
   );
   await switchTo("Spec");
   await until(() => settingsFile().mode === "spec", 3000);
-  await until(async () => (await onItem()) === "Spec Manager", 3000);
-  check((await onItem()) === "Spec Manager" && settingsFile().mode === "spec", "Spec mode, from its tab's right-click menu, switches it, its tab Spec Manager, and is remembered", { on: await onItem(), settings: settingsFile() });
+  await until(async () => (await onItem()) === "Swarm manager", 3000);
+  check((await onItem()) === "Swarm manager" && settingsFile().mode === "spec", "Spec mode, from its tab's right-click menu, switches it, its tab Swarm manager, and is remembered", { on: await onItem(), settings: settingsFile() });
   await page.locator(".spec").waitFor({ timeout: 5000 }).catch(() => {});
   const asSpec = { placeholder: await page.locator(".thread-composer textarea").getAttribute("placeholder"), conversation: await page.locator(".messages:not([hidden]) :is(.message, .reply)").count() };
   check(asSpec.placeholder === "Add to the spec" && asSpec.conversation === 0, "the chat shows as a spec over the bar, not as a conversation", asSpec);
@@ -977,8 +979,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await page.locator(".messages:not([hidden]) .message").first().waitFor();
   const conversation = await page.locator(".messages:not([hidden])").innerText();
   check(
-    (await page.locator(".messages:not([hidden]) .spec").count()) === 0 && conversation.includes("[revoke 4]") && conversation.includes("[keep going]") && conversation.includes("[text 1] Use SQLite") && conversation.includes("Should the app use SQLite or Postgres?"),
-    "Legacy shows the same chat as a conversation: the numbered messages, the actions, and what the agent told the user",
+    (await page.locator(".messages:not([hidden]) .spec").count()) === 0 && conversation.includes("[revoke 4]") && conversation.includes("[keep going]") && conversation.includes("\nUse SQLite") && !conversation.includes("[text 1]") && conversation.includes("Should the app use SQLite or Postgres?"),
+    "Legacy shows the same chat as a conversation: the messages as typed (no numbers), the actions, and what the agent told the user",
     conversation.slice(0, 600),
   );
 

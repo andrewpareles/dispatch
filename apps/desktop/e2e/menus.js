@@ -161,14 +161,14 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   await closeMenu();
   const frontMore = await moreMenu(task("Plan the store"));
   check(
-    same(frontMore, ["Open in", "Copy worktree name W", "Rename R", "Archive A", "Delete… D"]) && same(frontMore, frontRight),
-    "⋯ and right-click give the same menu: Open in, Copy worktree name, Rename, Archive, Delete…, each with its key",
+    same(frontMore, ["Priority", "Open in", "Copy worktree name W", "Rename R", "Archive A", "Delete… D"]) && same(frontMore, frontRight),
+    "⋯ and right-click give the same menu: Priority, Open in, Copy worktree name, Rename, Archive, Delete…, each with its key",
     { frontMore, frontRight },
   );
   const sections = await menu.evaluate((el) => [...el.children].map((c) => (c.classList.contains("menu-separator") ? "—" : c.querySelector(".label")?.textContent)));
   check(
-    same(sections, ["Open in", "Copy worktree name", "—", "Rename", "—", "Archive", "Delete…"]),
-    "Open in and Copy worktree name first; Rename; Archive in Delete's section, just above it",
+    same(sections, ["Priority", "—", "Open in", "Copy worktree name", "—", "Rename", "—", "Archive", "Delete…"]),
+    "Priority first, on its own; Open in and Copy worktree name; Rename; Archive in Delete's section, just above it",
     sections,
   );
   await page.mouse.move(700, 400);
@@ -183,8 +183,8 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   check(kept.buttons === "visible" && kept.background === kept.hover, "while it's open, the row keeps its ⋯ and hover look", kept);
   await shot("worktree-menu");
   await closeMenu();
-  check(same(await rightClickMenu(task("Jot it down")), ["Rename R", "Delete… D"]), "a chat with no worktree has no folder to open, nor worktree to copy or archive: Rename, Delete…", await entries());
-  check((await menu.locator(".menu-separator").count()) === 1, "with a line only above Delete…");
+  check(same(await rightClickMenu(task("Jot it down")), ["Priority", "Rename R", "Delete… D"]), "a chat with no worktree has no folder to open, nor worktree to copy or archive: Priority, Rename, Delete…", await entries());
+  check((await menu.locator(".menu-separator").count()) === 2, "with a line under Priority and above Delete…");
   await closeMenu();
   check((await task("Spare parts").count()) === 0, "a worktree whose chats are all closed is no task: it has no row");
 
@@ -202,17 +202,17 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   const shopMore = await moreMenu(project("shop"));
   await rows("opened project ⋯");
   check(
-    same(shopMore, ["Rename R", "View in Settings S", "Remove…"]) && same(shopMore, shopRight),
-    "its ⋯ and right-click menus: everything its buttons do, plus Rename, View in Settings and Remove…",
+    same(shopMore, ["Rename R", "Settings… S", "Remove…"]) && same(shopMore, shopRight),
+    "its ⋯ and right-click menus: everything its buttons do, plus Rename, Settings… and Remove…",
     { shopMore, shopRight },
   );
   await shot("project-menu");
   await page.keyboard.press("s");
-  await page.locator(".page.settings").waitFor();
+  await page.locator(".project-settings-modal").waitFor();
   await rows("after s");
-  check((await page.locator('.settings-nav-item[data-state="active"]').textContent()) === "shop", "S chooses View in Settings");
+  check((await page.locator(".project-settings-modal .modal-title").textContent()) === "shop", "S chooses Settings…: the project's own settings, in a modal");
   await page.keyboard.press("Escape");
-  await page.locator(".page.settings").waitFor({ state: "detached" });
+  await page.locator(".project-settings-modal").waitFor({ state: "detached" });
   check(
     (await page.locator(".kanban").count()) === 0 && (await page.locator(".page-title .bar-title").textContent()) === "Plan the store",
     "choosing from a project's ⋯ doesn't also click the project (which would open its Kanban): the task's page is still shown",

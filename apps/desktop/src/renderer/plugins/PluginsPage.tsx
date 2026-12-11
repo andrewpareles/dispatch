@@ -1,114 +1,348 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { Blocks, LoaderCircle } from "lucide-react";
+import { Dialog } from "radix-ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ImportableServer, PluginInfo, PluginInput, PluginStatus, RegistryServer } from "../../shared/types";
+import { api, on } from "../api";
 import { useConfirm } from "../ConfirmDialog";
+import { Picker } from "../Picker";
+import { MoreMenu } from "../RightClickMenu";
+import { Caret } from "../ui/Caret";
 import { showError, useErrorPopup } from "../ui/ErrorPopups";
-import { useAdding } from "./Adding";
-import { addedAs, pluginsKey, useImportable, usePlugins, useRegistry, useSettled } from "./data";
-import { AddedRow, FoundRow, RegistryRow } from "./Rows";
+import { LOGOS } from "./logos";
 import "./Plugins.css";
 
-/**
- * Plugins (docs/design.md, Layouts): the MCP servers the agent's tools come from. Those added, with how each is; those set
- * up in the user's other apps, to bring over; and the curated ones (searched, the registry's too), to connect to or install.
- */
-export function PluginsPage() {
+const pluginsKey = ["plugins"];
+
+export function usePlugins() {
   const client = useQueryClient();
+  useEffect(() => on("plugins:changed", () => void client.invalidateQueries({ queryKey: pluginsKey })), [client]);
+  return useQuery({ queryKey: pluginsKey, queryFn: api.plugins }).data;
+}
+
+export const useImportable = () => useQuery({ queryKey: ["plugins-importable"], queryFn: api.importableServers }).data;
+
+export const useRegistry = (search: string) =>
+  useInfiniteQuery({
+    queryKey: ["plugins-registry", search],
+    queryFn: ({ pageParam }: { pageParam: string | null }) => api.pluginRegistry(search, pageParam),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.next,
+  });
+
+export const addedAs = (plugins: PluginInfo[] | undefined, name: string, where?: string) => !!plugins?.some((p) => p.name === name || p.where === where);
+
+export const foundIn = (server: ImportableServer) => `${[server.app, ...server.alsoIn].join(", ")} · ${server.where}`;
+
+const RUNS_HERE = "It runs on your computer, with this command:";
+
+/** `anyOne`: of keys its server asked for, any one will do; else what's required. */
+interface Asking {
+  key: string;
+  title: string;
+  about: string;
+  command: string | null;
+  inputs: PluginInput[];
+  anyOne: boolean;
+  go: (values: Record<string, string>) => void;
+}
+
+/** What's needed asked for first (and a package's command shown), then added; then signed in to, if its server asks, or keys asked for. */
+export function useAdding() {
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [busy, setBusy] = useState<string[]>([]);
+  const signIn = (plugin: PluginInfo) => void api.signInPlugin(plugin.id).catch(() => {});
+  const run = (key: string, title: string, task: () => Promise<PluginInfo | PluginInfo[]>) => {
+    setBusy((all) => [...all, key]);
+    void task()
+      .then((done) => [done].flat().forEach(follow), (err: unknown) => showError(title, err))
+      .finally(() => setBusy((all) => all.filter((k) => k !== key)));
+  };
+  const keys = ({ id, title, status }: PluginInfo) => {
+    if (status.state !== "keys") return;
+    const go = (values: Record<string, string>) => run(id, `Couldn’t connect ${title}`, () => api.setPluginKeys(id, values));
+    setAsking({ key: id, title, about: status.error ?? `${title} asks for a key to connect.`, command: null, inputs: status.inputs, anyOne: true, go });
+  };
+  const follow = (plugin: PluginInfo) => (plugin.status.state === "sign-in" ? signIn(plugin) : keys(plugin));
+  const add = (server: RegistryServer) => {
+    const go = (values: Record<string, string>) => run(server.name, `Couldn’t add ${server.title}`, () => api.addPlugin(server.name, values));
+    const required = server.inputs.filter((input) => input.required).length;
+    if (server.add === "remote" && required === 0) return go({});
+    const about = server.add === "package" ? RUNS_HERE : `${server.title} needs ${required === 1 ? "this" : "these"} to connect.`;
+    const command = server.add === "package" ? server.command : null;
+    setAsking({ key: server.name, title: server.title, about, command, inputs: server.inputs, anyOne: false, go });
+  };
+  const bringOver = (server: ImportableServer) => {
+    const go = () => run(server.key, `Couldn’t add ${server.name}`, () => api.importServers([server.key]));
+    if (/^https?:\/\//.test(server.where)) return go();
+    setAsking({ key: server.key, title: server.name, about: RUNS_HERE, command: server.where, inputs: [], anyOne: false, go });
+  };
+  return { busy, add, bringOver, signIn, keys, dialog: asking && <AddDialog key={asking.key} asking={asking} onClose={() => setAsking(null)} /> };
+}
+type Adding = ReturnType<typeof useAdding>;
+
+function AddDialog({ asking, onClose }: { asking: Asking; onClose: () => void }) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const inputs = [...asking.inputs].sort((a, b) => Number(b.required) - Number(a.required));
+  const given = (input: PluginInput) => !!values[input.id]?.trim();
+  const ready = asking.anyOne ? inputs.some(given) : inputs.every((input) => !input.required || given(input));
+  const install = asking.command !== null;
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay alert-overlay" />
+        <Dialog.Content className="alert">
+          <Dialog.Title className="alert-title">{install ? `Install ${asking.title}?` : `Connect ${asking.title}`}</Dialog.Title>
+          <Dialog.Description className="alert-description">{asking.about}</Dialog.Description>
+          <form
+            id="plugin-add"
+            className="alert-body"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!ready) return;
+              onClose();
+              asking.go(values);
+            }}
+          >
+            {install && <pre className="code">{asking.command}</pre>}
+            {inputs.map((input, i) => (
+              <label key={input.id} className="field">
+                <span className="field-name">
+                  {input.name}
+                  {!input.required && <span className="field-optional"> (optional)</span>}
+                </span>
+                {input.description && <span className="field-about">{input.description}</span>}
+                <input
+                  className="input"
+                  type={input.secret ? "password" : "text"}
+                  aria-label={input.name}
+                  autoFocus={i === 0}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={values[input.id] ?? ""}
+                  onChange={(event) => setValues((all) => ({ ...all, [input.id]: event.target.value }))}
+                />
+              </label>
+            ))}
+          </form>
+          <div className="alert-buttons">
+            {button("Cancel", onClose, "button")}
+            <button type="submit" form="plugin-add" className="button primary" disabled={!ready} autoFocus={inputs.length === 0}>
+              {install ? "Install" : "Connect"}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/** docs/design.md, Logo: a curated one's, bundled ("logo:" and its slug); else its image, read by the app; or Blocks. */
+function Logo({ url }: { url: string | null }) {
+  const bundled = url?.startsWith("logo:") ? LOGOS[url.slice("logo:".length)] : undefined;
+  const data = useQuery({ queryKey: ["plugin-logo", url], queryFn: () => api.pluginIcon(url ?? ""), enabled: url !== null && !url.startsWith("logo:") }).data;
+  if (data && !bundled) return <img className="logo" src={data} alt="" />;
+  return (
+    <span className={clsx("logo", bundled && !bundled.color && "logo-mono")}>
+      {bundled ? (
+        <svg viewBox="0 0 24 24" width={14} height={14} aria-hidden>
+          <path d={bundled.path} fill={bundled.color ?? "currentColor"} />
+        </svg>
+      ) : (
+        <Blocks size={14} />
+      )}
+    </span>
+  );
+}
+
+const spinner = (label: string) => <LoaderCircle size={14} className="spin plugin-spinner" aria-label={label} />;
+const button = (label: string, onClick: () => void, className = "button small") => (
+  <button type="button" className={className} onClick={onClick}>
+    {label}
+  </button>
+);
+const attempt = (title: string, task: Promise<unknown>) => void task.catch((err: unknown) => showError(title, err));
+
+function Row({ id, name, icon, detail, end }: { id: string; name: string; icon: string | null; detail: string; end: ReactNode }) {
+  return (
+    <div className="list-item large plugin-row" data-plugin={id}>
+      <Logo url={icon} />
+      <span className="label">{name}</span>
+      <span className="list-detail">{detail}</span>
+      <span className="plugin-end">{end}</span>
+    </div>
+  );
+}
+
+export function RegistryRow({ server, added, adding }: { server: RegistryServer; added: boolean; adding: Adding }) {
+  const end = adding.busy.includes(server.name) ? (
+    spinner("Adding")
+  ) : added ? (
+    <span className="plugin-note">Added</span>
+  ) : (
+    button(server.add === "package" ? "Install" : "Connect", () => adding.add(server))
+  );
+  return <Row id={server.name} name={server.title} icon={server.icon} detail={server.description} end={end} />;
+}
+
+const PERMISSIONS = [
+  { value: "ask", label: "Ask" },
+  { value: "allow", label: "Allow" },
+];
+const WAITING: Record<PluginStatus["state"], string> = {
+  connecting: "Connecting",
+  connected: "",
+  "sign-in": "Sign in needed",
+  "signing-in": "Signing in",
+  keys: "Needs a key",
+  failed: "",
+};
+
+function AddedRow({ plugin, adding }: { plugin: PluginInfo; adding: Adding }) {
   const confirm = useConfirm();
-  const plugins = usePlugins();
-  const found = useImportable();
-  const [typed, setTyped] = useState("");
-  const search = useSettled(typed.trim(), 250);
+  const [open, setOpen] = useState(false);
+  const { id, title, status } = plugin;
+  const tools = status.state === "connected" ? status.tools : null;
+  const error = "error" in status ? status.error : undefined;
+  const actions: Record<PluginStatus["state"], ReactNode> = {
+    connecting: spinner("Connecting"),
+    connected: null,
+    "signing-in": (
+      <>
+        {spinner("Signing in")}
+        {button("Cancel", () => void api.cancelPluginSignIn(id), "button ghost small")}
+      </>
+    ),
+    "sign-in": button("Sign in", () => adding.signIn(plugin)),
+    keys: button("Enter key", () => adding.keys(plugin)),
+    failed: button("Retry", () => attempt(`Couldn’t connect ${title}`, api.reconnectPlugin(id))),
+  };
+  const ask = { title: `Remove “${title}”?`, description: "Its sign-in and keys are forgotten too.", action: "Remove", danger: true };
+  const remove = () => void confirm(ask).then((sure) => sure && attempt(`Couldn’t remove ${title}`, api.removePlugin(id)));
+  return (
+    <div className="plugin-group">
+      <div className="list-item large plugin-row" data-plugin={id}>
+        <button type="button" className="plugin-open" aria-expanded={tools ? open : undefined} disabled={!tools} onClick={() => setOpen((was) => !was)}>
+          <Logo url={plugin.icon} />
+          <span className="label">{title}</span>
+          {tools && <Caret open={open} />}
+          <span className={clsx("list-detail", error !== undefined && "plugin-failed")}>
+            {tools ? `${tools.length} ${tools.length === 1 ? "tool" : "tools"}` : (error ?? WAITING[status.state])}
+          </span>
+        </button>
+        <span className="plugin-end">
+          {adding.busy.includes(id) ? spinner("Connecting") : actions[status.state]}
+          <MoreMenu className="icon-button small" entries={[{ label: "Remove…", run: remove, danger: true }]} />
+        </span>
+      </div>
+      {open && tools && (
+        <div className="plugin-tools">
+          {tools.map((tool) => (
+            <div key={tool.name} className="list-item plugin-row" data-tool={tool.name}>
+              <span className="label">{tool.title}</span>
+              <span className="list-detail">{tool.description}</span>
+              <span className="plugin-end">
+                <Picker
+                  label={`${tool.title}: ask first, or allow`}
+                  value={tool.permission}
+                  options={PERMISSIONS}
+                  onChange={(value) => attempt(`Couldn’t change ${title}`, api.setToolPermission(id, tool.name, value === "allow" ? "allow" : "ask"))}
+                  align="end"
+                />
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** None without rows. */
+function List({ title, rows }: { title: string; rows: ReactNode[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <section>
+      <h2 className="divider">{title}</h2>
+      <div className="plugins-list">{rows}</div>
+    </section>
+  );
+}
+
+function AllPlugins({ search, plugins, adding }: { search: string; plugins: PluginInfo[] | undefined; adding: Adding }) {
   const registry = useRegistry(search);
   useErrorPopup(registry.error, "Couldn’t load the plugins", () => void registry.refetch());
-  const adding = useAdding();
-  const matches = (...texts: string[]) => !search || texts.some((text) => text.toLowerCase().includes(search.toLowerCase()));
-  const added = (plugins ?? []).filter((plugin) => matches(plugin.title, plugin.name));
-  const offered = (found ?? []).filter((server) => !addedAs(plugins, server.key, server.where) && matches(server.name, server.app));
   const servers = registry.data?.pages.flatMap((page) => page.servers) ?? [];
-
-  // The registry's next page, as its end's scrolled to.
   const end = useRef<HTMLDivElement>(null);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = registry;
   useEffect(() => {
     const el = end.current;
     if (!el) return;
-    const seen = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting && registry.hasNextPage && !registry.isFetchingNextPage) void registry.fetchNextPage();
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting) && hasNextPage && !isFetchingNextPage) void fetchNextPage();
     });
     seen.observe(el);
     return () => seen.disconnect();
-  }, [registry.hasNextPage, registry.isFetchingNextPage, registry.fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  return (
+    <section>
+      <h2 className="divider">All plugins</h2>
+      {registry.isError ? null : registry.isPending ? (
+        <div className="plugins-more">
+          <LoaderCircle size={14} className="spin" aria-label="Loading" />
+        </div>
+      ) : servers.length === 0 ? (
+        <p className="empty">No plugins found</p>
+      ) : (
+        <div className="plugins-list">
+          {servers.map((server) => (
+            <RegistryRow key={server.name} server={server} added={addedAs(plugins, server.name)} adding={adding} />
+          ))}
+        </div>
+      )}
+      <div ref={end} className="plugins-more">
+        {isFetchingNextPage && <LoaderCircle size={14} className="spin" aria-label="Loading more" />}
+      </div>
+    </section>
+  );
+}
 
-  /** Does `run` to a plugin, showing what it comes to; a failure it can't show in its row is a notice. */
-  const act = (title: string, run: () => Promise<unknown>) =>
-    void run().then(
-      () => client.invalidateQueries({ queryKey: pluginsKey }),
-      (err: unknown) => {
-        if (!(err instanceof Error && err.name === "AbortError")) showError(title, err);
-      },
-    );
-
+/** Settings › Plugins (docs/design.md, Layouts): those added; those in the user's other apps, to bring over; and the curated and registry's. */
+export function PluginsPage() {
+  const plugins = usePlugins();
+  const found = useImportable();
+  const [typed, setTyped] = useState("");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(typed.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const adding = useAdding();
+  const matches = (...texts: string[]) => texts.some((text) => text.toLowerCase().includes(search.toLowerCase()));
+  const added = (plugins ?? []).filter((plugin) => matches(plugin.title, plugin.name));
+  const offered = (found ?? []).filter((server) => !addedAs(plugins, server.key, server.where) && matches(server.name, server.app));
   return (
     <div className="plugins-page">
-      <header className="bar">
-        <span className="bar-title">Plugins</span>
-      </header>
       <div className="plugins-scroll">
-        <input className="input" type="search" placeholder="Search plugins" aria-label="Search plugins" spellCheck={false} value={typed} onChange={(event) => setTyped(event.target.value)} />
-        {added.length > 0 && (
-          <section>
-            <h2 className="divider">Added</h2>
-            <div className="plugins-list">
-              {added.map((plugin) => (
-                <AddedRow
-                  key={plugin.id}
-                  plugin={plugin}
-                  busy={adding.busy.has(plugin.id)}
-                  onSignIn={() => adding.signIn(plugin)}
-                  onCancelSignIn={() => void api.cancelPluginSignIn(plugin.id)}
-                  onKeys={() => adding.keys(plugin)}
-                  onRetry={() => act(`Couldn’t connect ${plugin.title}`, () => api.reconnectPlugin(plugin.id))}
-                  onRemove={() =>
-                    void confirm({ title: `Remove “${plugin.title}”?`, description: "Its sign-in and keys are forgotten too.", action: "Remove", danger: true }).then(
-                      (sure) => sure && act(`Couldn’t remove ${plugin.title}`, () => api.removePlugin(plugin.id)),
-                    )
-                  }
-                  onPermission={(tool, permission) => act(`Couldn’t change ${plugin.title}`, () => api.setToolPermission(plugin.id, tool, permission))}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-        {offered.length > 0 && (
-          <section>
-            <h2 className="divider">In your other apps</h2>
-            <div className="plugins-list">
-              {offered.map((server) => (
-                <FoundRow key={server.key} server={server} busy={adding.busy.has(server.key)} onAdd={() => adding.bringOver(server)} />
-              ))}
-            </div>
-          </section>
-        )}
-        <section>
-          <h2 className="divider">All plugins</h2>
-          {registry.isError ? null : registry.isPending ? (
-            <div className="plugins-more">
-              <LoaderCircle size={14} className="spin" aria-label="Loading" />
-            </div>
-          ) : servers.length === 0 ? (
-            <p className="empty">No plugins found</p>
-          ) : (
-            <div className="plugins-list">
-              {servers.map((server) => (
-                <RegistryRow key={server.name} server={server} added={!!addedAs(plugins, server.name)} busy={adding.busy.has(server.name)} onAdd={() => adding.add(server)} />
-              ))}
-            </div>
-          )}
-          <div ref={end} className="plugins-more">
-            {registry.isFetchingNextPage && <LoaderCircle size={14} className="spin" aria-label="Loading more" />}
-          </div>
-        </section>
+        <input
+          className="input"
+          type="search"
+          placeholder="Search plugins"
+          aria-label="Search plugins"
+          spellCheck={false}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        <List title="Added" rows={added.map((plugin) => <AddedRow key={plugin.id} plugin={plugin} adding={adding} />)} />
+        <List
+          title="In your other apps"
+          rows={offered.map((server) => {
+            const end = adding.busy.includes(server.key) ? spinner("Adding") : button("Add", () => adding.bringOver(server));
+            return <Row key={server.key} id={server.key} name={server.name} icon={null} detail={foundIn(server)} end={end} />;
+          })}
+        />
+        <AllPlugins search={search} plugins={plugins} adding={adding} />
       </div>
       {adding.dialog}
     </div>

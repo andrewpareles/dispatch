@@ -197,27 +197,27 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await sleep(800);
   // The project's home, its Kanban: its tasks, and the input box to start another.
   await shot("kanban");
-  // A task's row pointed at: its ⋯ at its end; then its place (laptop or cloud) pointed at, its tooltip over it, the icon as it was.
+  // A task's row pointed at: Start and ⋯ at its end; then its priority's menu, from its icon.
   if (!ONLY.length || ONLY.some((name) => name.startsWith("kanban-"))) {
     await page.locator(".kanban .task-row").first().hover();
     await sleep(300);
     await shot("kanban-hover");
-    await page.locator(".kanban .task-place").first().hover();
-    await page.locator(".tooltip").waitFor();
-    await sleep(300);
-    await shot("kanban-place");
+    await page.locator(".kanban .task-row .task-priority button").first().click();
+    await page.locator(".menu").waitFor();
+    await shot("kanban-priority");
+    await page.keyboard.press("Escape");
     await page.mouse.move(0, 400);
   }
-  // A new PR reviewer's page, from the Kanban's PR Reviewers: its name, color and prompt as they're typed; then Back to the Kanban.
-  if (!ONLY.length || ONLY.includes("bot")) {
-    await page.click('.kanban .kanban-bots button[aria-label="New PR Reviewer"]');
-    await page.locator(".bot-page").waitFor();
-    await page.fill(".bot-page .bot-name", "Security");
-    await page.fill(".bot-page .bot-prompt", "Fail the pull request if it logs a secret, or sends one anywhere it shouldn't.");
-    await sleep(200);
-    await shot("bot");
-    await page.click(".bot-page .bar-back");
-    await page.locator(".kanban").waitFor();
+  // The task box opened out (⇧↩): a title, its description, Priority and You by Send; what it makes under it.
+  if (!ONLY.length || ONLY.includes("kanban-box")) {
+    await page.fill(".kanban .composer textarea", "Add a receipt page");
+    await page.press(".kanban .composer textarea", "Shift+Enter");
+    await page.keyboard.type("Show what was bought and the total.");
+    await page.locator(".kanban .composer-title").waitFor();
+    await sleep(300);
+    await shot("kanban-box");
+    await page.click(".kanban .composer-more");
+    await page.fill(".kanban .composer textarea", "");
   }
   // A worktree picked in the Kanban's box: the Kanban still, its box for a chat in that worktree.
   await page.click('.kanban .new-chat button[aria-label="Worktree"]');
@@ -232,11 +232,6 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await send(CHAT, "Add a checkout page that shows the cart's total, and a receipt after paying.");
   await shot("chat");
 
-  await page.getByRole("tab", { name: "Tests" }).click();
-  await sleep(500);
-  await shot("tests");
-
-  await page.getByRole("tab", { name: "Chat" }).first().click().catch(() => {});
   if ((await page.locator('.panel-toggles button[aria-label="Side panel"][aria-pressed="true"]').count()) === 0) await page.click('.panel-toggles button[aria-label="Side panel"]');
   await page.locator(".side-new-option").first().waitFor();
   await shot("side-new");
@@ -254,7 +249,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await page.locator('.file-node[data-path="src"]').click();
   await page.locator('.file-node[data-path="src/cart.ts"]').click({ button: "right" });
   await page.locator(".menu .menu-item", { hasText: /^Open in$/ }).hover();
-  await page.locator(".menu .menu-item", { hasText: "System default" }).waitFor();
+  await page.locator(".menu .menu-item", { hasText: "Finder" }).waitFor();
   await shot("file-menu");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -272,11 +267,6 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await send(SPEC, "Totals should round to cents, half up.");
   await send(SPEC, '/tool ask_user_options {"question":"Which rounding?","options":["Half up","Banker\'s"]}');
   await shot("spec");
-  // A worktree with no tests looked for yet: the Tests tab empty.
-  await page.getByRole("tab", { name: "Tests" }).click();
-  await page.locator(".tests-view .tests-refresh").waitFor();
-  await shot("tests-empty");
-  await page.getByRole("tab", { name: "Spec Manager" }).click();
 
   await openTask("Add the checkout flow", { button: "right" });
   await page.getByRole("menu").waitFor();

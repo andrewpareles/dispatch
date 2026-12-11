@@ -1,6 +1,5 @@
-/* A pull request's tab: much as GitHub shows one, narrowed to the column. */
-
-.pr {
+.pr,
+.pr-tabs {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -78,7 +77,8 @@
   text-overflow: ellipsis;
 }
 
-.pr-branches b {
+.pr-branches b,
+.pr-comment-head b {
   color: var(--text);
   font-weight: var(--weight-medium);
 }
@@ -102,21 +102,12 @@
   margin-left: auto;
 }
 
-/* Conversation | Files changed, underlined like the tabs above. */
-.pr-tabs {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
 .pr-tab-content {
   flex: 1;
   min-height: 0;
   overflow: auto;
 }
 
-/* Comments: who, when, and what, in Markdown. */
 .pr-conversation {
   display: flex;
   flex-direction: column;
@@ -124,10 +115,14 @@
   padding: var(--inset);
 }
 
-.pr-comment {
+.pr-comment,
+.pr-thread {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+}
+
+.pr-comment {
   font-family: var(--ui-font);
   white-space: normal;
 }
@@ -147,8 +142,6 @@
 .pr-comment-head b {
   min-width: 0;
   overflow: hidden;
-  color: var(--text);
-  font-weight: var(--weight-medium);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -183,7 +176,7 @@
   color: var(--pr-closed);
 }
 
-/* Files changed: the diff, with comments under their lines. The tab scrolls, so file names stick under its top. */
+/* The tab scrolls, so file names stick under its top. */
 .pr-files {
   display: flex;
   flex-direction: column;
@@ -210,7 +203,8 @@
   font-size: var(--text-sm);
 }
 
-.pr-line-comments {
+.pr-line-comments,
+.pr-outdated {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -220,9 +214,6 @@
 .pr-thread {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
 }
 
 .pr-thread > .pr-comment {
@@ -262,32 +253,37 @@
   font-size: var(--text-md);
 }
 
-/* As tall as its text (three lines at least, 240px at most, then it scrolls), however wide it is. */
-.pr-comment-editor textarea {
-  width: 100%;
-  min-height: 64px;
-  max-height: 240px;
-  field-sizing: content;
-  /* The scrollbar's room kept, shown or not, as the chat's input box keeps it. */
-  scrollbar-gutter: stable;
-  padding: 8px 10px;
+.pr-comment-editor textarea,
+.pr-choose-input {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   outline: 0;
   background: var(--input);
   color: var(--text);
   font: inherit;
-  resize: vertical;
   cursor: auto;
   user-select: text;
 }
 
-.pr-comment-editor textarea:focus {
+.pr-comment-editor textarea:focus,
+.pr-choose-input:focus {
   border-color: var(--accent);
 }
 
-.pr-comment-editor textarea::placeholder {
+.pr-comment-editor textarea::placeholder,
+.pr-choose-input::placeholder {
   color: var(--faint);
+}
+
+/* As tall as its text: three lines at least, 240px at most, then it scrolls, its scrollbar's room kept as the chat's input box keeps it. */
+.pr-comment-editor textarea {
+  width: 100%;
+  min-height: 64px;
+  max-height: 240px;
+  field-sizing: content;
+  scrollbar-gutter: stable;
+  padding: 8px 10px;
+  resize: vertical;
 }
 
 .pr-comment-editor-buttons {
@@ -298,10 +294,7 @@
 
 /* Comments whose lines have changed since. */
 .pr-outdated {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 12px 12px;
+  padding-bottom: 12px;
   border-top: 1px solid var(--border);
 }
 
@@ -340,22 +333,6 @@
   min-width: 0;
   height: var(--control-md);
   padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  outline: 0;
-  background: var(--input);
-  color: var(--text);
-  font: inherit;
-  cursor: auto;
-  user-select: text;
-}
-
-.pr-choose-input:focus {
-  border-color: var(--accent);
-}
-
-.pr-choose-input::placeholder {
-  color: var(--faint);
 }
 
 .pr-list {

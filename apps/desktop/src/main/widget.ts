@@ -1,11 +1,10 @@
 import { protocol } from "electron";
 import { WIDGET_SCHEME } from "../shared/widget";
 
-/** The libraries a visual may load, from these CDNs only. */
 const CDNS = "https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh";
 
 /**
- * What a visual's page may do: run its own scripts and styles, load libraries from the CDNs and fonts from Google's, show
+ * What an agent's visual may do: run its own scripts and styles, load libraries from these CDNs and fonts from Google's, show
  * images; and reach nothing else (no fetches, frames, forms or plugins).
  */
 const POLICY = [
@@ -20,15 +19,14 @@ const POLICY = [
   "base-uri 'none'",
 ].join("; ");
 
-/** The scheme, standard and secure, as a page's own origin is: before the app's ready. */
+/** The scheme, standard and secure as a page's own origin is: before the app's ready. */
 export function registerWidgetScheme(): void {
   protocol.registerSchemesAsPrivileged([{ scheme: WIDGET_SCHEME, privileges: { standard: true, secure: true } }]);
 }
 
 /**
- * Serves each visual's page, from what its address has (see the renderer's Widget): its HTML or SVG, and the app's colors
- * and fonts as CSS variables. The page tells the app how tall it is as that changes, and which links in it are clicked,
- * which open as the app's do (it goes nowhere itself).
+ * Serves each visual's page from its address (see the renderer's Widget): its HTML or SVG, with the app's colors and fonts as
+ * CSS variables. The page tells the app how tall it is, and which links in it are clicked, which open as the app's do.
  */
 export function serveWidgets(): void {
   protocol.handle(WIDGET_SCHEME, (request) => {
@@ -39,7 +37,7 @@ export function serveWidgets(): void {
   });
 }
 
-/** Ahead of the visual itself, so what it has (an unclosed tag, say) can't swallow it. */
+// Its script ahead of the visual itself, so what that has (an unclosed tag, say) can't swallow it.
 const page = (html: string, tokens: string) => `<!doctype html>
 <html>
 <head>

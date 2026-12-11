@@ -183,29 +183,9 @@ const server = http.createServer((req, res) => {
   check(looks.border === "0px" && looks.background === "rgba(0, 0, 0, 0)", "a plain line: no box around it", looks);
 
   // ---- approvals
-  // What it changes counts on its task's row on the Kanban at once, not at the next look (every 5 s): the command waits a
-  // moment before it changes anything, so the Kanban's there first, its counts read before the change.
-  const workCounts = async () => ((await workRow().locator(".line-counts").count()) ? workRow().locator(".line-counts").textContent() : null);
-  let countsBefore;
-  let countLag = null;
   let asked;
-  ({ reply, asked } = await ask(tool("bash", { command: "sleep 2 && echo approved > approved.txt && echo ran-it" }), {
-    answer: "Allow",
-    during: async () => {
-      await showKanban();
-      await workRow().waitFor();
-      await sleep(300);
-      countsBefore = await workCounts();
-      const ranAt = await until(() => fs.existsSync(path.join(REPO, "approved.txt")) && Date.now(), "approved.txt", 15000);
-      await until(async () => (await workCounts()) === "+1−0", "the task's line counts", 8000);
-      countLag = Date.now() - ranAt;
-      // Back on the chat, the task's agent's.
-      await workRow().click();
-      await page.locator(".main-header .main-tab", { hasText: "Agent 1" }).click();
-    },
-  }));
+  ({ reply, asked } = await ask(tool("bash", { command: "sleep 2 && echo approved > approved.txt && echo ran-it" }), { answer: "Allow" }));
   check(fs.readFileSync(path.join(REPO, "approved.txt"), "utf8") === "approved\n", "bash runs once allowed");
-  check(countsBefore === null && countLag !== null && countLag < 1500, "and what it changed counts on its task's row on the Kanban at once", { countsBefore, countLag });
   check((await replyText(reply)).includes("ran-it"), "and its output comes back", await replyText(reply));
   check(asked === "Run sleep 2 && echo approved > approved.txt && echo ran-it" && (await toolTitle(reply)) === "Ran sleep", "asking, it shows all of the command; once run, just its program", { asked, done: await toolTitle(reply) });
   ({ reply } = await ask(tool("str_replace_based_edit_tool", { command: "create", path: "denied.txt", file_text: "no" }), { answer: "Deny" }));
@@ -298,7 +278,7 @@ const server = http.createServer((req, res) => {
   const darkText = await termText();
   await page.evaluate(() => window.api.setTheme("system"));
   await page.emulateMedia({ colorScheme: "light" });
-  check(lightText === "rgb(24, 24, 27)" && darkText === "rgb(236, 236, 239)", "the terminal follows the theme", { lightText, darkText });
+  check(lightText === "rgb(27, 26, 24)" && darkText === "rgb(239, 237, 233)", "the terminal follows the theme", { lightText, darkText });
   ({ reply } = await ask(tool("read_terminal", {})));
   check((await replyText(reply)).includes("typed-by-user"), "read_terminal sees what the user ran too", await replyText(reply));
 

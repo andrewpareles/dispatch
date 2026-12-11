@@ -1,5 +1,3 @@
-/* Settings: a page, its sections' list beside them all, and their rows */
-
 .settings-nav-item {
   display: flex;
   flex: none;
@@ -28,7 +26,6 @@
   background: var(--selected);
 }
 
-/* A project's folder, or the one new projects or worktrees go in: its name, then its path, cut short from the end. */
 :is(.project-folder-setting, .folder-setting) {
   display: flex;
   flex: 1;
@@ -42,16 +39,12 @@
   color: var(--muted);
 }
 
-/*
- * Its icon and remove button a pixel down, on the middle of the name's lowercase letters: the
- * words can't go up instead, as they'd leave the row's label and other rows' inputs.
- */
+/* A pixel down, on the middle of the name's lowercase letters: the words can't go up instead, off the row's label and inputs. */
 :is(.project-folder-setting, .folder-setting) > :is(svg, .icon-button) {
   position: relative;
   top: 1px;
 }
 
-/* The name gets the room first; the path takes what's left. */
 .folder-name {
   flex: 0 1 auto;
   min-width: 0;
@@ -70,19 +63,13 @@
   text-overflow: ellipsis;
 }
 
-/*
- * Every section, one under the other, scrolled, in a column at most 640 wide in the middle of what's beside the sections'
- * list: faded at its edges as every scrolling area is (styles.css), a section scrolled to just under the top's fade.
- */
 .settings-page {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  /* 32 under its last section, so it doesn't end at the window's edge. */
   padding: 0 max(32px, calc((100% - 640px) / 2)) 32px;
 }
 
-/* Its sections, one under the other, 24 apart: each its divider, then its rows. */
 .settings-section + .settings-section {
   margin-top: 24px;
 }
@@ -102,7 +89,6 @@
   text-overflow: ellipsis;
 }
 
-/* What a setting is, when it's only shown: the GitHub account, say. */
 .setting-value {
   flex: 1;
   min-width: 0;
@@ -112,14 +98,13 @@
   text-overflow: ellipsis;
 }
 
-/* A project's environment variables, by name: its agents' commands have them. */
-.setting:has(.env-vars) {
+.list-setting:has(.setting-list) {
   align-items: flex-start;
   height: auto;
   padding-top: 8px;
 }
 
-.env-vars {
+.setting-list {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -130,7 +115,7 @@
   list-style: none;
 }
 
-.env-vars li {
+.setting-list li {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -139,25 +124,42 @@
   border-radius: var(--radius-sm);
 }
 
-.env-vars li:hover {
+.setting-list li:hover {
   background: var(--hover);
 }
 
-.env-vars li > svg {
+.setting-list li > svg {
   flex: none;
   color: var(--muted);
 }
 
-/* A pixel up, as words beside icons are: the middle of its lowercase letters on its key's middle. */
-.env-var-name {
+/* A pixel up, as words beside icons are. */
+.setting-list-name,
+.setting-list-detail {
   position: relative;
   top: -1px;
-  flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: var(--text-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.setting-list-name {
+  flex: none;
+  max-width: 60%;
+}
+
+.setting-list-name.mono {
+  flex: 1;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.setting-list-detail {
+  flex: 1;
+  color: var(--faint);
+  font-size: var(--text-sm);
 }
 
 .setting input {
@@ -179,7 +181,6 @@
   color: var(--faint);
 }
 
-/* A provider replies can come from, and how it's signed in: its key's last characters, its profile, its variable. */
 .provider-how {
   flex: 1;
   min-width: 0;
@@ -195,7 +196,6 @@
   width: 150px;
 }
 
-/* Connecting a provider: the list to pick it from, then how it signs in. */
 .connect {
   display: flex;
   flex-direction: column;
@@ -213,7 +213,6 @@
   max-height: 260px;
 }
 
-/* The back button's icon in line with the page's names, its button around it. */
 .connect-head {
   display: flex;
   align-items: center;
@@ -226,6 +225,12 @@
   position: relative;
   top: -1px;
   font-weight: var(--weight-bold);
+}
+
+.connect-note {
+  margin: 0 0 4px;
+  color: var(--muted);
+  line-height: var(--leading-md);
 }
 
 .connect-methods {
@@ -304,12 +309,6 @@
   transform: translateX(16px);
 }
 
-.button.invisible {
-  visibility: hidden;
-}
-
-/* Settings › Skills: each skill's instructions, in a box that grows with them. */
-/* A skill: its name, which opens it to its words and its box, its Reset at the right once it's changed. No lines between them. */
 .skill {
   display: flex;
   flex-direction: column;
@@ -347,7 +346,6 @@
   transform: rotate(90deg);
 }
 
-/* Under its name, lined up with it (past the chevron). */
 .skill-body {
   display: flex;
   flex-direction: column;
@@ -395,13 +393,34 @@
   user-select: text;
 }
 
-/* Share with friends: the invite link, selectable to copy by hand too; a member's GitHub login after their name. */
 .share-link {
   user-select: text;
 }
 
+.share-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.share-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
 .share-detail {
-  margin-left: 8px;
+  flex: none;
   color: var(--faint);
   font-size: var(--text-sm);
+}
+
+.setting.share-new {
+  margin-top: 8px;
+}
+
+/* Its words on the values' line: in by the button's padding and border no more. */
+.setting.share-new > .button.ghost {
+  margin-left: -13px;
 }

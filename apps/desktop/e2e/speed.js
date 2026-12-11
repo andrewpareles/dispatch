@@ -198,8 +198,8 @@ const AGENTS = new Map([
   [fixAgent, ["Heavy A", "Agent 4"]],
   ...doomed.map((t) => [t, ["proj0 t2 c0", "Agent 3"]]),
 ]);
-/** Where the chat shows: its task's page (titled for its first chat), and its tab over the chat (Spec Manager, its own; an agent's). */
-const where = (thread) => AGENTS.get(thread) ?? [thread.title, "Spec Manager"];
+/** Where the chat shows: its task's page (titled for its first chat), and its tab over the chat (Swarm manager, its own; an agent's). */
+const where = (thread) => AGENTS.get(thread) ?? [thread.title, "Swarm manager"];
 /** What the chats in no project go by: their row in the sidebar, their Kanban's title. */
 const NONE = "No project";
 /** The project a chat's in, as its row in the sidebar names it: NONE's, for one in none. */
@@ -389,7 +389,7 @@ function installTimer() {
    * The Kanban of the project `name` (titled "Project" and its name), or of the chats in no project (its title their name), its
    * input box at its bottom.
    */
-  const kanbanShown = (name) => [`Project ${name}`, name].includes(document.querySelector(".kanban .bar-title")?.textContent) && !!document.querySelector(".kanban .new-chat .composer textarea");
+  const kanbanShown = (name) => [`${name}`, name].includes(document.querySelector(".kanban .board-title")?.textContent) && !!document.querySelector(".kanban .new-chat .composer textarea");
   /** The project's Kanban, from its row in the sidebar, unless it's shown. */
   const toKanban = async (name) => {
     if (await page.evaluate(kanbanShown, name)) return;
@@ -419,7 +419,7 @@ function installTimer() {
   /** The Kanban, its box's input there: the new chat's, the place's last tab (⌃Tab's to it), as its Worktree picker has it. */
   const newChatShown = () => !!document.querySelector(".kanban .new-chat .composer textarea");
   /** Back, at the left of the bar over a page in a project: its Kanban (`name`'s), timed. */
-  const back = (name) => [() => clickOn(page.locator(".main-header .bar-back")), kanbanShown, name];
+  const back = (name) => [() => clickOn(page.locator(".page-title .crumb")), kanbanShown, name];
   /** A project's row in the sidebar: its Kanban, timed. */
   const kanban = (name) => [() => clickOn(projectRow(name)), kanbanShown, name];
   /** On the Kanban, its box set to a worktree, picked in its Worktree picker (the Kanban stays: its box then starts a chat there). */
@@ -441,7 +441,7 @@ function installTimer() {
     const first = [];
     for (const t of [heavyA, heavyB, heavyC, heavyD]) first.push(await show(t));
     within("a chat of 500 messages, shown the first time", first, LONG_FIRST);
-    // In the same task: its own tab (Spec Manager), or its agent's.
+    // In the same task: its own tab (Swarm manager), or its agent's.
     await show(heavyB);
     const [c, d] = await rounds(4, [opening(heavyA, page.locator(".main-header .main-tab", { hasText: where(heavyA)[1] })), opening(heavyB)]);
     within("a chat of 500 messages, in the same task: its own tab, or its agent's", [...c, ...d], LONG);
@@ -479,36 +479,6 @@ function installTimer() {
     within("⌃Tab, to the new chat: the Kanban, its box on the worktree", times[0], SWITCH);
     within("⌃Tab, to a chat of 500 messages", [...times[1], ...times[2]], LONG);
     within("⌃Tab, to a short chat", [...times[3], ...times[4]], SWITCH);
-  }
-
-  // ---- Past chats: its menu, a closed chat (closed again after, untimed: ⌘W closes nothing now), a Claude Code chat
-  {
-    await show(lightA);
-    const menu = () => clickOn(page.locator('.main-header [aria-label="Past chats"]'));
-    const listed = () => !!document.querySelector(".chat-history .menu-item");
-    const [a] = await rounds(3, [[menu, listed], [() => key("Escape"), () => !document.querySelector(".chat-history")]]);
-    within("Past chats", a, SWITCH);
-    const reopened = [];
-    const agent = [];
-    for (let i = 0; i < 3; i++) {
-      await (await menu())();
-      await page.locator(".chat-history .menu-item").first().waitFor();
-      reopened.push(await timed(await clickOn(page.locator(`.chat-history .menu-item[data-tab="${closed.id}"]`)), chatShown, [...where(closed), lastSaid(closed)]));
-      await idle();
-      // Closed again, untimed: by the app's API, the window then told the state changed, as the app tells it of changes made
-      // elsewhere.
-      await page.evaluate((id) => window.api.archiveThread(id, true), closed.id);
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("state:changed"));
-      await show(lightA);
-      await (await menu())();
-      await page.locator(".chat-history .menu-item").first().waitFor();
-      const claude = '.chat-history .menu-item[data-tab^="claude:"]';
-      agent.push(await timed(await clickOn(page.locator(claude)), () => document.querySelector(".thread")?.dataset.title === "Style the cart" && document.querySelectorAll(".messages-inner .message").length === 200));
-      await idle();
-      await show(lightA);
-    }
-    within("a closed chat, from Past chats", reopened, SWITCH);
-    within("a Claude Code chat of 400 messages, from Past chats", agent, SWITCH);
   }
 
   // ---- ⌘W on a task's page, whichever tab shows (it closes nothing now): Back to its project's Kanban; deleting the chat shown (an
@@ -560,7 +530,7 @@ function installTimer() {
 
   // ---- in a chat: Spec and Legacy (the chat drawn whole again, at its bottom), a group of tool calls
   {
-    // The chat mode, from its tab's right-click menu (Spec Manager's, showing it as a spec or a conversation): Chat mode
+    // The chat mode, from its tab's right-click menu (Swarm manager's, showing it as a spec or a conversation): Chat mode
     // (Legacy), or Spec mode, timed from its click.
     const mode = (name) => async () => {
       await page.locator(".main-header .main-tab").first().click({ button: "right" });
@@ -584,18 +554,6 @@ function installTimer() {
     const [c, d] = await rounds(4, [[() => clickOn(head), state, "open"], [() => clickOn(head), state, "closed"]]);
     within("a group of tool calls, opened", c, SWITCH);
     within("a group of tool calls, closed", d, SWITCH);
-  }
-
-  // ---- the Chat and Tests tabs, in a chat of 500 messages (back on Chat, the chat whole at its bottom)
-  {
-    // A header tab by its name; Chat, the chat's tab (Spec Manager) showing it as a conversation.
-    const tab = (name) => () => clickOn(name === "Chat" ? page.locator('.main-header .main-tab[data-view="chat"]') : page.locator(".main-header .main-tab", { hasText: name }));
-    // The chat's kept under its tests, hidden.
-    const tests = () => document.querySelectorAll(".tests-view .test-suite").length === 4 && !!document.querySelector(".tests-view .tests-refresh") && !document.querySelector(".messages:not([hidden]) .messages-inner .message");
-    // Heavy A, shown still.
-    const [a, b] = await rounds(4, [[tab("Tests"), tests], [tab("Chat"), chatWhole, whole(heavyA)]]);
-    within("the Tests tab, in a chat of 500 messages", a, SWITCH);
-    within("the Chat tab, from the Tests tab, its 500 messages whole at its bottom", b, SWITCH);
   }
 
   // ---- the column beside the chat: a new tab, each kind of tab, switching between them. The task's column starts closed: its
@@ -894,7 +852,7 @@ function installTimer() {
     const projectsMade = [];
     for (let i = 0; i < 3; i++) {
       // New project, at the sidebar's top: its menu, how it's made.
-      menus.push(await timed(await clickOn(page.locator(".sidebar-bottom .row-main", { hasText: "New project" })), () => !!document.querySelector(".menu .menu-item")));
+      menus.push(await timed(await clickOn(page.locator('.sidebar-head button[aria-label="New project"]')), () => !!document.querySelector(".menu .menu-item")));
       await click(page.getByRole("menuitem", { name: "New GitHub Repo" }));
       await page.waitForFunction(() => document.activeElement?.matches(".tree .row-input"));
       await page.keyboard.type(`Speed project ${i}`);
@@ -902,8 +860,8 @@ function installTimer() {
       const [answer, made] = await timed(
         key("Enter"),
         [
-          (name) => [...document.querySelectorAll(".tree .row .label")].some((l) => l.textContent === name) && document.querySelector(".page-pending .bar-title")?.textContent === `Project ${name}`,
-          (name) => document.querySelector(".kanban .bar-title")?.textContent === `Project ${name}`,
+          (name) => [...document.querySelectorAll(".tree .row .label")].some((l) => l.textContent === name) && document.querySelector(".page-pending .bar-title")?.textContent === `${name}`,
+          (name) => document.querySelector(".kanban .board-title")?.textContent === `${name}`,
         ],
         `Speed project ${i}`,
       );
@@ -924,12 +882,12 @@ function installTimer() {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
       }, dir);
       await toKanban("proj0");
-      await click(page.locator(".sidebar-bottom .row-main", { hasText: "New project" }));
+      await click(page.locator('.sidebar-head button[aria-label="New project"]'));
       await page.getByRole("menuitem", { name: "Existing GitHub Repo" }).waitFor();
       added.push(
         await timed(
           await clickOn(page.getByRole("menuitem", { name: "Existing GitHub Repo" })),
-          (name) => document.querySelector(".kanban .bar-title")?.textContent === `Project ${name}` && [...document.querySelectorAll(".tree .row .label")].some((l) => l.textContent === name),
+          (name) => document.querySelector(".kanban .board-title")?.textContent === `${name}` && [...document.querySelectorAll(".tree .row .label")].some((l) => l.textContent === name),
           `added${i}`,
         ),
       );

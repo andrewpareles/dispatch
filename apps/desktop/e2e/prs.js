@@ -353,14 +353,11 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
    * What the task's row on the Kanban shows it needs next, once it's `kind`: from the Kanban; then the task again, its pull
    * request's files shown beside it as they were.
    */
-  const rowAction = async (kind) => {
+  /** The task's row on the board: its pull request's number (the next step's the pill's, in the task). */
+  const rowAction = async () => {
     await showKanban();
-    const action = feature.locator(`.pr-action[data-kind="${kind}"]`);
-    await action.waitFor({ timeout: 10000 }).catch(() => {});
-    const got = await feature
-      .locator(".pr-action")
-      .evaluate((el) => ({ kind: el.dataset.kind, icon: el.querySelector("svg").getAttribute("class"), color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, label: el.getAttribute("aria-label") }))
-      .catch(() => null);
+    await feature.locator(".tag").waitFor({ timeout: 10000 }).catch(() => {});
+    const got = await feature.locator(".tag").textContent().catch(() => null);
     await feature.click();
     await page.locator(".pr-title").waitFor({ timeout: 10000 });
     if ((await page.locator(".pr-tab[data-state=active]", { hasText: "Files changed" }).count()) === 0) await page.locator(".pr-tab", { hasText: "Files changed" }).click();
@@ -380,10 +377,10 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   check(besidePill, "only the pill takes clicks, not the row it's centered in");
   const room = await page.locator(".messages").evaluate((el) => getComputedStyle(el).paddingBottom);
   check(room === "60px", "with room under the last message, so it covers none of it", room);
-  let next = await rowAction("merge");
+  let next = await rowAction();
   check(
-    next?.kind === "merge" && next.icon.includes("lucide-git-merge") && next.color === "rgb(130, 80, 223)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Merge PR #7",
-    "the task's row on the Kanban shows the same next step: Merge PR's icon, in purple",
+    next === "#7",
+    "the task's row on the board shows its pull request's number",
     next,
   );
 
@@ -446,10 +443,10 @@ const ghCalls = () => (fs.existsSync(GH_LOG) ? fs.readFileSync(GH_LOG, "utf8").s
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".pr-comment-editor").count()) === 0);
   check((await page.locator(".pr-comment.pending").count()) === 1 && (await suggestion.innerText()) === "Submit review · 1 comment", "deleting one and cancelling another leaves one pending", await suggestion.innerText());
-  next = await rowAction("review");
+  next = await rowAction();
   check(
-    next?.kind === "review" && next.icon.includes("lucide-message-square") && next.color === "rgb(154, 103, 0)" && next.background === "rgba(0, 0, 0, 0)" && next.label === "Submit review · 1 comment",
-    "and so does the task's row on the Kanban: Submit review's icon, in amber",
+    next === "#7",
+    "and still does, its next step (Submit review) the pill's, in the task",
     next,
   );
   check((await page.locator(".pr-comment.pending").count()) === 1 && (await suggestion.innerText()) === "Submit review · 1 comment", "back on the task, its comment's still pending", await suggestion.innerText());

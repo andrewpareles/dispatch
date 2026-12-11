@@ -45,14 +45,10 @@
   padding: 0 14px;
 }
 
-/* The actions in a bar: no border or fill until pointed at, words in --muted. */
+/* The actions in a bar: no border or fill, words in --muted, pointed at or not (nothing darkens on hover). */
 .button.ghost {
   border-color: transparent;
   color: var(--muted);
-}
-
-.button.ghost:hover:not(:disabled, [aria-disabled="true"]) {
-  color: var(--text);
 }
 
 .button.primary,
@@ -258,7 +254,11 @@ textarea.input {
   color: var(--muted);
 }
 
-.pill:hover,
+/* Pointed at, a background behind it, its words as they were (nothing darkens on hover); its menu open, --text. */
+.pill:hover {
+  background: var(--hover);
+}
+
 .pill[data-state="open"] {
   background: var(--hover);
   color: var(--text);
@@ -302,190 +302,140 @@ textarea.input {
   font-weight: var(--weight-medium);
 }
 
-.bar-detail {
+/* A page's own bar (a task's, a chat's): taller than a pane's, its title bigger. */
+.bar.page-title {
+  height: calc(var(--title-bar) + 1px);
+  padding-left: 16px;
+}
+
+.bar.page-title > .bar-title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+
+/*
+ * A page's project before its title (dispatch › Fix the login), as Linear has it: its name just as its board's title bar
+ * has it, in the same place, the same size and color; pointed at, a rounded --hover behind it, as it goes back to its
+ * board. Then a chevron (16, --faint), as far from each.
+ */
+.bar.page-title > .crumb {
   position: relative;
   top: -1px;
+  flex: none;
+  margin-left: -2px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.bar.page-title > .crumb:hover {
+  background: var(--hover);
+}
+
+.crumb-sep {
+  flex: none;
+  margin: 0 2px 0 -4px;
+  color: var(--faint);
+}
+
+/* The title after it: cut short with an ellipsis, the project's name kept whole. */
+.bar.page-title > .crumb-sep + .bar-title {
   min-width: 0;
+  flex: 0 1 auto;
+  padding-left: 0;
   overflow: hidden;
-  color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.bar-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
-/* Back, at a bar's very left (a task opened from its project's Kanban), before its tabs or title. */
-.bar-back {
-  flex: none;
-}
-
-/* Where a task goes, in the input box left of Send (32 tall), on Send's middle: a cloud, shared with the org; a laptop, kept on this Mac. */
-.composer-eye {
-  flex: none;
-  margin-bottom: 2px;
-}
-
 /*
- * A task on its project's Kanban, a table's row (docs/design.md, Task row): a list item 28 tall, every row the same columns,
- * 12 apart, nothing at its left: where it is and its title, cut short (the rest); its uncommitted lines (80, at its right);
- * its pull request (96, 12 more in from the lines: what it needs next, its number, its PR reviewers' badges); who made it
- * (18, their avatar); when it last changed (64, at its right); Start (Unassigned) and its ⋯ (52, at its right).
+ * A task on its project's board: a row 36 tall, every row the same columns: its priority; its title (its pull request's
+ * number after it; its state is its group's heading's); who sees it (the team, or just them), who made it (their face) and
+ * when it last changed; Start (a backlog task's) and its ⋯ at its end, on hover.
  */
 .list-item.task-row {
   display: grid;
-  gap: 12px;
-  height: calc(var(--control-md) + 2px);
+  grid-template-columns: var(--control-sm) minmax(0, 1fr) 14px 20px 32px 76px;
+  gap: 10px;
+  height: auto;
+  min-height: 36px;
+  padding: 0 6px 0 4px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-md);
 }
 
-.list-item.task-row,
-.kanban-head {
-  grid-template-columns: minmax(0, 1fr) 80px 96px 18px 64px 52px;
-}
-
-/*
- * The table's head: its columns' names, in their columns as a task row's are, --text-xs 500 in --text (as dark as the rows
- * under it), 24 tall, kept at the top as it scrolls.
- */
-.kanban-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: grid;
-  align-items: center;
-  gap: 12px;
-  height: var(--control-sm);
-  padding: 0 var(--inset-row);
-  background: var(--bg);
-  color: var(--text);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-}
-
-.kanban-head-end {
-  text-align: right;
-}
-
-/* Task, over the titles' places: indented as they are. */
-.kanban-head > :first-child {
-  padding-left: 20px;
-}
-
-/*
- * The Kanban's filters, a row over its table (not in its bar), 8 over its head, at its right, the last as far in as a row's
- * ⋯ (2): where (small icon buttons, on while they filter), then who, 12 apart.
- */
-.kanban-filters {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  height: var(--control-sm);
-  margin-bottom: 8px;
-  padding-right: calc((var(--control-md) - var(--control-sm)) / 2);
-}
-
-.kanban-filter {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-/* A person to filter by: their Avatar, a button 24 square; on, a ring round it; while one is on, the others dim. */
-.avatar-toggle {
-  display: grid;
-  place-items: center;
-  width: var(--control-sm);
-  height: var(--control-sm);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: none;
-}
-
-.avatar-toggle[aria-pressed="true"] > .avatar {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--text);
-}
-
-.kanban-filter:has(.avatar-toggle[aria-pressed="true"]) > .avatar-toggle[aria-pressed="false"] {
-  opacity: 0.4;
-}
-
-/* Its place and title, indented under its group's caret (its caret and the 8 after it): its place under the heading's icon, its title under its name. */
 .task-title {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding-left: 20px;
 }
 
+/* As wide as it is rounded up to a whole pixel, so what follows it (its PR's number) is on whole pixels. */
 .task-title > .label {
+  width: calc-size(max-content, round(up, size, 1px));
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.task-changes,
+/* A small tag after a title: a pull request's number. */
+.tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--hover);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* Its priority, a button its menu opens from, its icon where a group's caret is. */
+.task-priority {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+}
+
+/* A subtask's, under its task's row: a branch from that row's priority down and across to its title. */
+.task-row.sub > .task-priority::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 11px;
+  height: 50%;
+  border-bottom: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  border-bottom-left-radius: var(--radius-xs);
+}
+
+/* Who sees it, quietly: the team (Users), or just them (User). */
+.task-share,
+.task-person {
+  display: grid;
+  place-items: center;
+}
+
+.task-share-icon,
+.task-avatar {
+  display: inline-flex;
+  color: var(--faint);
+}
+
 .task-time,
 .task-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-}
-
-.task-pr {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-/* The pull request's column, and PR over it, 12 more in from the line counts' than the columns' 12: apart from them. */
-.task-pr,
-.kanban-head > :nth-child(3) {
-  padding-left: 12px;
-}
-
-.task-pr {
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-/* Who made it: their avatar alone, their name its tooltip. */
-.task-person,
-.task-person-avatar {
-  display: flex;
-}
-
-/* Why it needs you (a Needs you task's): what it waits on, in a few words, in --busy, at the title column's right end; a long title's cut short before it. */
-.task-why {
-  flex: none;
-  margin-left: auto;
-  color: var(--busy);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-
-/* A person (docs/design.md, Avatar): their initials on a circle 18 across, in a PR Reviewers' color, in the page's color. */
-.avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-full);
-  color: var(--bg);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  line-height: 1;
 }
 
 .task-time {
@@ -498,25 +448,118 @@ textarea.input {
   gap: 4px;
 }
 
-/* Its ⋯ as far in from its end as from its top and bottom (docs/design.md, Hover buttons): 2, in a row 28 tall. */
-.task-actions > .row-buttons {
-  margin-right: calc((var(--control-md) - var(--control-sm)) / 2 - var(--inset-row));
+/* Its other words a pixel up, as its title is (words beside icons are): on its title's baseline. */
+.task-title > .tag,
+.task-time {
+  position: relative;
+  top: -1px;
 }
 
-/* Where it is, before its title, as a list item's icon (14, --muted): a cloud, shared; a laptop, kept on this Mac. Its tooltip doesn't change it. */
-.task-place {
-  display: inline-flex;
+/* A priority (Priority.tsx): arrows up for higher, down for lower, = between, in --muted; urgent's red, high's orange; none faint. */
+.priority-icon {
   flex: none;
   color: var(--muted);
 }
 
+.priority-icon[data-priority="urgent"] {
+  color: var(--danger);
+}
 
-/* Its smaller words and badges a pixel up, on the title's line; the line counts and the pull request's icon sit as they are. */
-.task-why,
-.task-time,
-.task-pr > :not(.pr-action) {
+.priority-icon[data-priority="high"] {
+  color: var(--busy);
+}
+
+.priority-icon[data-priority="none"] {
+  color: var(--faint);
+}
+
+/*
+ * A row of icon toggles joined in one quiet frame, as a filter: each 24 square, the one on in --selected and --text, the
+ * rest --faint; clicking the one on turns it off.
+ */
+.segmented {
+  display: flex;
+  gap: 1px;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.segmented > button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--faint);
+}
+
+.segmented > button:hover {
+  background: var(--hover);
+}
+
+.segmented > button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+/* People, as a few faces overlapping (then how many more), a button: one picked, the others faded. */
+.facepile {
+  display: flex;
+  align-items: center;
+  height: var(--control-sm);
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+}
+
+.facepile:hover,
+.facepile[data-state="open"] {
+  background: var(--hover);
+}
+
+.facepile-face {
   position: relative;
-  top: -1px;
+  display: inline-flex;
+  border-radius: var(--radius-full);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.facepile-face + .facepile-face {
+  margin-left: -5px;
+}
+
+.facepile-face.faded {
+  opacity: 0.35;
+}
+
+.facepile-more {
+  padding-left: 5px;
+  font-size: var(--text-sm);
+}
+
+/* A pill that's only to read (a new task's maker: you), no background pointed at. */
+.pill.static:hover {
+  background: none;
+}
+
+/* A person: their initials on a circle 20 across, in a soft color picked by their name, in white. */
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  color: #ffffff;
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
+  line-height: 1;
 }
 
 /* Tabs: words (and an icon) in --muted, --text when pointed at or shown; the shown one underlined 2px. In a bar they're
@@ -550,7 +593,6 @@ textarea.input {
   flex: none;
 }
 
-.tab:hover,
 .tab:is([data-state="active"], [aria-selected="true"], .selected) {
   color: var(--text);
 }
@@ -606,35 +648,27 @@ textarea.input {
 }
 
 /*
- * The Kanban's rows (its tasks', its PR reviewers'), touching as the sidebar's do: each 2 taller, its background 1 in from
- * its top and bottom, so they seem 2 apart while a click anywhere between them is on one.
+ * The board's rows, touching: each 2 taller than its background, 1 in from its top and bottom, so they seem 2 apart while a
+ * click anywhere between them is on one.
  */
-.list-item.task-row,
-.kanban-bots > .list-item {
+.list-item.task-row {
   position: relative;
   isolation: isolate;
 }
 
-.kanban-bots > .list-item {
-  height: calc(var(--control-md) + 2px);
-}
-
-.list-item.task-row::before,
-.kanban-bots > .list-item::before {
+.list-item.task-row::before {
   content: "";
   position: absolute;
   inset: 1px 0;
   z-index: -1;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
 }
 
-.list-item.task-row:hover:not(:disabled),
-.kanban-bots > .list-item:hover:not(:disabled) {
+.list-item.task-row:hover:not(:disabled) {
   background: none;
 }
 
-.list-item.task-row:is(:hover, [data-state="open"], :has(.row-button[aria-expanded="true"]))::before,
-.kanban-bots > .list-item:hover:not(:disabled)::before {
+.list-item.task-row:is(:hover, :focus-visible, [data-state="open"], :has(.row-button[aria-expanded="true"]))::before {
   background: var(--hover);
 }
 
@@ -642,8 +676,8 @@ textarea.input {
   background: var(--selected);
 }
 
-/* What it is, then a detail of it, quieter; when, at its end (a task's title, in its column). A pixel up, as words beside icons are. */
-:is(.list-item, .task-title) > :is(.label, .list-detail, .list-time) {
+/* What it is, then a detail of it, quieter (a task's title, in its column). A pixel up, as words beside icons are. */
+:is(.list-item, .task-title) > :is(.label, .list-detail) {
   position: relative;
   top: -1px;
 }
@@ -656,14 +690,6 @@ textarea.input {
   font-size: var(--text-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.list-time {
-  flex: none;
-  margin-left: auto;
-  color: var(--faint);
-  font-size: var(--text-sm);
-  white-space: nowrap;
 }
 
 /* A project's caret: the chevron after its name, pointing right while it's closed and down while it's open. */
@@ -795,7 +821,8 @@ button.link {
  */
 .error-popups {
   position: fixed;
-  top: calc(2 * (var(--bar) + 1px) + 8px);
+  /* Under the title bar and the tab bar under it. */
+  top: calc(var(--title-bar) + 1px + var(--bar) + 1px + 8px);
   right: 16px;
   z-index: 70;
   display: flex;
@@ -1044,6 +1071,19 @@ button.link {
   padding-right: var(--inset-row);
 }
 
+/* A picker that shows the one picked by its background, not a check (the task box's): --selected; the one pointed at, --hover. */
+.select-menu.shaded .menu-item {
+  padding-right: var(--inset-row);
+}
+
+.select-menu.shaded .menu-item[data-highlighted] {
+  background: var(--hover);
+}
+
+.select-menu.shaded .menu-item[data-state="checked"] {
+  background: var(--selected);
+}
+
 .menu-item.danger .menu-key {
   color: inherit;
   opacity: 0.6;
@@ -1214,24 +1254,6 @@ button.link {
   opacity: 0.6;
 }
 
-/* A tooltip listing things, a line each, with a quieter detail after each. */
-.tip-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-width: 320px;
-}
-
-.tip-list > * {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.tip-detail {
-  opacity: 0.6;
-}
-
 /* Dialogs (Radix's): over a dimmed page; an alert over everything, Settings included. Neither is part of the window's drag
    area: what's drawn over a part that drags the window (the Welcome screen is one) drags it too, unless it says it doesn't. */
 .overlay {
@@ -1317,6 +1339,12 @@ button.link {
   color: var(--text);
   box-shadow: var(--shadow-lg);
   transform: translate(round(-50%, 1px), round(-50%, 1px));
+}
+
+/* What's in it, under its header, scrolling past its height. */
+.modal-body {
+  padding: 8px 20px 20px;
+  overflow-y: auto;
 }
 
 /* Its title in line with its sections' names under it. */
@@ -1464,75 +1492,10 @@ button.link {
 
 @media (prefers-reduced-motion: reduce) {
   .error-popup,
-  .kanban-rows,
   .loading,
   .loading-mark,
   .page-loading {
     transition: none;
     animation: none;
   }
-}
-
-/* PR Reviewers (docs/design.md, Bot badge, Color swatch). A bot's robot, in its color. */
-.bot-icon {
-  flex: none;
-}
-
-/* A task's bots' badges, after its pull request's number: each bot's robot and how its latest run went, 4 apart. */
-.bot-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.bot-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: var(--radius-full);
-  background: var(--bubble);
-}
-
-.bot-badge-state {
-  color: var(--muted);
-}
-
-.bot-badge[data-status="passed"] .bot-badge-state,
-.run-passed,
-.list-item > .run-passed {
-  color: var(--added);
-}
-
-.bot-badge[data-status="failed"] .bot-badge-state,
-.run-failed,
-.list-item > .run-failed {
-  color: var(--removed);
-}
-
-/* A color to pick: a round swatch, 20 across, 8 apart; the one picked ringed in the text's color; another bot's, faded. */
-.bot-colors {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.bot-swatch {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
-}
-
-.bot-swatch.on {
-  box-shadow:
-    0 0 0 2px var(--bg),
-    0 0 0 4px var(--text);
-}
-
-.bot-swatch:disabled {
-  opacity: 0.25;
 }
