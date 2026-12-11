@@ -3,7 +3,7 @@ import type { Store } from "../store";
 import { clip } from "../tasks";
 import { tool, type ToolContext } from "./context";
 
-/** The user's other chats in the app, e.g. for a merge that needs to know why each branch changed what it did. */
+/** The user's other chats, e.g. for a merge that needs to know why each branch changed what it did. */
 export function historyTools(ctx: ToolContext, store: Store) {
   return {
     list_chats: tool({
@@ -17,21 +17,15 @@ export function historyTools(ctx: ToolContext, store: Store) {
         const chats = threads
           .filter((t) => t.id !== ctx.threadId)
           .sort((a, b) => b.updatedAt - a.updatedAt)
-          .map((t) => ({
-            id: t.id,
-            title: t.title,
-            project: (t.projectId && names.get(t.projectId)) ?? "",
-            worktree: t.worktreeLabel,
-            worktreePath: t.worktreePath,
-            messages: t.messages.length,
-            lastActive: new Date(t.updatedAt).toISOString(),
-            archived: t.archivedAt !== undefined,
-          }))
+          .map((t) => {
+            const project = (t.projectId && names.get(t.projectId)) ?? "";
+            const lastActive = new Date(t.updatedAt).toISOString();
+            return { id: t.id, title: t.title, project, worktree: t.worktreeLabel, worktreePath: t.worktreePath, messages: t.messages.length, lastActive, archived: t.archivedAt !== undefined };
+          })
           .filter((c) => !q || [c.title, c.project, c.worktree].some((s) => s.toLowerCase().includes(q)));
         return { count: chats.length, chats: chats.slice(0, 100) };
       },
     }),
-
     read_chat: tool({
       description: "The messages of one of the user's chats, by its id from list_chats.",
       inputSchema: z.object({ id: z.string() }),

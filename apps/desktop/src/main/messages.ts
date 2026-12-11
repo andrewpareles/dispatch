@@ -10,13 +10,9 @@ export function branchName(text: string): string {
   return `${slug || "worktree"}-${randomBytes(2).toString("hex")}`;
 }
 
-/**
- * The user's message as saved: numbered after the chat's `messages`, or a call on one of its items
- * as typed (see sentText). With files, its parts are as the AI SDK sends them: the files, then the
- * text.
- */
+/** The user's message as saved, numbered after `messages` (see sentText); with files, its parts as the AI SDK sends them: the files, then the text. */
 export function userMessage(typed: string, files: FileUIPart[], createdAt: number, messages: { role: string; text: string }[]): Message {
   const text = sentText(typed, messages);
-  const parts = files.length > 0 ? [...files, ...(text ? [{ type: "text" as const, text }] : [])] : undefined;
-  return { id: randomUUID(), role: "user", text, parts, createdAt };
+  const parts = [...files, ...(text ? [{ type: "text" as const, text }] : [])];
+  return { id: randomUUID(), role: "user", text, ...(files.length > 0 && { parts }), createdAt };
 }

@@ -8,6 +8,16 @@ import { origin } from "./origin";
 import { specPath } from "./specFiles";
 import { readJson, writeJson, type Store } from "./store";
 
+type Runs = RepoReviewer["runs"]["kind"];
+
+/** A swarm's copy of a saved reviewer: which it is, and its bot if it runs on every pull request. */
+const linkOf = (saved: RepoReviewer) => ({ repoReviewer: saved.id, ...(saved.runs.kind === "pr" && { cloudBot: saved.runs.bot }) });
+const runsAs = async (r: Pick<RepoReviewer, "projectId" | "name" | "instructions">, runs: Runs): Promise<RepoReviewer["runs"]> =>
+  runs === "pr" ? { kind: "pr", bot: await newBot(r.projectId, r.name, r.instructions) } : { kind: "local" };
+const dropBot = async (r: RepoReviewer) => {
+  if (r.runs.kind === "pr") await deleteBot(r.runs.bot).catch(() => {});
+};
+
 /** A reviewer agent in a swarm: a chat in its worktree, beside its manager, its instructions its spec. */
 export async function makeReviewer(store: Store, manager: Thread, instructions: string, saved?: RepoReviewer): Promise<Thread> {
   const id = randomUUID();
@@ -15,21 +25,9 @@ export async function makeReviewer(store: Store, manager: Thread, instructions: 
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, `${instructions.trim()}\n`);
   const now = Date.now();
-  const thread: Thread = {
-    id,
-    projectId: manager.projectId,
-    worktreePath: manager.worktreePath,
-    worktreeLabel: manager.worktreeLabel,
-    title: "Reviewer",
-    createdAt: now,
-    updatedAt: now,
-    model: manager.model,
-    mode: "legacy",
-    role: "reviewer",
-    ...(saved ? { repoReviewer: saved.id, ...(saved.runs.kind === "pr" ? { cloudBot: saved.runs.bot } : {}) } : {}),
-    ...(await origin()),
-    messages: [],
-  };
+  const { projectId, worktreePath, worktreeLabel, model } = manager;
+  const made = { id, projectId, worktreePath, worktreeLabel, title: "Reviewer", createdAt: now, updatedAt: now, mode: "legacy" as const, role: "reviewer" as const };
+  const thread: Thread = { ...made, ...(model === undefined ? {} : { model }), ...(saved && linkOf(saved)), ...(await origin()), messages: [] };
   await store.saveThread(thread);
   return thread;
 }
@@ -48,9 +46,8 @@ export async function swarmManagers(store: Store, projectId: string | null): Pro
 }
 
 /**
- * The projects' reviewers saved to their repos (repo-reviewers.json): each a reviewer agent in every swarm of its project's
- * (a tab there, made as the swarm is), running there once the swarm's other agents finish, or on every pull request (its
- * bot in the team's cloud, which Andrew's runner reads).
+ * Reviewers saved to their projects' repos (repo-reviewers.json): each one copied into every swarm of its project (made as the
+ * swarm is), running there once its other agents finish, or on every pull request (its bot in the cloud).
  */
 export class RepoReviewers {
   constructor(
@@ -70,30 +67,30 @@ export class RepoReviewers {
     return serialized(async () => writeJson(this.file, change(await this.list())));
   }
 
-  /** Saved, from a swarm's reviewer (`from`, then one of its) or from words alone; every other swarm of the project's gets it. */
-  async add(input: { projectId: string; name: string; instructions: string; runs: "local" | "pr" }, from?: Thread): Promise<void> {
-    const runs: RepoReviewer["runs"] = input.runs === "pr" ? { kind: "pr", bot: await newBot(input.projectId, input.name, input.instructions) } : { kind: "local" };
-    const saved: RepoReviewer = { id: randomUUID(), projectId: input.projectId, name: input.name, instructions: input.instructions, runs };
-    await this.edit((all) => [...all, saved]);
+  /** Saved, from a swarm's reviewer (`from`, which becomes a copy) or from words alone; every other swarm of the project's gets a copy. */
+  async add(input: { projectId: string; name: string; instructions: string; runs: Runs }, from?: Thread): Promise<void> {
+    const saved: RepoReviewer = { id: randomUUID(), projectId: input.projectId, name: input.name, instructions: input.instructions, runs: await runsAs(input, input.runs) };
+    // Its copy linked first: once the list has it, its copy says so.
     if (from) await this.link(from.id, saved);
+    await this.edit((all) => [...all, saved]);
     for (const manager of await swarmManagers(this.store, input.projectId)) if (manager.worktreePath !== from?.worktreePath) await makeReviewer(this.store, manager, saved.instructions, saved);
   }
 
-  /** One saved before, running now as `runs` says: its bot made or gone, and each swarm's copy running so. */
-  async setRuns(id: string, runs: "local" | "pr"): Promise<void> {
+  /** Its bot made or gone, and each copy running so. */
+  async setRuns(id: string, runs: Runs): Promise<void> {
     const saved = (await this.list()).find((r) => r.id === id);
     if (!saved || saved.runs.kind === runs) return;
-    if (saved.runs.kind === "pr") await deleteBot(saved.runs.bot).catch(() => {});
-    const next: RepoReviewer = { ...saved, runs: runs === "pr" ? { kind: "pr", bot: await newBot(saved.projectId, saved.name, saved.instructions) } : { kind: "local" } };
+    await dropBot(saved);
+    const next: RepoReviewer = { ...saved, runs: await runsAs(saved, runs) };
     await this.edit((all) => all.map((r) => (r.id === id ? next : r)));
     for (const t of await this.copies(id)) await this.link(t.id, next);
   }
 
-  /** Taken off its repo: its bot gone; its swarms' copies that never ran go, the others stay theirs alone. */
+  /** Taken off its repo: its bot gone; its copies that never ran go, the others stay theirs alone. */
   async remove(id: string): Promise<void> {
     const saved = (await this.list()).find((r) => r.id === id);
     if (!saved) return;
-    if (saved.runs.kind === "pr") await deleteBot(saved.runs.bot).catch(() => {});
+    await dropBot(saved);
     await this.edit((all) => all.filter((r) => r.id !== id));
     for (const t of await this.copies(id)) {
       if (t.messages.length === 0) await this.store.deleteThread(t.id);
@@ -105,7 +102,6 @@ export class RepoReviewers {
     }
   }
 
-  /** A new swarm's: a copy of each of its project's. */
   async forNewSwarm(manager: Thread): Promise<void> {
     for (const saved of (await this.list()).filter((r) => r.projectId === manager.projectId)) await makeReviewer(this.store, manager, saved.instructions, saved);
   }
@@ -116,9 +112,8 @@ export class RepoReviewers {
 
   private link(threadId: string, saved: RepoReviewer): Promise<void> {
     return this.updateThread(threadId, (t) => {
-      t.repoReviewer = saved.id;
-      if (saved.runs.kind === "pr") t.cloudBot = saved.runs.bot;
-      else delete t.cloudBot;
+      delete t.cloudBot;
+      Object.assign(t, linkOf(saved));
     });
   }
 }

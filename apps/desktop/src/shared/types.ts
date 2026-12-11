@@ -125,13 +125,6 @@ export interface FoundFile {
 /** A file as its tab shows it: its text, unless it's binary or too big. */
 export type FileContents = { kind: "text"; text: string } | { kind: "binary" } | { kind: "too-big"; size: number };
 
-/** One of a worktree's instruction files for agents (AGENTS.md, CLAUDE.md), which its chats' agents follow. */
-export interface Instructions {
-  /** Relative to the worktree. */
-  path: string;
-  content: string;
-}
-
 /** A file in a worktree that sets up a CI pipeline. */
 export interface CiConfig {
   /** Which CI it's for, e.g. "GitHub Actions". */
@@ -187,34 +180,6 @@ export interface Message {
  */
 export type ChatMode = "legacy" | "spec";
 
-/** A test suite, as a worktree's .void/tests.json caches which tests it has: a very small description, and its test files. */
-export interface TestSuite {
-  description: string;
-  /** Paths from the worktree. */
-  files: string[];
-}
-
-/** A group of test suites, a level up from them: a very small description, and its suites by name, each with its files (no deeper). */
-export interface TestGroup {
-  description: string;
-  suites: Record<string, TestSuite>;
-}
-
-/** What .void/tests.json has by name: a suite, or a group of them. */
-export type TestEntry = TestSuite | TestGroup;
-
-/** How a test suite went when the agent last ran it, as .void/test-state.json keeps it. One with none is cleared. */
-export type TestState = { state: "passed" } | { state: "failed"; message: string };
-
-/**
- * A worktree's test suites and groups of them by name, in its .void/tests.json's order (null with
- * none cached yet), and each suite's state, by its path: its name, or a grouped one's "group/name".
- */
-export interface Tests {
-  suites: Record<string, TestEntry> | null;
-  states: Record<string, TestState>;
-}
-
 /** A newer version of the app, found among its GitHub releases. */
 export interface AppUpdate {
   version: string;
@@ -227,9 +192,9 @@ export interface Question {
   question: string;
   /** A short label for it, e.g. "Auth method". */
   header: string;
-  options: { label: string; description?: string }[];
+  options: { label: string; description?: string | undefined }[];
   /** More than one option can be picked. */
-  multiSelect?: boolean;
+  multiSelect?: boolean | undefined;
 }
 
 /**

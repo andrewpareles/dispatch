@@ -1,135 +1,168 @@
-import type { Tool, ToolSet } from "ai";
+import type { ToolSet } from "ai";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import { CO_AUTHOR, MADE_WITH } from "../github";
+import { commandShellName } from "../shellEnv";
 import { worktreeChanged } from "../status";
 import type { Store } from "../store";
-import { tool, type ToolContext } from "./context";
+import { startSubagentTask } from "../tasks";
+import { branchTools } from "./branches";
+import { tool, type PromptContext, type ToolContext } from "./context";
 import { fileTools } from "./files";
 import { historyTools } from "./history";
-import { branchTools } from "./branches";
 import { browserTools, terminalTools } from "./panels";
-import { shellTools } from "./shell";
-import { taskTools } from "./background";
-import { startSubagentTask } from "../tasks";
-import { testsPrompt, testTools } from "./tests";
+import { reviewerPrompt, reviewerTools } from "./review";
+import { shellTools, taskTools } from "./shell";
 import { userTools } from "./user";
 import { webTools } from "./web";
-import { commandShellName } from "../shellEnv";
-import { reviewerPrompt, reviewerTools } from "./review";
 
-/** The user's computer's system, by name, for the agent. */
-const OS_NAME = ({ darwin: "macOS", win32: "Windows", linux: "Linux" } as Record<string, string>)[process.platform] ?? process.platform;
+export type { ToolContext } from "./context";
 
-export type { NativeTools, ToolContext } from "./context";
+const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
+const WINDOWS = process.platform === "win32";
 
 /**
- * Everything a reply can use; subagents get the same minus starting more subagents and asking
- * the user things. A chat without a folder has no files, commands or terminal.
+ * Everything a reply can use; subagents get the same but starting more subagents and asking the user things. A chat without a
+ * folder has no files, commands or terminal. The tools go to the model in this order.
  */
 export function createTools(ctx: ToolContext, store: Store, { subagent = false } = {}): ToolSet {
-  const { cwd } = ctx;
-  // A task's reviewer: it only reads (the task's worktree), and gives its verdict.
-  if (ctx.review && cwd !== null && !subagent) return reviewerTools({ ...ctx, cwd }, ctx.review);
-  const worktree = cwd === null ? null : { ...ctx, cwd };
+  if (ctx.review && !subagent) return reviewerTools({ ...ctx, cwd: ctx.review.cwd }, ctx.review);
+  const worktree = ctx.cwd === null ? null : { ...ctx, cwd: ctx.cwd };
   const tools = {
-    ...(worktree && { ...fileTools(worktree, ctx.native), ...shellTools(worktree), ...terminalTools(worktree) }),
+    ...(worktree && { ...fileTools(worktree), ...shellTools(worktree), ...terminalTools(worktree) }),
     ...taskTools(ctx),
     ...webTools(ctx),
     ...browserTools(ctx),
     ...historyTools(ctx, store),
     ...ctx.plugins,
   };
-  return subagent
-    ? tools
-    : { ...tools, ...userTools(ctx), ...(ctx.branches && branchTools(ctx)), ...(ctx.tests && worktree && testTools(worktree.cwd)), agent: agentTool(ctx, store) };
+  return subagent ? tools : { ...tools, ...userTools(ctx), ...(ctx.lead && branchTools(ctx, store, ctx.lead)), agent: agentTool(ctx, store) };
 }
 
-/** What the system prompt says that's the chat's: its place, how it shows, its task, its instructions and its tests. */
-export type PromptContext = Pick<ToolContext, "cwd" | "worktreeLabel" | "spec" | "specFile" | "branches" | "instructions" | "tests" | "review">;
+/** The project's instructions for agents (AGENTS.md, read by most of them, and Claude Code's CLAUDE.md), as the system prompt has them. */
+export async function instructionsIn(worktree: string): Promise<string | null> {
+  const read = ["AGENTS.md", "CLAUDE.md", path.join(".claude", "CLAUDE.md")].map(async (file) => ({ file, text: await readFile(path.join(worktree, file), "utf8").then((t) => t.trim(), () => "") }));
+  const files = (await Promise.all(read)).filter((f) => f.text);
+  if (files.length === 0) return null;
+  return [
+    `The project's instructions for agents, from its ${files.map((f) => f.file).join(" and ")}; follow them:`,
+    ...files.map((f) => `<file path="${f.file}">\n${f.text.length > 40_000 ? `${f.text.slice(0, 40_000)}\n…` : f.text}\n</file>`),
+  ].join("\n\n");
+}
 
 export function systemPrompt(ctx: PromptContext, subagent = false): string {
-  // A task's reviewer: its own prompt, its instructions and the task's spec, and the project's instructions.
   if (ctx.review && !subagent) return [...reviewerPrompt(ctx.review), ...(ctx.instructions ? [ctx.instructions] : [])].join("\n\n");
-  const lines = subagent
-    ? ["You are a subagent doing one task for an agent. When you're done, reply with a concise report of what you found or changed; it's all the agent will see."]
-    : [];
-  if (ctx.cwd === null) {
-    if (!subagent) lines.push("You are an assistant in Dispatch, a desktop app for chats with coding agents.");
-    lines.push(
-      "This chat has no folder, so you can't read or change files or run commands.",
-      "Your tools search and read the web, open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
-    );
-  } else {
-    if (!subagent) lines.push("You are a coding agent in Dispatch, a desktop app where each chat works in its own git worktree.");
-    lines.push(
-      `You work in the git worktree at ${ctx.cwd} (${ctx.worktreeLabel}). Relative paths are inside it, and commands run there.`,
-      "Your tools read and change files (images and PDFs too), run shell commands (with background tasks for long-running ones), search and read the web, use the terminal and open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
-      "Commands and file changes ask the user first. If they decline, don't try the same thing another way; ask what they want instead.",
-      `The user's computer runs ${OS_NAME}; their terminal is ${process.platform === "win32" ? "PowerShell" : "a Unix shell"}, and your commands are run by ${commandShellName}.`,
-      `When you suggest a shell command for the user to run themselves, put it alone in a \`\`\`${process.platform === "win32" ? "powershell" : "bash"} block: the app gives single-line ones a button that runs them in their terminal.`,
-      `When you make a commit, end its message with a blank line and then this line, as it is: ${CO_AUTHOR}`,
-      `When you open a pull request, end its description with a blank line and then this line, as it is: ${MADE_WITH}`,
-    );
-  }
-  if (!subagent) {
-    if (ctx.cwd !== null) lines.push("When you mention a file, give its path from the worktree in backticks, with :line for a line (e.g. `src/app.ts:42`): the app links it to the file.");
-    if (ctx.branches) {
-      lines.push(
-        "This chat is a task, and you lead it: its work goes to subagents by default, not to you. Each part that can go on side by side (in a spec, each item that's a change of its own) gets a branch: start_branch starts one off this one (commit first) with an agent working there, which the user sees under this task in the sidebar. Start them together, then follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one. Do yourself only what's quick, or what they all need first.",
-        "When you tell the user of a subagent, link its chat as start_branch and list_branches give it, e.g. [Add the settings page](dispatch://chat/…): the app opens the chat when it's clicked.",
-      );
-    }
-    if (ctx.spec) {
-      lines.push(
-        "The user works from a spec. Their messages are its items, numbered, and what they do with them:",
-        "- [text 3] Add a settings page: item 3, if there's none yet; else more about item 3: their reply to what you put to them about it, or more for it to do. Either way, it's open again",
-        "- [revoke 3]: drop item 3, whatever it was; [unrevoke 3]: they took that back, and it's as it was",
-        "- [done 3]: they marked item 3 done (having seen what you told them about it, if you told them anything): there's nothing left to do on it; [undone 3]: they took that back: it isn't done, and it's yours to finish",
-        "- [keep going]: they stopped you: go on from where you were",
-        "Messages can come in while you work: you get them between your steps.",
-        "They see the spec, with what these tools show under each item, by its number, and not your replies' text or your other tool calls:",
-        "- item_status(3, in_progress | done): in_progress when you start on item 3 or go back to it (after [text 3], say); done as soon as it's finished, each time, before you go on to anything else: only then does it show as done. Done too when it no longer needs doing, or was a question you've answered",
-        "- tell_user(3, text): what they should see about item 3: the answer to what they asked, a decision they'd want to know of, a problem, something only they can do. It waits on them until they reply ([text 3]) or mark it done ([done 3]). Never a question; briefly",
-        "- ask_user_options(3, questions): questions with options to pick; their answers come as [text 3]",
-        "- ask_user_text(3, what, message): what you need from them to go on with item 3, to reply to in their own words: message is all of it, as they see nothing else; their reply comes as [text 3]; go on with the others",
-        ...(ctx.cwd !== null ? ["- ask_user_env_var(3, name, reason): a secret your commands need for item 3, like an API key"] : []),
-        "- show_widget(3, html): a visual under item 3 (a diagram, a chart, a mockup) when a picture says it better than words; it waits on them as tell_user's notes do",
-        "- list_items(states?): the items, with where each stands, as they see them",
-        "You can use several of these at once, on one item or on several: each shows under its item, and what you put to them waits there until they answer.",
-        ctx.branches
-          ? "By default, each item goes to a subagent (a branch of its own, as above), unless it's quick (a question you can answer, a small fix) or they say otherwise; items that make one change share one. Start those that can go on side by side together, and one that needs another's work once that's merged. Mark each done the moment it's finished, not once you've done them all: one you handed off, once its subagent's done and its branch merged."
-          : "Hand items to subagents where they can go on side by side (the agent tool), and work on the rest in order, unless they say otherwise. Mark each done the moment it's finished, not once you've done them all: one you handed off, once its subagent's done.",
-        "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it (tell_user, ask_user_options, ask_user_text or show_widget): leave none in progress, or without a word from you.",
-      );
-    } else {
-      if (ctx.specFile) {
-        lines.push(
-          `The user works from a spec: one Markdown file (${ctx.specFile}), which they write and edit in their own editor. Their first message is what it said when they started; what they type to you later is added to it, under Follow-ups.`,
-          "Each time they save it, you get a message with the lines they changed (+ put in, - taken out): do what changed. Don't edit the file yourself unless they ask.",
-          "They read your replies here, in the chat: say what you did and what you need from them.",
-        );
-      }
-      lines.push(
-        "The user's messages are numbered ([text 3] …): each is what they say to you, whether they ask you something or ask you to do something.",
-        "When a choice is the user's to make, ask with ask_user_options; when you can't go on without them, end with ask_user_text.",
-        "When a picture says it better than words (a diagram, a chart, a mockup), draw it with show_widget.",
-      );
-    }
-    lines.push(
-      ctx.branches
-        ? "For what needs no branch (research across many files, a review, a check), start subagents with the agent tool: several at once, in the background where you can go on meanwhile; keep your own turns for deciding, following them, and what's left."
-        : "Start subagents (the agent tool) for self-contained work: research across many files, a separate change, a review, a check. Start several at once, in the background where you can go on meanwhile, and keep your own turns for deciding, following them, and what's left.",
-      "For work with several steps, keep a checklist with todo_write.",
-    );
-  }
-  lines.push("Be concise.");
-  if (ctx.instructions) lines.push("", ctx.instructions);
-  // Last, as it changes the most: the worktree's tests as they are.
-  if (!subagent && ctx.tests) lines.push("", ...testsPrompt(ctx.tests));
-  return lines.join("\n");
+  return [
+    ...(subagent ? ["You are a subagent doing one task for an agent. When you're done, reply with a concise report of what you found or changed; it's all the agent will see."] : []),
+    ...placeLines(ctx.cwd, ctx.worktreeLabel, subagent),
+    ...(subagent ? [] : workLines(ctx)),
+    "Be concise.",
+    ...(ctx.instructions ? ["", ctx.instructions] : []),
+  ].join("\n");
 }
 
-function agentTool(ctx: ToolContext, store: Store): Tool<{ description: string; prompt: string; run_in_background?: boolean }, { report: string } | { task: string; note: string }> {
+/** Where the agent works, and with what. */
+function placeLines(cwd: string | null, label: string, subagent: boolean): string[] {
+  if (cwd === null) {
+    return [
+      ...(subagent ? [] : ["You are an assistant in Dispatch, a desktop app for chats with coding agents."]),
+      "This chat has no folder, so you can't read or change files or run commands.",
+      "Your tools search and read the web, open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
+    ];
+  }
+  return [
+    ...(subagent ? [] : ["You are a coding agent in Dispatch, a desktop app where each chat works in its own git worktree."]),
+    `You work in the git worktree at ${cwd} (${label}). Relative paths are inside it, and commands run there.`,
+    "Your tools read and change files (images and PDFs too), run shell commands (with background tasks for long-running ones), search and read the web, use the terminal and open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
+    "Commands and file changes ask the user first. If they decline, don't try the same thing another way; ask what they want instead.",
+    `The user's computer runs ${OS_NAMES[process.platform] ?? process.platform}; their terminal is ${WINDOWS ? "PowerShell" : "a Unix shell"}, and your commands are run by ${commandShellName}.`,
+    `When you suggest a shell command for the user to run themselves, put it alone in a \`\`\`${WINDOWS ? "powershell" : "bash"} block: the app gives single-line ones a button that runs them in their terminal.`,
+    `When you make a commit, end its message with a blank line and then this line, as it is: ${CO_AUTHOR}`,
+    `When you open a pull request, end its description with a blank line and then this line, as it is: ${MADE_WITH}`,
+  ];
+}
+
+/** How the chat's agent works with the user: leading a task, from a spec, or in a chat. */
+function workLines(ctx: PromptContext): string[] {
+  const lead = ctx.lead !== null;
+  return [
+    ...(ctx.cwd === null ? [] : ["When you mention a file, give its path from the worktree in backticks, with :line for a line (e.g. `src/app.ts:42`): the app links it to the file."]),
+    ...(lead
+      ? [
+          "This chat is a task, and you lead it: its work goes to subagents by default, not to you. Each part that can go on side by side (in a spec, each item that's a change of its own) gets a branch: start_branch starts one off this one (commit first) with an agent working there, which the user sees under this task in the sidebar. Start them together, then follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one. Do yourself only what's quick, or what they all need first.",
+          "When you tell the user of a subagent, link its chat as start_branch and list_branches give it, e.g. [Add the settings page](dispatch://chat/…): the app opens the chat when it's clicked.",
+        ]
+      : []),
+    ...(ctx.spec ? specLines(ctx.cwd !== null, lead) : chatLines(ctx.specFile)),
+    lead
+      ? "For what needs no branch (research across many files, a review, a check), start subagents with the agent tool: several at once, in the background where you can go on meanwhile; keep your own turns for deciding, following them, and what's left."
+      : "Start subagents (the agent tool) for self-contained work: research across many files, a separate change, a review, a check. Start several at once, in the background where you can go on meanwhile, and keep your own turns for deciding, following them, and what's left.",
+    "For work with several steps, keep a checklist with todo_write.",
+  ];
+}
+
+function specLines(folder: boolean, lead: boolean): string[] {
+  return [
+    "The user works from a spec. Their messages are its items, numbered, and what they do with them:",
+    "- [text 3] Add a settings page: item 3, if there's none yet; else more about item 3: their reply to what you put to them about it, or more for it to do. Either way, it's open again",
+    "- [revoke 3]: drop item 3, whatever it was; [unrevoke 3]: they took that back, and it's as it was",
+    "- [done 3]: they marked item 3 done (having seen what you told them about it, if you told them anything): there's nothing left to do on it; [undone 3]: they took that back: it isn't done, and it's yours to finish",
+    "- [keep going]: they stopped you: go on from where you were",
+    "Messages can come in while you work: you get them between your steps.",
+    "They see the spec, with what these tools show under each item, by its number, and not your replies' text or your other tool calls:",
+    "- item_status(3, in_progress | done): in_progress when you start on item 3 or go back to it (after [text 3], say); done as soon as it's finished, each time, before you go on to anything else: only then does it show as done. Done too when it no longer needs doing, or was a question you've answered",
+    "- tell_user(3, text): what they should see about item 3: the answer to what they asked, a decision they'd want to know of, a problem, something only they can do. It waits on them until they reply ([text 3]) or mark it done ([done 3]). Never a question; briefly",
+    "- ask_user_options(3, questions): questions with options to pick; their answers come as [text 3]",
+    "- ask_user_text(3, what, message): what you need from them to go on with item 3, to reply to in their own words: message is all of it, as they see nothing else; their reply comes as [text 3]; go on with the others",
+    ...(folder ? ["- ask_user_env_var(3, name, reason): a secret your commands need for item 3, like an API key"] : []),
+    "- show_widget(3, html): a visual under item 3 (a diagram, a chart, a mockup) when a picture says it better than words; it waits on them as tell_user's notes do",
+    "- list_items(states?): the items, with where each stands, as they see them",
+    "You can use several of these at once, on one item or on several: each shows under its item, and what you put to them waits there until they answer.",
+    lead
+      ? "By default, each item goes to a subagent (a branch of its own, as above), unless it's quick (a question you can answer, a small fix) or they say otherwise; items that make one change share one. Start those that can go on side by side together, and one that needs another's work once that's merged. Mark each done the moment it's finished, not once you've done them all: one you handed off, once its subagent's done and its branch merged."
+      : "Hand items to subagents where they can go on side by side (the agent tool), and work on the rest in order, unless they say otherwise. Mark each done the moment it's finished, not once you've done them all: one you handed off, once its subagent's done.",
+    "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it (tell_user, ask_user_options, ask_user_text or show_widget): leave none in progress, or without a word from you.",
+  ];
+}
+
+function chatLines(specFile: string | null): string[] {
+  return [
+    ...(specFile
+      ? [
+          `The user works from a spec: one Markdown file (${specFile}), which they write and edit in their own editor. Their first message is what it said when they started; what they type to you later is added to it, under Follow-ups.`,
+          "Each time they save it, you get a message with the lines they changed (+ put in, - taken out): do what changed. Don't edit the file yourself unless they ask.",
+          "They read your replies here, in the chat: say what you did and what you need from them.",
+        ]
+      : []),
+    "The user's messages are numbered ([text 3] …): each is what they say to you, whether they ask you something or ask you to do something.",
+    "When a choice is the user's to make, ask with ask_user_options; when you can't go on without them, end with ask_user_text.",
+    "When a picture says it better than words (a diagram, a chart, a mockup), draw it with show_widget.",
+  ];
+}
+
+function agentTool(ctx: ToolContext, store: Store) {
+  /** A subagent's work, to its report: `signal` stops it, not the reply that started it, which one in the background outlives; `said` hears it as it goes. */
+  const work = async (prompt: string, signal: AbortSignal, said?: (text: string) => void) => {
+    const { streamText, stepCountIs } = await import("ai");
+    const own: ToolContext = { ...ctx, signal };
+    const result = streamText({
+      model: ctx.model,
+      system: systemPrompt(own, true),
+      prompt,
+      tools: createTools(own, store, { subagent: true }),
+      stopWhen: stepCountIs(30),
+      onStepFinish: ({ toolCalls }) => {
+        if (ctx.cwd && toolCalls.length > 0) worktreeChanged(ctx.cwd);
+      },
+      abortSignal: signal,
+    });
+    if (said) {
+      let text = "";
+      for await (const delta of result.textStream) said((text += delta));
+    }
+    return await result.text;
+  };
   return tool({
     description:
       "Start a subagent for a self-contained piece of work: research across many files, a separate change, a review. It has your tools (but can't start subagents), works where you do, and returns only its final report. It can't see this chat, so give it a complete prompt. With run_in_background, it works on while you go on: task_output gives its report once it's done, and task_stop stops it.",
@@ -139,36 +172,9 @@ function agentTool(ctx: ToolContext, store: Store): Tool<{ description: string; 
       run_in_background: z.boolean().optional(),
     }),
     execute: async ({ description, prompt, run_in_background }, { abortSignal }) => {
-      if (run_in_background) {
-        const task = startSubagentTask(description, ctx.threadId, (signal, said) => subagent(ctx, store, prompt, signal, said));
-        return { task, note: "Working in the background. task_output gives its report once it's done; task_stop stops it." };
-      }
-      return { report: await subagent(ctx, store, prompt, abortSignal ?? ctx.signal) };
+      if (!run_in_background) return { report: await work(prompt, abortSignal ?? ctx.signal) };
+      const task = startSubagentTask(description, ctx.threadId, (signal, said) => work(prompt, signal, said));
+      return { task, note: "Working in the background. task_output gives its report once it's done; task_stop stops it." };
     },
   });
-}
-
-/**
- * A subagent's work, to its report. `signal` stops it, not the reply that started it, which one in
- * the background outlives: its tools' commands too. `said` hears what it says as it goes.
- */
-async function subagent(ctx: ToolContext, store: Store, prompt: string, signal: AbortSignal, said?: (text: string) => void): Promise<string> {
-  const { streamText, stepCountIs } = await import("ai");
-  const own: ToolContext = { ...ctx, signal };
-  const result = streamText({
-    model: ctx.model,
-    system: systemPrompt(own, true),
-    prompt,
-    tools: createTools(own, store, { subagent: true }),
-    stopWhen: stepCountIs(30),
-    onStepFinish: ({ toolCalls }) => {
-      if (ctx.cwd && toolCalls.length > 0) worktreeChanged(ctx.cwd);
-    },
-    abortSignal: signal,
-  });
-  if (said) {
-    let text = "";
-    for await (const delta of result.textStream) said((text += delta));
-  }
-  return await result.text;
 }
