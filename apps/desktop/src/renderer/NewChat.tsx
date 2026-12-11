@@ -8,11 +8,11 @@ import { useFileDrop } from "./attachments";
 import { agentKey } from "./ChatTabs";
 import { Composer } from "./Composer";
 import { setIncognito, useIncognito } from "./incognito";
-import { PRIORITY_LABEL, PriorityIcon } from "./Priority";
 import { ModelPicker } from "./ModelPicker";
 import { draftKey, draftOf, moveDraft, setDraft } from "./newChatDrafts";
 import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
+import { PRIORITY_LABEL, PriorityIcon } from "./Priority";
 import { useAgentThreads, useSetDefaultModel } from "./queries";
 import type { Target } from "./target";
 import { Tip } from "./Tip";
@@ -22,8 +22,7 @@ const NEW_WORKTREE = "__new_worktree__";
 /** How long the box opened out takes to fold back (styles.css, .composer-box.closing). */
 const FOLD_MS = 200;
 
-/** What the box makes of what's typed: a task run now, or kept in Backlog; a PR reviewer; a recurring task. */
-export type Kind = "run" | "backlog" | "reviewer" | "recurring";
+type Kind = "run" | "backlog" | "reviewer" | "recurring";
 const KIND: Record<Kind, { label: string; icon: ReactNode }> = {
   run: { label: "Run mode", icon: <Play size={14} /> },
   backlog: { label: "Backlog", icon: <CircleDashed size={14} /> },
@@ -39,37 +38,33 @@ const PRIORITY_OPTIONS = [
 ];
 
 /** What the box sends: what it makes, its name (blank, the model names it), priority and who sees it. */
-export type NewTask = { title: string; priority: Priority | undefined; visibility: Visibility } & ({ kind: "run" | "backlog" | "reviewer" } | { kind: "recurring"; every: Every });
+export type NewTask = { title: string; priority?: Priority; visibility: Visibility } & ({ kind: "run" | "backlog" | "reviewer" } | { kind: "recurring"; every: Every });
+
+export const firstLine = (text: string) => text.replace(/\n[\s\S]*/, "").trim().slice(0, 80);
 
 interface NewChatProps {
   state: AppState;
   /** Where it's typed: a project's board (or a worktree picked under it), or one of no project. */
   target: Target;
-  /** A message to start with, sent right away if `autoSubmit`. */
-  initialText?: string;
-  autoSubmit?: boolean;
-  /** Files to send with the message, e.g. another agent's chat to go on with. */
-  files?: FileUIPart[];
-  /** Files dropped anywhere on the page. */
+  /** A message sent as the box opens (so not a draft kept for the place); null, none. */
+  send: string | null;
+  files: FileUIPart[];
   onAddFiles: (files: FileUIPart[]) => void;
   onRemoveFile: (file: FileUIPart) => void;
-  /** Goes on with another agent's chat suggested here: it's attached. */
   onContinue: (thread: AgentThread) => void;
   onTargetChange: (target: Target) => void;
-  /** Makes it, as the box says. */
   onSubmit: (target: Target, text: string, task: NewTask) => Promise<void>;
   onOpenSettings: () => void;
-  /** Floats over the input box: the task's next step, in a task. */
-  suggestion?: ReactNode;
+  suggestion: ReactNode;
 }
 
 /**
  * The box at the bottom of every board, the same on each, that makes a task: one line at first (↩ runs it, ⌘↩ adds it to
  * Backlog); ⇧↩ (a second line) or the arrows at its bottom left open it out to a title (left blank, the model names it), a
- * description, what it makes, a priority and who's making it. While Just me's on (only the board's ⋯ turns it on), it
- * says so, its × turning it off.
+ * description, what it makes, a priority and who's making it. While Just me's on (only the board's ⋯ turns it on), it says
+ * so, its × turning it off.
  */
-export function NewChat({ state, target, initialText, autoSubmit, files, onAddFiles, onRemoveFile, onContinue, onTargetChange, onSubmit, onOpenSettings, suggestion }: NewChatProps) {
+export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, onContinue, onTargetChange, onSubmit, onOpenSettings, suggestion }: NewChatProps) {
   const setDefaultModel = useSetDefaultModel();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,10 +84,8 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
   const [kind, setKind] = useState<Kind>("run");
   const [every, setEvery] = useState<Every>("day");
 
-  // What's typed, for the place the page is for: kept for it until it's sent (newChatDrafts.ts), so it's there again when
-  // the page shows for it, after a restart too. Not a message the page sends as it opens: that one wasn't typed.
-  const key = autoSubmit ? null : draftKey(target);
-  const [text, setText] = useState(() => initialText ?? (key ? draftOf(key) : ""));
+  const key = send === null ? draftKey(target) : null;
+  const [text, setText] = useState(() => send ?? (key ? draftOf(key) : ""));
   const [typedFor, setTypedFor] = useState(key);
   if (key !== typedFor) {
     setTypedFor(key);
@@ -104,7 +97,8 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
     setOpen(false);
   }
   const opened = open || closing;
-  // Its description grows and shrinks with its text eased (a line typed, ⇧↩'s), not at once: from the height it had.
+  // Its description grows and shrinks with its text eased (a line typed, ⇧↩'s), not at once: from the height it had. On
+  // .new-chat-box: react-dropzone's ref on .new-chat would win over this one.
   const area = useRef<HTMLDivElement>(null);
   const height = useRef(0);
   useLayoutEffect(() => {
@@ -113,23 +107,20 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
     if (textarea && height.current && height.current !== to) textarea.animate([{ height: `${height.current}px` }, { height: `${to}px` }], { duration: FOLD_MS, easing: "ease" });
     height.current = to;
   });
-  // Picked in the box opened out; else Run mode.
   const making: Kind = opened ? kind : "run";
   const type = (typed: string) => {
-    // A second line (⇧↩) opens the box out.
     if (typed.includes("\n") && !text.includes("\n")) setOpen(true);
     setText(typed);
     if (key) setDraft(key, typed);
   };
 
-  /** Makes it as `how` says (⌘↩: Backlog), then the box is as it was. */
-  const send = (how: Kind) => async (typed: string) => {
+  /** Makes it as `how` says, then the box is as it was. Just me is for the one task: sent, it's off again. */
+  const submit = (how: Kind) => async (typed: string) => {
     setBusy(true);
     setError(null);
-    const task = { title: title.trim(), priority, visibility: justMe ? "private" : "shared" } as const;
+    const task = { title: title.trim(), visibility: justMe ? "private" : "shared", ...(priority && { priority }) } as const;
     try {
       await onSubmit(target, typed, how === "recurring" ? { ...task, kind: how, every } : { ...task, kind: how });
-      // Just me is for the one task: sent, it's off again.
       if (justMe) setIncognito(justMe.id, false);
       setTitle("");
       setPriority(undefined);
@@ -143,6 +134,7 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
     }
   };
 
+  const worktrees = project?.worktrees ?? [];
   return (
     <div className="new-chat" {...dropProps}>
       <div className="new-chat-box" ref={area}>
@@ -153,7 +145,7 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
           onClearError={() => setError(null)}
           text={text}
           onTextChange={type}
-          autoSubmit={autoSubmit}
+          autoSubmit={send !== null}
           files={files}
           onRemoveFile={onRemoveFile}
           dropping={dragging}
@@ -169,7 +161,7 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
                   icon={KIND[making].icon}
                   value={making}
                   // Its keys by each: ↩ makes what's picked; ⌘↩ adds it to Backlog, whatever's picked.
-                  options={Object.entries(KIND).map(([value, k]) => ({ value, ...k, keys: value === making ? "↩" : value === "backlog" ? "⌘↩" : undefined }))}
+                  options={Object.entries(KIND).map(([value, k]) => ({ value, ...k, ...(value === making ? { keys: "↩" } : value === "backlog" ? { keys: "⌘↩" } : {}) }))}
                   onChange={(value) => isKind(value) && setKind(value)}
                 />
                 {making === "recurring" && (
@@ -192,7 +184,6 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
               </>
             )
           }
-          // Just me, while it's on: by Send.
           beside={justMe && <JustMe onOff={() => setIncognito(justMe.id, false)} />}
           // Picking one here makes it the default, as in Settings.
           trailing={
@@ -201,26 +192,24 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
               <PermissionPicker />
             </>
           }
-          onSubmit={send(making)}
-          // ⌘↩ adds it to Backlog, whatever's picked in the box.
-          onSubmitAlt={send("backlog")}
+          onSubmit={submit(making)}
+          onSubmitAlt={submit("backlog")}
         >
           <Tip label={open ? "Fewer details" : "Title, priority and more  ⇧↩"}>
             <button type="button" className="icon-button composer-more" aria-label={open ? "Fewer details" : "More details"} aria-expanded={open} onClick={() => (open ? fold() : setOpen(true))}>
               {open ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           </Tip>
-          {/* Its project's worktrees, each task's with the branches it started under it; a new one by default. */}
           <Picker
             label="Worktree"
             icon={<GitBranch size={14} />}
             value={target.worktreePath ?? NEW_WORKTREE}
             options={[
-              ...(project?.worktrees ?? [])
+              ...worktrees
                 .filter((w) => !w.task)
                 .flatMap((w) => [
                   { value: w.path, label: w.label, icon: <GitBranch size={14} /> },
-                  ...(project?.worktrees ?? []).filter((b) => b.task === w.path).map((b) => ({ value: b.path, label: b.label, icon: <CornerDownRight size={14} /> })),
+                  ...worktrees.filter((b) => b.task === w.path).map((b) => ({ value: b.path, label: b.label, icon: <CornerDownRight size={14} /> })),
                 ]),
               { value: NEW_WORKTREE, label: "New worktree", icon: <Plus size={14} /> },
             ]}
@@ -239,8 +228,7 @@ export function NewChat({ state, target, initialText, autoSubmit, files, onAddFi
   );
 }
 
-/** Just me, on (only the board's ⋯ turns it on): the next task kept from the team; its × shares it again. */
-function JustMe({ onOff }: { onOff(): void }) {
+function JustMe({ onOff }: { onOff: () => void }) {
   return (
     <span className="pill static just-me">
       <User size={14} />
@@ -254,10 +242,8 @@ function JustMe({ onOff }: { onOff(): void }) {
   );
 }
 
-/** The worktree's chats from other agents (Claude Code, Codex…), newest first, each to go on with in the new chat, attached. */
 function AgentChats({ target, onContinue }: { target: Target; onContinue: (thread: AgentThread) => void }) {
-  const found = useAgentThreads(target.worktreePath ? target.projectId : null);
-  const chats = found.filter((t) => t.worktreePath === target.worktreePath);
+  const chats = useAgentThreads(target.worktreePath ? target.projectId : null).filter((t) => t.worktreePath === target.worktreePath);
   if (chats.length === 0) return null;
   return (
     <div className="new-chat-agents">

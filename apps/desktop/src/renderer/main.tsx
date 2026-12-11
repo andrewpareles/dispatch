@@ -2,126 +2,98 @@
 import "./tokens.css";
 import "./ui.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import clsx from "clsx";
 import { LucideProvider } from "lucide-react";
 import { Tooltip } from "radix-ui";
-import clsx from "clsx";
 import { StrictMode, useEffect, useRef, useState, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import type { SetupState } from "../shared/types";
 import { api, platform } from "./api";
 import { App } from "./App";
 import { ConfirmProvider } from "./ConfirmDialog";
-import { ErrorPopups } from "./ui/ErrorPopups";
 import { onGettingStarted } from "./gettingStarted";
-import { VoidBraille } from "./ui/VoidBraille";
 import { accountQuery, stateKey, statusQuery } from "./queries";
+import { ErrorPopups } from "./ui/ErrorPopups";
+import { VoidBraille } from "./ui/VoidBraille";
 import "./styles.css";
 
-// Data only changes through our own calls, which update the cache; git status polls (see queries.ts).
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: Infinity, retry: false, refetchOnWindowFocus: false } },
-});
+// Data only changes through the app's own calls, which update the cache; git status polls (queries.ts).
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false, refetchOnWindowFocus: false } } });
 
 document.documentElement.dataset.platform = platform;
 
-/** How long the window waits for its projects' git status, at most, before it shows without it. */
-const STATUS_WAIT = 4000;
-
-/** Getting started (welcome/Welcome.tsx), loaded only for it. */
-type WelcomeScreen = ComponentType<{ state: SetupState; onDone: () => void }>;
+interface Welcome {
+  screen: ComponentType<{ state: SetupState; onDone: () => void }>;
+  setup: SetupState;
+}
+const welcomeFor = async (setup: SetupState): Promise<Welcome> => ({ screen: (await import("./welcome/Welcome")).Welcome, setup });
 
 /**
- * What the window first shows, read before it's drawn: on the first run, the Welcome screen; then the app's state, and its
- * projects' git status (their changes' line counts, their pull requests), each until it's read or fails, for a few seconds
- * at most. So the window shows with them, rather than with them coming in a moment after.
+ * What the window first shows, read before it's drawn: on the first run, the Welcome screen; the GitHub account, the app's
+ * state and its projects' git status, each until it's read or fails, for 4s at most. So the window shows with them.
  */
-async function readFirst(): Promise<{ welcome: WelcomeScreen; setup: SetupState } | null> {
+async function readFirst(): Promise<Welcome | null> {
   const setup = await api.setup().catch(() => null);
-  const welcome = setup?.needed ? { welcome: (await import("./welcome/Welcome")).Welcome, setup } : null;
-  // The GitHub account too: signed out, once the Welcome's done (if it shows), the window shows the page to sign in on rather
-  // than the app.
+  const welcome = setup?.needed ? await welcomeFor(setup) : null;
   const account = queryClient.prefetchQuery(accountQuery);
   const state = await queryClient.fetchQuery({ queryKey: stateKey, queryFn: () => api.getState() }).catch(() => null);
   const statuses = Promise.allSettled((state?.projects ?? []).map((project) => queryClient.prefetchQuery(statusQuery(project.id))));
-  await Promise.race([Promise.all([statuses, account]), new Promise((wait) => setTimeout(wait, STATUS_WAIT))]);
+  await Promise.race([Promise.all([statuses, account]), new Promise((wait) => setTimeout(wait, 4000))]);
   return welcome;
 }
+const reading = readFirst().catch(() => null);
 
-/**
- * Getting started, until it's done; then the app (which asks to sign in to GitHub first, if need be). Signed out of Dispatch
- * (Settings › Account), getting started again.
- */
-function Root({ welcome: first }: { welcome: { welcome: WelcomeScreen; setup: SetupState } | null }) {
-  const [welcome, setWelcome] = useState(first);
-  useEffect(
-    () =>
-      onGettingStarted((setup) => {
-        void import("./welcome/Welcome").then(({ Welcome }) => setWelcome({ welcome: Welcome, setup }));
-      }),
-    [],
-  );
-  if (!welcome) return <App />;
-  const Welcome = welcome.welcome;
-  return <Welcome state={welcome.setup} onDone={() => setWelcome(null)} />;
+// Once (main.ts waits for it), the frame after next: by then this one's painted.
+let windowShown = false;
+function showWindow(): void {
+  if (windowShown) return;
+  windowShown = true;
+  requestAnimationFrame(() => requestAnimationFrame(() => void api.windowDrawn()));
 }
 
-/** How long what the window first shows may take to read before the loader fades in, so a quick start shows none. */
+// The loader fades in only after 300ms (a quick start shows none), then stays 600ms at least, so it never flashes, and
+// fades out in 200ms.
 const LOADER_AFTER = 300;
-/** Once the loader's there, how long it shows at least, so it never flashes; then how long it takes to fade out. */
 const LOADER_AT_LEAST = 600;
 const LOADER_FADE = 200;
 
-// Read from the start, before anything's drawn.
-const reading = readFirst().catch(() => null);
-
-/** The window shows once (main.ts waits for it): the frame after next, by when this one's painted. */
-let shown = false;
-function showWindow(): void {
-  if (shown) return;
-  shown = true;
-  requestAnimationFrame(() => requestAnimationFrame(() => api.windowDrawn()));
-}
-
 /**
- * What the window shows first (docs/design.md, Loading): the app once what it shows is read, the window showing with it. If
- * that takes a moment, meanwhile the loader: the window shows, empty, with the loader in its middle, fading in; once the
- * app's read and drawn under it, and it's shown long enough, it fades out to the app.
+ * Once what it shows is read, the window showing with it: getting started, till it's done, then the app; signed out of
+ * Dispatch (Settings › Account), getting started again. Meanwhile, if reading takes a moment, the loader.
  */
 function Boot() {
-  const [read, setRead] = useState<{ welcome: { welcome: WelcomeScreen; setup: SetupState } | null } | null>(null);
-  const [loading, setLoading] = useState<"not yet" | "shown" | "going" | "gone">("not yet");
+  const [screen, setScreen] = useState<Welcome | "app" | null>(null);
+  const [loader, setLoader] = useState<"hidden" | "shown" | "going">("hidden");
   const since = useRef(0);
   useEffect(() => {
     let done = false;
     void reading.then((welcome) => {
       done = true;
-      setRead({ welcome });
+      setScreen(welcome ?? "app");
     });
     const later = setTimeout(() => {
       if (done) return;
       since.current = performance.now();
-      setLoading("shown");
+      setLoader("shown");
     }, LOADER_AFTER);
-    return () => clearTimeout(later);
+    const off = onGettingStarted((setup) => void welcomeFor(setup).then(setScreen));
+    return () => {
+      clearTimeout(later);
+      off();
+    };
   }, []);
   useEffect(() => {
-    if (read || loading === "shown") showWindow();
-  }, [read, loading]);
-  useEffect(() => {
-    if (!read || loading !== "shown") return;
-    const going = setTimeout(() => setLoading("going"), Math.max(0, LOADER_AT_LEAST - (performance.now() - since.current)));
-    return () => clearTimeout(going);
-  }, [read, loading]);
-  useEffect(() => {
-    if (loading !== "going") return;
-    const gone = setTimeout(() => setLoading("gone"), LOADER_FADE);
-    return () => clearTimeout(gone);
-  }, [loading]);
+    if (screen || loader === "shown") showWindow();
+    if (!screen || loader === "hidden") return;
+    const going = loader === "shown";
+    const next = setTimeout(() => setLoader(going ? "going" : "hidden"), going ? Math.max(0, LOADER_AT_LEAST - (performance.now() - since.current)) : LOADER_FADE);
+    return () => clearTimeout(next);
+  }, [screen, loader]);
   return (
     <>
-      {read && <Root welcome={read.welcome} />}
-      {(loading === "shown" || loading === "going") && (
-        <div className={clsx("loading", loading === "going" && "going")} role="progressbar" aria-label="Loading">
+      {screen === "app" ? <App /> : screen && <screen.screen state={screen.setup} onDone={() => setScreen("app")} />}
+      {loader !== "hidden" && (
+        <div className={clsx("loading", loader === "going" && "going")} role="progressbar" aria-label="Loading">
           <div className="loading-main">
             <span className="loading-mark">
               <VoidBraille />
@@ -133,13 +105,12 @@ function Boot() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root") ?? document.body).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      {/* Icons' lines 1.75 wide, finer than lucide's 2 (docs/design.md); an icon that sets its own keeps it. */}
+      {/* Icons' lines 1.75 wide, finer than lucide's 2; an icon that sets its own keeps it. */}
       <LucideProvider strokeWidth={1.75}>
-        {/* Tooltips have nothing to click, so close them as soon as the pointer leaves the trigger;
-            otherwise one on a hover-only button can linger after the button hides. */}
+        {/* Tooltips have nothing to click: closed as soon as the pointer leaves, or one on a hover-only button lingers. */}
         <Tooltip.Provider delayDuration={400} skipDelayDuration={200} disableHoverableContent>
           <ConfirmProvider>
             <Boot />

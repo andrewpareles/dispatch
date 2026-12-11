@@ -26,23 +26,19 @@
   --busy: #ea7a0c;
   --added: #1a7f37;
   --removed: #cf222e;
-  --pr: #b45309;
-  --unmerged: #ca8a04;
-  --merged: #1a7f37;
   --tooltip: #262422;
   --on-tooltip: #f4f2ee;
   --scrollbar: rgb(0 0 0 / 0.16);
   --scrollbar-hover: rgb(0 0 0 / 0.3);
-  /* Pull requests, in GitHub's colors: open, merged, closed, a review to submit; and the suggestion over the input box. */
+  /* Pull requests, in GitHub's colors: open, merged, closed; and the suggestion over the input box. */
   --pr-open: #1a7f37;
   --pr-merged: #8250df;
   --pr-closed: #cf222e;
-  --pr-review: #9a6700;
   --banner-create: #1f883d;
   --banner-review: #9a6700;
   --banner-merge: #8250df;
   --on-banner: #ffffff;
-  /* PR Reviewers' own colors, as their makers pick them: a bot's robot, its badges, its comments' tag ("[red-bot]: …"). */
+  /* PR Reviewers' own colors, as their makers pick them (ProjectSettings reads var(--bot-<color>)): a bot's robot, its badges. */
   --bot-red: #d1242f;
   --bot-orange: #c4570d;
   --bot-yellow: #9a6700;
@@ -81,8 +77,6 @@
   --leading-xl: 22px;
   --text-2xl: 18px;
   --leading-2xl: 26px;
-  --text-3xl: 20px;
-  --leading-3xl: 28px;
   --text-display: 56px;
   --leading-display: 60px;
   --tracking-display: -0.032em;
@@ -142,9 +136,6 @@
     --busy: #f59a3c;
     --added: #3fb950;
     --removed: #f85149;
-    --pr: #d29922;
-    --unmerged: #e3b341;
-    --merged: #3fb950;
     --tooltip: #3a3835;
     --on-tooltip: #f4f2ee;
     --scrollbar: rgb(255 255 255 / 0.16);
@@ -152,7 +143,6 @@
     --pr-open: #3fb950;
     --pr-merged: #a371f7;
     --pr-closed: #f85149;
-    --pr-review: #d29922;
     --bot-red: #f85149;
     --bot-orange: #f0883e;
     --bot-yellow: #d29922;

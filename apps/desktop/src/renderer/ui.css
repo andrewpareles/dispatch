@@ -313,24 +313,6 @@ textarea.input {
   font-weight: var(--weight-medium);
 }
 
-.bar-detail {
-  position: relative;
-  top: -1px;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.bar-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
 /*
  * A page's project before its title (dispatch › Fix the login), as Linear has it: its name just as its board's title bar
  * has it, in the same place, the same size and color; pointed at, a rounded --hover behind it, as it goes back to its
@@ -694,8 +676,8 @@ textarea.input {
   background: var(--selected);
 }
 
-/* What it is, then a detail of it, quieter; when, at its end (a task's title, in its column). A pixel up, as words beside icons are. */
-:is(.list-item, .task-title) > :is(.label, .list-detail, .list-time) {
+/* What it is, then a detail of it, quieter (a task's title, in its column). A pixel up, as words beside icons are. */
+:is(.list-item, .task-title) > :is(.label, .list-detail) {
   position: relative;
   top: -1px;
 }
@@ -708,14 +690,6 @@ textarea.input {
   font-size: var(--text-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.list-time {
-  flex: none;
-  margin-left: auto;
-  color: var(--faint);
-  font-size: var(--text-sm);
-  white-space: nowrap;
 }
 
 /* A project's caret: the chevron after its name, pointing right while it's closed and down while it's open. */
@@ -1277,24 +1251,6 @@ button.link {
 /* A keyboard shortcut after a tooltip's text. */
 .tip-keys {
   margin-left: 8px;
-  opacity: 0.6;
-}
-
-/* A tooltip listing things, a line each, with a quieter detail after each. */
-.tip-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-width: 320px;
-}
-
-.tip-list > * {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.tip-detail {
   opacity: 0.6;
 }
 

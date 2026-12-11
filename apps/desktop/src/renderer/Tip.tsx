@@ -2,20 +2,8 @@ import { Tooltip } from "radix-ui";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { usePopupBounds } from "./popups";
 
-interface TipProps {
-  label: ReactNode;
-  side?: "top" | "right" | "bottom" | "left";
-  /** Must accept a ref: a DOM element or a Radix trigger. */
-  children: ReactElement;
-}
-
-/** A tooltip on `children` while there's a label. */
-export function TipIf({ label, ...props }: Omit<TipProps, "label"> & { label: ReactNode | undefined }) {
-  return label ? <Tip label={label} {...props} /> : props.children;
-}
-
-/** A tooltip on `children`. Its portal is there only while it's open: a long chat has hundreds of tooltips. */
-export function Tip({ label, side = "top", children }: TipProps) {
+/** A tooltip on `children` (which takes a ref). Its portal's there only while it's open: a long chat has hundreds. */
+export function Tip({ label, side = "top", children }: { label: ReactNode; side?: "top" | "right" | "bottom" | "left"; children: ReactElement }) {
   const [open, setOpen] = useState(false);
   const bounds = usePopupBounds();
   return (

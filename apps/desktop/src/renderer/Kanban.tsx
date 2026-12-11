@@ -1,10 +1,10 @@
+import { useQueries } from "@tanstack/react-query";
 import clsx from "clsx";
 import { Check, ChevronRight, CircleAlert, CircleCheck, CircleDashed, GitMerge, GitPullRequest, LoaderCircle, Play, User, Users, type LucideIcon } from "lucide-react";
-import { useQueries } from "@tanstack/react-query";
 import { DropdownMenu } from "radix-ui";
 import { useMemo, useState, type ReactNode } from "react";
 import { taskStatus, type TaskStatus } from "../shared/kanban";
-import { PRIORITIES, type AppState, type Priority, type Project, type RemoteTask, type Thread, type WorktreeStatus } from "../shared/types";
+import { PRIORITIES, type AppState, type MergeState, type Priority, type Project, type RemoteTask, type Thread, type Worktree, type WorktreeStatus } from "../shared/types";
 import { api } from "./api";
 import { useOpenIn } from "./fileMenu";
 import { setIncognito, useIncognito } from "./incognito";
@@ -13,7 +13,6 @@ import { PRIORITY_LABEL, PriorityIcon } from "./Priority";
 import { usePopupBounds } from "./popups";
 import { statusQuery, useUpdateState } from "./queries";
 import { MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
-import { chatMenu, worktreeMenu, type TaskMenuActions } from "./taskMenu";
 import { Tip } from "./Tip";
 import { Avatar } from "./ui/Avatar";
 import { showError } from "./ui/ErrorPopups";
@@ -29,97 +28,67 @@ const GROUPS: { id: TaskStatus; label: string }[] = [
   { id: "done", label: "Done" },
 ];
 
-/** A task: its swarm manager (the chat its row opens), all of its chats (its agents' on its branches too), and its subtasks. */
-export interface KanbanTask {
-  chat: Thread;
-  chats: Thread[];
-  /** Its agents made from backlog tasks, oldest first: rows of their own, under its. */
-  subtasks: Thread[];
-  worktreePath: string | null;
-  group: TaskStatus;
-  /** When any of its chats last changed. */
-  changedAt: number;
+interface TaskMenuActions {
+  mergeBranches: (projectId: string, task: string) => void;
+  archiveWorktree: (projectId: string, worktreePath: string) => void;
+  deleteWorktree: (projectId: string, worktreePath: string) => void;
+  remove: (threadId: string) => void;
+  finishRename: (threadId: string, title: string | null) => void;
 }
 
 /**
- * A project's tasks (null: the chats in no project, each one). In a repository, a task is a worktree the app made (not a
- * task's branch): its first chat open, its others, and its branches' agents' chats. Elsewhere, and for chats without a
- * folder (one added to the backlog, say), each chat is one.
+ * A task of this computer's (its swarm manager's chat, which it opens), one of its subtasks (right under it), or one shared
+ * with the team from elsewhere, only to read. `shared` null: a chat in no project, never shared.
  */
-export function kanbanTasks(state: AppState, project: Project | null, statuses: Record<string, WorktreeStatus> | undefined): KanbanTask[] {
-  const open = state.threads.filter((t) => t.projectId === (project?.id ?? null) && !t.archivedAt);
-  const replying = new Set(state.replying);
-  const task = (chats: Thread[], worktreePath: string | null): KanbanTask => {
-    const merge = worktreePath ? statuses?.[worktreePath]?.merge : undefined;
-    const group = taskStatus(chats, { replying, requests: state.requests, subagents: state.subagents, merge });
-    // Its swarm manager first: its first chat with no role.
-    const ordered = [...chats.filter((t) => !t.role), ...chats.filter((t) => t.role)];
-    return { chat: ordered[0], chats: ordered, subtasks: chats.filter((t) => t.role === "subtask"), worktreePath, group, changedAt: Math.max(...chats.map((t) => t.updatedAt)) };
-  };
-  const tasks: KanbanTask[] = [];
-  const inWorktrees = project?.path && project.git;
-  for (const chat of open) {
-    if (inWorktrees && chat.worktreePath !== null) continue;
-    tasks.push(task([chat], chat.worktreePath));
-  }
-  if (project && inWorktrees) {
-    const chatsIn = (path: string) => open.filter((t) => t.worktreePath === path).sort((a, b) => a.createdAt - b.createdAt);
-    for (const worktree of project.worktrees.filter((w) => !w.task)) {
-      const own = chatsIn(worktree.path);
-      if (own.length === 0) continue;
-      const agents = project.worktrees.filter((w) => w.task === worktree.path).flatMap((w) => chatsIn(w.path));
-      tasks.push(task([...own, ...agents], worktree.path));
-    }
-  }
-  return tasks.sort((a, b) => b.changedAt - a.changedAt);
-}
+type Row = { key: string; title: string; group: TaskStatus; at: number; person: string | null; shared: boolean | null; priority: Priority | undefined; pr: number | null; place: string | null } & (
+  | { kind: "local"; chat: Thread; subtasks: Thread[]; worktreePath: string | null }
+  | { kind: "subtask"; chat: Thread }
+  | { kind: "remote"; task: RemoteTask }
+);
 
-/** A row on the board: a task of this computer's, or one shared with the team from elsewhere (only to read). */
-type Row = {
-  key: string;
-  title: string;
-  group: TaskStatus;
-  at: number;
-  person: string | null;
-  /** Who sees it: the team, or just whoever made it; null, a chat in no project (never shared). */
-  shared: boolean | null;
-  priority: Priority | undefined;
-  pr: number | null;
-  /** Its project's name, on a board of every project's. */
-  place: string | null;
-} & ({ kind: "local"; task: KanbanTask } | { kind: "remote"; task: RemoteTask } | { kind: "subtask"; chat: Thread });
-
-/** Which rows show: by who sees them, and by who made them (null: everyone). */
 interface Filter {
   seen: "all" | "shared" | "private";
   person: string | null;
 }
 
-const rank = (p: Priority | undefined) => (p ? PRIORITIES.indexOf(p) : PRIORITIES.length);
-
-/** Which tasks a board shows: a project's; the chats in no project (nothing shared); or every project's (the sidebar's Projects). */
 export type Scope = { kind: "project"; project: Project } | { kind: "none" } | { kind: "all" };
 
-interface KanbanProps {
-  state: AppState;
-  scope: Scope;
-  /** The new task's input box, kept at the bottom (none on every project's). */
-  composer: ReactNode;
-  /** A task's row clicked: its first chat. */
-  onOpen: (chat: Thread) => void;
-  /** A backlog task's Start. */
-  onStart: (chat: Thread) => void;
-  /** Someone else's task's row clicked, shared with the team: it, to read. */
-  onOpenRemote: (task: RemoteTask) => void;
-  /** The project's settings, from its ⋯. */
-  onOpenSettings: (projectId: string) => void;
-  /** Its name, double-clicked and typed in place. */
-  onRenameProject: (projectId: string, name: string) => void;
-  /** What a task's row's menu does. */
-  actions: TaskMenuActions & { finishRename: (threadId: string, title: string | null) => void };
+type Statuses = Record<string, WorktreeStatus>;
+type Context = { replying: ReadonlySet<string>; state: AppState };
+
+const statusOf = (chats: Thread[], { replying, state }: Context, merge?: MergeState) =>
+  taskStatus(chats, { replying, requests: state.requests, subagents: state.subagents, ...(merge && { merge }) });
+
+const isChats = (chats: Thread[]): chats is [Thread, ...Thread[]] => chats.length > 0;
+
+/**
+ * A project's tasks (null: the chats in no project's). In a repository, a task is a worktree the app made (not a task's
+ * branch): its chats and its branches' agents'. Elsewhere, and for a chat without a folder (one in the backlog), each chat.
+ */
+function tasksOf(context: Context, project: Project | null, statuses: Statuses) {
+  const open = context.state.threads.filter((t) => t.projectId === (project?.id ?? null) && !t.archivedAt);
+  const worktrees = project?.path && project.git ? project.worktrees : null;
+  const chatsIn = (path: string) => open.filter((t) => t.worktreePath === path).sort((a, b) => a.createdAt - b.createdAt);
+  const groups: { chats: [Thread, ...Thread[]]; worktreePath: string | null }[] = [
+    ...open.filter((t) => !worktrees || t.worktreePath === null).map((t) => ({ chats: [t] satisfies [Thread], worktreePath: t.worktreePath })),
+    ...(worktrees ?? []).flatMap((w) => {
+      const own = chatsIn(w.path);
+      const branches = worktrees?.filter((b) => b.task === w.path).flatMap((b) => chatsIn(b.path)) ?? [];
+      return w.task || !isChats(own) ? [] : [{ chats: [...own, ...branches] satisfies [Thread, ...Thread[]], worktreePath: w.path }];
+    }),
+  ];
+  return groups.map(({ chats, worktreePath }) => ({
+    // Its swarm manager: its first chat with no role.
+    chat: chats.find((t) => !t.role) ?? chats[0],
+    subtasks: chats.filter((t) => t.role === "subtask"),
+    worktreePath,
+    group: statusOf(chats, context, worktreePath === null ? undefined : statuses[worktreePath]?.merge),
+    at: Math.max(...chats.map((t) => t.updatedAt)),
+  }));
 }
 
-/** How long ago, as a few letters: "now", "5m", "3h", "2d", "4w", "1y". */
+const rank = (p: Priority | undefined) => (p ? PRIORITIES.indexOf(p) : PRIORITIES.length);
+
 function since(at: number): string {
   const seconds = Math.max(0, (Date.now() - at) / 1000);
   const units: [string, number][] = [["y", 365 * 86400], ["w", 7 * 86400], ["d", 86400], ["h", 3600], ["m", 60]];
@@ -127,49 +96,64 @@ function since(at: number): string {
   return "now";
 }
 
+function withPriority(chat: Thread, priority: Priority | null): Thread {
+  const { priority: _, ...rest } = chat;
+  return priority ? { ...rest, priority } : rest;
+}
+
+interface KanbanProps {
+  state: AppState;
+  scope: Scope;
+  composer: ReactNode;
+  onOpen: (chat: Thread) => void;
+  onStart: (chat: Thread) => void;
+  onOpenRemote: (task: RemoteTask) => void;
+  onOpenSettings: (projectId: string) => void;
+  onRenameProject: (projectId: string, name: string) => void;
+  actions: TaskMenuActions;
+}
+
 /**
- * A project's board, as Linear has one: its name, its filters (who sees a task, who made it) and ⋯ (its settings, and Just
- * me, which keeps the next task made off the team); its tasks in groups, most urgent then newest first, this computer's and
- * those shared from elsewhere (only to read); then the box that makes another.
+ * A board, as Linear's: its name; its filters and ⋯ (its settings, and Just me, which keeps the next task off the team); its
+ * tasks in groups, most urgent then newest first, those shared from elsewhere too (to read); then the box that makes another.
  */
 export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, onOpenSettings, onRenameProject, actions }: KanbanProps) {
   const project = scope.kind === "project" ? scope.project : null;
   const projects = useMemo(() => (scope.kind === "all" ? state.projects : project ? [project] : []), [scope.kind, project, state.projects]);
   const [renamingProject, setRenamingProject] = useState(false);
-  // The task whose name is being typed in place (its chat's id), from its menu's Rename.
   const [renaming, setRenaming] = useState<string | null>(null);
   const [folded, setFolded] = useState<ReadonlySet<TaskStatus>>(() => new Set(["done"]));
   // Each board's filters, kept as it's left.
   const [filters, setFilters] = useState<Readonly<Record<string, Filter>>>({});
   const scopeKey = project?.id ?? scope.kind;
   const filter = filters[scopeKey] ?? { seen: "all", person: null };
-  const setFilter = (next: Filter) => setFilters((all) => ({ ...all, [scopeKey]: next }));
-  // Its projects' worktrees' state (pull requests, merges), by worktree; a project's own board keeps it fresh.
+  // A project's own board keeps its worktrees' pull requests and merges fresh.
   const statuses = useQueries({
     queries: projects.map((p) => ({ ...statusQuery(p.id), staleTime: 0, refetchInterval: project ? 5000 : false, refetchOnWindowFocus: true })),
-    combine: (all): Record<string, WorktreeStatus> => Object.assign({}, ...all.map((q) => q.data ?? {})),
+    combine: (all): Statuses => Object.fromEntries(all.flatMap((q) => Object.entries(q.data ?? {}))),
   });
   const openIn = useOpenIn();
   const update = useUpdateState();
   const incognito = useIncognito(project?.id);
   const me = state.cloud.me?.name ?? null;
+  const context = { replying: new Set(state.replying), state };
 
   const rows = useMemo((): Row[] => {
+    const context = { replying: new Set(state.replying), state };
     const placeOf = (projectId: string | null) => (scope.kind === "all" ? (projects.find((p) => p.id === projectId)?.name ?? null) : null);
-    const tasks = scope.kind === "none" ? kanbanTasks(state, null, undefined) : projects.flatMap((p) => kanbanTasks(state, p, statuses));
+    const tasks = scope.kind === "none" ? tasksOf(context, null, statuses) : projects.flatMap((p) => tasksOf(context, p, statuses));
     const local = tasks.map(
-      (task): Row => ({
+      ({ chat, ...task }): Row => ({
         kind: "local",
-        task,
-        key: task.chat.id,
-        title: task.chat.title,
-        group: task.group,
-        at: task.changedAt,
-        person: me ?? task.chat.creator?.name ?? null,
-        shared: scope.kind === "none" ? null : task.chat.visibility === "shared",
-        priority: task.chat.priority,
+        chat,
+        ...task,
+        key: chat.id,
+        title: chat.title,
+        person: me ?? chat.creator?.name ?? null,
+        shared: scope.kind === "none" ? null : chat.visibility === "shared",
+        priority: chat.priority,
         pr: (task.worktreePath && statuses[task.worktreePath]?.pr?.number) || null,
-        place: placeOf(task.chat.projectId),
+        place: placeOf(chat.projectId),
       }),
     );
     const remote = state.remoteTasks
@@ -179,12 +163,10 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
   }, [state, scope.kind, projects, statuses, me]);
   const people = [...new Set([me, ...rows.map((r) => r.person)])].filter((p): p is string => !!p && rows.some((r) => r.person === p));
   const shown = rows.filter((r) => (filter.seen === "all" || r.shared === (filter.seen === "shared")) && (!filter.person || r.person === filter.person));
-  // A task's subtasks, each a row of its own right under its, in whatever state it's in.
-  const replying = new Set(state.replying);
   const withSubtasks = (row: Row): Row[] => [
     row,
-    ...(row.kind === "local" ? row.task.subtasks : []).map(
-      (chat): Row => ({ kind: "subtask", chat, key: chat.id, title: chat.title, group: taskStatus([chat], { replying, requests: state.requests, subagents: state.subagents }), at: chat.updatedAt, person: row.person, shared: row.shared, priority: chat.priority, pr: null, place: null }),
+    ...(row.kind === "local" ? row.subtasks : []).map(
+      (chat): Row => ({ kind: "subtask", chat, key: chat.id, title: chat.title, group: statusOf([chat], context), at: chat.updatedAt, person: row.person, shared: row.shared, priority: chat.priority, pr: null, place: null }),
     ),
   ];
   const groups = GROUPS.map((g) => ({ ...g, rows: shown.filter((r) => r.group === g.id).flatMap(withSubtasks) })).filter((g) => g.rows.length > 0);
@@ -198,25 +180,37 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
   const setPriority = (threadId: string, priority: Priority | null) =>
     void update(
       () => api.setPriority(threadId, priority),
-      (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, priority: priority ?? undefined } : t)) }),
+      (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? withPriority(t, priority) : t)) }),
     ).catch((err: unknown) => showError("Couldn’t set its priority", err));
   const priorityMenu = (chat: Thread): MenuEntry[] =>
     [null, ...PRIORITIES].map((p) => ({ label: p ? PRIORITY_LABEL[p] : "No priority", icon: <PriorityIcon priority={p ?? undefined} />, checked: (chat.priority ?? null) === p, run: () => setPriority(chat.id, p) }));
+  // Merge branches while its agents' branches have work it hasn't; Archive only Dispatch's own; Delete not the repository's checkout.
+  const worktreeMenu = (where: Project, worktree: Worktree, rename: MenuEntry): MenuEntry[] => {
+    const unmerged = where.worktrees.some((w) => w.task === worktree.path && statuses[w.path]?.merge === "unmerged");
+    const away: MenuEntry[] = [
+      ...(worktree.own ? [{ label: "Archive", key: "a", run: () => actions.archiveWorktree(where.id, worktree.path) }] : []),
+      ...(worktree.isMain ? [] : [{ label: "Delete…", key: "d", run: () => actions.deleteWorktree(where.id, worktree.path), danger: true }]),
+    ];
+    return [
+      ...(unmerged ? [{ label: "Merge branches", key: "m", run: () => actions.mergeBranches(where.id, worktree.path) }] : []),
+      openIn(worktree.path),
+      { label: "Copy worktree name", key: "w", run: () => void navigator.clipboard.writeText(worktree.label).catch(() => {}) },
+      "separator",
+      rename,
+      ...(away.length > 0 ? ["separator" as const, ...away] : []),
+    ];
+  };
   const menuOf = (row: Row): MenuEntry[] | null => {
     if (row.kind === "remote") return null;
-    if (row.kind === "subtask") return [{ label: "Priority", submenu: priorityMenu(row.chat) }, "separator", ...chatMenu(row.chat, actions, () => setRenaming(row.chat.id))];
-    const { task } = row;
-    const where = projects.find((p) => p.id === task.chat.projectId);
-    const worktree = task.worktreePath ? where?.worktrees.find((w) => w.path === task.worktreePath) : undefined;
-    const onRename = () => setRenaming(task.chat.id);
-    const unmerged = where?.worktrees.filter((w) => w.task === task.worktreePath && statuses[w.path]?.merge === "unmerged").length ?? 0;
-    const own = where && worktree ? worktreeMenu(openIn, { projectId: where.id, worktree, chats: task.chats.filter((t) => t.worktreePath === worktree.path), unmerged, actions, onRename }) : chatMenu(task.chat, actions, onRename);
-    return [{ label: "Priority", submenu: priorityMenu(task.chat) }, "separator", ...own];
+    const rename: MenuEntry = { label: "Rename", key: "r", run: () => setRenaming(row.chat.id) };
+    const where = row.kind === "local" ? projects.find((p) => p.id === row.chat.projectId) : undefined;
+    const worktree = row.kind === "local" ? where?.worktrees.find((w) => w.path === row.worktreePath) : undefined;
+    const own: MenuEntry[] = where && worktree ? worktreeMenu(where, worktree, rename) : [rename, "separator", { label: "Delete…", key: "d", run: () => actions.remove(row.chat.id), danger: true }];
+    return [{ label: "Priority", submenu: priorityMenu(row.chat) }, "separator", ...own];
   };
 
   return (
     <div className={clsx("kanban", incognito && "incognito")}>
-      {/* Its title bar, as a task's (docs/design.md, Bar): its name, double-clicked to rename; a person after it in Just me. */}
       <header className="bar page-title board-bar">
         {renamingProject && project ? (
           <NameInput
@@ -241,10 +235,9 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
           </Tip>
         )}
       </header>
-      {/* Its filters and a project's ⋯, at the top right of its column, kept there as its tasks scroll. */}
       {scope.kind !== "none" && (
         <div className="board-tools">
-          <Filters filter={filter} people={people} onChange={setFilter} />
+          <Filters filter={filter} people={people} onChange={(next) => setFilters((all) => ({ ...all, [scopeKey]: next }))} />
           {project && (
             <MoreMenu
               className="icon-button board-more"
@@ -259,36 +252,33 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
       <div className="kanban-scroll">
         <div className="kanban-tasks">
           {groups.length === 0 && <p className="empty">{rows.length > 0 ? "No tasks match" : "No tasks yet"}</p>}
-          {groups.map(({ id, label, rows: inGroup }) => {
-            const Icon = ICON[id];
-            return (
-              <section key={id} className="kanban-group" data-group={id}>
-                <button type="button" className="kanban-heading" aria-expanded={!folded.has(id)} onClick={() => fold(id)}>
-                  <ChevronRight size={14} className={clsx("kanban-caret", !folded.has(id) && "open")} />
-                  <Icon size={14} className={clsx("kanban-group-icon", id === "working" && "spin")} data-group={id} />
-                  <span className="label">{label}</span>
-                  <span className="kanban-count">{inGroup.length}</span>
-                </button>
-                {!folded.has(id) &&
-                  inGroup.map((row) => (
-                    <TaskRow
-                      key={row.key}
-                      row={row}
-                      shownIn={id}
-                      menu={menuOf(row)}
-                      priorityMenu={row.kind === "local" ? priorityMenu(row.task.chat) : row.kind === "subtask" ? priorityMenu(row.chat) : null}
-                      renaming={renaming === row.key}
-                      onRenamed={(title) => {
-                        setRenaming(null);
-                        actions.finishRename(row.key, title);
-                      }}
-                      onOpen={() => (row.kind === "remote" ? onOpenRemote(row.task) : onOpen(row.kind === "local" ? row.task.chat : row.chat))}
-                      onStart={row.kind === "local" && row.group === "unassigned" ? () => onStart(row.task.chat) : null}
-                    />
-                  ))}
-              </section>
-            );
-          })}
+          {groups.map(({ id, label, rows: inGroup }) => (
+            <section key={id} className="kanban-group" data-group={id}>
+              <button type="button" className="kanban-heading" aria-expanded={!folded.has(id)} onClick={() => fold(id)}>
+                <ChevronRight size={14} className={clsx("kanban-caret", !folded.has(id) && "open")} />
+                <GroupIcon group={id} className={clsx("kanban-group-icon", id === "working" && "spin")} />
+                <span className="label">{label}</span>
+                <span className="kanban-count">{inGroup.length}</span>
+              </button>
+              {!folded.has(id) &&
+                inGroup.map((row) => (
+                  <TaskRow
+                    key={row.key}
+                    row={row}
+                    shownIn={id}
+                    menu={menuOf(row)}
+                    priorityMenu={row.kind === "local" ? priorityMenu(row.chat) : null}
+                    renaming={renaming === row.key}
+                    onRenamed={(title) => {
+                      setRenaming(null);
+                      actions.finishRename(row.key, title);
+                    }}
+                    onOpen={() => (row.kind === "remote" ? onOpenRemote(row.task) : onOpen(row.chat))}
+                    onStart={row.kind === "local" && row.group === "unassigned" ? () => onStart(row.chat) : null}
+                  />
+                ))}
+            </section>
+          ))}
         </div>
       </div>
       {composer}
@@ -296,7 +286,6 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
   );
 }
 
-/** Its filters, quiet at the title bar's right: only what's shared, or only what's just yours; and who made them, their faces. */
 function Filters({ filter, people, onChange }: { filter: Filter; people: string[]; onChange: (filter: Filter) => void }) {
   const bounds = usePopupBounds();
   const seen = [
@@ -304,7 +293,6 @@ function Filters({ filter, people, onChange }: { filter: Filter; people: string[
     { id: "private", label: "Only just you", icon: User },
   ] as const;
   const faces = filter.person ? [filter.person, ...people.filter((p) => p !== filter.person)] : people;
-  const pick = (person: string | null) => onChange({ ...filter, person });
   return (
     <div className="board-filters">
       <div className="segmented" role="group" aria-label="Who sees them">
@@ -316,66 +304,59 @@ function Filters({ filter, people, onChange }: { filter: Filter; people: string[
           </Tip>
         ))}
       </div>
-      {people.length > 0 && <DropdownMenu.Root>
-        <Tip label="Who made them">
-          <DropdownMenu.Trigger asChild>
-            <button type="button" className="facepile" aria-label="Who made them" data-filtered={filter.person ? "" : undefined}>
-              {faces.slice(0, 3).map((name, i) => (
-                // The first on top, the others tucked under it.
-                <span key={name} className={clsx("facepile-face", filter.person && name !== filter.person && "faded")} style={{ zIndex: 3 - i }}>
-                  <Avatar name={name} />
-                </span>
-              ))}
-              {faces.length > 3 && <span className="facepile-more">+{faces.length - 3}</span>}
-            </button>
-          </DropdownMenu.Trigger>
-        </Tip>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content className="menu" align="end" sideOffset={4} {...bounds}>
-            <div className="menu-scroll">
-              {[null, ...people].map((name) => (
-                <DropdownMenu.Item key={name ?? ""} className="menu-item" onSelect={() => pick(name)}>
-                  {name ? <Avatar name={name} /> : <Users size={14} />}
-                  <span className="label">{name ?? "Everyone"}</span>
-                  {filter.person === name && <Check size={14} className="menu-check" />}
-                </DropdownMenu.Item>
-              ))}
-            </div>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>}
+      {people.length > 0 && (
+        <DropdownMenu.Root>
+          <Tip label="Who made them">
+            <DropdownMenu.Trigger asChild>
+              <button type="button" className="facepile" aria-label="Who made them" data-filtered={filter.person ? "" : undefined}>
+                {faces.slice(0, 3).map((name, i) => (
+                  // The first on top, the others tucked under it.
+                  <span key={name} className={clsx("facepile-face", filter.person && name !== filter.person && "faded")} style={{ zIndex: 3 - i }}>
+                    <Avatar name={name} />
+                  </span>
+                ))}
+                {faces.length > 3 && <span className="facepile-more">+{faces.length - 3}</span>}
+              </button>
+            </DropdownMenu.Trigger>
+          </Tip>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="menu" align="end" sideOffset={4} {...bounds}>
+              <div className="menu-scroll">
+                {[null, ...people].map((name) => (
+                  <DropdownMenu.Item key={name ?? ""} className="menu-item" onSelect={() => onChange({ ...filter, person: name })}>
+                    {name ? <Avatar name={name} /> : <Users size={14} />}
+                    <span className="label">{name ?? "Everyone"}</span>
+                    {filter.person === name && <Check size={14} className="menu-check" />}
+                  </DropdownMenu.Item>
+                ))}
+              </div>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
     </div>
   );
 }
 
-/**
- * A task's row, as Linear's: its priority (its own tasks', clicked, a menu to change it) and its group's icon; its title (its
- * pull request's number after it); who sees it, who made it and when it last changed; Start (a backlog task's) and ⋯, on hover.
- */
-function TaskRow({
-  row,
-  shownIn,
-  menu,
-  priorityMenu,
-  renaming,
-  onRenamed,
-  onOpen,
-  onStart,
-}: {
+function GroupIcon({ group, className }: { group: TaskStatus; className: string }) {
+  const Icon = ICON[group];
+  return <Icon size={14} className={className} data-group={group} />;
+}
+
+interface TaskRowProps {
   row: Row;
-  /** The group it's listed under, whose heading has its state's icon. */
   shownIn: TaskStatus;
-  /** Its menu, right-clicked or from its ⋯; null, someone else's (only to read). */
   menu: MenuEntry[] | null;
   priorityMenu: MenuEntry[] | null;
   renaming: boolean;
   onRenamed: (title: string | null) => void;
   onOpen: () => void;
   onStart: (() => void) | null;
-}) {
-  // Its state is its group's heading's; only a subtask's own, under its task's group, is shown on it, if it's another (still).
+}
+
+/** As Linear's. Its state is its group's heading's: only a subtask's own, under its task's group, shows on it, if it's another. */
+function TaskRow({ row, shownIn, menu, priorityMenu, renaming, onRenamed, onOpen, onStart }: TaskRowProps) {
   const sub = row.kind === "subtask";
-  const State = sub && row.group !== shownIn ? ICON[row.group] : null;
   const line = (
     <div
       className={clsx("list-item task-row", sub && "sub")}
@@ -384,26 +365,22 @@ function TaskRow({
       data-title={row.title}
       data-remote={row.kind === "remote" ? "" : undefined}
       // Anywhere on it but its buttons opens it (React passes its menus' clicks up to it, though they're not in it).
-      onClick={(e) => {
-        if (!renaming && e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest("button")) onOpen();
-      }}
+      onClick={(e) => !renaming && e.target instanceof Element && e.currentTarget.contains(e.target) && !e.target.closest("button") && onOpen()}
       onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
-          onOpen();
-        }
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        onOpen();
       }}
     >
-      {/* A subtask's: a branch from its task's row, as Linear marks a sub-issue, where a task's priority is. */}
       <span className="task-priority">
-        {!sub && priorityMenu && (
+        {priorityMenu && (
           <MoreMenu entries={priorityMenu} label={`Priority: ${row.priority ? PRIORITY_LABEL[row.priority] : "None"}`} className="row-button">
             <PriorityIcon priority={row.priority} />
           </MoreMenu>
         )}
       </span>
       <span className="task-title">
-        {State && <State size={14} className="kanban-group-icon" data-group={row.group} />}
+        {sub && row.group !== shownIn && <GroupIcon group={row.group} className="kanban-group-icon" />}
         {sub && row.priority && <PriorityIcon priority={row.priority} />}
         {renaming ? <NameInput className="row-input" label="Name" value={row.title} onDone={onRenamed} /> : <span className="label">{row.title}</span>}
         {row.pr && <span className="tag">#{row.pr}</span>}
