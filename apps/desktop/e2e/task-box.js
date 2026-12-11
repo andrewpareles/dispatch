@@ -1,7 +1,8 @@
-// The board's task box, filters and priorities (docs/design.md, The Kanban): rows most urgent first in each group, a row's
-// priority changed from its icon; the title bar's filters (who sees a task, who made it); the task box opened out by ⇧↩ to a
-// title (its first line's, unless typed), what it makes (Run mode at first; Backlog, Recurring: a task made now and again
-// every hour, day or week, listed in the project's settings, removed there), a priority, who sees it and You.
+// The board's task box, filters and order (docs/design.md, The Kanban): rows not dragged yet newest first in each group (a
+// task saved with a priority, from before, loads with none); the title bar's filters (who sees a task, who made it); the
+// task box opened out by ⇧↩ to a title (its first line's, unless typed), what it makes (Run mode at first; Backlog,
+// Recurring: a task made now and again every hour, day or week, listed in the project's settings, removed there), who sees
+// it and You.
 // Usage: node e2e/task-box.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -95,8 +96,13 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   await page.locator(".tree .row-main", { hasText: "demo" }).click();
   await row("Low thing").waitFor({ timeout: 15000 });
 
-  // ---- rows most urgent first in their group, then newest
-  check(same(await inGroup("unassigned"), ["Low thing", "Private chore"]), "in Backlog, the task with a priority (Low) over the newer one with none", await inGroup("unassigned"));
+  // ---- rows not dragged yet newest first in their group; one saved with a priority, from before, loads with none
+  const loaded = (await page.evaluate(() => window.api.getState())).threads.find((t) => t.title === "Low thing");
+  check(
+    same(await inGroup("unassigned"), ["Low thing", "Private chore"]) && !!loaded && !("priority" in loaded),
+    "in Backlog, not dragged yet: newest first; the one saved with a priority loads with none",
+    { order: await inGroup("unassigned"), loaded: loaded && Object.keys(loaded) },
+  );
 
   // ---- the filters: who sees a task (the team's, or just yours), who made it
   const all = await shown();
@@ -107,40 +113,44 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   await page.locator('.board-filters .segmented button[aria-label="Only shared with your team"]').click();
   check(same(await shown(), all), "clicked again, off: every task", await shown());
   const faces = await page.locator(".board-filters .facepile .avatar").allInnerTexts();
+  // Everyone's E on --added (green), resolved as a color is.
+  const green = await page.evaluate(() => {
+    const e = document.querySelector(".board-filters .facepile .avatar.everyone");
+    const probe = document.createElement("span");
+    probe.style.color = "var(--added)";
+    document.body.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return { bg: e && getComputedStyle(e).backgroundColor, want };
+  });
   await page.locator(".board-filters .facepile").click();
   const people = await menu();
-  check(same(faces.sort(), ["AL", "BP"]) && same(people, ["Everyone", "Ann Lee", "Bo Park"]), "who made them: their faces; clicked, Everyone and each of them", { faces, people });
+  const everyoneInMenu = await page.locator(".menu .menu-item", { hasText: "Everyone" }).locator(".avatar.everyone").count();
+  check(
+    same(faces, ["E"]) && green.bg === green.want && same(people, ["Everyone", "Ann Lee", "Bo Park"]) && everyoneInMenu === 1,
+    "who made them, none picked: Everyone's E alone, on green (no one's face); clicked, Everyone (its E) and each of them",
+    { faces, green, people, everyoneInMenu },
+  );
   await page.locator(".menu .menu-item", { hasText: "Bo Park" }).click();
-  check(same(await shown(), ["Private chore"]), "Bo Park picked: only theirs", await shown());
+  const picked = await page.locator(".board-filters .facepile .avatar").allInnerTexts();
+  check(same(await shown(), ["Private chore"]) && picked[0] === "BP" && !picked.includes("E"), "Bo Park picked: only theirs; their face first, no E", { shown: await shown(), picked });
   await page.locator(".board-filters .facepile").click();
   await page.locator(".menu .menu-item", { hasText: "Everyone" }).click();
   check(same(await shown(), all), "Everyone: all again", await shown());
 
-  // ---- a row's priority, from its icon: saved, and the row moves up its group
-  await row("Private chore").hover();
-  await row("Private chore").locator(".task-priority button").click();
-  const priorities = await menu();
-  await page.locator(".menu .menu-item", { hasText: "Urgent" }).click();
-  const urgent = await until(() => titled("Private chore")?.priority === "urgent");
-  check(
-    same(priorities, ["No priority", "Urgent", "High", "Medium", "Low"]) && !!urgent && same(await inGroup("unassigned"), ["Private chore", "Low thing"]),
-    "its priority icon, clicked: No priority to Low; Urgent saved, the row now atop Backlog",
-    { priorities, saved: titled("Private chore")?.priority, order: await inGroup("unassigned") },
-  );
+  // ---- no priority anywhere on a row, nor in its menu
   await row("Low thing").click({ button: "right" });
-  check((await menu())[0] === "Priority", "its right-click menu starts with Priority", await menu());
+  check((await row("Low thing").locator(".task-priority, .priority-icon").count()) === 0 && !!(await menu())[0]?.startsWith("Rename"), "no priority on its row; its right-click menu starts with Rename", await menu());
   await page.keyboard.press("Escape");
 
-  // ---- ⇧↩ opens the box out: a title (its first line's, till one's typed), a priority and You; Backlog under it adds it
+  // ---- ⇧↩ opens the box out: no name asked for (the model names each task), what it makes and You; Backlog under it adds it
   await page.fill(box, "Write the release notes");
   await page.press(box, "Shift+Enter");
   await page.keyboard.type("Keep them short.");
-  const title = page.locator(".kanban .composer-title");
-  await title.waitFor({ timeout: 3000 });
-  const opened = { placeholder: await title.getAttribute("placeholder"), props: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts() };
-  check(opened.placeholder === "Title, or AI will name it" && same(opened.props.map((t) => t.trim()), ["Run mode", "Priority", "You"]), "⇧↩ opens the box out: a title (left blank, AI names it, as it says); what it makes (Run mode), Priority and You by Send", opened);
-  await title.fill("Release notes");
-  await pick("Priority", "High");
+  const props = page.locator(".kanban .composer-props");
+  await props.waitFor({ timeout: 3000 });
+  const opened = { title: await page.locator('.kanban .composer input[aria-label="Title"]').count(), props: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts() };
+  check(opened.title === 0 && same(opened.props.map((t) => t.trim()), ["Run mode", "You"]), "⇧↩ opens the box out: no name asked for (the model names it); what it makes (Run mode) and You by Send (no priority)", opened);
   const kinds = await (async () => {
     await page.locator('.kanban .pill[aria-label="Makes"]').click();
     const got = await page.locator(".select-menu .menu-item .label").allInnerTexts();
@@ -150,14 +160,14 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   check(same(kinds, ["Run mode", "Backlog", "PR reviewer", "Recurring"]), "in it, what it makes: Run mode, Backlog, PR reviewer, Recurring", kinds);
   await pick("Makes", "Backlog");
   await page.press(box, "Enter");
-  const added = await until(() => titled("Release notes"));
+  const added = await until(() => saved().find((t) => t.messages?.[0]?.text?.endsWith("Write the release notes\nKeep them short.")));
   check(
-    !!added && added.unassigned === true && added.priority === "high" && added.messages[0].text.endsWith("Write the release notes\nKeep them short."),
-    "Enter, on Backlog: the task added, not started, its title and priority as picked, its words as typed",
-    added && { unassigned: added.unassigned, priority: added.priority, text: added.messages[0].text },
+    !!added && added.unassigned === true && !("priority" in added) && added.messages[0].text.endsWith("Write the release notes\nKeep them short."),
+    "Enter, on Backlog: the task added, not started, its words as typed",
+    added && { unassigned: added.unassigned, text: added.messages[0].text },
   );
   check(
-    (await until(async () => (await title.count()) === 0)) && (await page.inputValue(box)) === "" && (await page.locator('.kanban .pill[aria-label="Makes"]').count()) === 0,
+    (await until(async () => (await props.count()) === 0)) && (await page.inputValue(box)) === "" && (await page.locator('.kanban .pill[aria-label="Makes"]').count()) === 0,
     "sent, the box is one line again, empty; nothing under it says what it makes (Run mode, till it's opened out)",
   );
 

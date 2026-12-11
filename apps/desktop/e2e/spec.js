@@ -209,13 +209,13 @@ const status = (id, state) => ["item_status", { id, status: state }];
       allLeft: tabs.at(-1).right < header.left + header.width / 2,
       // Each against the one before it.
       inRow: items.every((r, i) => i < 1 || Math.abs(r.left - items[i - 1].right) < 0.5),
-      // Back over them, in the title bar, before the title.
-      back: !!document.querySelector(".page-title > .crumb:first-child") && !document.querySelector(".bar-back"),
+      // Its project › its title in the title bar; Back (to its board) first in the header under it, as asked for again.
+      back: !!document.querySelector(".page-title > .crumb:first-child") && document.querySelector(".main-header")?.firstElementChild?.matches(".bar-back") === true,
     };
   });
   check(
     (await onItem()) === "Swarm manager" && (await onView()) === "chat" && same(placed.order, ["Swarm manager", "+"]) && placed.allLeft && placed.inRow && placed.back,
-    "its project › its title in the title bar (no Back); the chat's header has its mode's tab, Chat, Tests and + side by side at its left, on Chat",
+    "its project › its title in the title bar, Back first under it; the chat's header has its mode's tab and + side by side at its left, on Chat",
     { on: await onItem(), placed },
   );
   await switchTo("Spec");

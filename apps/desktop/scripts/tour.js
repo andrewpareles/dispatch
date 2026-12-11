@@ -197,23 +197,23 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await sleep(800);
   // The project's home, its Kanban: its tasks, and the input box to start another.
   await shot("kanban");
-  // A task's row pointed at: Start and ⋯ at its end; then its priority's menu, from its icon.
+  // A task's row pointed at: Start and ⋯ at its end; then two picked (⌘-clicked), to drag together.
   if (!ONLY.length || ONLY.some((name) => name.startsWith("kanban-"))) {
     await page.locator(".kanban .task-row").first().hover();
     await sleep(300);
     await shot("kanban-hover");
-    await page.locator(".kanban .task-row .task-priority button").first().click();
-    await page.locator(".menu").waitFor();
-    await shot("kanban-priority");
-    await page.keyboard.press("Escape");
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    for (const row of await page.locator(".kanban .task-row:not(.sub)").all().then((rows) => rows.slice(0, 2))) await row.click({ modifiers: [mod] });
     await page.mouse.move(0, 400);
+    await shot("kanban-picked");
+    await page.keyboard.press("Escape");
   }
-  // The task box opened out (⇧↩): a title, its description, Priority and You by Send; what it makes under it.
+  // The task box opened out (⇧↩): its description, what it makes and You by Send (no name asked for: the model names it).
   if (!ONLY.length || ONLY.includes("kanban-box")) {
     await page.fill(".kanban .composer textarea", "Add a receipt page");
     await page.press(".kanban .composer textarea", "Shift+Enter");
     await page.keyboard.type("Show what was bought and the total.");
-    await page.locator(".kanban .composer-title").waitFor();
+    await page.locator(".kanban .composer-props").waitFor();
     await sleep(300);
     await shot("kanban-box");
     await page.click(".kanban .composer-more");
@@ -285,7 +285,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   // New project's menu, then Existing GitHub Repo's repositories in its place: only when some are suggested, as with none it opens
   // the system's folder picker.
   if ((await page.evaluate(() => window.api.suggestProjects())).length > 0) {
-    await page.locator(".sidebar-bottom .row-main", { hasText: "New project" }).click();
+    await page.locator('.sidebar button[aria-label="New project"]').click();
     await page.getByRole("menuitem", { name: "Existing GitHub Repo" }).click();
     await page.getByRole("menuitem", { name: "Choose folder…" }).waitFor();
     await sleep(200);
@@ -293,9 +293,10 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
     await page.keyboard.press("Escape");
   }
 
-  // Plugins: the page (added, from other apps, the curated ones, their logos), a plugin's tools; searched, the registry's,
-  // Install's and a key's dialogs; then a plugin's tool asking in a chat.
-  await page.locator(".sidebar-top .row-main", { hasText: "Plugins" }).click();
+  // Plugins, in Settings: the page (added, from other apps, the curated ones, their logos), a plugin's tools; searched, the
+  // registry's, Install's and a key's dialogs; then a plugin's tool asking in a chat.
+  await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
+  await page.locator(".settings-nav").getByRole("button", { name: "Plugins", exact: true }).click();
   await page.locator('.plugin-row[data-plugin="io.github.github/github-mcp-server"]').waitFor();
   await until(async () => (await page.locator('.plugin-row[data-plugin="notes"] .list-detail').textContent()) === "2 tools" && (await page.locator('.plugin-row[data-plugin="tracker"] button:text-is("Retry")').count()) > 0);
   await sleep(1500);
@@ -316,6 +317,8 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("plugins-key");
   await page.locator(".alert").getByRole("button", { name: "Cancel" }).click();
   await page.fill('.plugins-page input[aria-label="Search plugins"]', "");
+  await page.locator(".page-back").click();
+  await page.locator(".page.settings").waitFor({ state: "detached" });
   await page.evaluate(() => window.api.setAutoApprove(false));
   await openTask("Add the checkout flow");
   await page.locator(".thread-composer textarea").waitFor();

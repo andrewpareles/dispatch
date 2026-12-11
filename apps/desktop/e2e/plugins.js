@@ -398,8 +398,41 @@ async function browse(url) {
   await page.fill('.plugins-page input[aria-label="Search plugins"]', "nothing like it");
   await until(() => part("All plugins").locator(".empty").count(), "no results", 5000).catch(() => {});
   check((await part("All plugins").locator(".empty").textContent()) === "No plugins found", "with nothing that matches, it says so");
-  await page.fill('.plugins-page input[aria-label="Search plugins"]', "");
+  // The search is a list's search, as a provider's is (SearchField): no browser search ×, its outline as it was while it's
+  // typed in, and while something's typed, Clear (×) inside it at its right, which empties it and keeps it to type in.
+  const searchLook = await page.evaluate(() => {
+    const input = document.querySelector('.plugins-page input[aria-label="Search plugins"]');
+    const wrap = input.parentElement;
+    const x = wrap.querySelector(':scope > button[aria-label="Clear"]');
+    const r = (el) => el.getBoundingClientRect();
+    return {
+      field: input.className,
+      type: input.type,
+      wrap: wrap.className,
+      clear: x && { top: r(x).top - r(input).top, bottom: r(input).bottom - r(x).bottom, right: r(input).right - r(x).right },
+      focused: document.activeElement === input,
+    };
+  });
+  const border = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--border)";
+    document.body.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return { want, got: getComputedStyle(document.querySelector('.plugins-page input[aria-label="Search plugins"]')).borderColor };
+  });
+  check(
+    searchLook.field === "command-input" && searchLook.type === "text" && searchLook.wrap === "command-search" && !!searchLook.clear && searchLook.clear.top === 2 && searchLook.clear.bottom === 2 && searchLook.clear.right === 2 && searchLook.focused && border.got === border.want,
+    "the plugins' search is a list's search, as a provider's is: Clear inside it at its right (2 in each way), its outline --border while typed in",
+    { searchLook, border },
+  );
+  await page.locator('.plugins-page button[aria-label="Clear"]').click();
   await until(async () => (await registryNames()).length > 1, "the whole list again");
+  const cleared = await page.evaluate(() => {
+    const input = document.querySelector('.plugins-page input[aria-label="Search plugins"]');
+    return { value: input.value, focused: document.activeElement === input, clear: !!document.querySelector('.plugins-page button[aria-label="Clear"]') };
+  });
+  check(cleared.value === "" && cleared.focused && !cleared.clear, "Clear empties it, keeps it to type in, and goes", cleared);
 
   // ---- Connect: signs in in the browser, Dispatch registered by its Client ID Metadata Document, with PKCE
   await button("io.test/notes", "Connect").click();
