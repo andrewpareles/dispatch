@@ -171,9 +171,11 @@ export class PluginHub {
 
   /**
    * A try at connecting, signing in (`session`) or not. An address that doesn't take streamable HTTP is tried with SSE
-   * (`sse`), as other apps' settings don't always say which it takes.
+   * (`sse`), as other apps' settings don't always say which it takes; a server that refuses the protocol version asked for,
+   * with a plain initialize and no version discovery first (`legacy`): some (Mastra's docs server) take discovery as a
+   * switch to the newest version, then refuse the rest.
    */
-  private async attempt(plugin: SavedPlugin, session: SignInSession | null, finish?: (transport: { finishAuth(code: string): Promise<void> }) => Promise<void>, sse = false): Promise<Attempt> {
+  private async attempt(plugin: SavedPlugin, session: SignInSession | null, finish?: (transport: { finishAuth(code: string): Promise<void> }) => Promise<void>, sse = false, legacy = false): Promise<Attempt> {
     let built: Built;
     try {
       built = await this.store.connection(plugin.id);
@@ -212,7 +214,7 @@ export class PluginHub {
       }
       const { createMCPClient } = await import("@ai-sdk/mcp");
       const client = await withTimeout(
-        createMCPClient({ transport: transport as Parameters<typeof createMCPClient>[0]["transport"], clientName: "Dispatch", onUncaughtError: () => {} }),
+        createMCPClient({ transport: transport as Parameters<typeof createMCPClient>[0]["transport"], clientName: "Dispatch", onUncaughtError: () => {}, protocolVersionDiscovery: !legacy }),
         CONNECT_TIMEOUT[plugin.kind],
         () => void transport?.close().catch(() => {}),
       );
@@ -235,6 +237,7 @@ export class PluginHub {
       if (turnedAway) return { turnedAway: true };
       const status = (error as { code?: unknown; cause?: { code?: unknown } }).code ?? (error as { cause?: { code?: unknown } }).cause?.code;
       if (!sse && built.transport.kind === "http" && (status === 404 || status === 405 || /HTTP (404|405)|Not Found|Method Not Allowed/.test(String((error as Error).message)))) return this.attempt(plugin, session, finish, true);
+      if (!legacy && /protocol version/i.test(String((error as Error).message))) return this.attempt(plugin, session, finish, sse, true);
       return { error: reason(error, built) };
     }
   }
