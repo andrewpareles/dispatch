@@ -7,10 +7,9 @@ import Stardust from "./mark";
 
 /**
  * The site's footer, on every page (layout.tsx): the cube as stardust (mark.tsx), which dissolves into a galaxy and back when
- * clicked; the site's links, in two; and under them, the copyright and the license (the repo's LICENSE). year: the year it's
- * built in, from the server, so the page as sent and as it hydrates agree.
+ * clicked; the site's links, in two; and the copyright, very small, at the bottom right.
  */
-export default function SiteFooter({ year }: { year: number }) {
+export default function SiteFooter() {
   const download = useDownload();
   return (
     <footer className="site-footer">
@@ -52,10 +51,7 @@ export default function SiteFooter({ year }: { year: number }) {
             </div>
           </nav>
         </div>
-        <div className="site-footer-legal">
-          <span>© {year} Glass Devtools, Inc.</span>
-          <a href={`${REPO}/blob/main/LICENSE`}>MIT License</a>
-        </div>
+        <p className="site-footer-legal">© Glass Devtools, Inc.</p>
       </div>
     </footer>
   );

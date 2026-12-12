@@ -139,7 +139,7 @@ body > main {
 }
 
 /* ---- The site's footer (site-footer.tsx), with no lines in it: the cube as stardust at the left, the links at the right, and
-   under them, the copyright and the license. */
+   the copyright very small at the bottom right. */
 .site-footer {
   margin-top: 128px;
 }
@@ -191,19 +191,14 @@ body > main {
   color: var(--text);
 }
 
+/* The copyright: very small and faint, at the bottom right */
 .site-footer-legal {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 24px;
-  padding: 24px 0 40px;
+  margin: 0;
+  padding: 0 0 24px;
   color: var(--faint);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.site-footer-legal a {
-  font-size: 13px;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: right;
 }
 
 /* A phone: the header without Download (a phone has no app); the footer's cube over its links, and all of the
@@ -238,7 +233,7 @@ body > main {
   }
 
   .site-footer-legal {
-    justify-content: center;
+    text-align: center;
   }
 }
 
