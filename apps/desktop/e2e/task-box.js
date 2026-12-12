@@ -200,6 +200,48 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   check((await item.innerText()).replace(/\s+/g, " ").trim() === "Update dependencies every week", "the project's settings open, listing it", await item.innerText());
   await item.locator('button[aria-label="Remove Update dependencies"]').click();
   check(!!(await until(() => recurring().length === 0)), "× removes it", recurring());
+  await page.keyboard.press("Escape");
+  await page.locator(".project-settings-modal").waitFor({ state: "detached" });
+
+  // ---- On the board, recurring tasks a section of their own (Recurring), after Backlog: each, how often, and the task it
+  // made going on right under it (not in another group); one whose recurring task's gone is among the others again. Its
+  // menu: Remove, as its × does.
+  await page.locator(".kanban .composer-more").click();
+  await pick("Makes", "Recurring");
+  await pick("How often", "Every day");
+  await page.fill(box, "Check the logs");
+  await page.press(box, "Enter");
+  const daily = await until(() => recurring().length === 1 && recurring()[0]);
+  const run = await until(() => titled("Check the logs"), 15000);
+  await page.locator(".project-settings-modal").waitFor({ timeout: 5000 });
+  await page.keyboard.press("Escape");
+  await page.locator(".project-settings-modal").waitFor({ state: "detached" });
+  const sectionOf = () =>
+    page.evaluate(() => {
+      const group = document.querySelector('.kanban-group[data-group="recurring"]');
+      const groups = [...document.querySelectorAll(".kanban-group")].map((g) => g.dataset.group);
+      return {
+        after: groups.indexOf("recurring") === groups.indexOf("backlog") + 1,
+        heading: group?.querySelector(".kanban-heading .label")?.textContent ?? null,
+        rows: [...(group?.querySelectorAll(".task-row") ?? [])].map((r) => `${r.classList.contains("sub") ? "└ " : ""}${r.dataset.title}${r.querySelector(".task-title > .tag") ? ` · ${r.querySelector(".task-title > .tag").textContent}` : ""}`),
+        elsewhere: [...document.querySelectorAll('.kanban-group:not([data-group="recurring"]) .task-row')].map((r) => r.dataset.title),
+      };
+    });
+  const section = await until(async () => {
+    const got = await sectionOf();
+    return got.rows.length === 2 && got;
+  }, 5000);
+  check(
+    !!section && section.after && section.heading === "Recurring" && same(section.rows, ["Check the logs · Every day", "└ Check the logs"]) && !section.elsewhere.includes("Check the logs") && section.elsewhere.includes("Update dependencies") && run?.recurringId === daily?.id,
+    "on the board, Recurring after Backlog: it, every day, the task it made right under it, in no other group; the one whose recurring task's gone among the others again",
+    { section, recurringId: run?.recurringId, id: daily?.id },
+  );
+  await page.locator('.kanban-group[data-group="recurring"] .task-row:not(.sub)').click({ button: "right" });
+  const its = await menu();
+  await page.locator(".menu .menu-item", { hasText: "Remove" }).click();
+  const removed = await until(() => recurring().length === 0, 5000);
+  const gone = await until(async () => (await page.locator('.kanban-group[data-group="recurring"]').count()) === 0 && (await sectionOf()).elsewhere.includes("Check the logs"), 5000);
+  check(same(its, ["Remove"]) && !!removed && !!gone, "its menu, Remove: no longer made; Recurring gone, the task it made among the others", { its, left: recurring() });
 
   check(logs.length === 0, "no errors", logs);
   await app.close();

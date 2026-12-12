@@ -41,14 +41,12 @@ interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   section: SettingsSection;
-  /** Opened from Invite people…: Team's invite link glows as it shows. */
-  glowInvite: boolean;
   onSectionChange: (section: SettingsSection) => void;
   state: AppState;
   actions: SettingsActions;
 }
 
-export function SettingsModal({ open, onOpenChange, section, glowInvite, onSectionChange, state, actions }: SettingsModalProps) {
+export function SettingsModal({ open, onOpenChange, section, onSectionChange, state, actions }: SettingsModalProps) {
   // A provider's sign-in typed but not connected: until it's connected or cancelled, Settings can't close.
   const [unsaved, setUnsaved] = useState(false);
   // While a provider's being connected, what Escape does instead of closing Settings: a step back out of that.
@@ -63,7 +61,7 @@ export function SettingsModal({ open, onOpenChange, section, glowInvite, onSecti
   const shown = section.startsWith("project:") && !state.projects.some((p) => `project:${p.id}` === section) ? "providers" : section;
   const sections: Section[] = [
     { id: "account", label: "Account", content: <AccountSettings /> },
-    { id: "share", label: "Team", content: <ShareSettings cloud={state.cloud} glowInvite={glowInvite} /> },
+    { id: "share", label: "Team", content: <ShareSettings cloud={state.cloud} /> },
     { id: "providers", label: "Providers", content: <ProviderSettings onUnsavedChange={setUnsaved} onEscapeChange={onEscapeChange} /> },
     { id: "plugins", label: "Plugins", content: <Suspense fallback={null}><PluginsPage /></Suspense> },
     { id: "configurations", label: "Configurations", content: <><ChatSettings /><AppearanceSettings /><BrowserSettings /><PrivacySettings /><UpdateSettings /></> },

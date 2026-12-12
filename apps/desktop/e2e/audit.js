@@ -277,8 +277,8 @@ const byId = (id) => saved().find((t) => t.id === id);
     return { left: [Math.round(title.left), Math.round(text.left)], right: [Math.round(title.right), Math.round(text.right)] };
   });
   check(wide.left[0] === wide.left[1] && Math.abs(wide.right[0] - wide.right[1]) <= 1, "48. Opened out, the description as wide as the title, the box's whole width (its scrollbar at the box's right)", wide);
-  // Folded, ⇧↩ with nothing typed opens it out with no line put in; its arrows leave the cursor in the description; a pill
-  // opened (its menu) is darker behind, its words as they were.
+  // Folded, ⇧↩ with nothing typed opens it out with no line put in (opened, ⇧↩ is a line, as anywhere); its arrows leave the
+  // cursor in the description; a pill opened (its menu) is darker behind, its words as they were.
   const desc = page.locator(".kanban .composer textarea");
   await desc.fill("");
   await page.locator(".kanban .composer-more").click();
@@ -294,7 +294,14 @@ const byId = (id) => saved().find((t) => t.id === id);
   const openWords = await pillWords();
   await page.keyboard.press("Escape");
   await page.locator(".select-menu").waitFor({ state: "detached" });
-  check(keptFocus && !!openedEmpty.title && openedEmpty.value === "" && closedWords === openWords, "53. ⇧↩ in an empty box opens it out, no line put in; its arrows keep the cursor in the description; a pill opened doesn't darken its words", { keptFocus, ...openedEmpty, closedWords, openWords });
+  await desc.press("Shift+Enter");
+  const lineIn = await desc.inputValue();
+  await desc.fill("");
+  check(
+    keptFocus && !!openedEmpty.title && openedEmpty.value === "" && lineIn === "\n" && closedWords === openWords,
+    "53. ⇧↩ in an empty box opens it out, no line put in; opened, ⇧↩ puts a line in; its arrows keep the cursor in the description; a pill opened doesn't darken its words",
+    { keptFocus, ...openedEmpty, lineIn, closedWords, openWords },
+  );
   check(
     makes === "Run mode" && arrow.makesClosed === 0 && same(kinds, [["Run mode", "↩"], ["Backlog", "⌘↩"], ["PR reviewer", null], ["Recurring", null]]),
     "13. What it makes, in the box opened out (not under it; Run mode till then): Run mode, Backlog, PR reviewer, Recurring, on every board; its menu shows their keys: ↩, ⌘↩",

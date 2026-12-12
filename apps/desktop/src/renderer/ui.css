@@ -210,32 +210,6 @@ textarea.input {
   }
 }
 
-/*
- * Where a page's opened to show one thing (the invite link, from Invite people…): it glows twice as the page shows, a ring
- * of --accent at 20% spreading to 4 round it and back, 0.8s each; then it's as it was. Motion turned down: the ring, still.
- */
-.glow {
-  animation: glow 0.8s ease-in-out 0.2s 2;
-}
-
-@keyframes glow {
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .glow {
-    animation: glow-still 1.6s steps(1, end) 0.2s;
-  }
-}
-
-@keyframes glow-still {
-  from {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
-  }
-}
-
 /* A field with its name over it, and what it's for under that: in a dialog asking for keys. */
 .field {
   display: flex;
@@ -807,15 +781,16 @@ textarea.input {
 }
 
 /*
- * A task being dragged (its copy goes with the pointer: .drag-stack), its subtasks with it, dimmed where it'll land; those
- * picked with it out of the list till it's let go, when they land with it.
+ * A task being dragged (its copy goes with the pointer: .drag-stack), its subtasks with it: where it'll land, its room kept
+ * and nothing in it, so only what's dragged shows; those picked with it out of the list till it's let go, when they land
+ * with it.
  */
 .task-drag.moving {
-  opacity: 0.4;
+  visibility: hidden;
 }
 
-/* While a task's dragged, nothing under the pointer's pointed at: no row's background, no row's buttons. */
-[data-dragging] .list-item.task-row:hover::before {
+/* While a task's dragged, nothing under the pointer's pointed at: no row's or group heading's background, no row's buttons. */
+[data-dragging] :is(.list-item.task-row, .kanban-heading):hover::before {
   background: none;
 }
 

@@ -12,15 +12,14 @@ import { NameSetting } from "./ProjectSettings";
 import "./Settings.css";
 
 /** Settings › Team: the team picked in the sidebar; its owners rename it, make a new invite link and take others out. */
-/** `glowInvite`: opened from Invite people…, its invite link glows as it shows. */
-export function ShareSettings({ cloud, glowInvite = false }: { cloud: CloudState; glowInvite?: boolean }) {
+export function ShareSettings({ cloud }: { cloud: CloudState }) {
   const team = cloud.teams.find((o) => o.id === cloud.currentTeam);
   // Settings is only ever open signed in: no teams means Void's servers weren't reached (offline, or the checks' stand-in).
   if (!cloud.available || !team) return <p className="setting empty">Teams aren’t available right now</p>;
-  return <TeamSettings key={team.id} team={team} me={cloud.me?.id} glowInvite={glowInvite} />;
+  return <TeamSettings key={team.id} team={team} me={cloud.me?.id} />;
 }
 
-function TeamSettings({ team, me, glowInvite }: { team: Team; me: string | undefined; glowInvite: boolean }) {
+function TeamSettings({ team, me }: { team: Team; me: string | undefined }) {
   const client = useQueryClient();
   const confirm = useConfirm();
   const owner = team.role === "owner";
@@ -57,7 +56,7 @@ function TeamSettings({ team, me, glowInvite }: { team: Team; me: string | undef
       )}
       <div className="setting">
         <span className="setting-label">Invite link</span>
-        <CopyField value={link} label="Invite link" glow={glowInvite} />
+        <CopyField value={link} label="Invite link" />
         {owner && (
           <button type="button" className="button ghost" disabled={!link} onClick={reset}>
             New link

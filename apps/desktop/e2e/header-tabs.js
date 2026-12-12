@@ -209,6 +209,16 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   await drag(side.first(), side.last());
   check(same(await sideTabs(), was), "and back", { was, now: await sideTabs() });
 
+  // ---- ⌘← (Ctrl+← off a Mac): back to its board, as Back; in a field, the field's own (its cursor to the line's start)
+  const back = process.platform === "darwin" ? "Meta+ArrowLeft" : "Control+ArrowLeft";
+  await page.locator(".conversation .composer textarea").focus();
+  await page.keyboard.press(back);
+  const inField = (await page.locator(".kanban").count()) === 0;
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await page.keyboard.press(back);
+  const onBoard = await until(async () => (await page.locator(".kanban .board-title").count()) === 1, 3000);
+  check(inField && !!onBoard, "⌘←: back to its board, as Back; typing in a field, the field's", { inField, onBoard });
+
   check(logs.length === 0, "no errors or warnings in the console", logs);
   await app.close();
   console.log(failures ? `\n${failures} failed` : "\nall passed");

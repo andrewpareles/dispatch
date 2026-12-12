@@ -285,13 +285,19 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   });
   const listed = await backlog();
   const dimmed = await page.locator(".kanban .task-drag.moving > .task-row").evaluateAll((rows) => rows.map((r) => r.dataset.title));
+  const spot = await page.locator(".kanban .task-drag.moving").evaluate((el) => ({ visibility: getComputedStyle(el).visibility, height: Math.round(el.getBoundingClientRect().height) }));
+  // The pointer over its group's heading meanwhile: nothing behind it, as nothing's pointed at while a task's dragged.
+  const heading = await page.locator('.kanban-group[data-group="backlog"] .kanban-heading').boundingBox();
+  await page.mouse.move(heading.x + heading.width / 2, heading.y + heading.height / 2, { steps: 4 });
+  await sleep(150);
+  const headingLook = await page.locator('.kanban-group[data-group="backlog"] .kanban-heading').evaluate((el) => getComputedStyle(el, "::before").backgroundColor);
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await sleep(300);
   check(
-    !!stack && JSON.stringify(stack.titles) === JSON.stringify([held]) && stack.count === "4" && !stack.inBoard && JSON.stringify(listed) === JSON.stringify([held, five[4]]) && JSON.stringify(dimmed) === JSON.stringify([held]),
-    "four picked and dragged: over the board its row alone, 4 on it; the other three fold into it, out of the list (only the rest make way), it dimmed where it'll land",
-    { stack, listed, dimmed, five },
+    !!stack && JSON.stringify(stack.titles) === JSON.stringify([held]) && stack.count === "4" && !stack.inBoard && JSON.stringify(listed) === JSON.stringify([held, five[4]]) && JSON.stringify(dimmed) === JSON.stringify([held]) && spot.visibility === "hidden" && spot.height >= 36 && headingLook === "rgba(0, 0, 0, 0)",
+    "four picked and dragged: over the board its row alone, 4 on it; the other three fold into it, out of the list (only the rest make way); where it'll land, its room kept with nothing in it; no heading pointed at meanwhile",
+    { stack, listed, dimmed, spot, headingLook, five },
   );
   check(JSON.stringify(await backlog()) === JSON.stringify(five) && (await page.locator(".drag-stack").count()) === 0, "Esc while dragging: nothing moved, the stack gone", await backlog());
 

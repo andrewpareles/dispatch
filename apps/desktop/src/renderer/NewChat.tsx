@@ -32,7 +32,7 @@ const KIND: Record<Kind, { label: string; icon: ReactNode }> = {
   recurring: { label: "Recurring", icon: <Repeat size={14} /> },
 };
 const isKind = (value: string): value is Kind => Object.hasOwn(KIND, value);
-const EVERY: Record<Every, string> = { hour: "Every hour", day: "Every day", week: "Every week" };
+export const EVERY: Record<Every, string> = { hour: "Every hour", day: "Every day", week: "Every week" };
 const isEvery = (value: string): value is Every => Object.hasOwn(EVERY, value);
 const PRIORITY_OPTIONS = [
   { value: "none", label: "No priority", icon: <PriorityIcon priority={undefined} /> },
@@ -164,10 +164,10 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
         className="new-chat-box"
         ref={area}
         onKeyDownCapture={(e) => {
-          if (e.key !== "Enter" || !e.shiftKey || text || !(e.target instanceof HTMLTextAreaElement)) return;
-          // Nothing typed: ⇧↩ opens it out, putting no blank line in.
+          if (open || e.key !== "Enter" || !e.shiftKey || text || !(e.target instanceof HTMLTextAreaElement)) return;
+          // Folded with nothing typed: ⇧↩ opens it out, putting no blank line in. Opened out, it's a new line, as anywhere.
           e.preventDefault();
-          opening.current = !open;
+          opening.current = true;
           setArrowsOpen(true);
         }}
       >

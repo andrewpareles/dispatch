@@ -14,6 +14,8 @@ interface GroupProps<R extends Ordered> {
   label: string;
   icon: ReactNode;
   rows: R[];
+  /** Its rows not dragged (Recurring's keep their order). */
+  fixed?: boolean;
   folded: boolean;
   order: ReturnType<typeof useBoardOrder>;
   renaming: string | null;
@@ -27,7 +29,7 @@ interface GroupProps<R extends Ordered> {
  * A group of the board: its heading, a row as its tasks' are (its caret, which folds it, its state's icon, its name and
  * count); its tasks, each its subtasks under it, dragged into order in it.
  */
-export function Group<R extends Ordered>({ id, label, icon, rows, folded, order, renaming, subtasksOf, row, onFold }: GroupProps<R>) {
+export function Group<R extends Ordered>({ id, label, icon, rows, fixed = false, folded, order, renaming, subtasksOf, row, onFold }: GroupProps<R>) {
   // What's dragged: the task held; it picked, those picked with it too, folded into it (out of the list till it's let go), so
   // only the rest make way as it goes, and they land together, in their order, where it does.
   const held = rows.find((r) => r.key === order.dragging);
@@ -54,7 +56,7 @@ export function Group<R extends Ordered>({ id, label, icon, rows, folded, order,
           <SortableContext items={shown.map((r) => r.key)} strategy={verticalListSortingStrategy}>
             <div className="kanban-rows">
               {shown.map((task) => (
-                <SortableTask key={task.key} id={task.key} disabled={renaming === task.key}>
+                <SortableTask key={task.key} id={task.key} disabled={fixed || renaming === task.key}>
                   {(drag) => (
                     <>
                       {row(task, drag)}

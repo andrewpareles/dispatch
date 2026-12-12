@@ -149,14 +149,14 @@ A value to copy (a team's invite link), as shadcn's input group with a copy butt
 its end, Copy inside it at its right (a small icon button, 14, "Copy" its tooltip), as far in from its end as from its top
 and bottom (2), what's shown stopping short of it; over the field, the text cursor. A click on the field or on Copy copies
 it: its words picked out, Copy a check then "Copied" (`--text-sm`, 4 apart, 6 in) in `--added` for 1.5s, over the field's
-end. No Copy button besides. Come to from Invite people…, it glows (Glow).
+end. No Copy button besides.
 
-### Glow — `.glow`
+### Invite people — `InviteDialog`
 
-Where a page's opened to show one thing (Settings › Team's invite link, from Invite people…): it glows twice as the page
-shows, a ring of `--accent` at 20% (gray in light, pale in dark, as it's outlined) spreading to 4 round it and back, 0.8s
-each, eased, then it's as it was. Only then: come to any other way, it doesn't. Where motion's turned down, the ring's
-there as long, still.
+Invite people… (the team switcher's) opens a small dialog, as an alert is (400 wide, centered, on the dimmed app): "Invite
+people to" the team's name, "Anyone with this link can join.", the invite link (Copy field), and Done (the focus on it as
+it opens, so the field has no ring till it's clicked; Enter, Escape or a click outside closes it). Nothing else: Settings ›
+Team has the same link, with New link for its owners.
 
 ### Labeled field — `.field`
 
@@ -211,8 +211,9 @@ place, the same size and color (as Linear has a project's name over an issue), a
 at, as it's clicked; then a chevron (`ChevronRight`, 14, `--faint`), then its title, cut short with an ellipsis before
 the project's name is. At the title bar's right, a task's facts, as its row on the board has them (`TaskFacts`): its
 priority (a pill, its icon and name, "Priority" with none: its menu changes it, as its row's does) and who made it (a pill
-only to read: their Avatar and name), each pointed at as any pill is. No status there: it can't be changed. Back, the
-project's name, or its row in the sidebar (or ⌘W) goes back to its board. The tab bar under it starts with Back, then the
+only to read: their Avatar and name), each pointed at as any pill is. No status there: it can't be changed. Back (or ⌘←,
+Ctrl+← off a Mac, unless the cursor's in a field, where it's the field's; its tooltip says it), the project's name, or its
+row in the sidebar (or ⌘W) goes back to its board. The tab bar under it starts with Back, then the
 page's tabs.
 
 ### Just me — `.task-share`
@@ -277,8 +278,9 @@ group's (and their priority's, if they have one). Its background (`--hover`, `--
 bottom, the rows touching. In its group, in the order the team dragged them into (each task's rank; a shared one's in the
 cloud, the same for everyone), those not dragged yet first, newest first; a priority doesn't move a row. Dragged by its
 row (5 along first, so a click still opens it), a copy of its row goes along its group with the pointer, lifted over the
-rows it passes (`--bg`, a `--border` line, `--shadow-sm`), while it, its subtasks with it, waits dimmed (0.4) where it'll
-land; let go, it stays there. ⌘-click picks a task (or takes it back), ⇧-click every one from the last picked, in one
+rows it passes (`--bg`, a `--border` line, `--shadow-sm`), while where it'll land (its subtasks with it) its room's kept
+with nothing in it, so only what's dragged shows; nothing under the pointer's pointed at meanwhile (no row's or heading's
+background); let go, it stays there. ⌘-click picks a task (or takes it back), ⇧-click every one from the last picked, in one
 group, `--selected` behind them; dragging one of them takes them all, as one: the others picked fold into it, out of the
 list till it's let go (so only the rest make way, none of them for each other), and land with it, in their order; its
 copy is its row alone, with how many go (a Count where its title's in from). Esc, or a click elsewhere on the board, lets
@@ -475,13 +477,17 @@ tall with its icon (14) and words in `--muted`.
   names and icons (`StatusIcon`: a ring, dashed for Backlog, filled a half or three quarters as it goes; Done a disc with a
   check cut out) in its colors: Todo, it waits on you (a ring, `--muted`); In Progress, an agent's at work on it (half,
   `--in-progress`, yellow); In Review, its agents are done, its pull request open or not (three quarters, `--in-review`,
-  green); Backlog, not started (dashed, `--faint`); Done, merged (`--done`, indigo; folded at first). A task's state as it's
+  green); Backlog, not started (dashed, `--faint`); Recurring, the recurring tasks, a section of their own (lucide's `Repeat`,
+  the task box's Recurring icon, `--muted`): each its name, how often (a `.tag`: Every day) and who made it, no time; the
+  tasks it made going on right under it (their own status's icon on them), in no other group (one done is in Done, as any
+  task); clicked, the last task it made opens (with none left, its project's settings, which list it); its menu, Remove (as
+  its × in the project's settings); its rows aren't dragged; Done, merged (`--done`, indigo; folded at first). A task's state as it's
   worked out and shared with the team stays its own (needs you, working, ready, in PR, backlog, done: `TaskStatus`); the
   board shows each as one of these. No column names, no tabs; the column
   beside it doesn't show. Under the column, kept at the bottom, the task box, as wide
   (`--text-md`): one line at first. What's typed is each board's own (its project and worktree), kept till it's sent, after a
   restart too; another board shows its own as it is, at once, never easing open. It's opened out, everything shown, while what's typed is more than a line (⇧↩ adds
-  one; with nothing typed, ⇧↩ opens it putting no line in) or once its arrows open it (`Maximize2`, two at an angle, at the bottom left under it; its tooltip "Expand ⇧↩"; clicked, the cursor stays in the description); nothing else opens or folds it. Opening, it grows up into place, nothing in it jumping (one grid either
+  one; folded with nothing typed, ⇧↩ opens it putting no line in; opened out, it's a new line, as anywhere) or once its arrows open it (`Maximize2`, two at an angle, at the bottom left under it; its tooltip "Expand ⇧↩"; clicked, the cursor stays in the description); nothing else opens or folds it. Opening, it grows up into place, nothing in it jumping (one grid either
   way: the title grows in atop, the description to a few lines and the box's whole width, as wide as the title, its
   scrollbar at the box's right; the choices in along its bottom; Send stays at its bottom right); only opening it yourself eases it (its arrows, or a second line typed); nothing else does (another board's shown open, coming back to one; folded; typed in; or narrowed by Just me, it's as
   it'll be at once): a title atop (`--text-lg` 600; its placeholder "Task name,
@@ -577,8 +583,8 @@ tall with its icon (14) and words in `--muted`.
   instructions are its first message too (and what's typed to it later, more of them).
 - **The team switcher**: once there's an account, at the sidebar's top, a row with the team picked's letter (`.mark`) and
   name, and `ChevronsUpDown` (14, `--muted`: as the Projects heading's +, on the same line, 9 in from the row's end, as from its background's top and bottom) at its right; it opens a menu as wide as what's in it (200 at least, not the row's width) of the account's teams (Owner, `--faint`, beside
-  those they own; the one picked checked, at the item's right) and, after a separator, Invite people…, which opens Settings
-  › Team, its invite link glowing (Glow). The team picked is whose shared tasks the Kanban shows, where tasks shared from then on go, and the one its
+  those they own; the one picked checked, at the item's right) and, after a separator, Invite people…, which opens its dialog
+  (Invite people). The team picked is whose shared tasks the Kanban shows, where tasks shared from then on go, and the one its
   invite link joins.
 - **Settings › Team**: its rows as every setting's: Name (an input for its owners, saved on Enter or leaving it; else its
   name, and Leave, which asks first), Invite link (a Copy field, and for its owners New link, which asks first), then a

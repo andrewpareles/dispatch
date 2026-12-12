@@ -319,6 +319,8 @@ export interface Thread {
   unassigned?: true;
   /** How soon it's wanted; unset, no priority. */
   priority?: Priority;
+  /** Made by a recurring task (its id): on the board, under it, in Recurring, till it's done. */
+  recurringId?: string;
   /**
    * Where it is on its board, as it was dragged there: a fractional index (fractional-indexing's), compared as text; unset,
    * not dragged yet (it shows over those that have been, newest first). A shared task's is its team's, in the cloud too.
@@ -544,6 +546,8 @@ export interface CreateThreadInput {
   /** Its name; else its message's first line. */
   title?: string;
   priority?: Priority;
+  /** The recurring task making it. */
+  recurringId?: string;
 }
 
 /**

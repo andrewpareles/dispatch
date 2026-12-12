@@ -225,6 +225,7 @@ async function createThread(input: CreateThreadInput): Promise<string> {
     // Shared with the team, or not: a project's task's (one in no project never is).
     ...(project && input.visibility ? { visibility: input.visibility } : {}),
     ...(input.priority ? { priority: input.priority } : {}),
+    ...(input.recurringId ? { recurringId: input.recurringId } : {}),
     ...(await origin()),
     messages: [{ ...userMessage(text, files, now, []), ...(input.title?.trim() ? { title: input.title.trim() } : {}) }],
   };
@@ -481,7 +482,7 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
   repoReviewers = new RepoReviewers(store, updateThread);
   recurring = new RecurringTasks(path.join(store.dir, "recurring.json"), async (r) => {
     const spec = (await defaultChatMode()) === "spec";
-    const threadId = await createThread({ projectId: r.projectId, worktreePath: null, text: r.text, title: r.title, visibility: r.visibility, spec, ...(r.priority ? { priority: r.priority } : {}) });
+    const threadId = await createThread({ projectId: r.projectId, worktreePath: null, text: r.text, title: r.title, visibility: r.visibility, spec, recurringId: r.id, ...(r.priority ? { priority: r.priority } : {}) });
     if (!spec) replyTo(threadId);
     stateChanged();
   });

@@ -22,6 +22,7 @@ import { PrSuggestion } from "./prAction";
 import { accountQuery, openWhenRead, refreshWorktree, stateKey, statusQuery, useAgentThreads, useAiSettings, useAppState, useSetChatMode, useStableCallbacks, useUpdateState } from "./queries";
 import { RemoteTaskPage } from "./RemoteTask";
 import type { MenuEntry } from "./RightClickMenu";
+import { InviteDialog } from "./InviteDialog";
 import { SettingsModal, type SettingsSection } from "./SettingsModal";
 import { ProjectSettingsModal } from "./settings/ProjectSettings";
 import { chooseBrowser, closeFile, closeSide, isLoneNewTab, noPanes, openBrowser, openFile, openSide, withFirstTab, withoutFolder, type Panes } from "./sideTabs";
@@ -239,8 +240,8 @@ function Shell({ state }: { state: AppState }) {
   const [chosenView, setView] = useState<View | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("account");
-  // Settings opened from Invite people…, till it's closed: its invite link glows as it shows.
-  const [glowInvite, setGlowInvite] = useState(false);
+  // Invite people…'s dialog, open.
+  const [inviting, setInviting] = useState(false);
   const [projectSettingsFor, setProjectSettingsFor] = useState<string | null>(null);
   const [makingProjects, setMakingProjects] = useState<{ key: string; name: string }[]>([]);
   /** Each task's column beside the chat, by sideKey; NEW_TAB's, the boards' (it goes with the chat a box starts). */
@@ -623,9 +624,18 @@ function Shell({ state }: { state: AppState }) {
         (s) => ({ ...s, projects: [...s.projects].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }),
       ).catch(report),
     openSettings: () => setSettingsOpen(true),
-    openShare: () => {
-      setGlowInvite(true);
-      settingsAt("share");
+    openShare: () => setInviting(true),
+    /** A recurring task taken out (its row's Remove, as its × in the project's settings): gone at once, then saved. */
+    removeRecurring: (id: string) =>
+      void update(
+        () => api.deleteRecurring(id),
+        (s) => ({ ...s, recurring: s.recurring.filter((r) => r.id !== id) }),
+      ).catch(report),
+    /** Back to the page's board, as Back does (⌘← too); false with none to go back to. */
+    goBack: () => {
+      if (!backTo) return false;
+      showBoard(backTo.target);
+      return true;
     },
     openApiKeys: () => settingsAt("providers"),
     switchTeam: (teamId: string) => void api.switchTeam(teamId).then(() => client.invalidateQueries({ queryKey: stateKey }), report),
@@ -702,6 +712,12 @@ function Shell({ state }: { state: AppState }) {
       listen("pointerdown", noteArea, true),
       listen("focusin", noteArea, true),
       listen("keydown", typeIntoChat, true),
+      // ⌘← (Ctrl+← off a Mac) goes back to the board, as Back does: not while it moves a cursor (a field, the editor).
+      listen("keydown", (event) => {
+        const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches("input, textarea, select"));
+        const keys = event.key === "ArrowLeft" && !event.shiftKey && !event.altKey && (platform === "darwin" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
+        if (keys && !typing && !event.defaultPrevented && actions.goBack()) event.preventDefault();
+      }),
       // A web link clicked anywhere opens beside the chat; ⌘-clicked (Ctrl, off a Mac), in the system's browser.
       listen("click", (event) => {
         const href = event.target instanceof Element ? event.target.closest("a[href]")?.getAttribute("href") : null;
@@ -767,7 +783,7 @@ function Shell({ state }: { state: AppState }) {
   );
   // Back, at the very left of the bar under its title bar (docs/design.md, Back), as the project's name over its title goes.
   const backButton = backTo && (
-    <Tip label={`Back to ${backTo.name}`}>
+    <Tip label={<>Back to {backTo.name}<span className="tip-keys">{platform === "darwin" ? "⌘←" : "Ctrl+←"}</span></>}>
       <button type="button" className="icon-button bar-back" aria-label={`Back to ${backTo.name}`} onClick={() => showBoard(backTo.target)}>
         <ArrowLeft size={16} />
       </button>
@@ -1001,18 +1017,8 @@ function Shell({ state }: { state: AppState }) {
           </main>
         </Panel>
       </Group>
-      <SettingsModal
-        open={settingsOpen}
-        onOpenChange={(open) => {
-          setSettingsOpen(open);
-          if (!open) setGlowInvite(false);
-        }}
-        section={settingsSection}
-        glowInvite={glowInvite}
-        onSectionChange={setSettingsSection}
-        state={state}
-        actions={actions}
-      />
+      <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} section={settingsSection} onSectionChange={setSettingsSection} state={state} actions={actions} />
+      {inviting && <InviteDialog cloud={state.cloud} onClose={() => setInviting(false)} />}
       {settingsProject && (
         <ProjectSettingsModal
           project={settingsProject}
