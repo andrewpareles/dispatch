@@ -69,8 +69,9 @@ body > main {
   padding: 0 var(--inset);
 }
 
-/* ---- The site's header (site-header.tsx), on the page's black, a line at its foot: the lockup at the left; Enterprise, Blog
-   and GitHub at the right, each a button the header's full height, lit while hovered or while its page is open; then Download. */
+/* ---- The site's header (site-header.tsx), on the page's black, a line at its foot, edge to edge with no space at the window's
+   sides: the lockup at the left; Enterprise, Blog and GitHub at the right, each a button the header's full height, lit while
+   hovered or while its page is open; then Download. */
 .site-header {
   position: sticky;
   top: 0;
@@ -85,13 +86,14 @@ body > main {
   height: var(--bar);
 }
 
-/* The cube and Void, as voideditor.com has them: the cube 24 by 27 (its picture's margin round it), Void at 20, semibold */
+/* The cube and Void, as voideditor.com has them: its cube picture (brand/cube.png, its logo_cube_noshadow.png) 24 by 27, Void
+   at 20, semibold, white */
 .site-lockup {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-right: auto;
-  color: var(--text);
+  color: #fff;
   font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -100,8 +102,8 @@ body > main {
 
 .site-lockup img {
   display: block;
-  width: auto;
-  height: 29px;
+  width: 24px;
+  height: 27px;
 }
 
 /* A page's button: the header's height, less the line at its foot */

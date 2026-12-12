@@ -12,18 +12,18 @@ const PAGES = [
 ];
 
 /**
- * The site's header, on every page (layout.tsx), held at the top as the page scrolls: the cube and Void, home, as voideditor.com
- * has them; Enterprise and Blog;
- * GitHub; and Download, the site's primary button, for the visitor's platform (downloads.tsx), but not on a phone, which has no app.
+ * The site's header, on every page (layout.tsx), held at the top as the page scrolls, edge to edge: the cube and Void, home, as
+ * voideditor.com has them; Enterprise and Blog; GitHub; and Download, the site's primary button, for the visitor's platform
+ * (downloads.tsx), but not on a phone, which has no app.
  */
 export default function SiteHeader() {
   const path = usePathname();
   const download = useDownload();
   return (
     <header className="site-header">
-      <nav className="site-column site-header-row" aria-label="Main">
+      <nav className="site-header-row" aria-label="Main">
         <Link className="site-lockup" href="/" aria-label="Void home">
-          <img src="/brand/cube-void-dark.svg" alt="" width={26} height={29} />
+          <img src="/brand/cube.png" alt="" width={24} height={27} />
           <span>Void</span>
         </Link>
         {PAGES.map(({ href, label }) => (
