@@ -272,7 +272,7 @@ buttons), every row's columns the same, 10 apart: its title, cut short, then its
 status of its own, nor why it waits on you (its group's heading says it, Todo). Before its title, right under its
 heading's status icon (8 before where the title starts, as that icon is before the heading's name), its priority (a button
 24 wide, its icon, Priority icon; clicked, its menu: No priority, Urgent, High, Medium, Low, Linear's keys by them (0, 1 to 4), the one it has picked
-out; no priority's dashes on a row barely there (0.35) till the row's pointed at; someone
+out; someone
 else's task's, empty). Then who sees it (14: Just me),
 who made it (their Avatar alone, their name its tooltip), when it last changed (32, at its right, `--text-sm` in
 `--faint`: "now", "5m", "3h", "2d"), and Start (a backlog task's: `Play`, its tooltip only "Start") and its ⋯, at its right,

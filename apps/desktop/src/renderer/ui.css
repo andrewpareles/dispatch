@@ -536,16 +536,6 @@ textarea.input {
   color: var(--muted);
 }
 
-/* On a row, no priority's dashes barely there, till the row's pointed at or its priority's menu is open. */
-.task-priority .priority-icon[data-priority="none"] {
-  opacity: 0.35;
-}
-
-.task-row:is(:hover, :focus-within) .task-priority .priority-icon[data-priority="none"],
-.task-priority [data-state="open"] .priority-icon[data-priority="none"] {
-  opacity: 1;
-}
-
 .priority-icon[data-priority="urgent"] {
   color: var(--busy);
 }

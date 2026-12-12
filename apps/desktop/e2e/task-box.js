@@ -135,14 +135,9 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   await page.locator(".menu .menu-item", { hasText: "Everyone" }).click();
   check(same(await shown(), all), "Everyone: all again", await shown());
 
-  // ---- a row's priority, from its icon (none's dashes barely there till the row's pointed at): its menu, as every menu,
+  // ---- a row's priority, from its icon: its menu, as every menu,
   // the one picked by its background, no check, Linear's keys by each (0 none, 1 urgent to 4 low); 1, Urgent: saved, the
   // row where it was (dragging orders rows, not priority)
-  const dashes = () => row("Private chore").locator('.task-priority .priority-icon[data-priority="none"]').evaluate((el) => getComputedStyle(el).opacity);
-  await page.mouse.move(5, 5);
-  const resting = await dashes();
-  await row("Private chore").hover();
-  const pointed = await dashes();
   await row("Private chore").locator(".task-priority button").click();
   const priorities = await menu();
   const look = await page.evaluate(() => ({
@@ -153,9 +148,9 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   await page.keyboard.press("1");
   const urgent = await until(() => titled("Private chore")?.priority === "urgent");
   check(
-    resting === "0.35" && pointed === "1" && same(priorities, ["No priority", "Urgent", "High", "Medium", "Low"]) && same(look.keys, ["0", "1", "2", "3", "4"]) && look.checks === 0 && same(look.picked, ["No priority"]) && !!urgent && same(await inGroup("backlog"), ["Low thing", "Private chore"]),
-    "its priority icon (none's dashes faint till the row's pointed at), clicked: No priority to Low, keys 0 to 4, the one picked by its background (no check); 1, Urgent saved, the row where it was",
-    { resting, pointed, priorities, look, saved: titled("Private chore")?.priority, order: await inGroup("backlog") },
+    same(priorities, ["No priority", "Urgent", "High", "Medium", "Low"]) && same(look.keys, ["0", "1", "2", "3", "4"]) && look.checks === 0 && same(look.picked, ["No priority"]) && !!urgent && same(await inGroup("backlog"), ["Low thing", "Private chore"]),
+    "its priority icon, clicked: No priority to Low, keys 0 to 4, the one picked by its background (no check); 1, Urgent saved, the row where it was",
+    { priorities, look, saved: titled("Private chore")?.priority, order: await inGroup("backlog") },
   );
   await row("Low thing").click({ button: "right" });
   check((await menu())[0] === "Priority", "its right-click menu starts with Priority", await menu());
