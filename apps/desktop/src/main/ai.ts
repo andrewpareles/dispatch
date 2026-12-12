@@ -770,7 +770,7 @@ async function mockModel(option: ModelOption): Promise<ProviderModel> {
       if (command) return say(command[1]({ prompt, providerOptions }), command[0]);
       // A reviewer's round: it fails work that says "do not ship".
       const verdict = asked.includes("do not ship") ? { verdict: "fail", summary: "It says do not ship", critique: "Take out what says do not ship." } : { verdict: "pass", summary: "It does what the spec asks" };
-      const calls = (asked.includes("End with finish_review.") ? `/tool finish_review ${JSON.stringify(verdict)}` : asked).trim().split(/\n(?=\/tool\s)/).map((line) => /^\/tool\s+(\w+)\s*([\s\S]*)$/.exec(line));
+      const calls = (asked.includes("End with finish_review.") ? `/tool finish_review ${JSON.stringify(verdict)}` : asked).trim().split(/\n(?=\/tool\s)/).map((line) => /^\/tool\s+([\w-]+)\s*([\s\S]*)$/.exec(line));
       const call = calls[0] ? calls[turn.filter((m) => m.role === "tool").length] : null;
       if (call) {
         const [, toolName = "", input = ""] = call;
