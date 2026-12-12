@@ -54,15 +54,9 @@ export function BrowserView({ id, visible }: { id: string; visible: boolean }) {
           void api.browserNavigate(id, address).catch(() => {});
         }}
       >
-        <BarButton label="Back" disabled={!page?.canGoBack} onClick={() => void api.browserBack(id)}>
-          <ArrowLeft size={16} />
-        </BarButton>
-        <BarButton label="Forward" disabled={!page?.canGoForward} onClick={() => void api.browserForward(id)}>
-          <ArrowRight size={16} />
-        </BarButton>
-        <BarButton label="Reload" disabled={blank} onClick={() => void api.browserReload(id)}>
-          {page?.loading ? <LoaderCircle size={16} className="spin" /> : <RotateCw size={16} />}
-        </BarButton>
+        <BarButton label="Back" disabled={!page?.canGoBack} onClick={() => void api.browserBack(id)}><ArrowLeft size={16} /></BarButton>
+        <BarButton label="Forward" disabled={!page?.canGoForward} onClick={() => void api.browserForward(id)}><ArrowRight size={16} /></BarButton>
+        <BarButton label="Reload" disabled={blank} onClick={() => void api.browserReload(id)}>{page?.loading ? <LoaderCircle size={16} className="spin" /> : <RotateCw size={16} />}</BarButton>
         <input
           className="input browser-address"
           aria-label="Address"
@@ -77,17 +71,11 @@ export function BrowserView({ id, visible }: { id: string; visible: boolean }) {
           onChange={(e) => setTyped(e.target.value)}
         />
       </form>
-      <div className="browser-viewport" ref={viewport}>
-        {blank && <EmptyState>Pages you or the agent open show here</EmptyState>}
-      </div>
+      <div className="browser-viewport" ref={viewport}>{blank && <EmptyState>Pages you or the agent open show here</EmptyState>}</div>
     </div>
   );
 }
 
 function BarButton({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" className="icon-button" aria-label={label} disabled={disabled} onClick={onClick}>
-      {children}
-    </button>
-  );
+  return <button type="button" className="icon-button" aria-label={label} disabled={disabled} onClick={onClick}>{children}</button>;
 }

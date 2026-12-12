@@ -4,6 +4,7 @@ import { api, errorMessage } from "../api";
 import { useConfirm } from "../ConfirmDialog";
 import { showError, useErrorPopup } from "../ui/ErrorPopups";
 import { showGettingStarted } from "../gettingStarted";
+import { Setting } from "./ProjectSettings";
 import "./Settings.css";
 
 /** Where void-swarm, the PR reviewers' GitHub App, is put on repositories, or its access to them changed. */
@@ -33,38 +34,26 @@ export function AccountSettings() {
     void confirm({ title: "Sign out of Void?", description: "You sign in again before you go on.", action: "Sign out" }).then((yes) => {
       if (yes) api.signOut().then(showGettingStarted, (err: unknown) => showError("Couldn’t sign out", err));
     });
+  const linked = login ? `@${login}` : "";
   return (
     <>
-      <div className="setting">
-        <span className="setting-label">Email</span>
+      <Setting label="Email">
         {/* Its row from the first frame, the email once it's read: nothing under it moves as it comes. */}
         <span className="setting-value">{setup ? (setup.email ?? "Signed in") : ""}</span>
-        <button type="button" className="button" disabled={!setup} onClick={signOut}>
-          Sign out
-        </button>
-      </div>
-      <div className="setting">
-        <span className="setting-label">GitHub</span>
-        <span className="setting-value">{login ? `@${login}` : connecting ? "Waiting for GitHub…" : ""}</span>
+        <button type="button" className="button" disabled={!setup} onClick={signOut}>Sign out</button>
+      </Setting>
+      <Setting label="GitHub">
+        <span className="setting-value">{connecting && !login ? "Waiting for GitHub…" : linked}</span>
         {connecting ? (
-          <button type="button" className="button" onClick={() => void api.cancelGitHub()}>
-            Cancel
-          </button>
+          <button type="button" className="button" onClick={() => void api.cancelGitHub()}>Cancel</button>
         ) : (
-          login === null && (
-            <button type="button" className="button" onClick={connect}>
-              Connect
-            </button>
-          )
+          login === null && <button type="button" className="button" onClick={connect}>Connect</button>
         )}
-      </div>
-      <div className="setting">
-        <span className="setting-label">Repos</span>
+      </Setting>
+      <Setting label="Repos">
         <span className="setting-value">void-swarm’s access</span>
-        <button type="button" className="button" onClick={() => void api.openExternal(BOTS_ACCESS).catch((err: unknown) => showError("Couldn’t open GitHub", err))}>
-          Configure
-        </button>
-      </div>
+        <button type="button" className="button" onClick={() => void api.openExternal(BOTS_ACCESS).catch((err: unknown) => showError("Couldn’t open GitHub", err))}>Configure</button>
+      </Setting>
     </>
   );
 }

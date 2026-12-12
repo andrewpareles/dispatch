@@ -8,7 +8,7 @@ import { showError } from "../ui/ErrorPopups";
 import { Avatar } from "../ui/Avatar";
 import { CopyField } from "../ui/CopyField";
 import { stateKey } from "../queries";
-import { NameSetting } from "./ProjectSettings";
+import { NameSetting, Setting } from "./ProjectSettings";
 import "./Settings.css";
 
 /** Settings › Team: the team picked in the sidebar; its owners rename it, make a new invite link and take others out. */
@@ -46,38 +46,25 @@ function TeamSettings({ team, me }: { team: Team; me: string | undefined }) {
       {owner ? (
         <NameSetting key={team.name} name={team.name} onRename={(name) => attempt("Couldn’t rename the team", () => api.renameTeam(team.id, name))} />
       ) : (
-        <div className="setting">
-          <span className="setting-label">Name</span>
+        <Setting label="Name">
           <span className="setting-value">{team.name}</span>
-          <button type="button" className="button" onClick={leave}>
-            Leave
-          </button>
-        </div>
+          <button type="button" className="button" onClick={leave}>Leave</button>
+        </Setting>
       )}
-      <div className="setting">
-        <span className="setting-label">Invite link</span>
+      <Setting label="Invite link">
         <CopyField value={link} label="Invite link" />
-        {owner && (
-          <button type="button" className="button ghost" disabled={!link} onClick={reset}>
-            New link
-          </button>
-        )}
-      </div>
+        {owner && <button type="button" className="button ghost" disabled={!link} onClick={reset}>New link</button>}
+      </Setting>
       {members.map((member, i) => (
-        <div key={member.userId} className="setting share-member">
-          <span className="setting-label">{i === 0 ? "Members" : ""}</span>
+        <Setting key={member.userId} label={i === 0 ? "Members" : ""} className="share-member">
           <span className="setting-value share-person">
             <Avatar name={member.name} />
             <span className="share-name">{member.name}</span>
             {member.githubLogin && <span className="share-detail">{member.githubLogin}</span>}
             {member.role === "owner" && <span className="share-detail">Owner</span>}
           </span>
-          {owner && member.userId !== me && (
-            <button type="button" className="button" onClick={() => remove(member.userId, member.name)}>
-              Remove
-            </button>
-          )}
-        </div>
+          {owner && member.userId !== me && <button type="button" className="button" onClick={() => remove(member.userId, member.name)}>Remove</button>}
+        </Setting>
       ))}
       <CreateTeam />
     </>
@@ -97,15 +84,12 @@ function CreateTeam() {
     })().catch((err: unknown) => showError("Couldn’t make the team", err));
   };
   return (
-    <div className="setting share-new">
-      <span className="setting-label" />
+    <Setting label="" className="share-new">
       {naming ? (
         <NameInput className="share-new-name" label="New team’s name" placeholder="New team’s name" value="" onDone={create} />
       ) : (
-        <button type="button" className="button ghost" onClick={() => setNaming(true)}>
-          Create a team
-        </button>
+        <button type="button" className="button ghost" onClick={() => setNaming(true)}>Create a team</button>
       )}
-    </div>
+    </Setting>
   );
 }
