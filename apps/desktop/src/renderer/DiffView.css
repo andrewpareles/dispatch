@@ -107,6 +107,12 @@
   vertical-align: -2px;
 }
 
+/* None: the line in a pull request's row's place, its words where its title's are (past its icon). */
+.review-scope.review-empty {
+  padding-left: calc(var(--inset-row) + 13px + 6px);
+  color: var(--muted);
+}
+
 .review-scope > * {
   max-width: 100%;
 }

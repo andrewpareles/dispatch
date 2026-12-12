@@ -10,17 +10,16 @@ import { Composer } from "./Composer";
 import { setIncognito, useIncognito } from "./incognito";
 import { ModelPicker } from "./ModelPicker";
 import { draftKey, draftOf, moveDraft, setDraft } from "./newChatDrafts";
-import { askNewProject } from "./newProject";
+import { askNewProject, useNewProjectMenu } from "./newProject";
 import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
 import { useAgentThreads, useSetDefaultModel } from "./queries";
+import { PillMenu, type MenuEntry } from "./RightClickMenu";
 import type { Target } from "./target";
 import { Tip } from "./Tip";
 import { Avatar } from "./ui/Avatar";
 
 const NEW_WORKTREE = "__new_worktree__";
-const NO_PROJECT = "__no_project__";
-const NEW_PROJECT = "__new_project__";
 /** How long the box opened out takes to fold back (styles.css, .composer-box.closing). */
 const FOLD_MS = 200;
 
@@ -69,7 +68,7 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
   const [error, setError] = useState<string | null>(null);
   const { dropProps, dragging } = useFileDrop(onAddFiles, setError);
   const project = state.projects.find((p) => p.id === target.projectId);
-  const justMe = useIncognito(project?.id) ? project : undefined;
+  const justMe = useIncognito(project?.repo ? project.id : undefined) ? project : undefined;
   const [open, setOpen] = useState(false);
   // Folding back: opened out still, till it's shrunk away.
   const [closing, setClosing] = useState(false);
@@ -231,18 +230,25 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
  * On every project's board, right of the worktree's: the project what's sent goes in (its projects, No project, New project:
  * its menu, as the sidebar's + opens it); at first the one a message was last sent in.
  */
+/**
+ * On every project's board, where what's sent goes: a project, No project, or New project, whose menu (the sidebar's +'s)
+ * opens beside it; what's chosen there the sidebar does, as from its own.
+ */
 function ProjectPicker({ projects, target, onPick }: { projects: Project[]; target: Target; onPick: (target: Target) => void }) {
+  const newProject = useNewProjectMenu(askNewProject);
+  const picked = projects.find((p) => p.id === target.projectId) ?? null;
+  const pick = (projectId: string | null) => () => onPick({ projectId, worktreePath: null });
   return (
-    <Picker
+    <PillMenu
       label="Project"
-      icon={target.projectId === null ? <X size={14} /> : <Folder size={14} />}
-      value={target.projectId ?? NO_PROJECT}
-      options={[
-        ...projects.map((p) => ({ value: p.id, label: p.name, icon: <Folder size={14} /> })),
-        { value: NO_PROJECT, label: "No project", icon: <X size={14} /> },
-        { value: NEW_PROJECT, label: "New project", icon: <Plus size={14} /> },
+      icon={picked ? <Folder size={14} /> : <X size={14} />}
+      text={picked?.name ?? "No project"}
+      onOpenChange={newProject.onOpenChange}
+      entries={[
+        ...projects.map((p): MenuEntry => ({ label: p.name, icon: <Folder size={14} />, checked: p === picked, run: pick(p.id) })),
+        { label: "No project", icon: <X size={14} />, checked: picked === null, run: pick(null) },
+        { label: "New project", icon: <Plus size={14} />, submenu: newProject.entries },
       ]}
-      onChange={(value) => (value === NEW_PROJECT ? askNewProject() : onPick({ projectId: value === NO_PROJECT ? null : value, worktreePath: null }))}
     />
   );
 }

@@ -145,7 +145,14 @@ A value to copy (a team's invite link), as shadcn's input group with a copy butt
 its end, Copy inside it at its right (a small icon button, 14, "Copy" its tooltip), as far in from its end as from its top
 and bottom (2), what's shown stopping short of it; over the field, the text cursor. A click on the field or on Copy copies
 it: its words picked out, Copy a check then "Copied" (`--text-sm`, 4 apart, 6 in) in `--added` for 1.5s, over the field's
-end. No Copy button besides.
+end. No Copy button besides. Come to from Invite people…, it glows (Glow).
+
+### Glow — `.glow`
+
+Where a page's opened to show one thing (Settings › Team's invite link, from Invite people…): it glows twice as the page
+shows, a ring of `--accent` at 20% (gray in light, pale in dark, as it's outlined) spreading to 4 round it and back, 0.8s
+each, eased, then it's as it was. Only then: come to any other way, it doesn't. Where motion's turned down, the ring's
+there as long, still.
 
 ### Labeled field — `.field`
 
@@ -174,7 +181,9 @@ pointed at, and clicking anywhere on it toggles it.
 ### Pill — `.pill`
 
 A picker's button where there's no room for a field (the model, the effort, a worktree): 28 tall, `--radius-sm`, its
-icon and words in `--muted`; `--hover` when pointed at or open.
+icon and words in `--muted`; `--hover` when pointed at or open. Its list is a select's (`Picker`), or, where one of its
+entries leads to more (the project picker's New project), a menu's (`PillMenu`): the same, 6 under it, at least as wide,
+the one picked checked, the focus back on it once one's picked.
 
 ### Bar — `.bar`
 
@@ -206,14 +215,16 @@ it; while it's written in, the file's changes don't overwrite it.
 
 ### Just me — `.board-ghost`, `.task-share`
 
-Every task is shared with the team, unless it's made in Just me (not "incognito" or "private": nothing's deleted or kept
-from anything, it's only not shared): a project's board's ⋯ has Just me (checked while it's on), for the next task sent
+Every task in a project on GitHub (its folder's origin there: the only ones sync sends) is shared with the team, unless
+it's made in Just me (not "incognito" or "private": nothing's deleted or kept from anything, it's only not shared): that
+project's board's ⋯ has Just me (checked while it's on), for the next task sent
 from its board: sending it turns Just me off again. While its board shows in Just me, the whole window is violet
 (`.app.incognito`: the page, the sidebar a shade deeper, the lines, the input box, hover and picked rows all of that hue,
 nothing plain white or black) and a person (`User`, 14, `--muted`) is after its name, its tooltip saying the next task
 isn't shared with the team. Each task's row says who sees it, quietly, after its title (`.task-share`, 14 wide,
-`--faint`): the team (`Users`, "Shared with your team"), or just them (`User`, "Just you: not shared with your team"); a
-chat in no project, nothing (those are never shared).
+`--faint`): the team (`Users`, "Shared with your team"), or just them (`User`, "Just you: not shared with your team"). A
+task that's never shared, in a project not on GitHub or in no project, says nothing, its board has no Just me (nothing
+there to keep from the team), and its board's filters count it as only yours.
 
 ### Tabs — `.tab`, `.tab-bar`
 
@@ -264,8 +275,9 @@ dragged yet first, newest first. Dragged by its row (5 along first, so a click s
 along its group with the pointer, lifted over the rows it passes (`--bg`, a `--border` line, `--shadow-sm`), while it,
 its subtasks with it, waits dimmed (0.4) where it'll land; let go, it stays there. ⌘-click picks a task (or takes it
 back), ⇧-click every one from the last picked, in one group, `--selected` behind them; dragging one of them takes them
-all: the copy is a stack, the one held first, then up to two more picked with it, as their rows are, and "+N more" under
-them (`--muted`, where their titles start) for the rest; those picked dimmed where they were till it's let go. Esc, or a click elsewhere on
+all, as one: the others picked fold into it, out of the list till it's let go (so only the rest make way, none of them
+for each other), and land with it, in their order; its copy is its row alone, with how many go (a Count where its title's
+in from). Esc, or a click elsewhere on
 the board, lets them go. A click with neither opens the task; right-clicking it, or its ⋯, gives its menu: Merge
 branches (while its agents' branches have work it hasn't), Open in (the editors installed, then Finder; never the
 system's default app), Copy worktree name, then Rename (its name typed in place), then Archive, Delete…; a chat's with no
@@ -328,8 +340,10 @@ as its row does.
 
 Radix's menus, selects and context menus, and cmdk's lists: on `--input`, outlined, `--radius-md`, `--shadow-md`, 4 in.
 Its items (`.menu-item`) are list items with `--radius-xs` corners, `--selected` when highlighted, a key that picks one at
-the right in `--faint`. Groups are split by `.menu-separator`, and named, if they need it, by a `.menu-label` (a section
-label). An item can lead to more in the menu's own place (its entries change, it stays open), as Existing GitHub Repo does.
+the right in `--faint` (in a submenu too). The one picked, or on, a check at its right (`Check`, 12, `--muted`, 8 in),
+in every menu and select alike. Groups are split by `.menu-separator`, and named, if they need it, by a `.menu-label` (a
+section label). An item can lead to more in the menu's own place (its entries change, it stays open), as Existing GitHub
+Repo does, or beside it (a submenu, a `ChevronRight` at its right), as New project does in a menu of other things.
 
 ### Tooltip — `.tooltip`
 
@@ -371,8 +385,11 @@ it, that line alone, by the cube.
 ### Empty — `EmptyState`, `.empty`
 
 Nothing to show in a pane: `<EmptyState>` (`ui/EmptyState.tsx`): one line in `--muted` in the pane's middle, and under
-it, 12 down, the one button that would fill it, if there is one. Nothing in a list inside a page (Settings' closed chats):
-`.empty`, the line alone where the list would be, `--leading-md` tall, so what's under it stays on whole pixels.
+it, 12 down, the one button that would fill it, if there is one. Nothing in a list inside a page (Settings' closed chats,
+the board's tasks, plugins found): `.empty`, the line alone in its first row's place, as that row is: one of the list's own
+rows (its class, so as tall and as far in), its words where that row's words are (past a heading's caret and icon, a
+plugin's logo, a pull request's icon), in `--muted`, nothing about it pointed at; what's over the list (its header, its
+filters) stays. A setting's (no provider, no team) is a setting's row.
 
 ### Error popup — `ErrorPopups`, `showError`, `useErrorPopup` (`ui/ErrorPopups.tsx`)
 
@@ -398,9 +415,11 @@ tall with its icon (14) and words in `--muted`.
   Invite people…) and New task (⌘N, shown on hover at its right: the board of the project shown, else the first, its
   box ready to type in). Then Projects, a heading that's a row of its own, as tall as a project's (its words `--text-xs`, `--faint`, in
   capitals, where the projects' names start; the whole row a button but its +: clicked, every project's tasks on one
-  board, "All projects", each row with its project's name, and the task box as every board has it, with a project picker
+  board, "All projects", each row with its project's name (a `.tag` at its title's column's right end, every row's lined
+  up there), and the task box as every board has it, with a project picker
   right of its worktree's (a pill, as that is, `Folder` and its name, or `X` and No project; its list the projects, each
-  with `Folder`, then No project, then New project, `+`, which opens New project's menu, as Projects' + does): at first the
+  with `Folder`, then No project, then New project, `+`, whose menu, Projects' +'s, opens beside it; what's chosen there
+  is done as from the +): at first the
   project a message was last sent in (else No project), what's sent there going in the one picked; picking one keeps the
   board, and the worktree picker lists its worktrees; the row's `--hover` behind it pointed at,
   `--selected` and its words `--text` while that board shows, as a project's row) with + at its right (New
@@ -417,11 +436,13 @@ tall with its icon (14) and words in `--muted`.
   title bar as a task's (`.page-title`, 44 over its line, its words level with the window's buttons): its name (No
   project's: "No project", `--text-md` 500) where a task's title bar has its project's, as big; double-clicked, typed in
   place; while Just me's on, a person after it and the window violet; nothing at its right; that bar moves the window.
-  Under it, at the top right of its column (as far in as its tasks), kept there as they scroll: its filters, quiet, then
-  ⋯ (Settings…: the project's own settings; Just me, checked while it's on). The filters (a project's board's and All
-  projects'; not No project's): who sees them (Segmented: `Users`, only
-  what's shared with the team; `User`, only what's just yours), then who made them (Facepile; its menu, Everyone and each
-  one who made a task there); with none left, "No tasks match". Under it, scrolled, a column at most 1100 wide in the middle
+  Under it, its header, every board's, with tasks or none: at the top right of its column (as far in as its tasks), kept
+  there as they scroll, its filters, quiet, then a project's ⋯ (Settings…: the project's own settings; Just me, checked
+  while it's on); as tall without its ⋯ (All projects', No project's), so every board's tasks start as high. The filters:
+  who sees them (Segmented: `Users`, "Only shared with your team"; `User`, "Only you": a task in no project is only
+  yours), then Filter by creator (Facepile, Everyone's E at least; its menu, Everyone and each one who made a task
+  there). With none, "No tasks yet"; with none left by its filters, "No tasks match": either in its first heading's
+  place, its words where that heading's name would be (`.empty`). Under it, scrolled, a column at most 1100 wide in the middle
   (28 in at least), its tasks (Task row) from the top, in groups, each its heading over them, a row as they are (36 tall,
   as wide, its background 1 in from its top and bottom, `--hover` pointed at; 16 under the group before it, right on its
   rows), a button that folds or opens it, nothing of it out in the column's margin: 8 in, its caret (Caret: right while
@@ -429,7 +450,7 @@ tall with its icon (14) and words in `--muted`.
   (`--faint`); its rows' titles start where its name does: Needs you (`CircleAlert`, `--busy`), Working
   (`LoaderCircle`, turning, `--busy`), Ready (`CircleCheck`, `--added`), In PR (`GitPullRequest`, `--pr-open`), Backlog
   (`CircleDashed`, `--faint`), Done (`GitMerge`, `--pr-merged`; folded at first). No column names, no tabs; the column
-  beside it doesn't show. With none, "No tasks yet". Under the column, kept at the bottom, the task box, as wide
+  beside it doesn't show. Under the column, kept at the bottom, the task box, as wide
   (`--text-md`): one line at first. ⇧↩ (a second line) or its arrows (`Maximize2`, two at an angle, at the bottom left under it; its tooltip
   "More details ⇧↩") opens it out, growing up into place, nothing in it jumping (one grid either way: the description to a
   few lines, the choices in along its bottom; Send stays at its bottom right; the description as wide either way), and folds
@@ -520,7 +541,7 @@ tall with its icon (14) and words in `--muted`.
 - **The team switcher**: once there's an account, at the sidebar's top, a row with the team picked's letter (`.mark`) and
   name, and `ChevronsUpDown` (14, `--muted`: as the Projects heading's +, on the same line, 9 in from the row's end, as from its background's top and bottom) at its right; it opens a menu of the account's teams (Owner, `--faint`, beside
   those they own; the one picked checked, at the item's right) and, after a separator, Invite people…, which opens Settings
-  › Team. The team picked is whose shared tasks the Kanban shows, where tasks shared from then on go, and the one its
+  › Team, its invite link glowing (Glow). The team picked is whose shared tasks the Kanban shows, where tasks shared from then on go, and the one its
   invite link joins.
 - **Settings › Team**: its rows as every setting's: Name (an input for its owners, saved on Enter or leaving it; else its
   name, and Leave, which asks first), Invite link (a Copy field, and for its owners New link, which asks first), then a

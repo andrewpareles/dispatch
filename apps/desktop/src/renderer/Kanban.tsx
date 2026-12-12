@@ -126,7 +126,8 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
     combine: (all): Statuses => Object.fromEntries(all.flatMap((q) => Object.entries(q.data ?? {}))),
   });
   const openIn = useOpenIn();
-  const incognito = useIncognito(project?.id);
+  // Just me only where a task's shared at all: a project on GitHub's board.
+  const incognito = useIncognito(project?.repo ? project.id : undefined);
   const me = state.cloud.me?.name ?? null;
   const context = { replying: new Set(state.replying), state };
 
@@ -142,7 +143,8 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
         key: chat.id,
         title: chat.title,
         person: me ?? chat.creator?.name ?? null,
-        shared: scope.kind === "none" ? null : chat.visibility === "shared",
+        // Only a project on GitHub has its tasks sent to its team (cloud.ts); any other's (no project's too), just its maker's.
+        shared: projects.some((p) => p.id === chat.projectId && p.repo !== null) ? chat.visibility === "shared" : null,
         rank: chat.rank ?? null,
         pr: (task.worktreePath && statuses[task.worktreePath]?.pr?.number) || null,
         place: placeOf(chat.projectId),
@@ -155,7 +157,7 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
   }, [state, scope.kind, projects, statuses, me]);
   const order = useBoardOrder(rows);
   const people = [...new Set([me, ...rows.map((r) => r.person)])].filter((p): p is string => !!p && rows.some((r) => r.person === p));
-  const shown = rows.filter((r) => (filter.seen === "all" || r.shared === (filter.seen === "shared")) && (!filter.person || r.person === filter.person));
+  const shown = rows.filter((r) => (filter.seen === "all" || (r.shared ?? false) === (filter.seen === "shared")) && (!filter.person || r.person === filter.person));
   // A task's subtasks, right under it: they move with it.
   const subtasksOf = (row: Row): Row[] =>
     (row.kind === "local" ? row.subtasks : []).map(
@@ -220,23 +222,22 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
           </Tip>
         )}
       </header>
-      {scope.kind !== "none" && (
-        <div className="board-tools">
-          <Filters filter={filter} people={people} onChange={(next) => setFilters((all) => ({ ...all, [scopeKey]: next }))} />
-          {project && (
-            <MoreMenu
-              className="icon-button board-more"
-              entries={[
-                { label: "Settings…", run: () => onOpenSettings(project.id) },
-                { label: "Just me", checked: incognito, run: () => setIncognito(project.id, !incognito) },
-              ]}
-            />
-          )}
-        </div>
-      )}
-      <div className="kanban-scroll" onClick={(e) => e.target === e.currentTarget && order.letGo()}>
+      {/* Every board's, tasks or none: its header. */}
+      <div className="board-tools">
+        <Filters filter={filter} people={people} onChange={(next) => setFilters((all) => ({ ...all, [scopeKey]: next }))} />
+        {project && (
+          <MoreMenu
+            className="icon-button board-more"
+            entries={[
+              { label: "Settings…", run: () => onOpenSettings(project.id) },
+              ...(project.repo ? [{ label: "Just me", checked: incognito, run: () => setIncognito(project.id, !incognito) }] : []),
+            ]}
+          />
+        )}
+      </div>
+      <div className="kanban-scroll" data-dragging={order.dragging === null ? undefined : ""} onClick={(e) => e.target === e.currentTarget && order.letGo()}>
         <div className="kanban-tasks">
-          {groups.length === 0 && <p className="empty">{rows.length > 0 ? "No tasks match" : "No tasks yet"}</p>}
+          {groups.length === 0 && <p className="empty kanban-empty">{rows.length > 0 ? "No tasks match" : "No tasks yet"}</p>}
           {groups.map(({ id, label, rows: inGroup }) => {
             /** One of the group's rows: a task's (`drag` its handle), or one of its subtasks'. */
             const taskRow = (row: Row, drag?: Drag) => (
@@ -275,7 +276,7 @@ function Filters({ filter, people, onChange }: { filter: Filter; people: string[
   const bounds = usePopupBounds();
   const seen = [
     { id: "shared", label: "Only shared with your team", icon: Users },
-    { id: "private", label: "Only just you", icon: User },
+    { id: "private", label: "Only you", icon: User },
   ] as const;
   // While one's picked: their face first, the others faded under it. While none is: Everyone's E alone.
   const faces = filter.person ? [filter.person, ...people.filter((p) => p !== filter.person)] : [];
@@ -290,41 +291,39 @@ function Filters({ filter, people, onChange }: { filter: Filter; people: string[
           </Tip>
         ))}
       </div>
-      {people.length > 0 && (
-        <DropdownMenu.Root>
-          <Tip label="Who made them">
-            <DropdownMenu.Trigger asChild>
-              <button type="button" className="facepile" aria-label="Who made them" data-filtered={filter.person ? "" : undefined}>
-                {faces.length === 0 && (
-                  <span className="facepile-face">
-                    <EveryoneAvatar />
-                  </span>
-                )}
-                {faces.slice(0, 3).map((name, i) => (
-                  // The first on top, the others tucked under it.
-                  <span key={name} className={clsx("facepile-face", name !== filter.person && "faded")} style={{ zIndex: 3 - i }}>
-                    <Avatar name={name} />
-                  </span>
-                ))}
-                {faces.length > 3 && <span className="facepile-more">+{faces.length - 3}</span>}
-              </button>
-            </DropdownMenu.Trigger>
-          </Tip>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content className="menu" align="end" sideOffset={4} {...bounds}>
-              <div className="menu-scroll">
-                {[null, ...people].map((name) => (
-                  <DropdownMenu.Item key={name ?? ""} className="menu-item" onSelect={() => onChange({ ...filter, person: name })}>
-                    {name ? <Avatar name={name} /> : <EveryoneAvatar />}
-                    <span className="label">{name ?? "Everyone"}</span>
-                    {filter.person === name && <Check size={14} className="menu-check" />}
-                  </DropdownMenu.Item>
-                ))}
-              </div>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
-      )}
+      <DropdownMenu.Root>
+        <Tip label="Filter by creator">
+          <DropdownMenu.Trigger asChild>
+            <button type="button" className="facepile" aria-label="Filter by creator" data-filtered={filter.person ? "" : undefined}>
+              {faces.length === 0 && (
+                <span className="facepile-face">
+                  <EveryoneAvatar />
+                </span>
+              )}
+              {faces.slice(0, 3).map((name, i) => (
+                // The first on top, the others tucked under it.
+                <span key={name} className={clsx("facepile-face", name !== filter.person && "faded")} style={{ zIndex: 3 - i }}>
+                  <Avatar name={name} />
+                </span>
+              ))}
+              {faces.length > 3 && <span className="facepile-more">+{faces.length - 3}</span>}
+            </button>
+          </DropdownMenu.Trigger>
+        </Tip>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className="menu" align="end" sideOffset={4} {...bounds}>
+            <div className="menu-scroll">
+              {[null, ...people].map((name) => (
+                <DropdownMenu.Item key={name ?? ""} className="menu-item" onSelect={() => onChange({ ...filter, person: name })}>
+                  {name ? <Avatar name={name} /> : <EveryoneAvatar />}
+                  <span className="label">{name ?? "Everyone"}</span>
+                  {filter.person === name && <Check size={12} className="menu-check" />}
+                </DropdownMenu.Item>
+              ))}
+            </div>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
     </div>
   );
 }
@@ -369,7 +368,7 @@ function TaskRow({ row, shownIn, menu, renaming, selected, drag, onRenamed, onOp
         {sub && row.group !== shownIn && <GroupIcon group={row.group} className="kanban-group-icon" />}
         {renaming ? <NameInput className="row-input" label="Name" value={row.title} onDone={onRenamed} /> : <NameIn id={row.key} className="label" text={row.title} />}
         {row.pr && <span className="tag">#{row.pr}</span>}
-        {row.place && <span className="tag">{row.place}</span>}
+        {row.place && <span className="tag task-place">{row.place}</span>}
       </span>
       <span className="task-share">
         {row.shared !== null && (

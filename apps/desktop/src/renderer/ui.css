@@ -207,6 +207,32 @@ textarea.input {
   }
 }
 
+/*
+ * Where a page's opened to show one thing (the invite link, from Invite people…): it glows twice as the page shows, a ring
+ * of --accent at 20% spreading to 4 round it and back, 0.8s each; then it's as it was. Motion turned down: the ring, still.
+ */
+.glow {
+  animation: glow 0.8s ease-in-out 0.2s 2;
+}
+
+@keyframes glow {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow {
+    animation: glow-still 1.6s steps(1, end) 0.2s;
+  }
+}
+
+@keyframes glow-still {
+  from {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+}
+
 /* A field with its name over it, and what it's for under that: in a dialog asking for keys. */
 .field {
   display: flex;
@@ -459,6 +485,11 @@ textarea.input {
   background: var(--hover);
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+/* On every project's board, a task's project: at its title's column's right end, so every row's line up there. */
+.task-place {
+  margin-left: auto;
 }
 
 /* A subtask's, under its task's row: in past its task's title, a branch from under that title down and across to its own. */
@@ -726,10 +757,19 @@ textarea.input {
 
 /*
  * A task being dragged (its copy goes with the pointer: .drag-stack), its subtasks with it, dimmed where it'll land; those
- * picked with it dimmed where they are, till it's let go, when they go with it.
+ * picked with it out of the list till it's let go, when they land with it.
  */
 .task-drag.moving {
   opacity: 0.4;
+}
+
+/* While a task's dragged, nothing under the pointer's pointed at: no row's background, no row's buttons. */
+[data-dragging] .list-item.task-row:hover::before {
+  background: none;
+}
+
+[data-dragging] .task-row:hover .row-buttons {
+  visibility: hidden;
 }
 
 .list-item:is(.selected, [aria-selected="true"], [data-state="active"]) {
@@ -867,11 +907,16 @@ button.link {
   max-width: 320px;
 }
 
-/* Nothing in a list inside a page: the line alone, where the list would be; a whole line tall, so what's under it stays on whole pixels. */
+/*
+ * Nothing in a list inside a page: the line alone in its first row's place, as that row is (as tall, its words where that
+ * row's are: one of the list's own rows, `.empty` too), in --muted, nothing about it pointed at. A whole line tall at least,
+ * so what's under it stays on whole pixels.
+ */
 .empty {
   margin: 0;
   color: var(--muted);
   line-height: var(--leading-md);
+  pointer-events: none;
 }
 
 /*
@@ -1045,6 +1090,13 @@ button.link {
   max-height: var(--radix-select-content-available-height);
 }
 
+/* A pill's list that's a menu (PillMenu), as a select's is: at least as wide as its pill, scrolled where it's long. */
+.pill-menu {
+  min-width: var(--radix-dropdown-menu-trigger-width);
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+}
+
 .menu-item {
   position: relative;
   display: flex;
@@ -1162,10 +1214,12 @@ button.link {
   color: var(--faint);
 }
 
+/* The one picked, or on, in a menu or a select: a check (12) at its item's right, 8 in. */
 .menu-check {
   position: absolute;
   right: 8px;
   display: inline-flex;
+  color: var(--muted);
 }
 
 .menu-separator {

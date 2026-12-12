@@ -147,6 +147,11 @@ export interface Project {
   git: boolean;
   /** The branch its pull requests go into; null without a folder, or when there's none to tell. */
   defaultBranch: string | null;
+  /**
+   * Its repository on GitHub (github.com/owner/name, as its folder's origin says): only a project with one has its tasks
+   * sent to its team (cloud.ts). null: none, so its tasks are never shared.
+   */
+  repo: string | null;
   /** Its folder's other worktrees: the repository's own checkout isn't one of them. */
   worktrees: Worktree[];
   /** Worktrees archived out of the sidebar, their folders moved out of the way (into .archived, beside where they were) until restored. */

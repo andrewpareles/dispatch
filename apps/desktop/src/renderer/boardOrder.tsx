@@ -35,14 +35,13 @@ const none: ReadonlySet<string> = new Set();
 export type Drag = Pick<ReturnType<typeof useSortable>, "listeners" | "setActivatorNodeRef">;
 
 /**
- * A task's row and its subtasks', dragged as one by the task's row. While it's dragged (its copy goes with the pointer, over
- * the board: DragStack), and while it's `moving` (picked with the one dragged), dimmed: it where it'll land, the others where
- * they are, till it's let go.
+ * A task's row and its subtasks', dragged as one by the task's row: while it is (its copy goes with the pointer, over the
+ * board: DragRow), dimmed where it'll land.
  */
-export function SortableTask({ id, disabled, moving, children }: { id: string; disabled: boolean; moving: boolean; children: (drag: Drag) => ReactNode }) {
+export function SortableTask({ id, disabled, children }: { id: string; disabled: boolean; children: (drag: Drag) => ReactNode }) {
   const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
   return (
-    <div ref={setNodeRef} className={clsx("task-drag", (isDragging || moving) && "moving")} style={{ transform: CSS.Translate.toString(transform), transition }}>
+    <div ref={setNodeRef} className={clsx("task-drag", isDragging && "moving")} style={{ transform: CSS.Translate.toString(transform), transition }}>
       {children({ listeners, setActivatorNodeRef })}
     </div>
   );
@@ -142,7 +141,5 @@ export function useBoardOrder(rows: Ordered[]) {
       reorder([...rest.slice(0, at), ...moving, ...rest.slice(at)], moving);
     };
 
-  /** Whether `key` is picked and being moved with the one dragged (not it). */
-  const moving = (key: string) => dragging !== null && dragging !== key && selected.has(dragging) && selected.has(key);
-  return { sensors, selected, dragging, moving, pick, drop, start: (key: string) => setDragging(key), cancel: () => setDragging(null), letGo: () => setSelected(none) };
+  return { sensors, selected, dragging, pick, drop, start: (key: string) => setDragging(key), cancel: () => setDragging(null), letGo: () => setSelected(none) };
 }

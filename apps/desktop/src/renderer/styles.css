@@ -523,13 +523,6 @@ textarea,
   color: var(--muted);
 }
 
-/* The team picked, checked in the switcher's menu, at the item's right. */
-.menu-check {
-  flex: none;
-  margin-left: auto;
-  color: var(--muted);
-}
-
 /*
  * A newer version of the app, ready: a small round button over Settings' row, in the words' color, that puts it in. At the
  * right, centered on the rows' ⋯ (24 wide, 4 in from their end), in a row's height.
@@ -682,8 +675,9 @@ textarea,
 }
 
 /*
- * Its filters, then a project's ⋯: under its title bar, at the top right of its column (as far in as its tasks), on its own
- * background; they stay as its tasks scroll.
+ * Every board's header, tasks or none: its filters, then a project's ⋯, under its title bar, at the top right of its column
+ * (as far in as its tasks), on its own background; they stay as its tasks scroll. As tall with its ⋯ as without (All
+ * projects', No project's), so every board's tasks start as high.
  */
 .board-tools {
   display: flex;
@@ -691,6 +685,7 @@ textarea,
   justify-content: flex-end;
   align-items: center;
   gap: 4px;
+  height: calc(8px + var(--control-md));
   padding: 8px max(28px, round(down, (100% - var(--kanban-width)) / 2, 1px)) 0;
 }
 
@@ -705,10 +700,18 @@ textarea,
   margin-bottom: auto;
 }
 
-/* Its rows' titles start where its heading's name does: past its caret, its icon and their gaps (12, 14, 8 each), 8 in. */
-.kanban-group,
+/* Its rows' titles start where its headings' names do: past a caret, an icon and their gaps (12, 14, 8 each), 8 in. */
+.kanban-tasks,
 .drag-stack {
   --title-in: calc(var(--inset-row) + 12px + 8px + 14px + 8px);
+}
+
+/* No tasks (or none its filters leave): the line in its first heading's place (right under its filters), as tall, its words where that heading's name is. */
+.kanban-empty {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding-left: var(--title-in);
 }
 
 .kanban-group {
@@ -717,9 +720,9 @@ textarea,
 }
 
 /*
- * Tasks dragged, over the board (a drag's copy, with the pointer): the one held, then up to two more picked with it, as the
- * board's rows are (not picked out, nothing pointed at) on one lifted card (--bg, a --border line, --shadow-sm); "+N more"
- * under them for the rest, in --muted, where their titles start. Its own box is the held task's, which is what's measured
+ * What's dragged, over the board (a drag's copy, with the pointer): the task held, as its row is (not picked out, nothing
+ * pointed at), on a lifted card (--bg, a --border line, --shadow-sm); picked with others, how many go in all, a Count where
+ * its title's in from (as a heading's caret is, its row's middle). Its own box is the held task's, which is what's measured
  * for where they land; the card hangs from its top, over what's under it.
  */
 .drag-stack {
@@ -742,13 +745,10 @@ textarea,
   background: none;
 }
 
-.drag-stack-more {
-  display: flex;
-  align-items: center;
-  height: var(--control-md);
-  padding-left: var(--title-in);
-  color: var(--muted);
-  font-size: var(--text-sm);
+.drag-count {
+  position: absolute;
+  top: calc((36px - 18px) / 2);
+  left: var(--inset-row);
 }
 
 /*

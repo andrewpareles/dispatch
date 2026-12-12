@@ -239,6 +239,8 @@ function Shell({ state }: { state: AppState }) {
   const [chosenView, setView] = useState<View | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("account");
+  // Settings opened from Invite people…, till it's closed: its invite link glows as it shows.
+  const [glowInvite, setGlowInvite] = useState(false);
   const [projectSettingsFor, setProjectSettingsFor] = useState<string | null>(null);
   const [makingProjects, setMakingProjects] = useState<{ key: string; name: string }[]>([]);
   /** Each task's column beside the chat, by sideKey; NEW_TAB's, the boards' (it goes with the chat a box starts). */
@@ -265,7 +267,7 @@ function Shell({ state }: { state: AppState }) {
   const agentThread = view.kind === "agent" ? (agentThreads.find((t) => t.agent === view.thread.agent && t.id === view.thread.id) ?? view.thread) : undefined;
   const shownKey = thread ? thread.id : agentThread ? agentKey(agentThread) : null;
   // A board in Just me: the whole window tinted, so it's plain the next task won't be shared.
-  const incognitoShown = useIncognito(board?.kind === "project" ? board.project.id : undefined);
+  const incognitoShown = useIncognito(board?.kind === "project" && board.project.repo ? board.project.id : undefined);
   const shownAgent = agentChats.find((a) => a.chat.id === thread?.id) ?? null;
   const sideKey = taskRoot?.id ?? shownKey ?? NEW_TAB;
   const side = sides[sideKey] ?? closedSide;
@@ -624,7 +626,10 @@ function Shell({ state }: { state: AppState }) {
         (s) => ({ ...s, projects: [...s.projects].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }),
       ).catch(report),
     openSettings: () => setSettingsOpen(true),
-    openShare: () => settingsAt("share"),
+    openShare: () => {
+      setGlowInvite(true);
+      settingsAt("share");
+    },
     openApiKeys: () => settingsAt("providers"),
     switchTeam: (teamId: string) => void api.switchTeam(teamId).then(() => client.invalidateQueries({ queryKey: stateKey }), report),
     newTask,
@@ -998,7 +1003,18 @@ function Shell({ state }: { state: AppState }) {
           </main>
         </Panel>
       </Group>
-      <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} section={settingsSection} onSectionChange={setSettingsSection} state={state} actions={actions} />
+      <SettingsModal
+        open={settingsOpen}
+        onOpenChange={(open) => {
+          setSettingsOpen(open);
+          if (!open) setGlowInvite(false);
+        }}
+        section={settingsSection}
+        glowInvite={glowInvite}
+        onSectionChange={setSettingsSection}
+        state={state}
+        actions={actions}
+      />
       {settingsProject && (
         <ProjectSettingsModal
           project={settingsProject}

@@ -9,7 +9,7 @@ import { findAgentThreads, readAgentThread } from "./chats";
 import { exec, startReaper, stopChildren } from "./children";
 import { defaultChatMode, interrupt, isModel, liveReply, nameTask, onReplyEnded, pickSwarm, registerAiIpc, replyFailed, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
 import { registerReviews, replyEnded, userWrote } from "./reviewers";
-import { cloudState, registerCloud, remoteTasks, setRanks } from "./cloud";
+import { cloudState, registerCloud, remoteTasks, repoOf, setRanks } from "./cloud";
 import { firstRun, registerAccount, registerSetup } from "./account";
 import { flushAnalytics, messageKind, newInstall, registerAnalytics, track } from "./analytics";
 import { appearance, windowBackground } from "./appearance";
@@ -139,14 +139,18 @@ function loadState(): Promise<AppState> {
     const own = await ownWorktrees();
     const projects = await Promise.all(
       ordered.items.map(async (project): Promise<Project> => {
-        const [{ git, worktrees, archived }, defaultBranch] = await Promise.all([projectWorktrees(project, threads, layout), project.path ? defaultBranchOf(project.path) : null]);
+        const [{ git, worktrees, archived }, defaultBranch, repo] = await Promise.all([
+          projectWorktrees(project, threads, layout),
+          project.path ? defaultBranchOf(project.path) : null,
+          project.path ? repoOf(project.path) : null,
+        ]);
         markBranches(worktrees, layout);
         for (const w of worktrees) if (!w.isMain && own(w.path)) w.own = true;
         worktrees.sort((a, b) => a.label.localeCompare(b.label));
         const arranged = arrange(worktrees, (w) => w.path, layout.worktrees[project.id]);
         layout.worktrees[project.id] = arranged.order;
         // Archived ones keep their place in the order, for when they're back.
-        return { ...project, path: project.path ?? null, git, defaultBranch, worktrees: arranged.items.filter((w) => !archived(w)), archived: arranged.items.filter(archived) };
+        return { ...project, path: project.path ?? null, git, defaultBranch, repo, worktrees: arranged.items.filter((w) => !archived(w)), archived: arranged.items.filter(archived) };
       }),
     );
     if (JSON.stringify([layout.projects, layout.worktrees]) !== before) await store.saveLayout(layout);

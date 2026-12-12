@@ -294,7 +294,9 @@ function AllPlugins({ search, plugins, adding }: { search: string; plugins: Plug
           <LoaderCircle size={14} className="spin" aria-label="Loading" />
         </div>
       ) : servers.length === 0 ? (
-        <p className="empty">No plugins found</p>
+        <div className="plugins-list">
+          <p className="list-item large empty plugins-empty">No plugins found</p>
+        </div>
       ) : (
         <div className="plugins-list">
           {servers.map((server) => (
