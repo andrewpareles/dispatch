@@ -6,7 +6,7 @@ import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { TaskStatus } from "../shared/kanban";
 import type { BotColor, CodeKind, SetupState, Team } from "../shared/types";
-import { installId, onPrivacyChange, privacyMode, track, usageAsked } from "./analytics";
+import { identify, installId, onPrivacyChange, privacyMode, track, usageAsked } from "./analytics";
 import { appWindow, type Handlers } from "./ipc";
 import { fakeEncryptor, safeStorageEncryptor, type Encryptor } from "./secrets";
 import { readJson, writeJson } from "./store";
@@ -304,9 +304,14 @@ export const cloudClient = (): Cloud | null => backend.client;
 
 export const onAccountChange = (listener: () => void): void => void (accountChanged = listener);
 
-/** Kept on the account, not waited for (offline, next time): this computer, whether it shares analytics, its GitHub account. */
+/**
+ * The app's usage data goes to the account's person in PostHog. Kept on the account, not waited for (offline, next time):
+ * this computer, whether it shares analytics, its GitHub account.
+ */
 async function signedIn(): Promise<void> {
-  if (!(await currentAccount())) return;
+  const account = await currentAccount();
+  identify(account);
+  if (!account) return;
   accountChanged();
   void Promise.all([backend.deviceSeen(), backend.analytics(!privacyMode()), backend.linkGitHub()]).catch((err: unknown) =>
     console.error("couldn't update the account:", err instanceof Error ? err.message : err),
@@ -403,6 +408,7 @@ export async function registerSetup(dir: string) {
     cancelGitHub: () => stopBrowser(),
     signOut: async () => {
       await backend.signOut();
+      identify(null);
       accountChanged();
       return state();
     },
