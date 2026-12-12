@@ -1,5 +1,5 @@
 import { Command } from "cmdk";
-import { Check, ChevronDown, ChevronRight, Plug } from "lucide-react";
+import { ChevronDown, ChevronRight, Plug } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Effort, ModelOption, ProviderStatus } from "../shared/types";
@@ -92,9 +92,8 @@ function SearchedModels({ groups, picked, search, onPick }: { groups: Groups; pi
         {groups.map(({ provider, models }) => (
           <Command.Group key={provider.id} heading={provider.name}>
             {models.map((m) => (
-              <Command.Item key={m.id} value={m.id} keywords={[m.label, provider.name]} className="menu-item" onSelect={() => onPick(m.id)}>
+              <Command.Item key={m.id} value={m.id} keywords={[m.label, provider.name]} className="menu-item" data-checked={m.id === picked || undefined} onSelect={() => onPick(m.id)}>
                 <span className="label">{m.label}</span>
-                {m.id === picked && <Check size={12} className="menu-check" />}
               </Command.Item>
             ))}
           </Command.Group>
@@ -114,9 +113,6 @@ function ListedModels({ groups, picked, onPick }: { groups: Groups; picked: stri
           {models.map((m) => (
             <DropdownMenu.RadioItem key={m.id} value={m.id} className="menu-item">
               <span className="label">{m.label}</span>
-              <DropdownMenu.ItemIndicator className="menu-check">
-                <Check size={12} />
-              </DropdownMenu.ItemIndicator>
             </DropdownMenu.RadioItem>
           ))}
         </DropdownMenu.Group>
@@ -151,9 +147,6 @@ function EffortMenu({ model, effort }: { model: ModelOption; effort: Effort }) {
                 <DropdownMenu.RadioItem key={level} value={level} className="menu-item">
                   <span className="label">{EFFORT_NAMES[level]}</span>
                   {level === model.defaultEffort && <span className="menu-badge">Recommended</span>}
-                  <DropdownMenu.ItemIndicator className="menu-check">
-                    <Check size={12} />
-                  </DropdownMenu.ItemIndicator>
                 </DropdownMenu.RadioItem>
               ))}
             </DropdownMenu.RadioGroup>

@@ -134,13 +134,15 @@ const appMode = () => readJson("chat-settings.json")?.mode;
       backs: document.querySelectorAll(".bar-back").length,
       backFirst: document.querySelector(".main-header")?.firstElementChild?.matches(".bar-back") ?? false,
       specAfterBack: Math.round(spec.left - box(document.querySelector(".main-header .bar-back")).right),
+      backIn: Math.round(box(document.querySelector(".main-header .bar-back")).left - header.left),
+      tabsApart: getComputedStyle(document.querySelector(".main-tab-list")).columnGap,
       addAfterSpec: Math.round(add.left - spec.right),
       spaceAfter: Math.round(header.right - add.right),
     };
   });
   check(
-    JSON.stringify(placed.title) === JSON.stringify(["project demo", "›", "title", "task-facts"]) && placed.backs === 1 && placed.backFirst && placed.specAfterBack >= 0 && placed.specAfterBack <= 8 && placed.addAfterSpec === 0 && placed.spaceAfter > 200,
-    "the title bar: its project's name, ›, its title, its facts; under it, Back first, then Swarm manager, + beside it, the very last",
+    JSON.stringify(placed.title) === JSON.stringify(["project demo", "›", "title", "task-facts"]) && placed.backs === 1 && placed.backFirst && placed.backIn === 2 && placed.specAfterBack === 2 && placed.tabsApart === "2px" && placed.addAfterSpec === 2 && placed.spaceAfter > 200,
+    "the title bar: its project's name, ›, its title, its facts; under it, Back first (2 in), then Swarm manager, then +, the very last, each 2 apart",
     placed,
   );
 
@@ -209,15 +211,35 @@ const appMode = () => readJson("chat-settings.json")?.mode;
   await drag(side.first(), side.last());
   check(same(await sideTabs(), was), "and back", { was, now: await sideTabs() });
 
-  // ---- ⌘← (Ctrl+← off a Mac): back to its board, as Back; in a field, the field's own (its cursor to the line's start)
-  const back = process.platform === "darwin" ? "Meta+ArrowLeft" : "Control+ArrowLeft";
-  await page.locator(".conversation .composer textarea").focus();
-  await page.keyboard.press(back);
-  const inField = (await page.locator(".kanban").count()) === 0;
-  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-  await page.keyboard.press(back);
-  const onBoard = await until(async () => (await page.locator(".kanban .board-title").count()) === 1, 3000);
-  check(inField && !!onBoard, "⌘←: back to its board, as Back; typing in a field, the field's", { inField, onBoard });
+  // ---- more tabs than fit: they scroll sideways in their bar (a scrollbar there), the page doesn't
+  const tabTop = () => page.locator(".main-header .main-tab-item").first().evaluate((el) => Math.round(el.getBoundingClientRect().top * 10) / 10);
+  const topBefore = await tabTop();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(720, 860));
+  for (let i = 0; i < 8; i++) await page.locator('.main-header button[aria-label="New agent"]').click();
+  await until(async () => (await page.locator(".main-header .main-tab-item").count()) >= 9, 5000);
+  const overflow = await page.evaluate(() => {
+    const list = document.querySelector(".main-tab-list");
+    const page = document.scrollingElement;
+    return { tabs: list.scrollWidth > list.clientWidth, scrolls: getComputedStyle(list).overflowX, pageWide: page.scrollWidth > page.clientWidth, mainScrolled: document.querySelector(".main")?.scrollLeft ?? 0 };
+  });
+  const topAfter = await tabTop();
+  // Their scrollbar, VS Code's: the list's own hidden; a thumb floating over the bar's bottom edge, there as they're pointed
+  // at, fading once they aren't.
+  const list = page.locator(".main-header .main-tab-list");
+  await list.hover();
+  const thumbShown = await until(async () => (await page.locator(".main-header .tab-thumb[data-shown]").count()) === 1, 2000);
+  const thumbLook = await page.evaluate(() => {
+    const thumb = document.querySelector(".main-header .tab-thumb");
+    const bar = document.querySelector(".main-header").getBoundingClientRect();
+    return thumb && { native: getComputedStyle(document.querySelector(".main-tab-list")).scrollbarWidth, height: thumb.getBoundingClientRect().height, atBottom: Math.round(bar.bottom - thumb.getBoundingClientRect().bottom) };
+  });
+  await page.mouse.move(360, 600);
+  const faded = await until(() => page.locator(".main-header .tab-thumb").evaluate((el) => !el.hasAttribute("data-shown") && getComputedStyle(el).opacity === "0"), 4000);
+  check(
+    overflow.tabs && overflow.scrolls === "auto" && !overflow.pageWide && overflow.mainScrolled === 0 && topAfter === topBefore && !!thumbShown && thumbLook?.native === "none" && thumbLook.height === 3 && thumbLook.atBottom === 0 && !!faded,
+    "more tabs than fit: they scroll in their own bar, the page doesn't; their scrollbar a thin thumb over the bar's bottom edge (moving none), there while they're pointed at, fading after",
+    { ...overflow, topBefore, topAfter, thumbShown, thumbLook, faded },
+  );
 
   check(logs.length === 0, "no errors or warnings in the console", logs);
   await app.close();

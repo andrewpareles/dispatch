@@ -1,12 +1,12 @@
 import clsx from "clsx";
-import { Check, ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
+import { ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import { cloneElement, createContext, useCallback, useContext, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 import { usePopupBounds } from "./popups";
 
 /**
  * `key`: pressed while its menu's open (a submenu too), it's chosen. `keep`: chosen, the menu stays open, its entries changed
- * in place. `checked`: the one picked, or on.
+ * in place. `checked`: the one picked, or on (its background says so, as in every menu: no check).
  */
 export type MenuEntry =
   | { label: string; run: () => void; key?: string; danger?: boolean; icon?: ReactNode; keep?: boolean; checked?: boolean }
@@ -45,6 +45,7 @@ function useMenu(entries: MenuEntry[], kit: Kit, back = false) {
           key={entry.label}
           className={clsx("menu-item", entry.danger && "danger")}
           data-key={entry.key}
+          data-checked={entry.checked || undefined}
           aria-keyshortcuts={entry.key?.toUpperCase()}
           onSelect={(event) => {
             if (entry.keep) event.preventDefault();
@@ -54,7 +55,6 @@ function useMenu(entries: MenuEntry[], kit: Kit, back = false) {
         >
           {entry.icon}
           <span className="label">{entry.label}</span>
-          {entry.checked && <Check size={12} className="menu-check" />}
           {entry.key && (
             <kbd className="menu-key" aria-hidden>
               {entry.key.toUpperCase()}

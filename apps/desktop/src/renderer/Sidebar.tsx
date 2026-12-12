@@ -3,7 +3,7 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Check, ChevronsUpDown, Download, LoaderCircle, Plus, Settings, SquarePen } from "lucide-react";
+import { ChevronsUpDown, Download, LoaderCircle, Plus, Settings, SquarePen } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { memo, useCallback, useMemo, useState, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import type { AppState, CloudState, NewProjectKind, Project } from "../shared/types";
@@ -278,10 +278,9 @@ function TeamSwitcher({ cloud, onSwitch, onShare }: { cloud: CloudState; onSwitc
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu team-menu" align="start" sideOffset={4} {...bounds}>
           {cloud.teams.map((o) => (
-            <DropdownMenu.Item key={o.id} className="menu-item" onSelect={() => onSwitch(o.id)}>
+            <DropdownMenu.Item key={o.id} className="menu-item" data-checked={o.id === cloud.currentTeam || undefined} onSelect={() => onSwitch(o.id)}>
               <span className="label">{o.name}</span>
               {o.role === "owner" && <span className="menu-value">Owner</span>}
-              {o.id === cloud.currentTeam && <Check size={12} className="menu-check" />}
             </DropdownMenu.Item>
           ))}
           <DropdownMenu.Separator className="menu-separator" />

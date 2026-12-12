@@ -190,36 +190,6 @@ export async function nameTask(text: string): Promise<string | null> {
   return line.replace(/^["'`*#\s]+|["'`*.\s]+$/g, "").slice(0, 80) || null;
 }
 
-/** Something a task can go in (a swarm, a project): its id, and what it's about. */
-type Choice = { id: string; about: string };
-
-/** The choice `task` belongs to: the default model's pick; with no answer, the one sharing the most words with it, two at least. */
-async function pick(told: string, task: string, choices: Choice[]): Promise<string | null> {
-  if (choices.length === 0) return null;
-  const listed = choices.map((c) => `- ${c.id} | ${c.about.replace(/\s+/g, " ").slice(0, 400)}`).join("\n");
-  const reply = await quickAsk(`${told} Reply with only JSON: {"pick":"<its id>"} or {"pick":null}.`, `${listed}\n\nThe task:\n${task}`, 20_000).catch(() => null);
-  let picked: unknown;
-  try {
-    const parsed: unknown = JSON.parse(/\{[^{}]*\}/.exec(reply ?? "")?.[0] ?? "");
-    picked = typeof parsed === "object" && parsed !== null && "pick" in parsed ? parsed.pick : undefined;
-  } catch {
-    // No answer to read.
-  }
-  if (picked === null) return null;
-  return choices.find((c) => c.id === picked)?.id ?? byWords(task, choices);
-}
-
-const OFTEN = new Set(["the", "and", "for", "with", "that", "this", "from", "into", "add", "make", "fix", "should", "when"]);
-function byWords(task: string, choices: Choice[]): string | null {
-  const words = (text: string) => new Set((text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !OFTEN.has(w)));
-  const mine = words(task);
-  const [best] = choices.map((c) => ({ id: c.id, shared: [...words(c.about)].filter((w) => mine.has(w)).length })).sort((a, b) => b.shared - a.shared);
-  return best && best.shared >= 2 ? best.id : null;
-}
-
-export const pickSwarm = (task: string, swarms: Choice[]) =>
-  pick("You put a task from a software project's backlog into the swarm it belongs to: a task being worked on now. Pick the one whose work it's part of (the same feature, page or area), or none if none clearly fits.", task, swarms);
-
 /** The checks' environment for finding providers: never the developer's own keys. */
 function checksEnv(): Record<string, string> {
   const parsed: unknown = JSON.parse(process.env.VOID_PROVIDER_ENV || "{}");

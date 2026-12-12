@@ -17,6 +17,7 @@ import { openWhenRead, useBrowserState } from "./queries";
 import { chooseSide, choosePullRequest, closeFile, openFile, openSide, showFile, type Panes, type SideTab } from "./sideTabs";
 import { SortableTabs, useSortableTab } from "./sortableTabs";
 import { TerminalView } from "./TerminalView";
+import { useTabScrollbar } from "./tabScrollbar";
 
 type Kind = Exclude<SideTab["kind"], "new">;
 
@@ -126,15 +127,14 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
     list.current?.querySelector(".side-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [panes.shown]);
   const index = (side: SideTab[], key: string) => side.findIndex((t) => t.key === key);
+  const scrollbar = useTabScrollbar(list);
   return (
     <Tabs.Root className="bar side-tabs" value={panes.shown ?? ""} activationMode="manual" onValueChange={actions.show}>
       <Tabs.List
         ref={list}
         className="side-tab-list"
         aria-label="Side panel tabs"
-        onWheel={(e) => {
-          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
-        }}
+        {...scrollbar.events}
       >
         <SortableTabs ids={panes.side.map((tab) => tab.key)} onMove={(from, to) => actions.update((p) => ({ ...p, side: arrayMove(p.side, index(p.side, from), index(p.side, to)) }))}>
           {panes.side.map((tab) => (
@@ -142,6 +142,7 @@ function SideTabs({ panes, actions, toggles }: { panes: Panes; actions: SideActi
           ))}
         </SortableTabs>
       </Tabs.List>
+      {scrollbar.bar}
       <button type="button" className="icon-button tab-add" aria-label="New tab" onClick={() => actions.update((p) => openSide(p, "new"))}>
         <span className="tab-add-look">
           <Plus size={12} />

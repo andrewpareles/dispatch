@@ -1,10 +1,10 @@
 import { useQueries } from "@tanstack/react-query";
 import clsx from "clsx";
-import { Check, Play, User, Users } from "lucide-react";
+import { Play, User, Users } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { taskStatus, type TaskStatus } from "../shared/kanban";
-import { PRIORITIES, type AppState, type MergeState, type Priority, type Project, type Recurring, type RemoteTask, type Thread, type Worktree, type WorktreeStatus } from "../shared/types";
+import { PRIORITIES, type AppState, type Every, type MergeState, type Priority, type Project, type RemoteTask, type Thread, type Worktree, type WorktreeStatus } from "../shared/types";
 import { api } from "./api";
 import { Group } from "./BoardGroup";
 import { byOrder, useBoardOrder, type Drag } from "./boardOrder";
@@ -78,24 +78,17 @@ interface TaskMenuActions {
 }
 
 /**
- * A task of this computer's (its swarm manager's chat, which it opens), one of its subtasks (right under it), one shared
- * with the team from elsewhere (only to read), or a recurring task (its runs going on right under it; `latest`, the last
- * it made, which it opens). `group`, its status on the board. `shared` null: a task never shared.
+ * A task of this computer's (its swarm manager's chat, which it opens), or one shared with the team from elsewhere (only to
+ * read). `status`, its own; `group`, where it shows: its status, or Recurring for one that repeats (`every`). `shared`
+ * null: a task never shared.
  */
-type Row = { key: string; title: string; group: Status; at: number; person: string | null; shared: boolean | null; priority: Priority | undefined; rank: string | null; pr: number | null; place: string | null } & (
-  | { kind: "local"; chat: Thread; subtasks: Thread[]; worktreePath: string | null }
-  | { kind: "subtask"; chat: Thread }
+type Row = { key: string; title: string; group: Status; status: Status; at: number; person: string | null; shared: boolean | null; priority: Priority | undefined; rank: string | null; pr: number | null; place: string | null } & (
+  | { kind: "local"; chat: Thread; worktreePath: string | null; every: Every | null }
   | { kind: "remote"; task: RemoteTask }
-  | { kind: "recurring"; recurring: Recurring; runs: Row[]; latest: Thread | null }
 );
 
-/** A task a recurring task made: marked so (`recurringId`), or, made before they were, its project's with its name and words. */
-const madeBy = (chat: Thread, r: Recurring) =>
-  chat.recurringId === r.id ||
-  (chat.recurringId === undefined && chat.projectId === r.projectId && chat.title === r.title && chat.messages.find((m) => m.role === "user")?.text.replace(/^\[text \d+\] /, "") === r.text);
-
+/** A board's filter: who made the tasks shown (none picked, everyone). */
 interface Filter {
-  seen: "all" | "shared" | "private";
   person: string | null;
 }
 
@@ -128,7 +121,6 @@ function tasksOf(context: Context, project: Project | null, statuses: Statuses) 
   return groups.map(({ chats, worktreePath }) => ({
     // Its swarm manager: its first chat with no role.
     chat: chats.find((t) => !t.role) ?? chats[0],
-    subtasks: chats.filter((t) => t.role === "subtask"),
     worktreePath,
     group: statusOf(chats, context, worktreePath === null ? undefined : statuses[worktreePath]?.merge),
     at: Math.max(...chats.map((t) => t.updatedAt)),
@@ -156,7 +148,8 @@ function usePriorityMenu(): (chat: Thread) => MenuEntry[] {
       (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? withPriority(t, priority) : t)) }),
     ).catch((err: unknown) => showError("Couldn’t set its priority", err));
   return (chat) =>
-    [null, ...PRIORITIES].map((p) => ({ label: p ? PRIORITY_LABEL[p] : "No priority", icon: <PriorityIcon priority={p ?? undefined} />, checked: (chat.priority ?? null) === p, run: () => set(chat.id, p) }));
+    // Linear's keys: 0 none, 1 urgent to 4 low.
+    [null, ...PRIORITIES].map((p, i) => ({ label: p ? PRIORITY_LABEL[p] : "No priority", key: String(i), icon: <PriorityIcon priority={p ?? undefined} />, checked: (chat.priority ?? null) === p, run: () => set(chat.id, p) }));
 }
 
 /** A task's facts at its title bar's right, as its row on the board has them: its priority (its menu changes it, as the row's does) and who made it. */
@@ -206,7 +199,7 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
   // Each board's filters, kept as it's left.
   const [filters, setFilters] = useState<Readonly<Record<string, Filter>>>({});
   const scopeKey = project?.id ?? scope.kind;
-  const filter = filters[scopeKey] ?? { seen: "all", person: null };
+  const filter = filters[scopeKey] ?? { person: null };
   // A project's own board keeps its worktrees' pull requests and merges fresh.
   const statuses = useQueries({
     queries: projects.map((p) => ({ ...statusQuery(p.id), staleTime: 0, refetchInterval: project ? 5000 : false, refetchOnWindowFocus: true })),
@@ -216,18 +209,22 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
   // Just me only where a task's shared at all: a project on GitHub's board.
   const incognito = useIncognito(project?.repo ? project.id : undefined);
   const me = state.cloud.me?.name ?? null;
-  const context = { replying: new Set(state.replying), state };
 
   const rows = useMemo((): Row[] => {
     const context = { replying: new Set(state.replying), state };
     const placeOf = (projectId: string | null) => (scope.kind === "all" ? (projects.find((p) => p.id === projectId)?.name ?? null) : null);
     const tasks = scope.kind === "none" ? tasksOf(context, null, statuses) : projects.flatMap((p) => tasksOf(context, p, statuses));
-    const local = tasks.map(
-      ({ chat, ...task }): Row => ({
+    // How often each recurring task's asked again: its task's in Recurring, as long as it repeats.
+    const repeats = new Map(state.recurring.map((r) => [r.id, r.every]));
+    const local = tasks.map(({ chat, ...task }): Row => {
+      const every = (chat.recurringId && repeats.get(chat.recurringId)) || null;
+      return {
         kind: "local",
         chat,
         ...task,
-        group: STATUS[task.group],
+        every,
+        status: STATUS[task.group],
+        group: every ? "recurring" : STATUS[task.group],
         key: chat.id,
         title: chat.title,
         person: me ?? chat.creator?.name ?? null,
@@ -237,45 +234,16 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
         rank: chat.rank ?? null,
         pr: (task.worktreePath && statuses[task.worktreePath]?.pr?.number) || null,
         place: placeOf(chat.projectId),
-      }),
-    );
+      };
+    });
     const remote = state.remoteTasks
       .filter((t) => projects.some((p) => p.id === t.projectId))
-      .map((task): Row => ({ kind: "remote", task, key: task.id, title: task.title, group: STATUS[task.status], at: task.updatedAt, person: task.creatorName, shared: true, priority: undefined, rank: task.rank, pr: task.prNumber, place: placeOf(task.projectId) }));
-    const tasked = [...local, ...remote].sort(byOrder);
-    // Recurring tasks, a section of their own: each, its runs going on right under it (one done is in Done, as any task).
-    const schedules = state.recurring.filter((r) => projects.some((p) => p.id === r.projectId));
-    const going = (row: Row, r: Recurring) => row.kind === "local" && row.group !== "done" && madeBy(row.chat, r);
-    const recurring = schedules.map(
-      (r): Row => ({
-        kind: "recurring",
-        recurring: r,
-        runs: tasked.filter((row) => going(row, r)),
-        latest: state.threads.filter((t) => !t.archivedAt && madeBy(t, r)).reduce<Thread | null>((last, t) => (last && last.createdAt > t.createdAt ? last : t), null),
-        key: r.id,
-        title: r.title,
-        group: "recurring",
-        at: 0,
-        person: me,
-        shared: projects.some((p) => p.id === r.projectId && p.repo !== null) ? r.visibility === "shared" : null,
-        priority: r.priority,
-        rank: null,
-        pr: null,
-        place: placeOf(r.projectId),
-      }),
-    );
-    return [...tasked.filter((row) => !schedules.some((r) => going(row, r))), ...recurring];
+      .map((task): Row => ({ kind: "remote", task, key: task.id, title: task.title, group: STATUS[task.status], status: STATUS[task.status], at: task.updatedAt, person: task.creatorName, shared: true, priority: undefined, rank: task.rank, pr: task.prNumber, place: placeOf(task.projectId) }));
+    return [...local, ...remote].sort(byOrder);
   }, [state, scope.kind, projects, statuses, me]);
   const order = useBoardOrder(rows);
   const people = [...new Set([me, ...rows.map((r) => r.person)])].filter((p): p is string => !!p && rows.some((r) => r.person === p));
-  const shown = rows.filter((r) => (filter.seen === "all" || (r.shared ?? false) === (filter.seen === "shared")) && (!filter.person || r.person === filter.person));
-  // A task's subtasks, right under it: they move with it. A recurring task's, its runs going on (and theirs).
-  const subtasksOf = (row: Row): Row[] =>
-    row.kind === "recurring"
-      ? row.runs.flatMap((run) => [run, ...subtasksOf(run)])
-      : (row.kind === "local" ? row.subtasks : []).map(
-          (chat): Row => ({ kind: "subtask", chat, key: chat.id, title: chat.title, group: STATUS[statusOf([chat], context)], at: chat.updatedAt, person: row.person, shared: row.shared, priority: chat.priority, rank: null, pr: null, place: null }),
-        );
+  const shown = rows.filter((r) => !filter.person || r.person === filter.person);
   const groups = GROUPS.map((g) => ({ ...g, rows: shown.filter((r) => r.group === g.id) })).filter((g) => g.rows.length > 0);
 
   const fold = (id: Status) =>
@@ -303,12 +271,14 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
   };
   const menuOf = (row: Row): MenuEntry[] | null => {
     if (row.kind === "remote") return null;
-    if (row.kind === "recurring") return [{ label: "Remove", run: () => actions.removeRecurring(row.recurring.id), danger: true }];
     const rename: MenuEntry = { label: "Rename", key: "r", run: () => setRenaming(row.chat.id) };
-    const where = row.kind === "local" ? projects.find((p) => p.id === row.chat.projectId) : undefined;
-    const worktree = row.kind === "local" ? where?.worktrees.find((w) => w.path === row.worktreePath) : undefined;
+    const where = projects.find((p) => p.id === row.chat.projectId);
+    const worktree = where?.worktrees.find((w) => w.path === row.worktreePath);
     const own: MenuEntry[] = where && worktree ? worktreeMenu(where, worktree, rename) : [rename, "separator", { label: "Delete…", key: "d", run: () => actions.remove(row.chat.id), danger: true }];
-    return [{ label: "Priority", submenu: priorityMenu(row.chat) }, "separator", ...own];
+    // A recurring task's, as any task's, and Stop repeating (as its × in the project's settings): a task as any other then.
+    const { recurringId } = row.chat;
+    const repeating: MenuEntry[] = row.every && recurringId ? [{ label: "Stop repeating", run: () => actions.removeRecurring(recurringId) }] : [];
+    return [{ label: "Priority", submenu: priorityMenu(row.chat) }, ...repeating, "separator", ...own];
   };
 
   return (
@@ -330,8 +300,8 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
           </span>
         )}
       </header>
-      {/* Every board's header, tasks or none, kept at the top right of its column as its tasks scroll: its filters (where
-          tasks are shared, who made them) and ⋯: Settings… (a project's, else the app's), and a GitHub project's Just me. */}
+      {/* Every board's header, tasks or none, kept at the top right of its column as its tasks scroll: its filter (who
+          made them) and ⋯: Settings… (a project's, else the app's), and a GitHub project's Just me. */}
       <div className="board-tools">
         <Filters filter={filter} people={people} onChange={(next) => setFilters((all) => ({ ...all, [scopeKey]: next }))} />
         <MoreMenu
@@ -346,13 +316,11 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
         <div className="kanban-tasks">
           {groups.length === 0 && <p className="empty kanban-empty">{rows.length > 0 ? "No tasks match" : "No tasks yet"}</p>}
           {groups.map(({ id, label, rows: inGroup }) => {
-            /** One of the group's rows: a task's (`drag` its handle), or one under it (a subtask, a recurring task's run). */
+            /** One of the group's rows (`drag` its handle). */
             const taskRow = (row: Row, drag?: Drag) => (
               <TaskRow
                 key={row.key}
                 row={row}
-                shownIn={id}
-                sub={row.kind === "subtask" || (id === "recurring" && row.kind === "local")}
                 menu={menuOf(row)}
                 priorityMenu={row.kind === "local" ? priorityMenu(row.chat) : null}
                 renaming={renaming === row.key}
@@ -363,13 +331,9 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
                   actions.finishRename(row.key, title);
                 }}
                 onOpen={(e) => {
-                  if (id !== "recurring" && row.kind !== "subtask" && e && order.pick(inGroup, row.key, e)) return;
+                  if (e && order.pick(inGroup, row.key, e)) return;
                   if (row.kind === "remote") onOpenRemote(row.task);
-                  // A recurring task opens the last task it made; with none left, its project's settings, which list it.
-                  else if (row.kind === "recurring") {
-                    if (row.latest) onOpen(row.latest);
-                    else onOpenSettings(row.recurring.projectId);
-                  } else onOpen(row.chat);
+                  else onOpen(row.chat);
                 }}
                 onStart={row.kind === "local" && row.group === "backlog" ? () => onStart(row.chat) : null}
               />
@@ -381,11 +345,9 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
                 label={label}
                 icon={<StatusIcon status={id} />}
                 rows={inGroup}
-                fixed={id === "recurring"}
                 folded={folded.has(id)}
                 order={order}
                 renaming={renaming}
-                subtasksOf={subtasksOf}
                 row={taskRow}
                 onFold={() => fold(id)}
               />
@@ -400,23 +362,10 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
 
 function Filters({ filter, people, onChange }: { filter: Filter; people: string[]; onChange: (filter: Filter) => void }) {
   const bounds = usePopupBounds();
-  const seen = [
-    { id: "shared", label: "Shared with team", icon: Users },
-    { id: "private", label: "Only you", icon: User },
-  ] as const;
   // While one's picked: their face first, the others faded under it. While none is: Everyone's E alone.
   const faces = filter.person ? [filter.person, ...people.filter((p) => p !== filter.person)] : [];
   return (
     <div className="board-filters">
-      <div className="segmented" role="group" aria-label="Who sees them">
-        {seen.map(({ id, label, icon: Icon }) => (
-          <Tip key={id} label={label}>
-            <button type="button" aria-label={label} aria-pressed={filter.seen === id} onClick={() => onChange({ ...filter, seen: filter.seen === id ? "all" : id })}>
-              <Icon size={14} />
-            </button>
-          </Tip>
-        ))}
-      </div>
       <DropdownMenu.Root>
         <Tip label="Filter by creator">
           <DropdownMenu.Trigger asChild>
@@ -440,10 +389,9 @@ function Filters({ filter, people, onChange }: { filter: Filter; people: string[
           <DropdownMenu.Content className="menu" align="end" sideOffset={4} {...bounds}>
             <div className="menu-scroll">
               {[null, ...people].map((name) => (
-                <DropdownMenu.Item key={name ?? ""} className="menu-item" onSelect={() => onChange({ ...filter, person: name })}>
+                <DropdownMenu.Item key={name ?? ""} className="menu-item" data-checked={filter.person === name || undefined} onSelect={() => onChange({ ...filter, person: name })}>
                   {name ? <Avatar name={name} /> : <EveryoneAvatar />}
                   <span className="label">{name ?? "Everyone"}</span>
-                  {filter.person === name && <Check size={12} className="menu-check" />}
                 </DropdownMenu.Item>
               ))}
             </div>
@@ -456,15 +404,12 @@ function Filters({ filter, people, onChange }: { filter: Filter; people: string[
 
 interface TaskRowProps {
   row: Row;
-  shownIn: Status;
-  /** Under another row: a task's subtask, or a recurring task's run. */
-  sub: boolean;
   menu: MenuEntry[] | null;
   priorityMenu: MenuEntry[] | null;
   renaming: boolean;
   /** Picked (⌘ or ⇧ clicked), to drag with others. */
   selected: boolean;
-  /** A task's: what drags it. A subtask's moves with its task. */
+  /** What drags it. */
   drag?: Drag;
   onRenamed: (title: string | null) => void;
   /** Clicked (`e`, maybe with ⌘ or ⇧), or Enter. */
@@ -473,15 +418,15 @@ interface TaskRowProps {
 }
 
 /**
- * As Linear's. Its status is its group's heading's: only one under another row (a subtask, a recurring task's run) shows its
- * own, if it's another. A recurring task says how often it's made, and no time.
+ * As Linear's. Its status is its group's heading's; where that's not its status (Recurring), its own's on it, and how often
+ * it's asked again.
  */
-function TaskRow({ row, shownIn, sub, menu, priorityMenu, renaming, selected, drag, onRenamed, onOpen, onStart }: TaskRowProps) {
+function TaskRow({ row, menu, priorityMenu, renaming, selected, drag, onRenamed, onOpen, onStart }: TaskRowProps) {
   const line = (
     <div
       {...drag?.listeners}
       ref={drag?.setActivatorNodeRef}
-      className={clsx("list-item task-row", sub && "sub")}
+      className="list-item task-row"
       role="button"
       tabIndex={0}
       data-title={row.title}
@@ -503,10 +448,9 @@ function TaskRow({ row, shownIn, sub, menu, priorityMenu, renaming, selected, dr
         )}
       </span>
       <span className="task-title">
-        {sub && row.group !== shownIn && <StatusIcon status={row.group} />}
-        {row.kind === "subtask" && row.priority && <PriorityIcon priority={row.priority} />}
+        {row.group !== row.status && <StatusIcon status={row.status} />}
         {renaming ? <NameInput className="row-input" label="Name" value={row.title} onDone={onRenamed} /> : <NameIn id={row.key} className="label" text={row.title} />}
-        {row.kind === "recurring" && <span className="tag">{EVERY[row.recurring.every]}</span>}
+        {row.kind === "local" && row.every && <span className="tag">{EVERY[row.every]}</span>}
         {row.pr && <span className="tag">#{row.pr}</span>}
         {row.place && <span className="tag task-place">{row.place}</span>}
       </span>
@@ -528,7 +472,7 @@ function TaskRow({ row, shownIn, sub, menu, priorityMenu, renaming, selected, dr
           </Tip>
         )}
       </span>
-      <span className="task-time">{row.kind === "recurring" ? null : since(row.at)}</span>
+      <span className="task-time">{since(row.at)}</span>
       <span className="task-actions">
         <span className="row-buttons">
           {onStart && (

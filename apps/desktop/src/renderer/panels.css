@@ -2,19 +2,51 @@
   gap: 8px;
 }
 
+/* 2 in from the bar's left, as its tabs are from its top and bottom (Back, when it's there, the same: ui.css .bar-back). */
 .main-tabs {
+  position: relative;
   display: flex;
   flex: 1;
   align-self: stretch;
   min-width: 0;
-  margin-left: -4px;
+  margin-left: -6px;
   -webkit-app-region: no-drag;
 }
 
+/* Its tabs and +, 2 apart (as Back is from the first): more than fit scroll sideways, in the list, never the page. */
 .main-tab-list {
   display: flex;
   flex: 1;
   align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* A bar's tabs, more than fit: they scroll sideways in their list (its own scrollbar hidden: useTabScrollbar's), never the page. */
+.main-tab-list,
+.side-tab-list {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+/*
+ * Their scrollbar, as VS Code's (tabScrollbar.tsx): a thumb 3 high floating over the bar's bottom edge, taking no room,
+ * --scrollbar (faint); in fast as the tabs are pointed at or scrolled, out slowly a moment after.
+ */
+.tab-thumb {
+  position: absolute;
+  bottom: -1px;
+  height: 3px;
+  background: var(--scrollbar);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.8s ease;
+}
+
+.tab-thumb[data-shown] {
+  opacity: 1;
+  transition-duration: 0.1s;
 }
 
 /* A tab: a pill in its bar, as rows have it: --hover behind it pointed at, --selected shown; its words never darker. */
@@ -46,6 +78,7 @@
   background: var(--bg);
 }
 
+/* Its words in --text, as a row's are, shown or not (nothing darkens as it's clicked); an icon in it --muted. */
 .main-tab {
   display: flex;
   align-items: center;
@@ -53,7 +86,7 @@
   padding: 0 10px;
   border: 0;
   background: none;
-  color: var(--muted);
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -77,6 +110,7 @@
 
 /* The column beside the chat's tabs: they move the window, as the chat's header does, but for its tabs and buttons. */
 .side-tabs {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -96,20 +130,19 @@
   background: var(--selected);
 }
 
-/* Scrolls sideways when the tabs don't fit, without a scrollbar. */
+/* 2 apart; scrolls sideways when the tabs don't fit (its scrollbar as the chat's tabs'). */
 .side-tab-list {
   display: flex;
   align-self: stretch;
+  gap: 2px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
   -webkit-app-region: no-drag;
 }
 
 .side-tab {
   min-width: 64px;
   max-width: 220px;
-  color: var(--muted);
+  color: var(--text);
 }
 
 .side-tab-main {
@@ -128,6 +161,7 @@
 
 .side-tab-main > svg {
   flex: none;
+  color: var(--muted);
 }
 
 .side-tab-main > .label {
@@ -375,6 +409,7 @@
 .reviewer-icon {
   flex: none;
   margin-right: 6px;
+  color: var(--muted);
 }
 
 .reviewer-icon[data-verdict="passed"] {

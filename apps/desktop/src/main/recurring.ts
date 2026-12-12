@@ -14,8 +14,9 @@ export function recurringFrom(input: NewRecurring): NewRecurring {
 }
 
 /**
- * The projects' recurring tasks (recurring.json): each made, as a new task started at once, when it's added and then every
- * hour, day or week while the app's open; one due while it was closed is made once, within a minute of it opening.
+ * The projects' recurring tasks (recurring.json): each a task as any other, that's made, started at once, when it's added,
+ * then asked its words again every hour, day or week while the app's open (one due while it was closed, once, within a
+ * minute of it opening); its task gone, it's made again.
  */
 export class RecurringTasks {
   private queue: Promise<unknown> = Promise.resolve();
@@ -29,8 +30,11 @@ export class RecurringTasks {
     return (await readJson<Recurring[]>(this.file)) ?? [];
   }
 
-  add(recurring: NewRecurring): Promise<void> {
-    return this.change((all) => [...all, { ...recurring, id: randomUUID(), nextAt: 0 }]);
+  /** Added, its task made at once: its id. */
+  async add(recurring: NewRecurring): Promise<string> {
+    const id = randomUUID();
+    await this.change((all) => [...all, { ...recurring, id, nextAt: 0 }]);
+    return id;
   }
 
   remove(id: string): Promise<void> {

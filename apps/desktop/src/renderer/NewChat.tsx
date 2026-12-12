@@ -34,9 +34,10 @@ const KIND: Record<Kind, { label: string; icon: ReactNode }> = {
 const isKind = (value: string): value is Kind => Object.hasOwn(KIND, value);
 export const EVERY: Record<Every, string> = { hour: "Every hour", day: "Every day", week: "Every week" };
 const isEvery = (value: string): value is Every => Object.hasOwn(EVERY, value);
+/** Linear's keys: 0 none, 1 urgent to 4 low. */
 const PRIORITY_OPTIONS = [
-  { value: "none", label: "No priority", icon: <PriorityIcon priority={undefined} /> },
-  ...PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p], icon: <PriorityIcon priority={p} /> })),
+  { value: "none", label: "No priority", icon: <PriorityIcon priority={undefined} />, keys: "0" },
+  ...PRIORITIES.map((p, i) => ({ value: p, label: PRIORITY_LABEL[p], icon: <PriorityIcon priority={p} />, keys: String(i + 1) })),
 ];
 
 /** What the box sends: what it makes, its name (blank, the model names it), priority and who sees it. */
@@ -76,8 +77,11 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
   const project = state.projects.find((p) => p.id === target.projectId);
   // Just me, only where a task's shared at all (a project on GitHub).
   const justMe = useIncognito(project?.repo ? project.id : undefined) ? project : undefined;
-  // Opened by its arrows (folded by them too, unless what's typed is more than a line).
-  const [arrowsOpen, setArrowsOpen] = useState(false);
+  // Opened out by the user (its arrows, ⇧↩, a second line typed), and out till folded (its arrows, unless what's typed is
+  // more than a line; ⌫ in it emptied; sent).
+  const [openedOut, setOpenedOut] = useState(false);
+  // Folded by the user (its arrows, ⌫, or sent): its title and choices still there, shrinking away, till it's eased shut.
+  const [closing, setClosing] = useState(false);
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<Priority | undefined>(undefined);
   const [kind, setKind] = useState<Kind>("run");
@@ -95,33 +99,52 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
     setTitle("");
     setPriority(undefined);
     setKind("run");
-    setArrowsOpen(false);
+    setOpenedOut(false);
+    setClosing(false);
   }
   // Opened out, everything shown (its title, description and every choice): by its arrows, or while what's typed is more
-  // than a line.
-  const multiline = text.includes("\n");
-  const open = arrowsOpen || multiline;
+  // than a line, held open then (its arrows off); shown so too while it's eased shut.
+  const held = text.includes("\n");
+  const open = openedOut || held;
+  const shown = open || closing;
   // Opened by the user (its arrows, or a second line typed): its title and choices grow in from nothing and its description
-  // eases from the height it had. Anything else (another board's draft shown, coming back to one) is as it'll be at once. On
-  // .new-chat-box: react-dropzone's ref on .new-chat would win over this one.
+  // eases from the height it had; folded by the user, the same backwards. Anything else (another board's draft shown,
+  // coming back to one) is as it'll be at once. On .new-chat-box: react-dropzone's ref on .new-chat would win over this one.
   const area = useRef<HTMLDivElement>(null);
-  const was = useRef({ open, height: 0 });
+  const was = useRef({ open, closing, height: 0 });
   const opening = useRef(false);
   useLayoutEffect(() => {
     const box = area.current;
     const textarea = box?.querySelector("textarea");
     if (!box || !textarea) return;
     const height = textarea.getBoundingClientRect().height;
+    const grown = box.querySelectorAll<HTMLElement>(".composer-head, .composer-props");
+    const ease = { duration: OPEN_MS, easing: "ease" };
     if (open && !was.current.open && opening.current) {
-      const ease = { duration: OPEN_MS, easing: "ease" };
       const from = `${was.current.height}px`;
       textarea.animate([{ height: from, minHeight: from }, { height: `${height}px`, minHeight: `${height}px` }], ease);
-      for (const grown of box.querySelectorAll<HTMLElement>(".composer-head, .composer-props")) grown.animate([{ height: "0px", opacity: 0 }, { height: `${grown.offsetHeight}px`, opacity: 1 }], ease);
+      for (const el of grown) el.animate([{ height: "0px", opacity: 0 }, { height: `${el.offsetHeight}px`, opacity: 1 }], ease);
+    } else if (closing && !was.current.closing) {
+      // Its height folded, measured as it'll be (not opened out); it stays there (fill) till its title and choices are gone.
+      const composer = textarea.closest(".composer-box");
+      composer?.classList.remove("opened");
+      const to = textarea.getBoundingClientRect().height;
+      composer?.classList.add("opened");
+      const shut = { ...ease, fill: "forwards" as const };
+      textarea.animate([{ height: `${height}px`, minHeight: `${height}px` }, { height: `${to}px`, minHeight: `${to}px` }], shut).finished.then(() => setClosing(false), () => {});
+      for (const el of grown) el.animate([{ height: `${el.offsetHeight}px`, opacity: 1 }, { height: "0px", opacity: 0 }], shut);
+    } else if (!closing && was.current.closing) {
+      for (const animation of textarea.getAnimations()) animation.cancel();
     }
-    was.current = { open, height };
+    was.current = { open, closing, height };
     opening.current = false;
   });
-  const making: Kind = open ? kind : "run";
+  /** Folded by the user: eased shut, as opening it eases it out. */
+  const fold = () => {
+    if (open) setClosing(true);
+    setOpenedOut(false);
+  };
+  const making: Kind = shown ? kind : "run";
   // Just me, while it's on: right by Send one line; opened out, left of what it makes.
   const justMePill = justMe && <JustMe onOff={() => setIncognito(justMe.id, false)} />;
   /** Another place picked for it (a worktree, or a project on every project's board): what's typed goes with it. */
@@ -129,17 +152,27 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
     if (key) moveDraft(key, draftKey(moved));
     onTargetChange(moved);
   };
-  const type = (typed: string) => {
-    if (!open && typed.includes("\n")) opening.current = true;
+  /** What's in it, and its board's draft. */
+  const write = (typed: string) => {
     setText(typed);
     if (key) setDraft(key, typed);
+  };
+  /** Typed in: a second line opens it out (eased); out, it stays out as it's typed in (a line taken back too): only ⌫ in it
+   * emptied, or its arrows, fold it. */
+  const type = (typed: string) => {
+    if (!open && typed.includes("\n")) opening.current = true;
+    // Emptied (the box cleared once sent, too), it's left as it is: what's typed in it keeps it out, not its clearing.
+    if (typed !== "" && (open || typed.includes("\n"))) setOpenedOut(true);
+    write(typed);
   };
 
   /** Makes it as `how` says, then the box is as it was. Just me is for the one task: sent, it's off again. */
   const submit = (how: Kind) => async (typed: string) => {
     setBusy(true);
     setError(null);
-    type("");
+    // Sent: it clears and eases shut at once (what was typed put back if it fails).
+    fold();
+    write("");
     const task = { title: title.trim(), visibility: justMe ? "private" : "shared", ...(priority && { priority }) } as const;
     try {
       await onSubmit(target, typed, how === "recurring" ? { ...task, kind: how, every } : { ...task, kind: how });
@@ -147,9 +180,8 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
       setTitle("");
       setPriority(undefined);
       setKind("run");
-      setArrowsOpen(false);
     } catch (err) {
-      type(typed);
+      write(typed);
       setError(errorMessage(err));
       throw err;
     } finally {
@@ -164,11 +196,18 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
         className="new-chat-box"
         ref={area}
         onKeyDownCapture={(e) => {
-          if (open || e.key !== "Enter" || !e.shiftKey || text || !(e.target instanceof HTMLTextAreaElement)) return;
-          // Folded with nothing typed: ⇧↩ opens it out, putting no blank line in. Opened out, it's a new line, as anywhere.
-          e.preventDefault();
-          opening.current = true;
-          setArrowsOpen(true);
+          if (text || title || !(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement)) return;
+          // Folded with nothing typed: ⇧↩ opens it out, putting no blank line in (opened out, it's a new line, as anywhere).
+          // Opened out with nothing in it, no name either: ⌫ folds it.
+          if (!open && e.key === "Enter" && e.shiftKey) {
+            e.preventDefault();
+            opening.current = true;
+            setOpenedOut(true);
+          } else if (open && e.key === "Backspace") {
+            e.preventDefault();
+            fold();
+            area.current?.querySelector("textarea")?.focus();
+          }
         }}
       >
         <Composer
@@ -183,13 +222,12 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
           onRemoveFile={onRemoveFile}
           dropping={dragging}
           suggestion={suggestion}
-          head={open && <input className="composer-title" aria-label="Title" value={title} placeholder="Task name, generated if blank" onChange={(e) => setTitle(e.target.value)} />}
+          head={shown && <input className="composer-title" aria-label="Title" value={title} placeholder="Task name, generated if blank" onChange={(e) => setTitle(e.target.value)} />}
           props={
-            open && (
+            shown && (
               <>
                 <Picker
                   label="Priority"
-                  picked="shade"
                   icon={<PriorityIcon priority={priority} />}
                   // None picked, it says Priority.
                   value={priority ?? ""}
@@ -205,11 +243,10 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
                 <span className="composer-makes">
                   {justMePill}
                   {making === "recurring" && (
-                    <Picker label="How often" picked="shade" value={every} options={Object.entries(EVERY).map(([value, label]) => ({ value, label }))} onChange={(value) => isEvery(value) && setEvery(value)} />
+                    <Picker label="How often" value={every} options={Object.entries(EVERY).map(([value, label]) => ({ value, label }))} onChange={(value) => isEvery(value) && setEvery(value)} />
                   )}
                   <Picker
                     label="Makes"
-                    picked="shade"
                     icon={KIND[making].icon}
                     value={making}
                     // Its keys by each: ↩ makes what's picked; ⌘↩ adds it to Backlog, whatever's picked.
@@ -220,7 +257,7 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
               </>
             )
           }
-          beside={!open && justMePill}
+          beside={!shown && justMePill}
           // Picking one here makes it the default, as in Settings.
           trailing={
             <>
@@ -237,12 +274,15 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
               className="icon-button composer-more"
               aria-label={open ? "Collapse" : "Expand"}
               aria-expanded={open}
-              disabled={multiline}
+              disabled={held}
               // The cursor stays in the description.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
-                opening.current = !open;
-                setArrowsOpen(!open);
+                if (open) fold();
+                else {
+                  opening.current = true;
+                  setOpenedOut(true);
+                }
                 area.current?.querySelector("textarea")?.focus();
               }}
             >
@@ -297,15 +337,18 @@ function ProjectPicker({ projects, target, onPick }: { projects: Project[]; targ
   );
 }
 
+/** Just me, on: what it says pointed at; its × turns it off (no tooltip of its own). */
 function JustMe({ onOff }: { onOff: () => void }) {
   return (
-    <span className="pill static just-me">
-      <User size={14} />
-      <span className="pill-label">Just me</span>
-      <button type="button" className="pill-remove" aria-label="Turn off Just me" onClick={onOff}>
-        <X size={12} />
-      </button>
-    </span>
+    <Tip label="Not shared with team">
+      <span className="pill static just-me">
+        <User size={14} />
+        <span className="pill-label">Just me</span>
+        <button type="button" className="pill-remove" aria-label="Turn off Just me" onClick={onOff}>
+          <X size={12} />
+        </button>
+      </span>
+    </Tip>
   );
 }
 

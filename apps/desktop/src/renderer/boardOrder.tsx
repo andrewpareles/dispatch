@@ -35,8 +35,8 @@ const none: ReadonlySet<string> = new Set();
 export type Drag = Pick<ReturnType<typeof useSortable>, "listeners" | "setActivatorNodeRef">;
 
 /**
- * A task's row and its subtasks', dragged as one by the task's row: while it is (its copy goes with the pointer, over the
- * board: DragRow), dimmed where it'll land.
+ * A task's row, dragged by itself: while it is (its copy goes with the pointer, over the board: DragRow), its room kept
+ * where it'll land, nothing in it.
  */
 export function SortableTask({ id, disabled, children }: { id: string; disabled: boolean; children: (drag: Drag) => ReactNode }) {
   const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });

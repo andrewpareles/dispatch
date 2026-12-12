@@ -319,7 +319,7 @@ export interface Thread {
   unassigned?: true;
   /** How soon it's wanted; unset, no priority. */
   priority?: Priority;
-  /** Made by a recurring task (its id): on the board, under it, in Recurring, till it's done. */
+  /** A recurring task (its id): asked its words again every hour, day or week; on the board, in Recurring. */
   recurringId?: string;
   /**
    * Where it is on its board, as it was dragged there: a fractional index (fractional-indexing's), compared as text; unset,
@@ -372,11 +372,10 @@ export interface Recurring {
 }
 
 /**
- * A chat's part in its task (Thread.role): an agent (a plain chat, in the task's worktree, no spec); a subtask (an agent made
- * from a backlog task, shown on the board under its task); a reviewer (it only reads, and reviews the task's work from its
- * instructions once its other chats finish: main/reviewers.ts).
+ * A chat's part in its task (Thread.role): an agent (a plain chat, in the task's worktree, no spec); a reviewer (it only
+ * reads, and reviews the task's work from its instructions once its other chats finish: main/reviewers.ts).
  */
-export type Role = "agent" | "subtask" | "reviewer";
+export type Role = "agent" | "reviewer";
 
 /** Whether a chat works from a spec of its own: its task's (its swarm manager's), or a reviewer's instructions; an agent's doesn't. */
 /** Has a spec file in chat mode: only a reviewer, its instructions. A task's chat is plain messages, its first what it was asked. */
@@ -663,7 +662,8 @@ export interface Api {
   /** Where tasks are on their boards, as they were dragged (by a chat's id, or a shared task's): theirs here, and the team's in the cloud. */
   setTaskRanks: (ranks: { id: string; rank: string }[]) => Promise<AppState>;
   /** Made now, then again every hour, day or week while the app's open. */
-  addRecurring: (recurring: Omit<Recurring, "id" | "nextAt">) => Promise<AppState>;
+  /** Made now and again every hour, day or week: its task, made now, too. */
+  addRecurring: (recurring: Omit<Recurring, "id" | "nextAt">) => Promise<{ state: AppState; threadId: string | null }>;
   deleteRecurring: (id: string) => Promise<AppState>;
   /** A new agent for the task at `task` (its worktree): a plain chat there. */
   createAgent: (task: string) => Promise<{ state: AppState; threadId: string }>;

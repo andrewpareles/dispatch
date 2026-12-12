@@ -211,7 +211,8 @@ const status = (id, state) => ["item_status", { id, status: state }];
       order: items.map((r) => r.what),
       allLeft: tabs.at(-1).right < header.left + header.width / 2,
       // Each against the one before it.
-      inRow: items.every((r, i) => i < 1 || Math.abs(r.left - items[i - 1].right) < 0.5),
+      // Side by side, 2 apart (as tabs are).
+      inRow: items.every((r, i) => i < 1 || Math.abs(r.left - items[i - 1].right - 2) < 0.5),
       // Its project › its title in the title bar; Back (to its board) first in the header under it, as asked for again.
       back: !!document.querySelector(".page-title > .crumb:first-child") && document.querySelector(".main-header")?.firstElementChild?.matches(".bar-back") === true,
     };

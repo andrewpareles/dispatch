@@ -109,7 +109,7 @@
   max-width: 180px;
   padding-right: 4px;
   border-radius: var(--radius-sm);
-  color: var(--muted);
+  color: var(--text);
 }
 
 .file-tab:hover {

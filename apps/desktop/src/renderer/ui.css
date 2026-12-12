@@ -372,9 +372,10 @@ textarea.input {
   font-weight: var(--weight-medium);
 }
 
-/* Back, at the very left of the bar under a page's title bar (a task opened from its board), before its tabs. */
+/* Back, at the very left of the bar under a page's title bar (a task opened from its board): 2 in from it, and 2 before its tabs. */
 .bar-back {
   flex: none;
+  margin-left: -6px;
 }
 
 /*
@@ -492,23 +493,6 @@ textarea.input {
   width: var(--control-sm);
 }
 
-/* A subtask's, under its task's row: in past its task's title, a branch from under that title down and across to its own. */
-.list-item.task-row.sub {
-  padding-left: calc(var(--title-in, var(--inset-row)) + 20px);
-}
-
-.task-row.sub::after {
-  content: "";
-  position: absolute;
-  top: -1px;
-  left: calc(var(--title-in, var(--inset-row)) + 6px);
-  width: 9px;
-  height: 50%;
-  border-bottom: 1px solid var(--border);
-  border-left: 1px solid var(--border);
-  border-bottom-left-radius: var(--radius-xs);
-}
-
 /* Who sees it, quietly: the team (Users), or just them (User). */
 .task-share,
 .task-person {
@@ -552,40 +536,18 @@ textarea.input {
   color: var(--muted);
 }
 
+/* On a row, no priority's dashes barely there, till the row's pointed at or its priority's menu is open. */
+.task-priority .priority-icon[data-priority="none"] {
+  opacity: 0.35;
+}
+
+.task-row:is(:hover, :focus-within) .task-priority .priority-icon[data-priority="none"],
+.task-priority [data-state="open"] .priority-icon[data-priority="none"] {
+  opacity: 1;
+}
+
 .priority-icon[data-priority="urgent"] {
   color: var(--busy);
-}
-
-/*
- * A row of icon toggles joined in one quiet frame, as a filter: each 24 square, the one on in --selected and --text, the
- * rest --faint; clicking the one on turns it off.
- */
-.segmented {
-  display: flex;
-  gap: 1px;
-  padding: 1px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.segmented > button {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: none;
-  color: var(--faint);
-}
-
-.segmented > button:hover {
-  background: var(--hover);
-}
-
-.segmented > button[aria-pressed="true"] {
-  background: var(--selected);
 }
 
 /* People, as a few faces overlapping (then how many more), a button: one picked, the others faded. */
@@ -693,7 +655,7 @@ textarea.input {
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--muted);
+  color: var(--text);
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
@@ -701,6 +663,7 @@ textarea.input {
 
 .tab > svg {
   flex: none;
+  color: var(--muted);
 }
 
 .tab:hover {
@@ -781,9 +744,8 @@ textarea.input {
 }
 
 /*
- * A task being dragged (its copy goes with the pointer: .drag-stack), its subtasks with it: where it'll land, its room kept
- * and nothing in it, so only what's dragged shows; those picked with it out of the list till it's let go, when they land
- * with it.
+ * A task being dragged (its copy goes with the pointer: .drag-stack): where it'll land, its room kept and nothing in it, so
+ * only what's dragged shows; those picked with it out of the list till it's let go, when they land with it.
  */
 .task-drag.moving {
   visibility: hidden;
@@ -1130,7 +1092,7 @@ button.link {
   gap: 8px;
   height: var(--control-md);
   white-space: nowrap;
-  padding: 0 28px 0 var(--inset-row);
+  padding: 0 var(--inset-row);
   border-radius: var(--radius-xs);
   outline: none;
   user-select: none;
@@ -1205,29 +1167,21 @@ button.link {
   font-size: var(--text-sm);
 }
 
-.menu-item:has(.menu-key) {
-  padding-right: var(--inset-row);
-}
-
-/* A picker that shows the one picked by its background, not a check (the task box's): --selected; the one pointed at, --hover. */
-.select-menu.shaded .menu-item {
-  padding-right: var(--inset-row);
-}
-
-.select-menu.shaded .menu-item[data-highlighted] {
-  background: var(--hover);
-}
-
-.select-menu.shaded .menu-item[data-state="checked"] {
-  background: var(--selected);
-}
-
 .menu-item.danger .menu-key {
   color: inherit;
   opacity: 0.6;
 }
 
-.menu-item[data-highlighted] {
+/*
+ * Every menu and select alike: the entry pointed at (or come to by the keys), --hover; the one picked, or on, by its
+ * background, darker (--selected), never a check.
+ */
+.menu-item[data-highlighted],
+.command [cmdk-item][data-selected="true"] {
+  background: var(--hover);
+}
+
+.menu-item:is([data-checked], [data-state="checked"]) {
   background: var(--selected);
 }
 
@@ -1238,14 +1192,6 @@ button.link {
 /* Radix marks a disabled entry with the attribute; cmdk marks every entry, "false" when it's not. */
 .menu-item[data-disabled]:not([data-disabled="false"]) {
   color: var(--faint);
-}
-
-/* The one picked, or on, in a menu or a select: a check (12) at its item's right, 8 in. */
-.menu-check {
-  position: absolute;
-  right: 8px;
-  display: inline-flex;
-  color: var(--muted);
 }
 
 .menu-separator {
@@ -1322,10 +1268,6 @@ button.link {
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
   line-height: var(--leading-xs);
-}
-
-.command [cmdk-item][data-selected="true"] {
-  background: var(--selected);
 }
 
 .command-empty,
@@ -1447,6 +1389,15 @@ button.link {
   flex-direction: column;
   gap: 12px;
   margin-top: 16px;
+}
+
+/* Invite people…: the team's settings (Settings › Team's rows), wider to hold them; its rows as close as a list's. */
+.alert.invite {
+  width: min(560px, calc(100vw - 48px));
+}
+
+.invite-team {
+  gap: 0;
 }
 
 .alert-buttons {

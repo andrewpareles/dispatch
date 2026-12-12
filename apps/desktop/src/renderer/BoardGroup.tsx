@@ -14,22 +14,19 @@ interface GroupProps<R extends Ordered> {
   label: string;
   icon: ReactNode;
   rows: R[];
-  /** Its rows not dragged (Recurring's keep their order). */
-  fixed?: boolean;
   folded: boolean;
   order: ReturnType<typeof useBoardOrder>;
   renaming: string | null;
-  subtasksOf: (row: R) => R[];
-  /** A row of it: a task's (`drag` its handle), or one of its subtasks'. */
+  /** A row of it (`drag` its handle). */
   row: (row: R, drag?: Drag) => ReactNode;
   onFold: () => void;
 }
 
 /**
  * A group of the board: its heading, a row as its tasks' are (its caret, which folds it, its state's icon, its name and
- * count); its tasks, each its subtasks under it, dragged into order in it.
+ * count); its tasks, dragged into order in it.
  */
-export function Group<R extends Ordered>({ id, label, icon, rows, fixed = false, folded, order, renaming, subtasksOf, row, onFold }: GroupProps<R>) {
+export function Group<R extends Ordered>({ id, label, icon, rows, folded, order, renaming, row, onFold }: GroupProps<R>) {
   // What's dragged: the task held; it picked, those picked with it too, folded into it (out of the list till it's let go), so
   // only the rest make way as it goes, and they land together, in their order, where it does.
   const held = rows.find((r) => r.key === order.dragging);
@@ -41,7 +38,7 @@ export function Group<R extends Ordered>({ id, label, icon, rows, fixed = false,
         <Caret open={!folded} />
         {icon}
         <span className="label">{label}</span>
-        <span className="kanban-count">{rows.reduce((n, r) => n + 1 + subtasksOf(r).length, 0)}</span>
+        <span className="kanban-count">{rows.length}</span>
       </button>
       {!folded && (
         <DndContext
@@ -56,19 +53,14 @@ export function Group<R extends Ordered>({ id, label, icon, rows, fixed = false,
           <SortableContext items={shown.map((r) => r.key)} strategy={verticalListSortingStrategy}>
             <div className="kanban-rows">
               {shown.map((task) => (
-                <SortableTask key={task.key} id={task.key} disabled={fixed || renaming === task.key}>
-                  {(drag) => (
-                    <>
-                      {row(task, drag)}
-                      {subtasksOf(task).map((sub) => row(sub))}
-                    </>
-                  )}
+                <SortableTask key={task.key} id={task.key} disabled={renaming === task.key}>
+                  {(drag) => row(task, drag)}
                 </SortableTask>
               ))}
             </div>
           </SortableContext>
           {/* Over everything (the board's scroll clips nothing of it): it goes with the pointer, what it's over making way. */}
-          {createPortal(<DragOverlay dropAnimation={null}>{held && <DragRow task={held} count={1 + along.length} row={row} subtasksOf={subtasksOf} />}</DragOverlay>, document.body)}
+          {createPortal(<DragOverlay dropAnimation={null}>{held && <DragRow task={held} count={1 + along.length} row={row} />}</DragOverlay>, document.body)}
         </DndContext>
       )}
     </section>
@@ -76,16 +68,15 @@ export function Group<R extends Ordered>({ id, label, icon, rows, fixed = false,
 }
 
 /**
- * What's dragged, over the board: the task held, as its row is (its subtasks under it), on a lifted card; picked with
+ * What's dragged, over the board: the task held, as its row is, on a lifted card; picked with
  * others, how many go in all, a Count where its title's in from. Its box is the held task's own, which where they land is
  * measured by; the card hangs from its top.
  */
-function DragRow<R extends Ordered>({ task, count, row, subtasksOf }: { task: R; count: number; row: (row: R) => ReactNode; subtasksOf: (row: R) => R[] }) {
+function DragRow<R extends Ordered>({ task, count, row }: { task: R; count: number; row: (row: R) => ReactNode }) {
   return (
     <div className="drag-stack">
       <div className="drag-stack-card">
         {row(task)}
-        {subtasksOf(task).map((sub) => row(sub))}
         {count > 1 && <span className="count drag-count">{count}</span>}
       </div>
     </div>

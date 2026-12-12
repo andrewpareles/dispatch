@@ -369,12 +369,10 @@ function Shell({ state }: { state: AppState }) {
   const makeTask = async (target: Target, text: string, task: NewTask, box: Box) => {
     const where = target;
     const made: Made = { title: task.title, visibility: task.visibility, ...some("priority", task.priority) };
-    // A PR reviewer or a recurring task, a project's: made, and its settings, which list them, open.
-    const addToProject = async (add: (projectId: string) => Promise<AppState>) => {
-      const { projectId } = where;
-      if (!projectId) throw new Error("PR reviewers and recurring tasks are a project's: make one on its board.");
-      await update(() => add(projectId));
-      setProjectSettingsFor(projectId);
+    // A PR reviewer or a recurring task: a project's.
+    const inProject = () => {
+      if (!where.projectId) throw new Error("PR reviewers and recurring tasks are a project's: make one on its board.");
+      return where.projectId;
     };
     switch (task.kind) {
       case "run":
@@ -386,10 +384,19 @@ function Shell({ state }: { state: AppState }) {
         if (box.files.length) setView((current) => (current?.kind === "new" ? { ...current, files: [] } : current));
         return;
       }
-      case "reviewer":
-        return addToProject((projectId) => api.addRepoReviewer({ projectId, name: task.title, instructions: text, runs: "pr" }));
-      case "recurring":
-        return addToProject((projectId) => api.addRecurring({ projectId, text, every: task.every, ...made }));
+      // A PR reviewer: made, and its project's settings, which list them, open.
+      case "reviewer": {
+        const projectId = inProject();
+        await update(() => api.addRepoReviewer({ projectId, name: task.title, instructions: text, runs: "pr" }));
+        return setProjectSettingsFor(projectId);
+      }
+      // A recurring task: a task as any other, made now (opened, as one run is), and again every hour, day or week.
+      case "recurring": {
+        const { state: next, threadId } = await api.addRecurring({ projectId: inProject(), text, every: task.every, ...made });
+        client.setQueryData(stateKey, next);
+        if (threadId) openThread(threadId);
+        return;
+      }
     }
   };
   const addAgent = () =>
@@ -631,12 +638,6 @@ function Shell({ state }: { state: AppState }) {
         () => api.deleteRecurring(id),
         (s) => ({ ...s, recurring: s.recurring.filter((r) => r.id !== id) }),
       ).catch(report),
-    /** Back to the page's board, as Back does (⌘← too); false with none to go back to. */
-    goBack: () => {
-      if (!backTo) return false;
-      showBoard(backTo.target);
-      return true;
-    },
     openApiKeys: () => settingsAt("providers"),
     switchTeam: (teamId: string) => void api.switchTeam(teamId).then(() => client.invalidateQueries({ queryKey: stateKey }), report),
     newTask,
@@ -712,12 +713,6 @@ function Shell({ state }: { state: AppState }) {
       listen("pointerdown", noteArea, true),
       listen("focusin", noteArea, true),
       listen("keydown", typeIntoChat, true),
-      // ⌘← (Ctrl+← off a Mac) goes back to the board, as Back does: not while it moves a cursor (a field, the editor).
-      listen("keydown", (event) => {
-        const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches("input, textarea, select"));
-        const keys = event.key === "ArrowLeft" && !event.shiftKey && !event.altKey && (platform === "darwin" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
-        if (keys && !typing && !event.defaultPrevented && actions.goBack()) event.preventDefault();
-      }),
       // A web link clicked anywhere opens beside the chat; ⌘-clicked (Ctrl, off a Mac), in the system's browser.
       listen("click", (event) => {
         const href = event.target instanceof Element ? event.target.closest("a[href]")?.getAttribute("href") : null;
@@ -767,13 +762,13 @@ function Shell({ state }: { state: AppState }) {
     if (state.cloud.available) runs.push({ label: "Run on every pull request", checked: saved(chat, "pr"), run: () => saveReviewer(chat, "pr") });
     return [{ label: "Save to repo", submenu: runs }, { label: "Make agent", run: () => setReviewer(chat, false) }];
   };
-  // In a repository, a task's agents: a tab each (Agent 1, 2…, a subtask by its title), then its reviewers', + for another.
+  // In a repository, a task's agents: a tab each (Agent 1, 2…), then its reviewers', + for another.
   let agentCount = 0;
   const reviewers = agentChats.filter((a) => a.chat.role === "reviewer");
   const agentTabs = [...agentChats.filter((a) => a.chat.role !== "reviewer"), ...reviewers].map(
     ({ key, branch, chat }): AgentTab => ({
       key,
-      label: chat.role === "reviewer" ? `Reviewer ${reviewers.findIndex((r) => r.key === key) + 1}` : chat.role === "subtask" ? chat.title : `Agent ${++agentCount}`,
+      label: chat.role === "reviewer" ? `Reviewer ${reviewers.findIndex((r) => r.key === key) + 1}` : `Agent ${++agentCount}`,
       onPick: () => openThread(chat.id),
       // A branch's agent goes with its branch, one working here with its chat: asking first, either way.
       onClose: () => (branch && task ? removeAgent(task.projectId, branch.path) : actions.remove(chat.id)),
@@ -783,7 +778,7 @@ function Shell({ state }: { state: AppState }) {
   );
   // Back, at the very left of the bar under its title bar (docs/design.md, Back), as the project's name over its title goes.
   const backButton = backTo && (
-    <Tip label={<>Back to {backTo.name}<span className="tip-keys">{platform === "darwin" ? "⌘←" : "Ctrl+←"}</span></>}>
+    <Tip label={`Back to ${backTo.name}`}>
       <button type="button" className="icon-button bar-back" aria-label={`Back to ${backTo.name}`} onClick={() => showBoard(backTo.target)}>
         <ArrowLeft size={16} />
       </button>

@@ -7,7 +7,7 @@ import type { FileUIPart } from "ai";
 import { hasSpec, type AppState, type CreateThreadInput, type Project, type Thread, type Worktree } from "../shared/types";
 import { findAgentThreads, readAgentThread } from "./chats";
 import { exec, startReaper, stopChildren } from "./children";
-import { defaultChatMode, interrupt, isModel, liveReply, nameTask, onReplyEnded, pickSwarm, registerAiIpc, replyFailed, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
+import { defaultChatMode, interrupt, isModel, liveReply, nameTask, onReplyEnded, registerAiIpc, replyFailed, replyingThreads, replyStarts, replyTo, specSent } from "./ai";
 import { registerReviews, replyEnded, userWrote } from "./reviewers";
 import { cloudState, registerCloud, remoteTasks, repoOf, setRanks } from "./cloud";
 import { firstRun, registerAccount, registerSetup } from "./account";
@@ -28,7 +28,7 @@ import { itemIds } from "../shared/spec";
 import { arrange, serialized } from "./layout";
 import { pendingRequests } from "./requests";
 import { recurringFrom, RecurringTasks } from "./recurring";
-import { RepoReviewers, swarmManagers } from "./repoReviewers";
+import { RepoReviewers } from "./repoReviewers";
 import { pluginHandlers } from "./plugins";
 import { Skills } from "./skills";
 import { PendingReviews } from "./reviews";
@@ -240,6 +240,11 @@ async function createThread(input: CreateThreadInput): Promise<string> {
   return thread.id;
 }
 
+/** Tasks deleted: a recurring one's not made again (deleting it is the end of it, as of any task). */
+async function stopRepeating(deleted: Thread[]): Promise<void> {
+  for (const id of new Set(deleted.flatMap((t) => (t.recurringId ? [t.recurringId] : [])))) await recurring.remove(id);
+}
+
 /** A task named by the model (ai.ts nameTask) in place of `was`, its first line: unless it's been renamed since. */
 async function nameByModel(threadId: string, was: string, text: string): Promise<void> {
   const name = await nameTask(text);
@@ -250,16 +255,6 @@ async function nameByModel(threadId: string, was: string, text: string): Promise
     return true;
   }).catch(() => false);
   if (renamed) stateChanged();
-}
-
-/** Of the project's swarms going on (each its manager), the one a backlog task belongs to (ai.ts pickSwarm); none if none fits. */
-async function swarmFor(thread: Thread): Promise<Thread | null> {
-  const managers = await swarmManagers(store, thread.projectId);
-  const said = [thread.title, ...thread.messages.filter((m) => m.role === "user").map((m) => m.text.replace(/^\[text \d+\] /, ""))].join("\n");
-  // Each swarm by its title and what it was first asked.
-  const about = (m: Thread) => `${m.title}. ${(m.messages.find((x) => x.role === "user")?.text ?? "").replace(/^\[text \d+\] /, "")}`;
-  const id = await pickSwarm(said, managers.map((m) => ({ id: m.id, about: about(m) })));
-  return managers.find((m) => m.id === id) ?? null;
 }
 
 function messageText(value: string, files: FileUIPart[]): string {
@@ -457,6 +452,7 @@ async function deleteTask(projectId: string, where: string): Promise<boolean> {
   if (deleted) {
     for (const t of chats) stopChat(t.id);
     await Promise.all(chats.map((t) => store.deleteThread(t.id)));
+    await stopRepeating(chats);
     await serialized(async () => {
       const layout = await store.layout();
       // One whose folder was in .archived was marked archived at the path it went back to.
@@ -480,7 +476,10 @@ let signingIn: AbortController | null = null;
 /** Every call the page makes, by name (shared/types.ts Api). */
 async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>): Promise<Handlers> {
   repoReviewers = new RepoReviewers(store, updateThread);
+  // A recurring task, due: its task asked its words again, as the user would; with none (the first time, or it's gone), made.
   recurring = new RecurringTasks(path.join(store.dir, "recurring.json"), async (r) => {
+    const [task] = (await store.threads()).filter((t) => t.recurringId === r.id && !t.archivedAt).sort((a, b) => b.createdAt - a.createdAt);
+    if (task) return say(task.id, r.text);
     const spec = (await defaultChatMode()) === "spec";
     const threadId = await createThread({ projectId: r.projectId, worktreePath: null, text: r.text, title: r.title, visibility: r.visibility, spec, recurringId: r.id, ...(r.priority ? { priority: r.priority } : {}) });
     if (!spec) replyTo(threadId);
@@ -608,16 +607,14 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
       const threadId = await createThread(input);
       return { state: await loadState(), threadId };
     },
-    // A backlog task, started (Start, or a message sent to it): a subtask in the swarm it belongs to, else in its own worktree.
+    // A backlog task, started (Start, or a message sent to it): in a worktree of its own (in a repository), a task as any.
     startThread: async (threadId) => {
       const thread = await requireThread(threadId);
       if (!thread.unassigned) return loadState();
       const project = await liveProject(thread.projectId);
-      const swarm = project?.path ? await swarmFor(thread) : null;
-      const worktree = !swarm && project?.path ? await newWorktree(project.path, thread.title) : null;
+      const worktree = project?.path ? await newWorktree(project.path, thread.title) : null;
       await updateThread(threadId, (t) => {
-        if (swarm) Object.assign(t, { worktreePath: swarm.worktreePath, worktreeLabel: swarm.worktreeLabel, role: "subtask", mode: "legacy" });
-        else Object.assign(t, { worktreePath: worktree?.path ?? null, worktreeLabel: worktree?.label ?? "" });
+        Object.assign(t, { worktreePath: worktree?.path ?? null, worktreeLabel: worktree?.label ?? "" });
         t.updatedAt = Date.now();
         delete t.unassigned;
       });
@@ -715,10 +712,16 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
       return loadState();
     },
     deleteThread: async (threadId) => {
-      stopChat((await requireThread(threadId)).id);
-      return stated(store.deleteThread(threadId));
+      const thread = await requireThread(threadId);
+      stopChat(thread.id);
+      await store.deleteThread(threadId);
+      return stated(stopRepeating([thread]));
     },
-    addRecurring: (input) => stated(recurring.add(recurringFrom(input))),
+    // Made, its task made too: which it is, so it opens as any task does.
+    addRecurring: async (input) => {
+      const id = await recurring.add(recurringFrom(input));
+      return { state: await loadState(), threadId: (await store.threads()).find((t) => t.recurringId === id)?.id ?? null };
+    },
     deleteRecurring: (id) => stated(recurring.remove(id)),
 
     // An agent made a reviewer (it works from its instructions, its chat's spec file), or an agent again.

@@ -1,9 +1,10 @@
 import clsx from "clsx";
 import { Cloud, LoaderCircle, Plus, Search, SearchCheck, SearchX, X, type LucideIcon } from "lucide-react";
 import { Tabs } from "radix-ui";
-import type { HTMLAttributes, ReactElement, ReactNode, Ref } from "react";
+import { useRef, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from "react";
 import type { AgentThread, Review, Thread } from "../shared/types";
 import { RightClickMenu, type MenuEntry } from "./RightClickMenu";
+import { useTabScrollbar } from "./tabScrollbar";
 import { Tip } from "./Tip";
 
 /** One of a place's chats, open (a row in the sidebar) or closed (in Past chats): the app's, or another agent's, found in its worktree's files. */
@@ -73,9 +74,11 @@ export function MainTabs({ mode, view, manager = false, menu, onChange, agents =
   onAddAgent?: (() => void) | undefined;
 }) {
   const pick = (value: string) => (agents.find((agent) => agentTabValue(agent.key) === value)?.onPick ?? (() => onChange(mode)))();
+  const list = useRef<HTMLDivElement>(null);
+  const scrollbar = useTabScrollbar(list);
   return (
     <Tabs.Root className="main-tabs" value={view} activationMode="manual" onValueChange={pick}>
-      <Tabs.List className="main-tab-list" aria-label="The chat, as a spec or a conversation, its agents, or its tests">
+      <Tabs.List ref={list} className="main-tab-list" aria-label="The chat, as a spec or a conversation, its agents, or its tests" {...scrollbar.events}>
         {withMenu(
           mode,
           menu,
@@ -104,6 +107,7 @@ export function MainTabs({ mode, view, manager = false, menu, onChange, agents =
         )}
         <span className="main-header-space" />
       </Tabs.List>
+      {scrollbar.bar}
     </Tabs.Root>
   );
 }

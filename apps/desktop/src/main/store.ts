@@ -29,7 +29,9 @@ export interface Layout {
 }
 
 /** A thread file as older versions wrote it. */
-type Earlier = Thread & {
+type Earlier = Omit<Thread, "role"> & {
+  /** Subtasks were taken out: one's an agent of its task's now. */
+  role?: Thread["role"] | "subtask";
   /** Spec items apart from the chat (those not started yet join it, numbered). */
   spec?: { id: string; text: string; files?: FileUIPart[]; createdAt: number; started?: boolean }[];
   /** Teams were orgs. */
@@ -39,7 +41,7 @@ type Earlier = Thread & {
 };
 
 function current(thread: Earlier): Thread {
-  const { spec, orgId, reviewer, ...now } = thread;
+  const { spec, orgId, reviewer, role, ...now } = thread;
   let last = Math.max(0, ...itemIds(now.messages));
   for (const item of spec ?? []) {
     if (item.started) continue;
@@ -48,8 +50,8 @@ function current(thread: Earlier): Thread {
     now.messages.push({ id: item.id, role: "user", text, ...(files.length ? { parts: [...files, { type: "text", text }] } : {}), createdAt: item.createdAt });
   }
   if (orgId) now.teamId ??= orgId;
-  if (reviewer) now.role = "reviewer";
-  return now;
+  const part = reviewer ? "reviewer" : role === "subtask" ? "agent" : role;
+  return part ? { ...now, role: part } : now;
 }
 
 const isThreadId = (id: string) => /^[0-9a-f-]{36}$/.test(id);

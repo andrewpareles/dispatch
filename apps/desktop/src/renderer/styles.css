@@ -712,7 +712,7 @@ textarea,
 
 /*
  * What's dragged, over the board (a drag's copy, with the pointer): the task held, as its row is (not picked out, nothing
- * pointed at), on a lifted card (--bg, a --border line, --shadow-sm); picked with others, how many go in all, a Count where
+ * pointed at), on a lifted card (a raised surface, as a menu's: --input, --shadow-md, no outline); picked with others, how many go in all, a Count where
  * its title's in from (as a heading's caret is, its row's middle). Its own box is the held task's, which is what's measured
  * for where they land; the card hangs from its top, over what's under it.
  */
@@ -728,8 +728,10 @@ textarea,
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-md);
-  background: var(--bg);
-  box-shadow: 0 0 0 1px var(--border), var(--shadow-sm);
+  /* Lifted, as design systems draw a dragged item (Material, Atlassian, NN/g): the surface it is, its lift its shadow, no
+     outline and no gray (a hover's, at rest). */
+  background: var(--input);
+  box-shadow: var(--shadow-md);
 }
 
 .drag-stack .list-item.task-row::before {
@@ -790,7 +792,7 @@ textarea,
   font-weight: normal;
 }
 
-/* A status's icon, a group's (and a subtask's, if it's another), in Linear's colors: Backlog and Todo gray, In Progress yellow, In Review green, Done indigo. */
+/* A status's icon, a group's (and on a recurring task, the last task it made's), in Linear's colors: Backlog and Todo gray, In Progress yellow, In Review green, Done indigo. */
 .status-icon {
   flex: none;
   color: var(--muted);
