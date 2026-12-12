@@ -141,7 +141,6 @@
     --added: #3fb950;
     --removed: #f85149;
     --tooltip: #3a3835;
-    --on-tooltip: #f4f2ee;
     --scrollbar: rgb(255 255 255 / 0.16);
     --scrollbar-hover: rgb(255 255 255 / 0.3);
     --pr-open: #3fb950;
@@ -203,8 +202,7 @@
   }
 }
 
-:is(.code-editor, .changes) .tok-keyword,
-:is(.code-editor, .changes) .tok-operator.tok-keyword {
+:is(.code-editor, .changes) .tok-keyword {
   color: var(--tok-keyword);
 }
 
