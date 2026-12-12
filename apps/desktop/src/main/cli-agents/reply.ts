@@ -229,7 +229,10 @@ async function subagent(chat: ChatAgent, o: { ctx: ToolContext; store: Store; pr
     signal,
     approve: ({ id, tool, summary }) => ctx.approve(id ?? `subagent-${Date.now()}`, tool, summary),
     write: (chunk) => {
-      if (chunk.type === "text-delta") o.said?.((text += chunk.delta));
+      if (chunk.type === "text-delta") {
+        text += chunk.delta;
+        o.said?.(text);
+      }
       if (chunk.type === "tool-output-available" && ctx.cwd) worktreeChanged(ctx.cwd);
     },
   });

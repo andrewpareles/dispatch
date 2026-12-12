@@ -138,7 +138,8 @@ async function openSession(): Promise<Session | null> {
   const profile = ok(await client.from("profiles").select("display_name").eq("id", account.id).maybeSingle());
   const teams = await readTeams(client);
   // The team picked last (org.json before teams were called teams).
-  const picked = (await readJson<{ current?: string }>(savedTeam()).catch(() => readJson<{ current?: string }>(path.join(store.dir, "org.json"))).catch(() => null))?.current;
+  const pickedIn = (file: string) => readJson<{ current?: string }>(file).catch(() => null);
+  const picked = ((await pickedIn(savedTeam())) ?? (await pickedIn(path.join(store.dir, "org.json"))))?.current;
   const device = ok(await client.from("devices").select("id").eq("install_id", installId()).maybeSingle());
   const s: Session = {
     client,
