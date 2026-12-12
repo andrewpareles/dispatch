@@ -1,11 +1,14 @@
-import { closestCenter, DndContext, DragOverlay } from "@dnd-kit/core";
+import { closestCenter, DndContext, DragOverlay, MeasuringStrategy } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CircleAlert, CircleCheck, CircleDashed, GitMerge, GitPullRequest, Timer, type LucideIcon } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { TaskStatus } from "../shared/kanban";
 import { ALONG, SortableTask, type Drag, type Ordered, type useBoardOrder } from "./boardOrder";
 import { Caret } from "./ui/Caret";
+
+/** Where the rows are, measured as they're dragged over too: picked ones fold away as a drag starts, and the rest close up. */
+const MEASURE = { droppable: { strategy: MeasuringStrategy.Always } };
 
 /** Each state's icon (its color is its state's, styles.css). */
 const ICON: Record<TaskStatus, LucideIcon> = { needs_you: CircleAlert, working: Timer, ready: CircleCheck, in_pr: GitPullRequest, unassigned: CircleDashed, done: GitMerge };
@@ -28,9 +31,11 @@ interface GroupProps<R extends Ordered> {
  * count); its tasks, each its subtasks under it, dragged into order in it.
  */
 export function Group<R extends Ordered>({ id, label, rows, folded, order, renaming, subtasksOf, row, onFold }: GroupProps<R>) {
-  // What's dragged: the task held, then those picked with it (if it's picked), as they go.
+  // What's dragged: the task held; it picked, those picked with it too, folded into it (out of the list till it's let go), so
+  // only the rest make way as it goes, and they land together, in their order, where it does.
   const held = rows.find((r) => r.key === order.dragging);
-  const dragged = held ? [held, ...(order.selected.has(held.key) ? rows.filter((r) => r !== held && order.selected.has(r.key)) : [])] : [];
+  const along = held && order.selected.has(held.key) ? rows.filter((r) => r !== held && order.selected.has(r.key)) : [];
+  const shown = along.length > 0 ? rows.filter((r) => !along.includes(r)) : rows;
   return (
     <section className="kanban-group" data-group={id}>
       <button type="button" className="kanban-heading" aria-expanded={!folded} onClick={onFold}>
@@ -43,15 +48,16 @@ export function Group<R extends Ordered>({ id, label, rows, folded, order, renam
         <DndContext
           sensors={order.sensors}
           collisionDetection={closestCenter}
+          measuring={MEASURE}
           modifiers={ALONG}
           onDragStart={({ active }) => order.start(String(active.id))}
           onDragCancel={order.cancel}
           onDragEnd={order.drop(rows)}
         >
-          <SortableContext items={rows.map((r) => r.key)} strategy={verticalListSortingStrategy}>
+          <SortableContext items={shown.map((r) => r.key)} strategy={verticalListSortingStrategy}>
             <div className="kanban-rows">
-              {rows.map((task) => (
-                <SortableTask key={task.key} id={task.key} disabled={renaming === task.key} moving={order.moving(task.key)}>
+              {shown.map((task) => (
+                <SortableTask key={task.key} id={task.key} disabled={renaming === task.key}>
                   {(drag) => (
                     <>
                       {row(task, drag)}
@@ -63,7 +69,7 @@ export function Group<R extends Ordered>({ id, label, rows, folded, order, renam
             </div>
           </SortableContext>
           {/* Over everything (the board's scroll clips nothing of it): it goes with the pointer, what it's over making way. */}
-          {createPortal(<DragOverlay dropAnimation={null}>{dragged.length > 0 && <DragStack rows={dragged} row={row} subtasksOf={subtasksOf} />}</DragOverlay>, document.body)}
+          {createPortal(<DragOverlay dropAnimation={null}>{held && <DragRow task={held} count={1 + along.length} row={row} subtasksOf={subtasksOf} />}</DragOverlay>, document.body)}
         </DndContext>
       )}
     </section>
@@ -71,22 +77,17 @@ export function Group<R extends Ordered>({ id, label, rows, folded, order, renam
 }
 
 /**
- * Tasks dragged, over the board: the one held (alone, its subtasks under it), then up to two more picked with it, as their
- * rows are, on one lifted card; "+N more" under them for the rest. Its box is the held one's (what's dragged, where it
- * lands, is measured by it), the card hanging from it.
+ * What's dragged, over the board: the task held, as its row is (its subtasks under it), on a lifted card; picked with
+ * others, how many go in all, a Count where its title's in from. Its box is the held task's own, which where they land is
+ * measured by; the card hangs from its top.
  */
-function DragStack<R extends Ordered>({ rows, row, subtasksOf }: { rows: R[]; row: (row: R) => ReactNode; subtasksOf: (row: R) => R[] }) {
-  const more = rows.length - 3;
+function DragRow<R extends Ordered>({ task, count, row, subtasksOf }: { task: R; count: number; row: (row: R) => ReactNode; subtasksOf: (row: R) => R[] }) {
   return (
     <div className="drag-stack">
       <div className="drag-stack-card">
-        {rows.slice(0, 3).map((task) => (
-          <Fragment key={task.key}>
-            {row(task)}
-            {rows.length === 1 && subtasksOf(task).map((sub) => row(sub))}
-          </Fragment>
-        ))}
-        {more > 0 && <div className="drag-stack-more">+{more} more</div>}
+        {row(task)}
+        {subtasksOf(task).map((sub) => row(sub))}
+        {count > 1 && <span className="count drag-count">{count}</span>}
       </div>
     </div>
   );

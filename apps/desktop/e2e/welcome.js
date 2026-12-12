@@ -22,6 +22,8 @@ const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
 const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "welcome");
+// The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
+const HOME = path.join(WORK, "home");
 const BIN = path.join(WORK, "bin"); // a stand-in GitHub CLI, signed in
 const NO_GITHUB = path.join(WORK, "bin-signed-out"); // and one signed out
 const FRESH = path.join(WORK, "fresh");
@@ -52,6 +54,7 @@ async function until(fn, ms = 10000) {
 }
 
 fs.rmSync(WORK, { recursive: true, force: true });
+fs.mkdirSync(HOME, { recursive: true });
 for (const dir of [FRESH, SIGNED_OUT, GOOGLE, USED, OUT, BIN, NO_GITHUB]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 fs.writeFileSync(path.join(NO_GITHUB, "gh"), '#!/bin/sh\ncase "$1 $2" in\n  "auth token") exit 1 ;;\nesac\necho \'[]\'\n', { mode: 0o755 });
@@ -60,7 +63,7 @@ fs.writeFileSync(path.join(USED, "projects.json"), JSON.stringify([{ id: "p-blog
 
 // `google`: the stand-in Google's way (DISPATCH_FAKE_GOOGLE): "wait", in the browser till it's cancelled; "fail".
 const launch = async (data, { bin = BIN, google } = {}) => {
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, DISPATCH_DATA_DIR: data };
+  const env = { ...process.env, HOME, PATH: `${bin}:${process.env.PATH}`, DISPATCH_DATA_DIR: data };
   if (google) env.DISPATCH_FAKE_GOOGLE = google;
   else delete env.DISPATCH_FAKE_GOOGLE;
   const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env });

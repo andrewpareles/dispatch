@@ -40,6 +40,8 @@ fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
 git(REPO, "init", "-qb", "main");
 git(REPO, "add", ".");
 git(REPO, "commit", "-qm", "init");
+// On GitHub: its tasks shared with the team, Just me on its board.
+git(REPO, "remote", "add", "origin", "git@github.com:acme/demo.git");
 git(REPO, "worktree", "add", "-qb", "task", TASK);
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }]));
 const at = Date.now() - 30 * 60_000;
@@ -278,16 +280,17 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   await sleep(200);
   const stack = await page.evaluate(() => {
     const s = document.querySelector(".drag-stack");
-    return s && { titles: [...s.querySelectorAll(".task-row")].map((r) => r.dataset.title), more: s.querySelector(".drag-stack-more")?.textContent ?? null, inBoard: !!s.closest(".kanban") };
+    return s && { titles: [...s.querySelectorAll(".task-row")].map((r) => r.dataset.title), count: s.querySelector(".drag-count")?.textContent ?? null, inBoard: !!s.closest(".kanban") };
   });
-  const dimmed = await page.locator(".kanban .task-drag.moving > .task-row").evaluateAll((rows) => rows.map((r) => r.dataset.title).sort());
+  const listed = await backlog();
+  const dimmed = await page.locator(".kanban .task-drag.moving > .task-row").evaluateAll((rows) => rows.map((r) => r.dataset.title));
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await sleep(300);
   check(
-    !!stack && JSON.stringify(stack.titles) === JSON.stringify([held, ...five.slice(0, 2)]) && stack.more === "+1 more" && !stack.inBoard && JSON.stringify(dimmed) === JSON.stringify(five.slice(0, 4).sort()),
-    "four picked and dragged: over the board, the one held, then two more, \"+1 more\"; the four dimmed in the list",
-    { stack, dimmed, five },
+    !!stack && JSON.stringify(stack.titles) === JSON.stringify([held]) && stack.count === "4" && !stack.inBoard && JSON.stringify(listed) === JSON.stringify([held, five[4]]) && JSON.stringify(dimmed) === JSON.stringify([held]),
+    "four picked and dragged: over the board its row alone, 4 on it; the other three fold into it, out of the list (only the rest make way), it dimmed where it'll land",
+    { stack, listed, dimmed, five },
   );
   check(JSON.stringify(await backlog()) === JSON.stringify(five) && (await page.locator(".drag-stack").count()) === 0, "Esc while dragging: nothing moved, the stack gone", await backlog());
 

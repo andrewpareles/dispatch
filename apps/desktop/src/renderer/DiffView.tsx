@@ -280,7 +280,7 @@ function History({ commits, prs, scope, onShow, onOpenPr }: { commits: CommitSum
         {commits.map((c) => choice(c.hash, c.subject, `${c.short} · ${ago(c.at, true)}`))}
       </Tabs.Content>
       <Tabs.Content value="prs" className="review-history-list">
-        {prs.length === 0 && <p className="empty">No pull requests</p>}
+        {prs.length === 0 && <p className="review-scope empty review-empty">No pull requests</p>}
         {prs.map((pr) => (
           <button key={pr.url} type="button" className="review-scope review-pr" onClick={() => onOpenPr(pr.url)}>
             <span className="label">

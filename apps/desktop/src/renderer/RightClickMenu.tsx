@@ -1,20 +1,26 @@
 import clsx from "clsx";
-import { Check, ChevronRight, Ellipsis } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import { cloneElement, createContext, useCallback, useContext, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 import { usePopupBounds } from "./popups";
 
-/** `key`: pressed while the menu's open, it's chosen. `keep`: chosen, the menu stays open, its entries changed in place. */
+/**
+ * `key`: pressed while its menu's open (a submenu too), it's chosen. `keep`: chosen, the menu stays open, its entries changed
+ * in place. `checked`: the one picked, or on.
+ */
 export type MenuEntry =
   | { label: string; run: () => void; key?: string; danger?: boolean; icon?: ReactNode; keep?: boolean; checked?: boolean }
-  | { label: string; submenu: MenuEntry[] }
+  | { label: string; submenu: MenuEntry[]; icon?: ReactNode }
   | "separator";
 
 type Kit = typeof ContextMenu | typeof DropdownMenu;
 
-/** A menu's entries and its content's props, for a right-click menu and a ⋯ one alike (Radix's parts are the same). */
-function useMenu(entries: MenuEntry[], kit: Kit) {
-  // Once an entry's chosen, the focus stays where it put it (a rename's input, say), not on what opened the menu.
+/**
+ * A menu's entries and its content's props, for a right-click menu and a ⋯ one alike (Radix's parts are the same). Once an
+ * entry's chosen, the focus stays where it put it (a rename's input, say), not on what opened the menu; a picker's
+ * (`back`) goes back to it, as a select's does.
+ */
+function useMenu(entries: MenuEntry[], kit: Kit, back = false) {
   const chosen = useRef(false);
   const bounds = usePopupBounds();
   const items = (list: MenuEntry[]): ReactNode[] =>
@@ -24,6 +30,7 @@ function useMenu(entries: MenuEntry[], kit: Kit) {
       ) : "submenu" in entry ? (
         <kit.Sub key={entry.label}>
           <kit.SubTrigger className="menu-item">
+            {entry.icon}
             <span className="label">{entry.label}</span>
             <ChevronRight size={12} className="menu-sub-chevron" />
           </kit.SubTrigger>
@@ -47,7 +54,7 @@ function useMenu(entries: MenuEntry[], kit: Kit) {
         >
           {entry.icon}
           <span className="label">{entry.label}</span>
-          {entry.checked && <Check size={14} className="menu-check" />}
+          {entry.checked && <Check size={12} className="menu-check" />}
           {entry.key && (
             <kbd className="menu-key" aria-hidden>
               {entry.key.toUpperCase()}
@@ -59,11 +66,12 @@ function useMenu(entries: MenuEntry[], kit: Kit) {
   const content = {
     className: "menu",
     ...bounds,
-    // An entry's key chooses it, as a click would; not in a submenu, whose entries have none.
+    // An entry's key chooses it, as a click would, in the menu it's pressed in: this one, or a submenu (shown elsewhere, its keys come here).
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return;
-      if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-      const item = event.currentTarget.querySelector<HTMLElement>(`[data-key="${CSS.escape(event.key.toLowerCase())}"]`);
+      const menu = event.target instanceof Element ? event.target.closest('[role="menu"]') : null;
+      if (!menu) return;
+      const item = menu.querySelector<HTMLElement>(`[data-key="${CSS.escape(event.key.toLowerCase())}"]`);
       if (!item) return;
       event.preventDefault();
       item.click();
@@ -71,7 +79,7 @@ function useMenu(entries: MenuEntry[], kit: Kit) {
     onCloseAutoFocus(event: Event) {
       if (!chosen.current) return;
       chosen.current = false;
-      event.preventDefault();
+      if (!back) event.preventDefault();
     },
   };
   return { items: items(entries), content };
@@ -139,17 +147,41 @@ export function MenuOn({ entries, children }: { entries: () => MenuEntry[]; chil
   return cloneElement(children, { ref });
 }
 
-function Dropdown({ entries, open, onOpenChange, trigger }: { entries: MenuEntry[]; open?: boolean; onOpenChange?: (open: boolean) => void; trigger: ReactElement }) {
-  const menu = useMenu(entries, DropdownMenu);
+/** `picker`: a pill's list, as Picker's is (6 under it, at least as wide, the focus back on it once one's picked). */
+function Dropdown({ entries, open, onOpenChange, trigger, picker = false }: { entries: MenuEntry[]; open?: boolean; onOpenChange?: (open: boolean) => void; trigger: ReactElement; picker?: boolean }) {
+  const menu = useMenu(entries, DropdownMenu, picker);
   return (
     <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} {...menu.content}>
+        <DropdownMenu.Content align="start" sideOffset={picker ? 6 : 4} {...menu.content} className={clsx(menu.content.className, picker && "pill-menu")}>
           {menu.items}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/**
+ * A pill whose list is a menu, for a picker one of whose entries leads to more (the task box's project picker: New project's
+ * menu, beside it): looks as Picker's does, `text` the one picked (its entry `checked`).
+ */
+export function PillMenu({ label, icon, text, entries, onOpenChange }: { label: string; icon: ReactNode; text: string; entries: MenuEntry[]; onOpenChange?: (open: boolean) => void }) {
+  return (
+    <Dropdown
+      picker
+      entries={entries}
+      {...(onOpenChange && { onOpenChange })}
+      trigger={
+        <button type="button" className="pill" aria-label={label}>
+          {icon}
+          <span className="pill-label">{text}</span>
+          <span className="pill-chevron" aria-hidden>
+            <ChevronDown size={12} />
+          </span>
+        </button>
+      }
+    />
   );
 }
 

@@ -11,6 +11,8 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
 const WORK = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e", "archive");
+// The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
+const HOME = path.join(WORK, "home");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin"); // a stand-in GitHub CLI, signed in, with nothing to say
 const WT = path.join(WORK, "worktrees", "shop");
@@ -24,6 +26,7 @@ const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@exam
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: gitEnv }).trim();
 
 fs.rmSync(WORK, { recursive: true, force: true });
+fs.mkdirSync(HOME, { recursive: true });
 const repo = path.join(WORK, "shop");
 fs.mkdirSync(repo, { recursive: true });
 git(repo, "init", "-qb", "main");
@@ -65,7 +68,7 @@ const at = (dir, archived) => {
 };
 
 (async () => {
-  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }, timeout: 30000 });
+  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...process.env, HOME, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }, timeout: 30000 });
   const errors = [];
   app.process().stderr.on("data", (d) => errors.push(`[main] ${d}`));
   const page = await app.firstWindow();

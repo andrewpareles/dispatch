@@ -15,6 +15,11 @@
   gap: 2px;
 }
 
+/* None found: the line in a row's place, its words where a row's name is (past its logo). */
+.list-item.plugins-empty {
+  padding-left: calc(var(--inset-row) + 16px + 8px);
+}
+
 .plugin-row > .label,
 .plugin-open > .label {
   flex: 0 1 auto;

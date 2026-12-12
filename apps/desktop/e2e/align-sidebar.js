@@ -613,8 +613,8 @@ function checkKanban(theme, { rows, headings }) {
           [`${h.group}'s height off ${named(r)}'s`, h.edges.h, r.row.h],
         ]),
       ),
-      // Its rows in under its name: their titles start where its name does; its own icon (by its middle, as Working's turns)
-      // left of them, in a column of its own.
+      // Its rows in under its name: their titles start where its name does; its own icon (by its middle) left of them, in a
+      // column of its own.
       ...offBy(under.map((r) => [`${h.group}'s name over ${named(r)}'s title`, h.label.left, r.label?.left ?? 0])),
       ...(under.some((r) => h.icon.cx + 7 > (r.label?.left ?? 0)) ? [`${h.group}'s icon not left of its rows' titles`] : []),
       ...offPixels([[`${h.group}'s caret`, h.caret]]),

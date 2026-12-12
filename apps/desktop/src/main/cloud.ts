@@ -124,7 +124,7 @@ export const remoteTasks = (): RemoteTask[] =>
   }));
 
 /** As the cloud names it: github.com/owner/name, lowercase. */
-function repoOf(folder: string): Promise<string | null> {
+export function repoOf(folder: string): Promise<string | null> {
   const found =
     repos.get(folder) ??
     exec("git", ["remote", "get-url", "origin"], { cwd: folder }).then(({ stdout }) => {

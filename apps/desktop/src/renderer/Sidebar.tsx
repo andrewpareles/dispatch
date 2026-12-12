@@ -3,16 +3,16 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { Check, ChevronsUpDown, Download, Folder, FolderPlus, LoaderCircle, Plus, Settings, SquarePen } from "lucide-react";
+import { Check, ChevronsUpDown, Download, LoaderCircle, Plus, Settings, SquarePen } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { memo, useCallback, useMemo, useState, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import type { AppState, CloudState, NewProjectKind, Project } from "../shared/types";
 import { api } from "./api";
 import type { Scope } from "./Kanban";
 import { NameInput } from "./NameInput";
-import { useNewProjectAsked } from "./newProject";
+import { useNewProjectAsked, useNewProjectMenu, type NewProjectAsk } from "./newProject";
 import { usePopupBounds } from "./popups";
-import { useAppUpdate, useSuggestions } from "./queries";
+import { useAppUpdate } from "./queries";
 import { AnchoredMenu, MoreMenu, RightClickMenu, type MenuEntry } from "./RightClickMenu";
 import { Tip } from "./Tip";
 
@@ -48,12 +48,17 @@ const VERTICAL = [restrictToVerticalAxis];
 export const Sidebar = memo(function Sidebar({ state, shown, pending, pendingShown, actions }: SidebarProps) {
   const [naming, setNaming] = useState<NewProjectKind | null>(null);
   const [newOpen, setNewOpen] = useState(false);
-  // The task box's New project (on every project's board) opens this menu, as the + does.
-  useNewProjectAsked(useCallback(() => setNewOpen(true), []));
-  /** Existing GitHub Repo chosen: New project lists the repositories suggested instead, until it closes. */
-  const [picking, setPicking] = useState(false);
+  /** New project's choice, from its menu here or the task box's project picker: a name asked for in the list, or a folder added. */
+  const ask = useCallback(
+    (what: NewProjectAsk) => {
+      if ("name" in what) setNaming(what.name);
+      else actions.addExistingProject(what.add);
+    },
+    [actions],
+  );
+  useNewProjectAsked(ask);
+  const newMenu = useNewProjectMenu(ask);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const suggestions = useSuggestions();
   const sensors = useSensors(useSensor(PointerSensor, DRAG));
   const projectIds = useMemo(() => state.projects.map((p) => p.id), [state.projects]);
   const freeform = useMemo(() => state.threads.some((t) => t.projectId === null && !t.archivedAt), [state.threads]);
@@ -62,22 +67,6 @@ export const Sidebar = memo(function Sidebar({ state, shown, pending, pendingSho
     const from = projectIds.indexOf(String(active.id));
     const to = over ? projectIds.indexOf(String(over.id)) : -1;
     if (from >= 0 && to >= 0 && from !== to) actions.reorder(arrayMove(projectIds, from, to));
-  };
-  // With no repositories suggested (those worked in with other agents), Existing GitHub Repo is the folder picker at once.
-  const picked = suggestions.length > 0;
-  const newMenu: MenuEntry[] = picking
-    ? [
-        ...suggestions.map((s): MenuEntry => ({ label: s.label, icon: <Folder size={14} />, run: () => actions.addExistingProject(s.path) })),
-        "separator",
-        { label: "Choose folder…", icon: <FolderPlus size={14} />, run: () => actions.addExistingProject() },
-      ]
-    : [
-        { label: "Existing GitHub Repo", key: "e", keep: picked, run: () => (picked ? setPicking(true) : actions.addExistingProject()) },
-        { label: "New GitHub Repo", key: "n", run: () => setNaming("github") },
-        { label: "Local", key: "l", run: () => setNaming("local") },
-      ];
-  const onNewOpen = (open: boolean) => {
-    if (!open) setPicking(false);
   };
 
   return (
@@ -88,17 +77,17 @@ export const Sidebar = memo(function Sidebar({ state, shown, pending, pendingSho
         <Row icon={<SquarePen size={14} />} label="New task" end={<span className="row-keys">⌘N</span>} onClick={actions.newTask} />
       </div>
       <div className="sidebar-head">
-        <Tip label="Every project’s tasks">
+        <Tip label="All projects">
           <button type="button" className="sidebar-head-label" aria-pressed={shown?.kind === "all"} onClick={actions.openAll}>
             Projects
           </button>
         </Tip>
         <AnchoredMenu
-          entries={newMenu}
+          entries={newMenu.entries}
           open={newOpen}
           onOpenChange={(open) => {
             setNewOpen(open);
-            onNewOpen(open);
+            newMenu.onOpenChange(open);
           }}
         >
           <button type="button" className="icon-button small" aria-label="New project">
@@ -108,7 +97,7 @@ export const Sidebar = memo(function Sidebar({ state, shown, pending, pendingSho
       </div>
       <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={VERTICAL} onDragEnd={onDragEnd}>
         {/* A row's own menu wins over this one: the innermost does. */}
-        <RightClickMenu entries={[{ label: "New project", submenu: newMenu }]} onOpenChange={onNewOpen}>
+        <RightClickMenu entries={[{ label: "New project", submenu: newMenu.entries }]} onOpenChange={newMenu.onOpenChange}>
           <div className="tree" onDoubleClick={(e) => e.target === e.currentTarget && setNewOpen(true)}>
             <div className="tree-projects">
               <SortableContext items={projectIds} strategy={verticalListSortingStrategy}>
@@ -292,7 +281,7 @@ function TeamSwitcher({ cloud, onSwitch, onShare }: { cloud: CloudState; onSwitc
             <DropdownMenu.Item key={o.id} className="menu-item" onSelect={() => onSwitch(o.id)}>
               <span className="label">{o.name}</span>
               {o.role === "owner" && <span className="menu-value">Owner</span>}
-              {o.id === cloud.currentTeam && <Check size={14} className="menu-check" />}
+              {o.id === cloud.currentTeam && <Check size={12} className="menu-check" />}
             </DropdownMenu.Item>
           ))}
           <DropdownMenu.Separator className="menu-separator" />

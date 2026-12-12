@@ -237,7 +237,7 @@ export function ChatSettings() {
   return (
     <>
       {settings.models.length === 0 ? (
-        <p className="empty">Connect a provider to choose a model</p>
+        <p className="setting empty">Connect a provider to choose a model</p>
       ) : (
         <div className="setting">
           <span className="setting-label">Default model</span>

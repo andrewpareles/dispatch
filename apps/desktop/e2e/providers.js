@@ -16,6 +16,8 @@ const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
 const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "providers");
+// The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
+const HOME = path.join(WORK, "home");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin"); // a stand-in GitHub CLI, signed in, with nothing to say
 const OUT = path.join(TMP, "shots");
@@ -40,6 +42,7 @@ async function until(fn, ms = 10000) {
 
 // ---- a catalog in models.dev's shape, AWS's config files, and nothing else
 fs.rmSync(WORK, { recursive: true, force: true });
+fs.mkdirSync(HOME, { recursive: true });
 for (const dir of [DATA, BIN, OUT]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 // Set up already (an email given on the first run's Welcome screen), so the app opens straight in.
@@ -136,6 +139,7 @@ async function launch(providerEnv) {
     args: [APP, "--hidden", "--mock-ai"],
     env: {
       ...process.env,
+      HOME,
       PATH: `${BIN}:${process.env.PATH}`,
       DISPATCH_DATA_DIR: DATA,
       DISPATCH_MODELS_PATH: CATALOG_FILE,
