@@ -6,7 +6,7 @@ import { FaGithub } from "react-icons/fa";
 import { FiDownload } from "react-icons/fi";
 import { UAParser } from "ua-parser-js";
 
-const REPO = "https://github.com/andrewpareles/dispatch";
+export const REPO = "https://github.com/andrewpareles/dispatch";
 /** The latest release: where Download goes until the visitor's platform is known, and for one with no app (a phone). */
 const LATEST = `${REPO}/releases/latest`;
 
@@ -64,7 +64,7 @@ export function downloadFor(userAgent: string, hinted: "arm64" | "x64" | null, t
 }
 
 /** Tells PostHog (instrumentation-client.ts) of a click on a link that's leaving the page, sent as it goes. */
-const clicked = (event: string, properties?: Record<string, string>) => posthog.capture(event, properties, { transport: "sendBeacon", send_instantly: true });
+export const clicked = (event: string, properties?: Record<string, string>) => posthog.capture(event, properties, { transport: "sendBeacon", send_instantly: true });
 
 /** The download for the visitor's platform and chip, once they're known (the latest release's page till then), and its click for PostHog. */
 export function useDownload(): { href: string; onClick: () => void } {
@@ -77,15 +77,22 @@ export function useDownload(): { href: string; onClick: () => void } {
   return { href, onClick: () => clicked("download_clicked", file ? { file } : undefined) };
 }
 
-/** Download, for the visitor's platform and chip once they're known; and the code on GitHub (its circled mark). Icons first. */
-export default function Downloads() {
+/** Download, for the visitor's platform and chip once they're known, its icon first, as a link styled by `className`. */
+export function DownloadButton({ className }: { className: string }) {
   const download = useDownload();
   return (
+    <a className={className} href={download.href} onClick={download.onClick}>
+      <FiDownload aria-hidden="true" />
+      Download
+    </a>
+  );
+}
+
+/** Download, for the visitor's platform and chip once they're known; and the code on GitHub (its circled mark). Icons first. */
+export default function Downloads() {
+  return (
     <div className="downloads">
-      <a className="button primary" href={download.href} onClick={download.onClick}>
-        <FiDownload aria-hidden="true" />
-        Download
-      </a>
+      <DownloadButton className="button primary" />
       <a className="button" href={REPO} onClick={() => clicked("github_clicked")}>
         <FaGithub aria-hidden="true" />
         GitHub

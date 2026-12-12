@@ -32,7 +32,8 @@ your `node_modules`, `.env` and build caches, in a fraction of the time and disk
 ## What Dispatch keeps about its users
 
 Two places: usage data in PostHog (project 786865, US Cloud), and accounts in Supabase (the `dispatch` project, in the
-VoidScript organization), with what people share with their org. Nothing a person types, no file's name or contents, no
+VoidScript organization), with what people share with their org (and, from the site, enterprise inquiries: Enterprise
+inquiries, below). Nothing a person types, no file's name or contents, no
 path and no project, repository, branch or chat name goes to either, but for a task they share with their org (its eye
 open, as new tasks start): its title, branch, pull request and chats go to Supabase, for their org to read (Sharing,
 below); its chats include what its agents did (tool calls, their output cut short), so they can quote code. A project's
@@ -127,6 +128,15 @@ row level security lets an org's members read its rows, and only a task's creato
 | `pr_bots`, `pr_bot_runs` | A project's PR reviewers (name, color, system prompt, who last changed it), and each one's verdict on a pull request's commit (summary, comment, tokens used); not the diff, though a comment can quote it |
 
 The app keeps the org picked in `org.json` in its data folder (`apps/desktop/src/main/cloud.ts`).
+
+### Enterprise inquiries (Supabase)
+
+The site's enterprise page (`https://void-dispatch.com/enterprise`, `apps/site/app/enterprise`) has a contact form: a
+name, a work email, a role, and why they're interested, if they say. Each one sent is a row in `enterprise_inquiries`, made by
+[`supabase/migrations/20261211000000_enterprise_inquiries.sql`](supabase/migrations/20261211000000_enterprise_inquiries.sql).
+Anyone can add one, signed in or not, but only through `send_enterprise_inquiry()`, which trims what's sent, keeps the email
+in lowercase, adds nothing for the same email again within the minute, and takes no more than 60 in 10 minutes; nobody reads
+them through the Data API. They're read in Supabase's dashboard (Table Editor › `enterprise_inquiries`).
 
 ### PR Reviewers (AWS)
 

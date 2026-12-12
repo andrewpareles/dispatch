@@ -1,5 +1,4 @@
 import Sky from "./sky";
-import Stardust from "./mark";
 import Downloads from "./downloads";
 import SpecDemo from "./spec-demo";
 import TasksDemo from "./tasks-demo";
@@ -41,9 +40,6 @@ export default function Home() {
         <p className="feature-line">Automatic testing mechanisms that steer your agents, without manually reviewing a single line of code.</p>
         <Stars design="steps" />
       </section>
-      <footer className="foot">
-        <Stardust />
-      </footer>
     </main>
   );
 }
