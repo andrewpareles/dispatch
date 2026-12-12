@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import { cloneElement, createContext, useCallback, useContext, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 import { usePopupBounds } from "./popups";
+import { useStableCallbacks } from "./queries";
 
 /**
  * `key`: pressed while its menu's open (a submenu too), it's chosen. `keep`: chosen, the menu stays open, its entries changed
@@ -23,11 +24,10 @@ type Kit = typeof ContextMenu | typeof DropdownMenu;
 function useMenu(entries: MenuEntry[], kit: Kit, back = false) {
   const chosen = useRef(false);
   const bounds = usePopupBounds();
-  const items = (list: MenuEntry[]): ReactNode[] =>
-    list.map((entry, i) =>
-      entry === "separator" ? (
-        <kit.Separator key={i} className="menu-separator" />
-      ) : "submenu" in entry ? (
+  const item = (entry: MenuEntry, i: number): ReactNode => {
+    if (entry === "separator") return <kit.Separator key={i} className="menu-separator" />;
+    if ("submenu" in entry) {
+      return (
         <kit.Sub key={entry.label}>
           <kit.SubTrigger className="menu-item">
             {entry.icon}
@@ -36,33 +36,35 @@ function useMenu(entries: MenuEntry[], kit: Kit, back = false) {
           </kit.SubTrigger>
           <kit.Portal>
             <kit.SubContent className="menu" sideOffset={2} alignOffset={-5} {...bounds}>
-              {items(entry.submenu)}
+              {entry.submenu.map(item)}
             </kit.SubContent>
           </kit.Portal>
         </kit.Sub>
-      ) : (
-        <kit.Item
-          key={entry.label}
-          className={clsx("menu-item", entry.danger && "danger")}
-          data-key={entry.key}
-          data-checked={entry.checked || undefined}
-          aria-keyshortcuts={entry.key?.toUpperCase()}
-          onSelect={(event) => {
-            if (entry.keep) event.preventDefault();
-            else chosen.current = true;
-            entry.run();
-          }}
-        >
-          {entry.icon}
-          <span className="label">{entry.label}</span>
-          {entry.key && (
-            <kbd className="menu-key" aria-hidden>
-              {entry.key.toUpperCase()}
-            </kbd>
-          )}
-        </kit.Item>
-      ),
+      );
+    }
+    return (
+      <kit.Item
+        key={entry.label}
+        className={clsx("menu-item", entry.danger && "danger")}
+        data-key={entry.key}
+        data-checked={entry.checked || undefined}
+        aria-keyshortcuts={entry.key?.toUpperCase()}
+        onSelect={(event) => {
+          if (entry.keep) event.preventDefault();
+          else chosen.current = true;
+          entry.run();
+        }}
+      >
+        {entry.icon}
+        <span className="label">{entry.label}</span>
+        {entry.key && (
+          <kbd className="menu-key" aria-hidden>
+            {entry.key.toUpperCase()}
+          </kbd>
+        )}
+      </kit.Item>
     );
+  };
   const content = {
     className: "menu",
     ...bounds,
@@ -70,11 +72,10 @@ function useMenu(entries: MenuEntry[], kit: Kit, back = false) {
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return;
       const menu = event.target instanceof Element ? event.target.closest('[role="menu"]') : null;
-      if (!menu) return;
-      const item = menu.querySelector<HTMLElement>(`[data-key="${CSS.escape(event.key.toLowerCase())}"]`);
-      if (!item) return;
+      const found = menu?.querySelector<HTMLElement>(`[data-key="${CSS.escape(event.key.toLowerCase())}"]`);
+      if (!found) return;
       event.preventDefault();
-      item.click();
+      found.click();
     },
     onCloseAutoFocus(event: Event) {
       if (!chosen.current) return;
@@ -82,7 +83,7 @@ function useMenu(entries: MenuEntry[], kit: Kit, back = false) {
       if (!back) event.preventDefault();
     },
   };
-  return { items: items(entries), content };
+  return { items: entries.map(item), content };
 }
 
 export function RightClickMenu({ entries, disabled, onOpenChange, children }: { entries: MenuEntry[]; disabled?: boolean; onOpenChange?: (open: boolean) => void; children: ReactNode }) {
@@ -135,20 +136,19 @@ export function RightClickMenus({ children }: { children: ReactElement }) {
 /** `children`'s right-click menu, its entries made as it opens: the shared one around it (`RightClickMenus`), else its own. */
 export function MenuOn({ entries, children }: { entries: () => MenuEntry[]; children: ReactElement<{ ref?: Ref<Element> }> }) {
   const menus = useContext(Shared);
-  const latest = useRef(entries);
-  latest.current = entries;
+  const latest = useStableCallbacks({ entries });
   const ref = useCallback(
     (el: Element | null) => {
-      if (el) menus?.set(el, () => latest.current());
+      if (el) menus?.set(el, latest.entries);
     },
-    [menus],
+    [menus, latest],
   );
   if (!menus) return <RightClickMenu entries={entries()}>{children}</RightClickMenu>;
   return cloneElement(children, { ref });
 }
 
-/** `picker`: a pill's list, as Picker's is (6 under it, at least as wide, the focus back on it once one's picked). */
-function Dropdown({ entries, open, onOpenChange, trigger, picker = false }: { entries: MenuEntry[]; open?: boolean; onOpenChange?: (open: boolean) => void; trigger: ReactElement; picker?: boolean }) {
+/** A menu from `trigger`, or opened from elsewhere (`open`). `picker`: a pill's list, as Picker's is (6 under it, at least as wide, the focus back on it once one's picked). */
+export function Dropdown({ entries, open, onOpenChange, trigger, picker = false }: { entries: MenuEntry[]; open?: boolean; onOpenChange?: (open: boolean) => void; trigger: ReactElement; picker?: boolean }) {
   const menu = useMenu(entries, DropdownMenu, picker);
   return (
     <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
@@ -183,11 +183,6 @@ export function PillMenu({ label, icon, text, entries, onOpenChange }: { label: 
       }
     />
   );
-}
-
-/** New project's menu: from what it wraps, or opened from elsewhere (double-clicking under the projects). */
-export function AnchoredMenu({ entries, open, onOpenChange, children }: { entries: MenuEntry[]; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
-  return <Dropdown entries={entries} open={open} onOpenChange={onOpenChange} trigger={<div>{children}</div>} />;
 }
 
 /** A row's ⋯ (or another icon, `children`, named `label`): the same menu as right-clicking it. */

@@ -113,17 +113,17 @@ function act(item: Item, action: Action, before: Map<Item, ItemState>): void {
       before.set(item, item.state);
       item.state = "revoked";
       settle(item);
-      return;
+      break;
     case "undone":
       if (item.state === "done") item.state = "queued";
-      return;
+      break;
     case "done":
       // What the agent showed them, seen; what it asked them still waits for their answer.
       item.state = "done";
       settle(item, shown);
-      return;
+      break;
     case "unrevoke":
-      return;
+      break;
   }
 }
 

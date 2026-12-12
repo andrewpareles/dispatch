@@ -98,23 +98,32 @@ export function Composer(composer: ComposerProps) {
         />
         {props && <div className="composer-props">{props}</div>}
         {beside}
-        {/* While a reply goes, Stop; Send once something's typed (more can go meanwhile), and as it goes: neither the click
-            that sent it nor a double-click's second stops the reply. */}
-        {onStop && !ready && !busy ? (
-          <button type="button" className="send" aria-label="Stop" onClick={(e) => e.detail <= 1 && onStop()}>
-            <Square size={12} fill="currentColor" strokeWidth={0} />
-          </button>
-        ) : (
-          <button type="submit" className="send" disabled={!ready} aria-label="Send">
-            {busy ? <LoaderCircle size={16} className="spin" /> : <CircleArrowUp size={22} />}
-          </button>
-        )}
+        <SendButton ready={ready} busy={busy} onStop={onStop} />
       </div>
       <div className="composer-footer">
         <div className="composer-options">{children}</div>
         {trailing}
       </div>
     </form>
+  );
+}
+
+/**
+ * While a reply goes, Stop; Send once something's typed (more can go meanwhile), and as it goes: neither the click that sent
+ * it nor a double-click's second stops the reply.
+ */
+function SendButton({ ready, busy, onStop }: { ready: boolean; busy: boolean; onStop: (() => void) | undefined }) {
+  if (onStop && !ready && !busy) {
+    return (
+      <button type="button" className="send" aria-label="Stop" onClick={(e) => e.detail <= 1 && onStop()}>
+        <Square size={12} fill="currentColor" strokeWidth={0} />
+      </button>
+    );
+  }
+  return (
+    <button type="submit" className="send" disabled={!ready} aria-label="Send">
+      {busy ? <LoaderCircle size={16} className="spin" /> : <CircleArrowUp size={22} />}
+    </button>
   );
 }
 

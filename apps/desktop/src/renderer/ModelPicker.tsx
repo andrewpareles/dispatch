@@ -4,7 +4,7 @@ import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Effort, ModelOption, ProviderStatus } from "../shared/types";
 import { usePopupBounds } from "./popups";
-import { useAiSettings, useSetEffort } from "./queries";
+import { setEffort, useAiSettings } from "./queries";
 
 const EFFORT_NAMES: Record<Effort, string> = { none: "None", low: "Low", medium: "Medium", high: "High", xhigh: "Extra", max: "Max" };
 
@@ -13,18 +13,11 @@ const LISTED = 10;
 
 type Groups = { provider: ProviderStatus; models: ModelOption[] }[];
 
-interface ModelPickerProps {
-  /** A chat's own model; the default model when unset. */
-  value?: string | undefined;
-  onChange: (model: string) => void;
-  onOpenSettings: () => void;
-}
-
 /**
- * The model replies come from, in a composer, by provider (searched, with many), and beside it in its menu how hard that
- * model thinks, if it can be told. With no provider yet, a way to Settings instead.
+ * The model replies come from, in a composer (a chat's own, `value`; else the default), by provider (searched, with many),
+ * and beside it in its menu how hard that model thinks, if it can be told. With no provider yet, a way to Settings instead.
  */
-export function ModelPicker({ value, onChange, onOpenSettings }: ModelPickerProps) {
+export function ModelPicker({ value, onChange, onOpenSettings }: { value?: string | undefined; onChange: (model: string) => void; onOpenSettings: () => void }) {
   const settings = useAiSettings();
   const [open, setOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
@@ -122,7 +115,6 @@ function ListedModels({ groups, picked, onPick }: { groups: Groups; picked: stri
 }
 
 function EffortMenu({ model, effort }: { model: ModelOption; effort: Effort }) {
-  const setEffort = useSetEffort();
   const bounds = usePopupBounds();
   return (
     <>
