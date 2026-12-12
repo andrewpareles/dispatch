@@ -12,7 +12,7 @@ const PAGES = [
 ];
 
 /**
- * The site's header, on every page (layout.tsx), held at the top as the page scrolls, edge to edge: the cube and Void, home, as
+ * The site's header, on every page (layout.tsx), held at the top as the page scrolls, across the whole window: the cube and Void, home, as
  * voideditor.com has them; Enterprise and Blog; GitHub; and Download, the site's primary button, for the visitor's platform
  * (downloads.tsx), but not on a phone, which has no app.
  */
