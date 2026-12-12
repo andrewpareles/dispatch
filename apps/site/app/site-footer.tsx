@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { REPO, clicked, useDownload } from "./downloads";
+import { REPO } from "../lib/github";
+import { clicked, useDownload } from "./downloads";
 import Stardust from "./mark";
 
 /**

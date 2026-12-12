@@ -1,10 +1,12 @@
+import { gitHubStars } from "../lib/github";
 import Sky from "./sky";
-import Downloads from "./downloads";
+import Downloads, { DownloadButton, GitHubButton } from "./downloads";
 import SpecDemo from "./spec-demo";
 import TasksDemo from "./tasks-demo";
 import Stars from "./stars";
 
-export default function Home() {
+export default async function Home() {
+  const stars = await gitHubStars();
   return (
     <main>
       <header className="hero">
@@ -12,7 +14,7 @@ export default function Home() {
         <div className="copy">
           <h1>Get more done with your AI agents.</h1>
           <p className="tagline">New interfaces for working with specs, swarms, and dispatch agents.</p>
-          <Downloads />
+          <Downloads stars={stars} />
         </div>
       </header>
       <section className="feature">
@@ -39,6 +41,13 @@ export default function Home() {
         <h2>Reach the stars.</h2>
         <p className="feature-line">Automatic testing mechanisms that steer your agents, without manually reviewing a single line of code.</p>
         <Stars design="steps" />
+      </section>
+      <section className="closing">
+        <h2>Get more done with your AI agents.</h2>
+        <div className="closing-actions">
+          <DownloadButton className="button primary" />
+          <GitHubButton label="View on GitHub" stars={stars} />
+        </div>
       </section>
     </main>
   );

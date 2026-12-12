@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { REPO, clicked, useDownload } from "./downloads";
+import { REPO } from "../lib/github";
+import { clicked, useDownload } from "./downloads";
 
 /** The site's pages in the header, each underlined while it or a page under it is open. */
 const PAGES = [

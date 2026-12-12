@@ -2,11 +2,11 @@
 
 import posthog from "posthog-js";
 import { useEffect, useState } from "react";
-import { FaGithub } from "react-icons/fa";
+import { FaGithub, FaStar } from "react-icons/fa";
 import { FiDownload } from "react-icons/fi";
 import { UAParser } from "ua-parser-js";
+import { REPO, formatStars } from "../lib/github";
 
-export const REPO = "https://github.com/andrewpareles/dispatch";
 /** The latest release: where Download goes until the visitor's platform is known, and for one with no app (a phone). */
 const LATEST = `${REPO}/releases/latest`;
 
@@ -88,15 +88,28 @@ export function DownloadButton({ className }: { className: string }) {
   );
 }
 
-/** Download, for the visitor's platform and chip once they're known; and the code on GitHub (its circled mark). Icons first. */
-export default function Downloads() {
+/** The code on GitHub, its circled mark first, then its stars once GitHub's said how many (lib/github.ts). */
+export function GitHubButton({ label, stars, className = "button" }: { label: string; stars: number | null; className?: string }) {
+  return (
+    <a className={className} href={REPO} aria-label={stars === null ? undefined : `${label}, ${stars.toLocaleString("en")} stars`} onClick={() => clicked("github_clicked")}>
+      <FaGithub aria-hidden="true" />
+      {label}
+      {stars !== null && (
+        <span className="gh-stars" aria-hidden="true">
+          <FaStar />
+          {formatStars(stars)}
+        </span>
+      )}
+    </a>
+  );
+}
+
+/** Download, for the visitor's platform and chip once they're known; and the code on GitHub with its stars. Icons first. */
+export default function Downloads({ stars }: { stars: number | null }) {
   return (
     <div className="downloads">
       <DownloadButton className="button primary" />
-      <a className="button" href={REPO} onClick={() => clicked("github_clicked")}>
-        <FaGithub aria-hidden="true" />
-        GitHub
-      </a>
+      <GitHubButton label="GitHub" stars={stars} />
     </div>
   );
 }
