@@ -243,7 +243,7 @@ whole pixel, so whatever follows the tabs (a task's +) sits on whole pixels, wha
 
 ### List item — `.list-item`
 
-Every list's rows are these, as the sidebar's (`.row`) and a menu's are: 28 tall (`.compact` 24, `.large` 32),
+Every list's rows are these, as the sidebar's (`.row`) and a menu's are: 28 tall (`.large` 32),
 `--radius-sm`, its words 8 in, an icon (14, `--muted`) 8 before them, a detail after them (`.list-detail`, `--text-sm`
 in `--muted`), when at its right end (`.list-time`, `--text-sm` in `--faint`), buttons at its right (`.icon-button.small`). `--hover` when pointed at, unless it's disabled (it has
 nothing to open); `--selected` when it's the one shown. Rows in a list are 2 apart. The sidebar's rows touch instead: each
@@ -334,8 +334,7 @@ Over a group of rows, naming it: `--text-xs` 500 in `--text`, as dark as they ar
 A page's part's name, over it (Settings' sections, the Plugins page's): a row 36 tall, its words at the left,
 `--text-sm` 500 in `--text` (as dark as the rows it names), then 12 after them a line, 1px `--border`, through the row's
 middle on to the right. `.divider.middle`, a word between two ways to do something (the Welcome screen's "or"): its word in
-`--muted`, in the middle, and from either side to 12 short of it a line. `.divider.bare`, its words alone, no line (the
-Kanban's groups, PR Reviewers).
+`--muted`, in the middle, and from either side to 12 short of it a line.
 
 ### Count — `.count`
 
@@ -422,7 +421,7 @@ it goes. It stays till it's closed, retried, or what failed is gone (its view cl
 only when it fails again (what's polled stops polling while it fails); the same error again doesn't stack; past three, the oldest go; the newest on top, 8 apart. `showError(title, error)` for something
 just done that failed; `useErrorPopup(error, title, retry)` for one that stands (a load, a send).
 
-### Block — `.block`
+### Block
 
 Content set apart in the page (a tool call, a todo list, a pull request's comment): outlined, `--radius-md`; a head 28
 tall with its icon (14) and words in `--muted`.
