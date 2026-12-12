@@ -31,7 +31,7 @@ your `node_modules`, `.env` and build caches, in a fraction of the time and disk
 
 ## What Void keeps about its users
 
-Two places: usage data in PostHog (project 786865, US Cloud), and accounts in Supabase (the `dispatch` project, in the
+Two places: usage data in PostHog (project 786865, US Cloud), and accounts in Supabase (the `void` project, in the
 VoidScript organization), with what people share with their org (and, from the site, enterprise inquiries: Enterprise
 inquiries, below). Nothing a person types, no file's name or contents, no
 path and no project, repository, branch or chat name goes to either, but for a task they share with their org (its eye
@@ -74,7 +74,7 @@ the site's own `/ingest` (`next.config.ts`).
 The desktop app asks everyone to sign in before it opens (getting started, `apps/desktop/src/renderer/welcome/Welcome.tsx`):
 1. **A Void account**: Sign up or Log in, either with Google or with an email and a password. A new account's email
    is confirmed with a 6-digit code emailed to it, as is choosing a new password once it's forgotten.
-2. **GitHub**, as the app signs in to it (the GitHub CLI); its login and numeric ID go on the profile.
+2. **GitHub**, as the app signs in to it (the GitHub CLI).
 3. **AI connections**, where the app has them (the Plugins page's step, `apps/desktop/src/renderer/plugins/ConnectStep.tsx`):
    MCP servers brought over from the person's other apps. They stay on the computer; that the step's done, and then that
    getting started is, are kept in `getting-started.json`.
@@ -101,7 +101,7 @@ read and change only their own rows, and only the columns the migration grants.
 |---|---|
 | `id` | The account (`auth.users.id`) |
 | `email` | The account's email, as Supabase Auth has it (kept by a trigger, not written by the app) |
-| `github_login`, `github_id` | The GitHub account signed in to in the app, as the app reports it |
+| `github_login`, `github_id` | The GitHub account linked in Settings › Account › GitHub (its Supabase Auth identity), copied there by `link_github()`; PR reviewers go by it |
 | `analytics_enabled` | Whether the person shares analytics: Settings › Configurations › Share analytics? |
 | `created_at`, `updated_at` | |
 
@@ -155,9 +155,10 @@ The project's settings, in Supabase's dashboard: Authentication › URL Configur
 (`https://void-dispatch.com`) and the redirect URLs, `http://127.0.0.1:*/auth/callback` and the join page,
 `https://void-dispatch.com/join/**`;
 Sign In / Providers › Google, the OAuth client "Dispatch (Supabase sign-in)" of the Google Cloud project "App - Dispatch"
-(useglass.ai), its redirect Supabase's `…/auth/v1/callback`; Sign In / Providers › GitHub, the GitHub OAuth app "Dispatch
-(Supabase sign-in)" (glassdevtools), its callback Supabase's `…/auth/v1/callback`, with Allow manual linking on, so
-Settings › Account › GitHub can link a person's GitHub account, which PR reviewers go by; Emails › Templates, Confirm sign up and Reset password showing
+(useglass.ai), its redirect Supabase's `…/auth/v1/callback`; Sign In / Providers › GitHub, the GitHub OAuth app "Void"
+(voideditor), its callback Supabase's `…/auth/v1/callback`; Sign In / Providers › User Signups, Allow manual linking on,
+so Settings › Account › GitHub can link a person's GitHub account, which PR reviewers go by;
+Emails › Templates, Confirm sign up and Reset password showing
 the code (`{{ .Token }}`); Emails › SMTP Settings, Resend's `smtp.resend.com`, sending from `auth@void-dispatch.com`
 (void-dispatch.com verified in Resend, its DKIM, SPF and DMARC records in Vercel's DNS).
 

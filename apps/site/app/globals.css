@@ -69,8 +69,9 @@ body > main {
   padding: 0 var(--inset);
 }
 
-/* ---- The site's header (site-header.tsx), on the page's black, a line at its foot: the lockup at the left; Enterprise, Blog
-   and GitHub at the right, each a button the header's full height, lit while hovered or while its page is open; then Download. */
+/* ---- The site's header (site-header.tsx), on the page's black, a line at its foot, across the whole window (not held to the
+   page's column), its contents the page's inset from the window's sides: the lockup at the left; Enterprise, Blog and GitHub at
+   the right, each a button the header's full height, lit while hovered or while its page is open; then Download. */
 .site-header {
   position: sticky;
   top: 0;
@@ -83,9 +84,11 @@ body > main {
   display: flex;
   align-items: center;
   height: var(--bar);
+  padding: 0 var(--inset);
 }
 
-/* The cube and Void, as voideditor.com has them: the cube 24 by 27 (its picture's margin round it), Void at 20, semibold */
+/* The cube and Void, as voideditor.com has them: its cube picture (brand/cube.png, its logo_cube_noshadow.png) 24 by 27, Void
+   at 20, semibold */
 .site-lockup {
   display: flex;
   align-items: center;
@@ -100,8 +103,8 @@ body > main {
 
 .site-lockup img {
   display: block;
-  width: auto;
-  height: 29px;
+  width: 24px;
+  height: 27px;
 }
 
 /* A page's button: the header's height, less the line at its foot */
@@ -135,11 +138,10 @@ body > main {
   font-size: 15px;
 }
 
-/* ---- The site's footer (site-footer.tsx), under a line: the cube as stardust at the left, the links at the right, and under
-   them, the copyright and the license. */
+/* ---- The site's footer (site-footer.tsx), with no lines in it: the cube as stardust at the left, the links at the right, and
+   the copyright very small at the bottom right. */
 .site-footer {
   margin-top: 128px;
-  border-top: 1px solid var(--line);
 }
 
 .site-footer-main {
@@ -189,20 +191,14 @@ body > main {
   color: var(--text);
 }
 
+/* The copyright: very small and faint, at the bottom right */
 .site-footer-legal {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 24px;
-  padding: 24px 0 40px;
-  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 0 0 24px;
   color: var(--faint);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.site-footer-legal a {
-  font-size: 13px;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: right;
 }
 
 /* A phone: the header without Download (a phone has no app); the footer's cube over its links, and all of the
@@ -237,7 +233,7 @@ body > main {
   }
 
   .site-footer-legal {
-    justify-content: center;
+    text-align: center;
   }
 }
 

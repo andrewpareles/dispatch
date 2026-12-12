@@ -22,7 +22,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <DownloadFiles files={files}>
           <SiteHeader />
           {children}
-          <SiteFooter year={new Date().getFullYear()} />
+          <SiteFooter />
         </DownloadFiles>
       </body>
     </html>

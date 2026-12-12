@@ -11,7 +11,7 @@ import { appWindow, type Handlers } from "./ipc";
 import { fakeEncryptor, safeStorageEncryptor, type Encryptor } from "./secrets";
 import { jsonFile, readJson, writeJson } from "./store";
 
-/** The Supabase project "dispatch". Its publishable key is public: row level security keeps each person to their own rows. */
+/** The Supabase project "void". Its publishable key is public: row level security keeps each person to their own rows. */
 const SUPABASE_URL = "https://mehuvnuwnhrvuirpuipr.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iOU8OSq5qCafYZJcCgXBhA_89EBMZ-b";
 /** Sign-ins in the browser come back to a page served on 127.0.0.1: a void-desktop:// link would reach only the packaged app. */
