@@ -55,12 +55,12 @@ let repoReviewers: RepoReviewers;
 
 /**
  * The name the app's shown by (electron-builder.yml's productName). Electron's own, app.name, is still Dispatch (see there):
- * it would name the menu's About, Hide and Quit, and the About panel.
+ * it would name the menu's About, Hide and Quit, and the About panel. Never Void: its Keychain key would be the Void editor's.
  */
 const NAME = "Void";
 
-// The app's data, with Chromium's own storage in it; the checks give their own (VOID_DATA_DIR). Its folder's named for the
-// app before it was Void (~/Library/Application Support/dispatch on macOS), and kept, so an update finds it.
+// The app's data, with Chromium's own storage in it; the checks give their own (VOID_DATA_DIR). Named for the app before it
+// was Void (~/Library/Application Support/dispatch on macOS), so an update finds it; never Void, the Void editor's folder.
 const DATA_DIR = process.env.VOID_DATA_DIR || path.join(app.getPath("appData"), "dispatch");
 if (!process.env.VOID_DATA_DIR) {
   // From when the app was Efficient Worktrees: moved here once, never over what's here.
@@ -930,7 +930,7 @@ if (process.platform !== "darwin" && !hidden) {
     win.focus();
   });
 }
-// So Windows shows its notifications as the app's.
+// So Windows shows its notifications as the app's (its id: not the Void editor's, Void.Editor).
 if (process.platform === "win32") app.setAppUserModelId("com.void.dispatch");
 
 void app.whenReady().then(async () => {

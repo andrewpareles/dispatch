@@ -30,7 +30,7 @@ const WORKER_TIMEOUT = Duration.minutes(10);
 const PACKAGE = path.join(__dirname, "..");
 
 /**
- * The review bots' runner: the void-dispatch GitHub App's webhook (a function URL), the queue of runs, and the worker that reviews each
+ * The review bots' runner: the void-swarm GitHub App's webhook (a function URL), the queue of runs, and the worker that reviews each
  * with Claude on Bedrock; the secrets they read; and an alarm when a run's message ends in the dead-letter queue. Context:
  * modelId (DEFAULT_MODEL_ID), workerConcurrency (10: how many reviews at once; 0 for no reserved concurrency), alarmEmail (to
  * be emailed the alarm).
@@ -46,7 +46,7 @@ export class BotsStack extends Stack {
     // placeholders don't change.
     const gitHubApp = new Secret(this, "GitHubApp", {
       secretName: GITHUB_APP_SECRET,
-      description: "The void-dispatch GitHub App: its id (appId), private key (privateKey, PEM) and webhook secret (webhookSecret).",
+      description: "The void-swarm GitHub App: its id (appId), private key (privateKey, PEM) and webhook secret (webhookSecret).",
       secretObjectValue: { appId: SecretValue.unsafePlainText(""), privateKey: SecretValue.unsafePlainText(""), webhookSecret: SecretValue.unsafePlainText("") },
     });
     const supabase = new Secret(this, "Supabase", {
@@ -80,7 +80,7 @@ export class BotsStack extends Stack {
 
     const webhook = new NodejsFunction(this, "Webhook", {
       ...bundled("webhook"),
-      description: "The void-dispatch GitHub App's webhook: queues a run of each of a project's review bots on its pull requests.",
+      description: "The void-swarm GitHub App's webhook: queues a run of each of a project's review bots on its pull requests.",
       memorySize: 512,
       timeout: Duration.seconds(15),
       environment: secrets,

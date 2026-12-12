@@ -1,4 +1,4 @@
--- Dispatch's accounts (the README's "What Dispatch keeps about its users"): a profile for each person signed in with Supabase
+-- Void's accounts (the README's "What Void keeps about its users"): a profile for each person signed in with Supabase
 -- Auth, and the computers they use the app on. Each person reads and changes only their own rows (row level security), and
 -- only the columns granted below; nothing else is reachable through the Data API.
 

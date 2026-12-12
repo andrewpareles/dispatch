@@ -37,7 +37,7 @@ inquiries, below). Nothing a person types, no file's name or contents, no
 path and no project, repository, branch or chat name goes to either, but for a task they share with their org (its eye
 open, as new tasks start): its title, branch, pull request and chats go to Supabase, for their org to read (Sharing,
 below); its chats include what its agents did (tool calls, their output cut short), so they can quote code. A project's
-PR reviewers send each pull request's diff to Claude on Amazon Bedrock, as void-dispatch, and keep what they said, which can
+PR reviewers send each pull request's diff to Claude on Amazon Bedrock, as void-swarm, and keep what they said, which can
 quote it too, but not the diff (PR Reviewers, below). Model keys and MCP servers' settings stay on the computer, encrypted
 with Electron's `safeStorage`.
 
@@ -82,7 +82,7 @@ off) is kept on the profile as `analytics_enabled`.
 The main process signs in (`apps/desktop/src/main/account.ts`, `@supabase/supabase-js` with the project's publishable key)
 and keeps the session in `account.json` in the app's data folder, encrypted with `safeStorage`. Google's sign-in opens in the
 browser and comes back to a page the app serves for it on this computer, `http://127.0.0.1:<a port of the moment>/auth/callback`
-(a link of the app's own, `void://`, would reach only the packaged app: run from source, macOS never hands it over).
+(a link of the app's own, `void-desktop://`, would reach only the packaged app: run from source, macOS never hands it over).
 Settings › Account shows the account's email and signs out of it. The e2e tests never reach Supabase: with `--mock-ai` the account is a stand-in
 kept in `fake-account.json` (any password but `wrong`, the code `123456`), signed in already where the seeded data has been
 used before.
@@ -140,7 +140,7 @@ them through the Data API. They're read in Supabase's dashboard (Table Editor �
 
 ### PR Reviewers (AWS)
 
-A project's PR reviewers review the pull requests its org's members open there, as the void-dispatch GitHub App: GitHub's
+A project's PR reviewers review the pull requests its org's members open there, as the void-swarm GitHub App: GitHub's
 webhook reaches a Lambda function URL, which queues a run of each bot (SQS); a worker asks Claude on Amazon Bedrock with the
 bot's prompt and the pull request's diff, then sets the bot's check on the commit and, on a fail, comments (`[red-bot]: …`).
 Nothing but the run is kept. A pull request's author counts as a member only by the GitHub account linked to their Void

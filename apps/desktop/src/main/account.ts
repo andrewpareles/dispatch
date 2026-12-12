@@ -14,7 +14,7 @@ import { readJson, writeJson } from "./store";
 /** The Supabase project "dispatch". Its publishable key is public: row level security keeps each person to their own rows. */
 const SUPABASE_URL = "https://mehuvnuwnhrvuirpuipr.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iOU8OSq5qCafYZJcCgXBhA_89EBMZ-b";
-/** Sign-ins in the browser come back to a page served on 127.0.0.1: a void:// link would reach only the packaged app. */
+/** Sign-ins in the browser come back to a page served on 127.0.0.1: a void-desktop:// link would reach only the packaged app. */
 const CALLBACK_PATH = "/auth/callback";
 const backPage = (done: string) =>
   `<!doctype html><meta charset="utf-8"><title>Void</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#141416;color:#ececf0;font:15px/22px system-ui,sans-serif"><p>${done} You can close this tab and go back to Void.</p>`;

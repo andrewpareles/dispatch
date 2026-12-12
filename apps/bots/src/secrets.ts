@@ -32,7 +32,7 @@ export async function readSecret<K extends string>(id: string, keys: readonly K[
   return value as Record<K, string>;
 }
 
-/** The void-dispatch GitHub App's: its id, private key (PEM) and webhook secret. */
+/** The void-swarm GitHub App's: its id, private key (PEM) and webhook secret. */
 export type GitHubAppSecret = Record<"appId" | "privateKey" | "webhookSecret", string>;
 /** Supabase's: the project's URL and its service role key (or a secret key, sb_secret_…). */
 export type SupabaseSecret = Record<"url" | "serviceRoleKey", string>;

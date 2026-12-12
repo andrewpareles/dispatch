@@ -1,5 +1,5 @@
 /**
- * Registers the void-dispatch GitHub App from github-app-manifest.json (GitHub's manifest flow), and keeps what GitHub gives back for
+ * Registers the void-swarm GitHub App from github-app-manifest.json (GitHub's manifest flow), and keeps what GitHub gives back for
  * it (its id, private key and webhook secret) in the stack's GitHub App secret, so none of it's copied by hand. Once the stack's
  * deployed, with AWS credentials for it:
  *
@@ -30,7 +30,7 @@ if (webhook) manifest.hook_attributes.url = webhook;
 const state = randomBytes(16).toString("hex");
 const create = `https://github.com/${org ? `organizations/${encodeURIComponent(org)}/` : ""}settings/apps/new?state=${state}`;
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-const page = (body: string) => `<!doctype html><meta charset="utf-8"><title>void-dispatch</title><body style="font:15px/22px system-ui,sans-serif;margin:40px">${body}`;
+const page = (body: string) => `<!doctype html><meta charset="utf-8"><title>void-swarm</title><body style="font:15px/22px system-ui,sans-serif;margin:40px">${body}`;
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", manifest.redirect_url);
@@ -46,7 +46,7 @@ const server = createServer(async (request, response) => {
   try {
     const conversion = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
       method: "POST",
-      headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "void-dispatch-setup" },
+      headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "void-swarm-setup" },
     });
     if (!conversion.ok) throw new Error(`GitHub didn’t give the app’s keys: ${conversion.status} ${await conversion.text()}`);
     const app = (await conversion.json()) as { id: number; slug: string; html_url: string; pem: string; webhook_secret: string | null };

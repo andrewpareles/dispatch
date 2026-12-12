@@ -6,10 +6,10 @@ import { showError, useErrorPopup } from "../ui/ErrorPopups";
 import { showGettingStarted } from "../gettingStarted";
 import "./Settings.css";
 
-/** Where void-dispatch, the PR reviewers' GitHub App, is put on repositories, or its access to them changed. */
-const BOTS_ACCESS = "https://github.com/apps/void-dispatch/installations/new";
+/** Where void-swarm, the PR reviewers' GitHub App, is put on repositories, or its access to them changed. */
+const BOTS_ACCESS = "https://github.com/apps/void-swarm/installations/new";
 
-/** Settings › Account: the Void account; the GitHub account linked to it, which PR reviewers go by; and void-dispatch's repositories. */
+/** Settings › Account: the Void account; the GitHub account linked to it, which PR reviewers go by; and void-swarm's repositories. */
 export function AccountSettings() {
   const confirm = useConfirm();
   const client = useQueryClient();
@@ -60,7 +60,7 @@ export function AccountSettings() {
       </div>
       <div className="setting">
         <span className="setting-label">Repos</span>
-        <span className="setting-value">void-dispatch’s access</span>
+        <span className="setting-value">void-swarm’s access</span>
         <button type="button" className="button" onClick={() => void api.openExternal(BOTS_ACCESS).catch((err: unknown) => showError("Couldn’t open GitHub", err))}>
           Configure
         </button>

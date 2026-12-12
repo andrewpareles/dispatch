@@ -159,7 +159,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   let message = await ask(T, "/system");
   check(message.text.includes("This chat is a task, and you lead it") && message.text.includes("start_branch"), "a worktree's chat is a task: its agent leads it, told of start_branch", message.text.slice(-700));
   check(
-    message.text.includes("its work goes to its branches by default") && message.text.includes("(void://chat/…)") && message.text.includes("A branch's agent and a subagent aren't the same"),
+    message.text.includes("its work goes to its branches by default") && message.text.includes("(void-desktop://chat/…)") && message.text.includes("A branch's agent and a subagent aren't the same"),
     "its work goes to its branches by default (each an agent in a tab), linked as start_branch and list_branches give them; a subagent told apart from a branch's agent",
     message.text.slice(-1400),
   );
@@ -178,7 +178,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   check(layout().branches?.[BRANCH] === TASK, "the app remembers whose branch it is", layout().branches);
   const branchChat = savedThreads().find((t) => t.worktreePath === BRANCH);
   check(branchChat?.title === "Add the page" && branchChat?.messages[0]?.text === "[text 1] Write the page", "its chat is named after the title, and starts with the prompt", branchChat);
-  check(started?.link === `[Add the page](void://chat/${branchChat?.id})`, "start_branch gives its chat's link, for what the agent tells the user of it", started);
+  check(started?.link === `[Add the page](void-desktop://chat/${branchChat?.id})`, "start_branch gives its chat's link, for what the agent tells the user of it", started);
   const B = { id: branchChat?.id };
   const answered = await until(() => {
     const reply = saved(B).messages[1];
@@ -281,6 +281,14 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
     "a reply's link to the branch's chat shows as a link, the Bot icon before its title (a web link beside it as ever); clicked, it opens that chat",
     { linked, shown: await shownTab() },
   );
+  // Older chats' links, void:// (not the Void editor's now) and, from before Void, dispatch://: still the chat's, and open it.
+  await showChat("Plan the work");
+  await ask(T, `Was in [Add the page](void://chat/${branchChat?.id}), before that [Add the page](dispatch://chat/${branchChat?.id})`);
+  const older = page.locator(".messages:not([hidden]) .reply").last().locator(".chat-link");
+  const olderLinks = await older.allTextContents();
+  await older.last().click();
+  const olderOpened = await until(async () => (await shownTab()) === "Agent 1", 5000);
+  check(JSON.stringify(olderLinks) === JSON.stringify(["Add the page", "Add the page"]) && olderOpened === true, "older chats' void:// and dispatch:// links are the chat's links still, and open it", { olderLinks, shown: await shownTab() });
   await showChat("Plan the work");
 
   // ---- message_branch, then wait_for_branches until it's done; meanwhile, under the task's chat, its branch's agent running
