@@ -131,9 +131,10 @@ textarea,
   scroll-padding-block: 24px;
 }
 
-/* With files' rows that stay at the top while their lines scroll under them: only at the end. */
+/* With files' rows that stay at the top while their lines scroll under them, or a search over it: only at the end. */
 .changes,
-.pr-tab-content:has(.changed-file-header) {
+.pr-tab-content:has(.changed-file-header),
+.command-list {
   animation-name: none, fade-end;
   scroll-padding-top: 0;
 }
@@ -1069,8 +1070,14 @@ textarea,
   margin-left: 1px;
 }
 
-.icon-button.composer-more[aria-expanded="true"] {
+/* Opened out or not, pointed at as any icon button is: open isn't a pressed look here. */
+.icon-button.composer-more[aria-expanded="true"]:not(:disabled) {
   background: none;
+  color: var(--muted);
+}
+
+.icon-button.composer-more:hover:not(:disabled) {
+  background: var(--hover);
 }
 
 /* Under the bar; the pills' text lines up with the bar's. */

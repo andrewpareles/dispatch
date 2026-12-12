@@ -118,6 +118,7 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
   const submit = (how: Kind) => async (typed: string) => {
     setBusy(true);
     setError(null);
+    type("");
     const task = { title: title.trim(), visibility: justMe ? "private" : "shared", ...(priority && { priority }) } as const;
     try {
       await onSubmit(target, typed, how === "recurring" ? { ...task, kind: how, every } : { ...task, kind: how });
@@ -127,6 +128,7 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
       setKind("run");
       setArrowsOpen(false);
     } catch (err) {
+      type(typed);
       setError(errorMessage(err));
       throw err;
     } finally {

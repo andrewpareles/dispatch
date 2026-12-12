@@ -5,7 +5,7 @@ import type { AgentThread, AiSettings, AppState, AppUpdate, BrowserState, ChatMo
 import { api, on } from "./api";
 
 export const stateKey = ["state"] as const;
-const aiSettingsQuery = queryOptions({ queryKey: ["ai-settings"], queryFn: api.getAiSettings });
+export const aiSettingsQuery = queryOptions({ queryKey: ["ai-settings"], queryFn: api.getAiSettings });
 export const aiSettingsKey = aiSettingsQuery.queryKey;
 
 // Draws as the data changes, with whatever else changed in the same click or answer: the query's own notice comes a task
@@ -106,16 +106,10 @@ export function useAppUpdate(): AppUpdate | null {
 
 const none: never[] = [];
 
+export const agentThreadsQuery = (projectId: string) => queryOptions({ queryKey: ["agent-threads", projectId], queryFn: () => api.getAgentThreads(projectId) });
+
 export function useAgentThreads(projectId: string | null): AgentThread[] {
-  return (
-    useQuery({
-      queryKey: ["agent-threads", projectId ?? ""],
-      queryFn: () => api.getAgentThreads(projectId ?? ""),
-      enabled: projectId !== null,
-      refetchInterval: 10_000,
-      refetchOnWindowFocus: true,
-    }).data ?? none
-  );
+  return useQuery({ ...agentThreadsQuery(projectId ?? ""), enabled: projectId !== null, refetchInterval: 10_000, refetchOnWindowFocus: true }).data ?? none;
 }
 
 export function useBrowserState(id: string | null): BrowserState | undefined {

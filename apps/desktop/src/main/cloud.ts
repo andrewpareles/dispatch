@@ -65,8 +65,20 @@ let botsTimer: ReturnType<typeof setTimeout> | null = null;
 const why = (err: unknown) => (err instanceof Error ? err.message : err);
 const iso = (ms: number) => new Date(ms).toISOString();
 const branch = (chat: Thread) => chat.worktreeLabel || null;
-const changed = () => emit("state:changed");
 const savedTeam = () => path.join(deps.store.dir, "team.json");
+/**
+ * What the cloud last said (your teams, you, the others' tasks), kept on disk and shown as the app opens until it's read
+ * again, so none of it moves in after the window shows; forgotten when the account signs out.
+ */
+const seenFile = () => path.join(deps.store.dir, "cloud-seen.json");
+let seen: { state: CloudState; tasks: RemoteTask[] } | null = null;
+const changed = () => {
+  if (session) {
+    seen = { state: cloudState(), tasks: remoteTasks() };
+    void writeJson(seenFile(), seen).catch(() => {});
+  }
+  emit("state:changed");
+};
 
 function ok<T>(response: { data: T; error: null } | { error: { message: string } }): T {
   if (response.error) throw new Error(response.error.message);
@@ -74,10 +86,10 @@ function ok<T>(response: { data: T; error: null } | { error: { message: string }
 }
 
 export const cloudState = (): CloudState =>
-  session ? { available: true, me: session.me, teams: session.teams, currentTeam: session.current } : { available: false, me: null, teams: [], currentTeam: null };
+  session ? { available: true, me: session.me, teams: session.teams, currentTeam: session.current } : (seen?.state ?? { available: false, me: null, teams: [], currentTeam: null });
 
 export const remoteTasks = (): RemoteTask[] =>
-  [...others.values()].map((row) => ({
+  !session && seen ? seen.tasks : [...others.values()].map((row) => ({
     id: row.id,
     projectId: projectByRepo.get(row.projects?.repo ?? "") ?? null,
     repo: row.projects?.repo ?? "",
@@ -127,11 +139,17 @@ async function startAgain(): Promise<void> {
   // Another account's, perhaps: all of it's sent again, to what it can see.
   for (const kept of [sentTasks, sentChats, sentMessages, goingSince, projectRows]) kept.clear();
   lastSharing = null;
-  session = await openSession().catch((err: unknown) => {
-    // Offline, or the database without teams yet: nothing's shared, and the app works as it did.
+  const opened = await openSession().catch((err: unknown) => {
+    // Offline, or the database without teams yet: nothing's shared, and the app works as it did (as last seen, meanwhile).
     console.error("couldn't read the account's teams:", why(err));
-    return null;
+    return undefined;
   });
+  session = opened ?? null;
+  // Signed out: what was seen was that account's.
+  if (opened === null) {
+    seen = null;
+    void writeJson(seenFile(), null).catch(() => {});
+  }
   changed();
 }
 
@@ -482,6 +500,11 @@ const refreshTeams = (): Promise<void> =>
 
 export function registerCloud(given: Deps) {
   deps = given;
+  void readJson<NonNullable<typeof seen>>(seenFile()).then((last) => {
+    if (session || !last) return;
+    seen = last;
+    emit("state:changed");
+  });
   onAccountChange(() => void restart());
   void restart();
   setInterval(() => void tick(), EVERY);

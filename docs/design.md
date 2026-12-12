@@ -167,7 +167,10 @@ pointed at, and clicking anywhere on it toggles it.
 ### Pill — `.pill`
 
 A picker's button where there's no room for a field (the model, the effort, a worktree): 28 tall, `--radius-sm`, its
-icon and words in `--muted`; `--hover` when pointed at or open.
+icon and words in `--muted`; `--hover` when pointed at or open. One only to read (`.static`: the task box's You, Just me)
+is pointed at the same, with no text cursor and nothing to select. A × in one (Just me's), as anywhere (a file chip's, a
+pending comment's, an error's, a search's, a setting's, a dialog's), shows only while what it removes or closes is
+pointed at, as a tab's does, its room kept.
 
 ### Bar — `.bar`
 
@@ -257,9 +260,8 @@ new worktree. Either way its agent starts on it.
 
 ### Priority icon — `PriorityIcon`, `.priority-icon`
 
-A task's priority, 14 square, in lines 2 wide, rounded (not Linear's bars, which read as signal strength): Urgent, two
-arrows up (`--danger`); High, an arrow up (`--busy`); Medium, two level lines (`--muted`); Low, an arrow down (`--muted`);
-none, a short dash (`--faint`).
+A task's priority as Linear draws it, 14 square, `--muted`: none, three short dashes; Low, Medium, High, one, two or three
+of three rising bars lit (the rest at 0.4); Urgent, a filled rounded square with "!" cut out, in `--busy`.
 
 ### Status icon — `StatusIcon`, `.status-icon`
 
@@ -323,6 +325,8 @@ Radix's menus, selects and context menus, and cmdk's lists: on `--input`, outlin
 Its items (`.menu-item`) are list items with `--radius-xs` corners, `--selected` when highlighted, a key that picks one at
 the right in `--faint`. Groups are split by `.menu-separator`, and named, if they need it, by a `.menu-label` (a section
 label). An item can lead to more in the menu's own place (its entries change, it stays open), as Existing GitHub Repo does.
+One that removes or deletes (Remove…, Delete…) is in `--danger`. A list searched (the models) fades only at its end, so
+nothing under its search looks like a shadow.
 
 ### Tooltip — `.tooltip`
 

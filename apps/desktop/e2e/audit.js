@@ -141,14 +141,18 @@ const byId = (id) => saved().find((t) => t.id === id);
   await page.locator(".kanban .task-row:not(.sub)").first().hover();
   await page.locator(".kanban .task-row:not(.sub) .task-priority button").first().click();
   const marks = await page.locator(".menu .menu-item").evaluateAll((items) =>
-    items.map((i) => ({ name: i.querySelector(".label")?.textContent, priority: i.querySelector(".priority-icon")?.dataset.priority, bars: i.querySelectorAll(".priority-icon rect").length, lines: i.querySelector(".priority-icon path")?.getAttribute("d") ?? null })),
+    items.map((i) => {
+      const rects = [...i.querySelectorAll(".priority-icon rect")];
+      return { name: i.querySelector(".label")?.textContent, priority: i.querySelector(".priority-icon")?.dataset.priority, rects: rects.length, lit: rects.filter((r) => r.getAttribute("opacity") === "1").length, square: !!i.querySelector(".priority-icon path") };
+    }),
   );
   await page.keyboard.press("Escape");
   check(
-    same(marks.map((m) => [m.name, m.priority]), [["No priority", "none"], ["Urgent", "urgent"], ["High", "high"], ["Medium", "medium"], ["Low", "low"]]) &&
-      marks.every((m) => m.bars === 0 && !!m.lines) &&
-      new Set(marks.map((m) => m.lines)).size === 5,
-    "39. Priorities as arrows, not Linear's bars (they looked like Wi-Fi): urgent two up, high one up, medium =, low one down, none a dash",
+    same(
+      marks.map((m) => [m.name, m.priority, m.rects, m.lit, m.square]),
+      [["No priority", "none", 3, 0, false], ["Urgent", "urgent", 0, 0, true], ["High", "high", 3, 3, false], ["Medium", "medium", 3, 2, false], ["Low", "low", 3, 1, false]],
+    ),
+    "39. Priorities as Linear draws them: none three dashes; low, medium, high one, two or three of three bars lit; urgent the ! square",
     marks,
   );
   const placed = await page.evaluate(() => {

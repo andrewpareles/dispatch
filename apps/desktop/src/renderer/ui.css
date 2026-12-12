@@ -464,16 +464,9 @@ textarea.input {
   color: var(--muted);
 }
 
+/* As Linear's: gray bars and dashes; urgent orange. */
 .priority-icon[data-priority="urgent"] {
-  color: var(--danger);
-}
-
-.priority-icon[data-priority="high"] {
   color: var(--busy);
-}
-
-.priority-icon[data-priority="none"] {
-  color: var(--faint);
 }
 
 /*
@@ -546,9 +539,29 @@ textarea.input {
   font-size: var(--text-sm);
 }
 
-/* A pill that's only to read (a new task's maker: you), no background pointed at. */
-.pill.static:hover {
-  background: none;
+/* A pill that's only to read (a new task's maker: you; Just me, its × aside): pointed at as any pill is, not text to select. */
+.pill.static {
+  cursor: default;
+  user-select: none;
+}
+
+/*
+ * A × that removes or closes something shows only while that thing is pointed at (or holds the focus), as a tab's does, its
+ * room kept: Just me's, a file chip's, a pending comment's, an error's, a provider search's, a project setting's, a dialog's.
+ */
+:is(.just-me .pill-remove, .file-chip-remove, .pr-comment-delete, .error-popup-close, .command-search > .icon-button, .project-folder-setting > .icon-button, .setting-list li > .icon-button, .modal-header > .icon-button) {
+  opacity: 0;
+}
+
+.just-me:is(:hover, :focus-within) .pill-remove,
+.file-chip:is(:hover, :focus-within) .file-chip-remove,
+.pr-comment:is(:hover, :focus-within) .pr-comment-delete,
+.error-popup:is(:hover, :focus-within) .error-popup-close,
+.command-search:is(:hover, :focus-within) > .icon-button,
+.project-folder-setting:is(:hover, :focus-within) > .icon-button,
+.setting-list li:is(:hover, :focus-within) > .icon-button,
+.modal:hover .modal-header > .icon-button {
+  opacity: 1;
 }
 
 /* A person: their initials on a circle 20 across, in a soft color picked by their name, in white. */

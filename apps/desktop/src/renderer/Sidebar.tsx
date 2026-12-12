@@ -170,7 +170,7 @@ const ProjectRow = memo(function ProjectRow({ project, selected, renaming, setRe
     { label: "Rename", key: "r", run: () => setRenaming(project.id) },
     { label: "Settings…", key: "s", run: () => actions.openProjectSettings(project.id) },
     "separator",
-    { label: "Remove…", run: () => actions.removeProject(project.id) },
+    { label: "Remove…", run: () => actions.removeProject(project.id), danger: true },
   ];
   const onRenamed = (name: string | null) => {
     setRenaming(null);

@@ -12,13 +12,14 @@ import { api, platform } from "./api";
 import { App } from "./App";
 import { ConfirmProvider } from "./ConfirmDialog";
 import { onGettingStarted } from "./gettingStarted";
-import { accountQuery, stateKey, statusQuery } from "./queries";
+import { accountQuery, agentThreadsQuery, aiSettingsQuery, stateKey, statusQuery } from "./queries";
 import { ErrorPopups } from "./ui/ErrorPopups";
 import { VoidBraille } from "./ui/VoidBraille";
 import "./styles.css";
 
-// Data only changes through the app's own calls, which update the cache; git status polls (queries.ts).
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false, refetchOnWindowFocus: false } } });
+// Data only changes through the app's own calls, which update the cache; git status polls (queries.ts). Kept, not dropped
+// once unseen for a while: shown again, it's there at once, not read again from nothing.
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, gcTime: Infinity, retry: false, refetchOnWindowFocus: false } } });
 
 document.documentElement.dataset.platform = platform;
 
@@ -30,15 +31,16 @@ const welcomeFor = async (setup: SetupState): Promise<Welcome> => ({ screen: (aw
 
 /**
  * What the window first shows, read before it's drawn: on the first run, the Welcome screen; the GitHub account, the app's
- * state and its projects' git status, each until it's read or fails, for 4s at most. So the window shows with them.
+ * state, its projects' git status and other agents' chats, and the models (the task box's pickers), each until it's read or
+ * fails, for 4s at most. So the window shows with them, nothing popping in after.
  */
 async function readFirst(): Promise<Welcome | null> {
   const setup = await api.setup().catch(() => null);
   const welcome = setup?.needed ? await welcomeFor(setup) : null;
   const account = queryClient.prefetchQuery(accountQuery);
   const state = await queryClient.fetchQuery({ queryKey: stateKey, queryFn: () => api.getState() }).catch(() => null);
-  const statuses = Promise.allSettled((state?.projects ?? []).map((project) => queryClient.prefetchQuery(statusQuery(project.id))));
-  await Promise.race([Promise.all([statuses, account]), new Promise((wait) => setTimeout(wait, 4000))]);
+  const projects = (state?.projects ?? []).flatMap((project) => [queryClient.prefetchQuery(statusQuery(project.id)), queryClient.prefetchQuery(agentThreadsQuery(project.id))]);
+  await Promise.race([Promise.all([...projects, account, queryClient.prefetchQuery(aiSettingsQuery)]), new Promise((wait) => setTimeout(wait, 4000))]);
   return welcome;
 }
 const reading = readFirst().catch(() => null);
