@@ -86,14 +86,23 @@ body > main {
   height: var(--bar);
 }
 
+/* The cube and Void, as voideditor.com has them: the cube 24 by 27 (its picture's margin round it), Void at 20, semibold */
 .site-lockup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-right: auto;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  text-decoration: none;
 }
 
 .site-lockup img {
   display: block;
   width: auto;
-  height: 28px;
+  height: 29px;
 }
 
 .site-header-link {
@@ -188,15 +197,11 @@ body > main {
   font-size: 13px;
 }
 
-/* A phone: the header's lockup smaller and no Download (a phone has no app); the footer's cube over its links, and all of the
+/* A phone: the header without Download (a phone has no app); the footer's cube over its links, and all of the
    footer centered */
 @media (max-width: 600px) {
   .site-header-row {
     gap: 18px;
-  }
-
-  .site-lockup img {
-    height: 24px;
   }
 
   .site-header .button {

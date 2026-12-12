@@ -386,18 +386,21 @@ function Sky({ scene }: { scene: Scene }) {
       ship.style.opacity = t >= f.start && t < f.land ? "1" : "0";
       place(ship, at, ` rotate(${at.angle.toFixed(1)}deg)`);
       // A ship's aim: a dashed line ahead of it, the way it's heading, to where it crosses its sun's vertical (its
-      // horizontal, for a ship flying more up or down than across), a crosshair there: on the sun for one flying true;
-      // over (or under) it, by as much as it'd miss by, while one's off course, sliding onto it as it's steered.
+      // horizontal, for a flight more up or down than across, as it sets out: the same line the whole way), a crosshair
+      // there: on the sun for one flying true; over (or under) it, by as much as it'd miss by, while one's off course,
+      // sliding onto it as it's steered. Never past the sun by more than it is away.
       const line = world.querySelector<SVGLineElement>(`[data-aim-line="${i}"]`);
       const mark = world.querySelector<HTMLElement>(`[data-aim="${i}"]`);
       if (!line || !mark) return;
       const rad = (at.angle * Math.PI) / 180;
       const h = { x: Math.cos(rad), y: Math.sin(rad) };
-      const across = Math.abs(f.to.x - at.x) >= Math.abs(f.to.y - at.y);
+      const set = f.points[0] ?? at;
+      const across = Math.abs(f.to.x - set.x) >= Math.abs(f.to.y - set.y);
       const ahead = across ? (f.to.x - at.x) / h.x : (f.to.y - at.y) / h.y;
+      const near = ahead > 30 && ahead < 2 * Math.hypot(f.to.x - at.x, f.to.y - at.y) + 60;
       const nose = add(at, h, 24);
-      const aim = add(at, h, Math.min(Math.max(ahead, 26), 1500));
-      const shown = t >= f.start + 150 && t < f.land - 350 && ahead > 30 && ahead < 1500;
+      const aim = add(at, h, near ? ahead : 26);
+      const shown = t >= f.start + 150 && t < f.land - 350 && near;
       line.style.opacity = shown ? "1" : "0";
       mark.style.opacity = shown ? "1" : "0";
       line.setAttribute("x1", nose.x.toFixed(1));

@@ -11,7 +11,8 @@ const PAGES = [
 ];
 
 /**
- * The site's header, on every page (layout.tsx), held at the top as the page scrolls: the lockup, home; Enterprise and Blog;
+ * The site's header, on every page (layout.tsx), held at the top as the page scrolls: the cube and Void, home, as voideditor.com
+ * has them; Enterprise and Blog;
  * GitHub; and Download, for the visitor's platform (downloads.tsx), but not on a phone, which has no app.
  */
 export default function SiteHeader() {
@@ -21,7 +22,8 @@ export default function SiteHeader() {
     <header className="site-header">
       <nav className="site-column site-header-row" aria-label="Main">
         <Link className="site-lockup" href="/" aria-label="Dispatch home">
-          <img src="/brand/lockup-void-dark.svg" alt="" width={71} height={28} />
+          <img src="/brand/cube-void-dark.svg" alt="" width={26} height={29} />
+          <span>Void</span>
         </Link>
         {PAGES.map(({ href, label }) => (
           <Link key={href} className="site-header-link" href={href} aria-current={path === href || path.startsWith(`${href}/`) ? "page" : undefined}>
