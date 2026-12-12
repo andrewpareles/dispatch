@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { FaGoogle } from "react-icons/fa";
@@ -294,12 +293,7 @@ export default function Join() {
 
   return (
     <main className={styles.page}>
-      <div className={styles.column}>
-        <Link className={styles.home} href="/">
-          Dispatch
-        </Link>
-        {body}
-      </div>
+      <div className={styles.column}>{body}</div>
     </main>
   );
 }
