@@ -1,28 +1,22 @@
 "use client";
 
 import posthog from "posthog-js";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { FaGithub, FaStar } from "react-icons/fa";
 import { FiDownload } from "react-icons/fi";
 import { UAParser } from "ua-parser-js";
-import { REPO, formatStars } from "../lib/github";
+import { NAMED, REPO, formatStars, type Files } from "../lib/github";
 
 /** The latest release: where Download goes until the visitor's platform is known, and for one with no app (a phone). */
 const LATEST = `${REPO}/releases/latest`;
 
-/**
- * The app for each platform and chip, as CI publishes it to every release (.github/workflows/release.yml, by
- * apps/desktop/electron-builder.yml's artifact names). A Mac whose chip the browser doesn't say gets the universal app,
- * which runs on both; Windows' one installer puts in the app for the PC's chip, whichever it is.
- */
-const FILES = {
-  "mac-arm64": "Void-arm64.dmg",
-  "mac-x64": "Void-x64.dmg",
-  mac: "Void-universal.dmg",
-  windows: "Void-Setup.exe",
-  "linux-arm64": "Void-arm64.AppImage",
-  linux: "Void-x86_64.AppImage",
-} as const;
+/** The latest release's files (lib/github.ts's latestFiles), given every page by the layout. */
+const LatestFiles = createContext<Files>(NAMED);
+
+/** Gives what's in it the latest release's files, for its Download buttons. */
+export function DownloadFiles({ files, children }: { files: Files; children: ReactNode }) {
+  return <LatestFiles.Provider value={files}>{children}</LatestFiles.Provider>;
+}
 
 type Platform = "mac" | "windows" | "linux";
 
@@ -52,14 +46,14 @@ function platformOf(os: string | undefined): Platform | null {
  * The download for a browser with this user agent, and the chip it hints at, if it does: the app for its platform and chip,
  * or the latest release's page. touch: whether its screen takes touches, as an iPad's does (it says it's a Mac).
  */
-export function downloadFor(userAgent: string, hinted: "arm64" | "x64" | null, touch = false): string {
+export function downloadFor(userAgent: string, hinted: "arm64" | "x64" | null, touch: boolean, files: Files): string {
   const { os, cpu } = new UAParser(userAgent).getResult();
   const platform = platformOf(os.name);
   if (!platform || (platform === "mac" && touch)) return LATEST;
   const said = cpu.architecture === "arm64" ? "arm64" : cpu.architecture === "amd64" ? "x64" : null;
   const chip = hinted ?? (platform === "mac" ? null : said); // a Mac's user agent always says Intel, so only a hint counts there
   const file =
-    platform === "mac" ? (chip ? FILES[`mac-${chip}`] : FILES.mac) : platform === "linux" && chip === "arm64" ? FILES["linux-arm64"] : FILES[platform];
+    platform === "mac" ? (chip ? files[`mac-${chip}`] : files.mac) : platform === "linux" && chip === "arm64" ? files["linux-arm64"] : files[platform];
   return `${LATEST}/download/${file}`;
 }
 
@@ -68,10 +62,11 @@ export const clicked = (event: string, properties?: Record<string, string>) => p
 
 /** The download for the visitor's platform and chip, once they're known (the latest release's page till then), and its click for PostHog. */
 export function useDownload(): { href: string; onClick: () => void } {
+  const files = useContext(LatestFiles);
   const [href, setHref] = useState(LATEST);
   useEffect(() => {
-    void hintedChip().then((hinted) => setHref(downloadFor(navigator.userAgent, hinted, navigator.maxTouchPoints > 1)), () => {});
-  }, []);
+    void hintedChip().then((hinted) => setHref(downloadFor(navigator.userAgent, hinted, navigator.maxTouchPoints > 1, files)), () => {});
+  }, [files]);
   // The app's file it downloads (Void-arm64.dmg, say); none for the latest release's page.
   const file = href.split("/download/")[1];
   return { href, onClick: () => clicked("download_clicked", file ? { file } : undefined) };

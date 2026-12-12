@@ -46,7 +46,7 @@ export default async function Home() {
         <h2>Get more done with your AI agents.</h2>
         <div className="closing-actions">
           <DownloadButton className="button primary" />
-          <GitHubButton label="View on GitHub" stars={stars} />
+          <GitHubButton label="GitHub" stars={null} />
         </div>
       </section>
     </main>

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { latestFiles } from "../lib/github";
+import { DownloadFiles } from "./downloads";
 import SiteFooter from "./site-footer";
 import SiteHeader from "./site-header";
 import "./globals.css";
@@ -11,14 +13,17 @@ export const metadata: Metadata = {
   description: "Void is an experimental AI coding tool.",
 };
 
-/** Every page: the site's header, the page, and the site's footer. */
-export default function RootLayout({ children }: { children: ReactNode }) {
+/** Every page: the site's header, the page, and the site's footer; Download, wherever it is, naming a file the latest release has. */
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const files = await latestFiles();
   return (
     <html lang="en">
       <body>
-        <SiteHeader />
-        {children}
-        <SiteFooter year={new Date().getFullYear()} />
+        <DownloadFiles files={files}>
+          <SiteHeader />
+          {children}
+          <SiteFooter year={new Date().getFullYear()} />
+        </DownloadFiles>
       </body>
     </html>
   );
