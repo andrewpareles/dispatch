@@ -14,7 +14,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "spec-revoke");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -75,7 +75,7 @@ const slept = (seconds) => saved().messages.some((m) => (m.parts ?? []).some((p)
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA },
   });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));

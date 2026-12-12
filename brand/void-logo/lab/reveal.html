@@ -14,12 +14,12 @@
 <script type="module">
 // A six-second sting: the Y draws out from the front corner, the silhouette closes, the faces fill with their grain,
 // the V-band sweeps along its path, the asteroid streaks into place, and the name arrives. Plays once, then holds.
-// ?bg=light for white; ?word=void|Dispatch|none; ?capture=1 exposes __frame(t).
+// ?bg=light for white; ?word=void|none; ?capture=1 exposes __frame(t).
 import { cubeCanvas, drawShadow, isoPoints, FACES2D, ISO, bandPolyline, ASTEROID, HAIRLINE, C30 } from '../lib/void-core.js';
 
 const q = new URLSearchParams(location.search);
 const light = q.get('bg') === 'light';
-const word = q.get('word') ?? 'Dispatch';
+const word = q.get('word') ?? 'void';
 const capture = q.has('capture');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const BG = light ? '#ffffff' : '#0c0c0d';

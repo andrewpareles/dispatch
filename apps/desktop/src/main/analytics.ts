@@ -73,7 +73,7 @@ export function onPrivacyChange(listener: (on: boolean) => void): void {
 /** Anonymous: the install's random ID its only name (never the account's, nor a person in PostHog). */
 export function track<E extends keyof Events>(event: E, ...[properties]: Events[E] extends Record<string, never> ? [] : [Events[E]]): void {
   if (!sending || saved.privacy) return;
-  client ??= new PostHog(TOKEN, { host: process.env.DISPATCH_ANALYTICS_HOST || "https://us.i.posthog.com", flushAt: 20, flushInterval: 10_000 });
+  client ??= new PostHog(TOKEN, { host: process.env.VOID_ANALYTICS_HOST || "https://us.i.posthog.com", flushAt: 20, flushInterval: 10_000 });
   client.capture({
     distinctId: saved.id,
     event,
@@ -95,8 +95,8 @@ export async function flushAnalytics(): Promise<void> {
 }
 
 /**
- * Only the packaged app sends, and not for the smoke test or the checks that drive it (--hidden, --mock-ai); DISPATCH_ANALYTICS=1
- * makes any run send, to DISPATCH_ANALYTICS_HOST if given (a check's own server). Call it before anything's tracked.
+ * Only the packaged app sends, and not for the smoke test or the checks that drive it (--hidden, --mock-ai); VOID_ANALYTICS=1
+ * makes any run send, to VOID_ANALYTICS_HOST if given (a check's own server). Call it before anything's tracked.
  */
 export async function registerAnalytics(dir: string) {
   file = path.join(dir, "analytics.json");
@@ -106,7 +106,7 @@ export async function registerAnalytics(dir: string) {
   saved = { ...read, id: id || randomUUID(), privacy: read?.privacy === true };
   if (made) await writeJson(file, saved);
   const checks = ["--smoke-test", "--hidden", "--mock-ai"].some((flag) => process.argv.includes(flag));
-  sending = process.env.DISPATCH_ANALYTICS === "1" || (app.isPackaged && !checks && !process.env.DISPATCH_DATA_DIR);
+  sending = process.env.VOID_ANALYTICS === "1" || (app.isPackaged && !checks && !process.env.VOID_DATA_DIR);
   return {
     getPrivacyMode: () => saved.privacy,
     // Off, what was captured before it goes, and nothing after.

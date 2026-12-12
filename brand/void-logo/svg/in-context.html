@@ -5,7 +5,7 @@
 <title>Void marks in context</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  /* Dispatch's own tokens (apps/desktop/src/renderer/styles.css), light and dark side by side */
+  /* Void's own tokens (apps/desktop/src/renderer/styles.css), light and dark side by side */
   .light { --bg: #ffffff; --sidebar: #f6f5f3; --hover: rgb(0 0 0 / 0.045); --selected: rgb(0 0 0 / 0.08); --text: #1b1a18; --muted: #6f6962; --faint: #9a948c; --border: #e8e4de; --desk: #e9e6e1; --dock: rgb(255 255 255 / 0.55); }
   .dark { --bg: #191817; --sidebar: #131211; --hover: rgb(255 255 255 / 0.05); --selected: rgb(255 255 255 / 0.09); --text: #efede9; --muted: #a19b93; --faint: #6f6a63; --border: #2b2926; --desk: #0e0d0d; --dock: rgb(40 38 36 / 0.6); }
   html, body { margin: 0; }
@@ -29,7 +29,7 @@
   .dock .ph { width: 52px; height: 52px; margin: 6px; border-radius: 12px; background: var(--g); box-shadow: 0 2px 5px rgb(0 0 0 / 0.18); }
   .dock .app.run::after { content: ""; position: absolute; left: 50%; bottom: -8px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--muted); }
 
-  /* app window: Dispatch's sidebar */
+  /* app window: Void's sidebar */
   .win { display: grid; grid-template-columns: 250px 1fr; height: 300px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--bg); box-shadow: 0 12px 40px rgb(0 0 0 / 0.12); }
   .side { background: var(--sidebar); border-right: 1px solid var(--border); padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; }
   .lights { display: flex; gap: 8px; padding: 2px 4px 14px; }
@@ -51,7 +51,7 @@
 </head>
 <body>
 <script type="module">
-// Puts the marks where they would live: a browser tab, the Dock, Dispatch's sidebar and a busy row.
+// Puts the marks where they would live: a browser tab, the Dock, Void's sidebar and a busy row.
 const read = async (f) => (await fetch(f)).text();
 const [line, loader, faces, fav] = await Promise.all(['void-line.svg', 'void-loader.svg', 'void-loader-faces.svg', 'favicon.svg'].map(read));
 const favDark = fav.replace('@media (prefers-color-scheme:dark){.o{stroke:#cfcfcf}}', '').replace('.o{fill:none;stroke:#3a3a3a', '.o{fill:none;stroke:#cfcfcf');
@@ -65,14 +65,14 @@ for (const theme of ['light', 'dark']) {
   s.innerHTML = `
   <div class="label">${theme} &middot; browser tab, 16px favicon</div>
   <div>
-    <div class="tabs"><div class="tab on"><img src="${uri(theme === 'light' ? fav : favDark)}" alt="">Dispatch</div><div class="tab"><span class="dot"></span>Pull request #214</div></div>
+    <div class="tabs"><div class="tab on"><img src="${uri(theme === 'light' ? fav : favDark)}" alt="">Void</div><div class="tab"><span class="dot"></span>Pull request #214</div></div>
     <div class="urlbar"><span>void-dispatch.com</span></div>
   </div>
   <div class="label">${theme} &middot; dock, 64px</div>
   <div class="dock">
     <div class="app"><div class="ph" style="--g:${placeholders[0]}"></div></div>
     <div class="app"><div class="ph" style="--g:${placeholders[1]}"></div></div>
-    <div class="app run"><img src="${icon}" alt="Dispatch"></div>
+    <div class="app run"><img src="${icon}" alt="Void"></div>
     <div class="app"><div class="ph" style="--g:${placeholders[2]}"></div></div>
     <div class="app"><div class="ph" style="--g:${placeholders[3]}"></div></div>
   </div>
@@ -80,7 +80,7 @@ for (const theme of ['light', 'dark']) {
   <div class="win">
     <div class="side">
       <div class="lights"><i></i><i></i><i></i></div>
-      <div class="brand">${inline(line, 'mark')}Dispatch</div>
+      <div class="brand">${inline(line, 'mark')}Void</div>
       <div class="row sel">${inline(loader, 'loader')}Billing retries<small>3/7</small></div>
       <div class="row"><span class="sp"></span>Onboarding emails</div>
       <div class="row"><span class="sp"></span>Rate limiter<small>done</small></div>

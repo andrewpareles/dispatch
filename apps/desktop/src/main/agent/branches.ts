@@ -47,7 +47,7 @@ export function branchTools(ctx: ToolContext, store: Store, { repo, task, projec
   return {
     start_branch: tool({
       description:
-        "Start a branch for a part of this task that can go on beside the others: a worktree off this branch's last commit (commit first, so it has your work), with an agent of its own working there on `prompt`. The user sees it under this task in the sidebar and can talk to it there. When the branches are done, merge them into this branch. Gives its chat's link: put it in what you tell the user of it, and it opens its chat.",
+        "Start a branch for a part of this task that can go on beside the others: a worktree off this branch's last commit (commit first, so it has your work), with an agent of its own working there on `prompt`. The user sees it as a tab on this task's page (Agent 1, Agent 2…) and can talk to it there. When the branches are done, merge them into this branch. Gives its chat's link: put it in what you tell the user of it, and it opens its chat.",
       inputSchema: z.object({
         title: z.string().describe('What it\'s for, in a few words, e.g. "Add the settings page": its tab\'s name, and its branch\'s'),
         prompt: z.string().describe("Everything its agent needs to do it; it can't see this chat"),

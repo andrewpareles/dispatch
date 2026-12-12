@@ -1,11 +1,9 @@
-/* An invite's page (join/[token]/page.tsx): one narrow column in the middle of the page, in the site's colors, its buttons the
-   hero's (.button). */
+/* An invite's page (join/[token]/page.tsx): one narrow column in the middle of what's between the site's header and footer, in
+   the site's colors, its buttons the hero's (.button). */
 .page {
   display: grid;
   place-items: center;
-  min-height: 100vh;
-  min-height: 100svh;
-  padding: 48px 20px;
+  padding: 48px var(--inset);
 }
 
 .column {
@@ -13,17 +11,6 @@
   flex-direction: column;
   gap: 12px;
   width: min(100%, 360px);
-}
-
-.home {
-  margin-bottom: 20px;
-  color: var(--muted);
-  font-size: 14px;
-  text-decoration: none;
-}
-
-.home:hover {
-  color: var(--text);
 }
 
 .title {

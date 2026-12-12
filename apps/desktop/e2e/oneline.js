@@ -11,8 +11,10 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "oneline");
+// The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
+const HOME = path.join(WORK, "home");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 // Long enough to be cut short even in Settings' widest column.
@@ -20,7 +22,7 @@ const LONG_FOLDER = "a-repository-folder-with-a-name-long-enough-to-need-cutting
 const REPO = path.join(WORK, LONG_FOLDER);
 const BRANCH = "a-very-long-branch-name-for-checking-that-rows-end-in-an-ellipsis";
 const WORKTREE = path.join(WORK, "wt-long");
-const PROJECT = "dispatch-with-a-really-long-project-name-that-gets-cut";
+const PROJECT = "void-with-a-really-long-project-name-that-gets-cut";
 const OUT = path.join(TMP, "shots");
 
 let failures = 0;
@@ -31,6 +33,7 @@ function check(ok, what, got) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 fs.rmSync(WORK, { recursive: true, force: true });
+fs.mkdirSync(HOME, { recursive: true });
 for (const dir of [DATA, path.join(DATA, "threads"), REPO, BIN, OUT]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
@@ -87,7 +90,7 @@ fs.writeFileSync(
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
+    env: { ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA },
   });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 820));

@@ -28,8 +28,10 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "spec");
+// The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
+const HOME = path.join(WORK, "home");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "demo-repo");
@@ -59,6 +61,7 @@ async function until(fn, ms = 10000) {
 
 // ---- a scratch repo with a worktree, a chat in it from before (legacy), a key, and asking off
 fs.rmSync(WORK, { recursive: true, force: true });
+fs.mkdirSync(HOME, { recursive: true });
 for (const dir of [path.join(MAIN, "src"), path.join(DATA, "threads"), BIN, OUT]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
@@ -135,7 +138,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
+    env: { ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA },
   });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));
@@ -209,13 +212,13 @@ const status = (id, state) => ["item_status", { id, status: state }];
       allLeft: tabs.at(-1).right < header.left + header.width / 2,
       // Each against the one before it.
       inRow: items.every((r, i) => i < 1 || Math.abs(r.left - items[i - 1].right) < 0.5),
-      // Back over them, in the title bar, before the title.
-      back: !!document.querySelector(".page-title > .crumb:first-child") && !document.querySelector(".bar-back"),
+      // Its project › its title in the title bar; Back (to its board) first in the header under it, as asked for again.
+      back: !!document.querySelector(".page-title > .crumb:first-child") && document.querySelector(".main-header")?.firstElementChild?.matches(".bar-back") === true,
     };
   });
   check(
     (await onItem()) === "Swarm manager" && (await onView()) === "chat" && same(placed.order, ["Swarm manager", "+"]) && placed.allLeft && placed.inRow && placed.back,
-    "its project › its title in the title bar (no Back); the chat's header has its mode's tab, Chat, Tests and + side by side at its left, on Chat",
+    "its project › its title in the title bar, Back first under it; the chat's header has its mode's tab and + side by side at its left, on Chat",
     { on: await onItem(), placed },
   );
   await switchTo("Spec");
@@ -341,14 +344,32 @@ const status = (id, state) => ["item_status", { id, status: state }];
       "what the agent told the user waits under its item, which shows an orange dot though it's done, over the bar to reply on, Mark as done beside it",
       waiting,
     );
+    // Opened first (its words, and its followups), as it's read.
+    await item(3).locator(".spec-text").click();
+    const openedFirst = (await item(3).locator(".spec-text").getAttribute("aria-expanded")) === "true";
     await item(3).locator(".spec-reply").getByRole("button", { name: "Mark as done" }).click();
     await until(() => userTexts().at(-1) === "[done 3]", 5000);
     const startedForDone = await until(replying, 2000);
     await until(async () => (await shownState(3)).label === "Done", 3000);
-    const marked = { sent: userTexts().at(-1), started: startedForDone, shows: await shownState(3), under: await under(3), green: await item(3).locator("svg.spec-state.lucide-check").count() };
+    const folded = await until(async () => (await item(3).locator(".spec-followups").evaluate((el) => el.getBoundingClientRect().height)) === 0, 3000);
+    const marked = {
+      sent: userTexts().at(-1),
+      started: startedForDone,
+      shows: await shownState(3),
+      under: await under(3),
+      green: await item(3).locator("svg.spec-state.lucide-check").count(),
+      openedFirst,
+      expanded: await item(3).locator(".spec-text").getAttribute("aria-expanded"),
+      folded,
+    };
     check(
       marked.sent === "[done 3]" && !marked.started && marked.shows.label === "Done" && marked.green === 1 && same(marked.under, ["spec-followups"]),
       "Mark as done sends [done 3], and no reply starts: the item's done, a check, and what it told them is no longer under it but in its followups",
+      marked,
+    );
+    check(
+      marked.openedFirst && marked.expanded === "false" && marked.folded === true,
+      "open as it's marked done (done already, the agent's, only what it told them waiting), it closes, its followups folded",
       marked,
     );
     // By its buttons: done, it has no Mark as not done; a reply opens it again for the agent (a reply starts), and Mark as
@@ -914,7 +935,7 @@ const status = (id, state) => ["item_status", { id, status: state }];
   await until(() => saved().messages.at(-1)?.role === "assistant" && saved().messages.at(-1).text.includes("spec"), 15000);
   const system = saved().messages.at(-1).text;
   check(
-    ["- [text 3] Add a settings page: item 3, if there's none yet", "- [revoke 3]: drop item 3", "- [done 3]: they marked item 3 done", "- [keep going]: they stopped you", "item_status(3, in_progress | done)", "tell_user(3, text)", "ask_user_options(3, questions)", "ask_user_text(3, what, message)", "ask_user_env_var(3, name, reason)", "list_items(states?)", "You can use several of these at once", "By default, each item goes to a subagent (a branch of its own", "Mark each done the moment it's finished", "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it"].every((line) => system.includes(line)) &&
+    ["- [text 3] Add a settings page: item 3, if there's none yet", "- [revoke 3]: drop item 3", "- [done 3]: they marked item 3 done", "- [keep going]: they stopped you", "item_status(3, in_progress | done)", "tell_user(3, text)", "ask_user_options(3, questions)", "ask_user_text(3, what, message)", "ask_user_env_var(3, name, reason)", "list_items(states?)", "You can use several of these at once", "By default, each item goes to a branch of its own (start_branch", "Mark each done the moment it's finished", "Before you end your turn, every item (revoked ones aside) is marked done with item_status or has your response under it"].every((line) => system.includes(line)) &&
       !["answer_question", "[add to", "[response", "irrelevant"].some((gone) => system.includes(gone)),
     "the system prompt lists the messages and what shows under each item, each item going to a subagent by default (the chat's a task)",
     system.slice(-900),

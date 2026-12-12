@@ -12,7 +12,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const WORK = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e", "swarm");
+const WORK = path.join(fs.realpathSync(os.tmpdir()), "void-e2e", "swarm");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const REPO = path.join(WORK, "demo");
@@ -65,7 +65,7 @@ const saved = () => fs.readdirSync(path.join(DATA, "threads")).filter((f) => f.e
 const byId = (id) => saved().find((t) => t.id === id);
 
 (async () => {
-  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA } });
+  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA } });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
   const logs = [];
@@ -155,8 +155,8 @@ const byId = (id) => saved().find((t) => t.id === id);
   const order = await page.locator(".kanban .task-row").evaluateAll((rows) => rows.map((r) => `${r.classList.contains("sub") ? "└ " : ""}${r.dataset.title}`));
   const under = order.indexOf("└ Show a receipt on the checkout page") === order.indexOf("Build the checkout page") + 1;
   check(under, "on the board, a row of its own right under its task's, a branch to it", order);
-  const branch = await page.locator(".kanban .task-row.sub .task-priority").evaluate((el) => getComputedStyle(el, "::before").borderLeftWidth);
-  check(branch === "1px", "its branch, drawn where a task's priority is", branch);
+  const branch = await page.locator(".kanban .task-row.sub").first().evaluate((el) => getComputedStyle(el, "::after").borderLeftWidth);
+  check(branch === "1px", "its branch, drawn from under its task's title", branch);
   await row("Write the privacy policy").hover();
   await row("Write the privacy policy").getByRole("button", { name: "Start" }).click();
   const own = await until(() => !byId(POLICY.id)?.unassigned && byId(POLICY.id), 15000);

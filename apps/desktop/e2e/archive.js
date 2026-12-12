@@ -10,7 +10,9 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const WORK = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e", "archive");
+const WORK = path.join(fs.realpathSync(os.tmpdir()), "void-e2e", "archive");
+// The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
+const HOME = path.join(WORK, "home");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin"); // a stand-in GitHub CLI, signed in, with nothing to say
 const WT = path.join(WORK, "worktrees", "shop");
@@ -24,6 +26,7 @@ const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@exam
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: gitEnv }).trim();
 
 fs.rmSync(WORK, { recursive: true, force: true });
+fs.mkdirSync(HOME, { recursive: true });
 const repo = path.join(WORK, "shop");
 fs.mkdirSync(repo, { recursive: true });
 git(repo, "init", "-qb", "main");
@@ -46,7 +49,7 @@ fs.mkdirSync(path.join(DATA, "threads"), { recursive: true });
 fs.mkdirSync(BIN, { recursive: true });
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p", name: "shop", path: repo }]));
-// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+// Its worktrees are where Void makes them (they're its own, so they can be archived).
 fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: path.join(WORK, "worktrees") }));
 fs.writeFileSync(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: ["p"], worktrees: {}, agentTabs: {}, archivedWorktrees: [W], branches: { [B1]: T, [B2]: T } }));
 const chat = (id, worktreePath, title) =>
@@ -65,7 +68,7 @@ const at = (dir, archived) => {
 };
 
 (async () => {
-  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }, timeout: 30000 });
+  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...process.env, HOME, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA }, timeout: 30000 });
   const errors = [];
   app.process().stderr.on("data", (d) => errors.push(`[main] ${d}`));
   const page = await app.firstWindow();

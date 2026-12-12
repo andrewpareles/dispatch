@@ -11,7 +11,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "worktree-place");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -58,7 +58,7 @@ const saved = () => (fs.existsSync(path.join(DATA, "worktrees.json")) ? readJson
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
     env: Object.fromEntries(
-      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }).filter(
+      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA }).filter(
         ([key]) => !["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"].includes(key),
       ),
     ),

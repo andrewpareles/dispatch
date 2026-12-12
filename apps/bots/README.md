@@ -13,7 +13,7 @@ GitHub (void-dispatch) ─ webhook ─▶ webhook Lambda (function URL) ─ a me
 ```
 
 - `src/webhook.ts`: checks GitHub's signature (`X-Hub-Signature-256`); on a pull request opened, reopened, pushed to or made
-  ready for review (not a draft), finds its author's Dispatch account by their GitHub account (`profiles.github_id`), the
+  ready for review (not a draft), finds its author's Void account by their GitHub account (`profiles.github_id`), the
   projects with the repository in that account's orgs and their enabled bots (`pr_bots_for()`). Each of those bots whose
   people can read the repository gets, within the limits, a `queued` run for the commit (one per bot and commit), its check,
   in progress, and its run queued. It answers at once.
@@ -85,7 +85,7 @@ You need AWS credentials for the account (the AWS CLI's), and the Supabase migra
    It prints `WebhookUrl` and the secrets' names. The worker reserves 10 of the account's Lambda concurrency, which has to leave
    10 unreserved: a new account's quota can be as low as 10, so ask for more (Service Quotas), or deploy with
    `-c workerConcurrency=0`.
-3. **The GitHub App.** `pnpm --filter @dispatch/bots create-app --webhook <WebhookUrl>` (and `--org <organization>` to make it
+3. **The GitHub App.** `pnpm --filter @void/bots create-app --webhook <WebhookUrl>` (and `--org <organization>` to make it
    an organization's). It opens GitHub to create void-dispatch from the manifest (if the name's taken, change it there: checks and
    comments still say `red-bot`), then keeps the app's id, private key and webhook secret in `dispatch-bots/github-app`, and
    prints the link to install it. Made by hand instead: the manifest's permissions (pull requests: write, checks: write,
@@ -97,7 +97,7 @@ You need AWS credentials for the account (the AWS CLI's), and the Supabase migra
      --secret-string '{"url":"https://mehuvnuwnhrvuirpuipr.supabase.co","serviceRoleKey":"…"}'
    ```
 5. **Install void-dispatch** on the repositories of the projects with bots. A pull request then gets the bots of its project if its
-   author's Dispatch account has their GitHub account on it (the app keeps it as they sign in to GitHub) and is in the
+   author's Void account has their GitHub account on it (the app keeps it as they sign in to GitHub) and is in the
    project's org, and the project's creator and each bot's last editor can read the repository on GitHub.
 
 Deploying again (`npx cdk deploy`) updates the functions. A message that fails the worker every time ends in the dead-letter
@@ -106,7 +106,7 @@ queue, and the alarm goes off (emailed with `-c alarmEmail=…`): the worker's l
 ## Checks
 
 ```bash
-pnpm --filter @dispatch/bots test        # node --test, with tsx; no network
-pnpm --filter @dispatch/bots typecheck
+pnpm --filter @void/bots test        # node --test, with tsx; no network
+pnpm --filter @void/bots typecheck
 cd apps/bots/infra && npx cdk synth      # no AWS credentials needed
 ```

@@ -8,10 +8,10 @@ import { adopt, exec, release } from "./children";
 import { shellEnv } from "./shellEnv";
 import { onPath } from "./which";
 
-/** What's made with Dispatch says so: its GitHub App's bot co-authors its commits (shown with the app's avatar on GitHub)... */
+/** What's made with Void says so: its GitHub App's bot co-authors its commits (shown with the app's avatar on GitHub)... */
 export const CO_AUTHOR = "Co-authored-by: void-dispatch[bot] <366858241+void-dispatch[bot]@users.noreply.github.com>";
 /** ...and its pull requests' descriptions end with this line. */
-export const MADE_WITH = "Made with [Dispatch](https://void-dispatch.com)";
+export const MADE_WITH = "Made with [Void](https://void-dispatch.com)";
 const NOT_INSTALLED = "The GitHub CLI (gh) isn’t installed.";
 
 /** The GitHub CLI: the first on the app's PATH, else on the login shell's (an app opened from the Dock doesn't get Homebrew's). */

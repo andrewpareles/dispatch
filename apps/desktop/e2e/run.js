@@ -1,13 +1,13 @@
 // Runs the end-to-end tests against the built app, two at a time, and prints each one's result.
 // Each drives the app hidden with --mock-ai, against scratch repos and data in
-// <tmp>/dispatch-e2e, where its log goes too. A fake gh comes first on PATH.
+// <tmp>/void-e2e, where its log goes too. A fake gh comes first on PATH.
 // Usage: node e2e/run.js [test ...], e.g. node e2e/run.js tasks prs
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const tests = fs.readdirSync(__dirname).filter((f) => f.endsWith(".js") && f !== "run.js").map((f) => f.slice(0, -3)).sort();
 const names = process.argv.length > 2 ? process.argv.slice(2) : tests;
 const unknown = names.filter((n) => !tests.includes(n));

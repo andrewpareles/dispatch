@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * Dispatch's accounts: the Supabase project the app signs in to (apps/desktop/src/main/account.ts). Its publishable key is
+ * Void's accounts: the Supabase project the app signs in to (apps/desktop/src/main/account.ts). Its publishable key is
  * public: row level security keeps each person to their own rows.
  */
 const SUPABASE_URL = "https://mehuvnuwnhrvuirpuipr.supabase.co";

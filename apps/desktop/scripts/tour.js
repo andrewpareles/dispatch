@@ -12,7 +12,7 @@ const { _electron: electron } = require("playwright-core");
 const ELECTRON = require("electron");
 const OUT = path.resolve(process.argv[2] ?? "tour-out");
 const ONLY = process.argv.slice(3);
-const WORK = path.join(fs.realpathSync(require("node:os").tmpdir()), "dispatch-tour");
+const WORK = path.join(fs.realpathSync(require("node:os").tmpdir()), "void-tour");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "shop");
@@ -39,6 +39,8 @@ write(MAIN, ".github/workflows/ci.yml", "name: CI\non: [push]\njobs:\n  test:\n 
 git(MAIN, "init", "-qb", "main");
 git(MAIN, "add", ".");
 git(MAIN, "commit", "-qm", "init");
+// On GitHub, as most are: its tasks say who sees them, its board has Just me.
+git(MAIN, "remote", "add", "origin", "git@github.com:acme/shop.git");
 git(MAIN, "worktree", "add", "-q", "-b", "checkout-flow", WT);
 git(MAIN, "worktree", "add", "-q", "-b", "fix-totals", WT2);
 write(WT, "src/checkout.ts", "export function checkout(cart: string[]) {\n  if (cart.length === 0) throw new Error('empty');\n  return { ok: true, items: cart.length };\n}\n");
@@ -148,7 +150,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MCP_REGISTRY: pluginBase, DISPATCH_PLUGIN_HOME: PLUGIN_HOME },
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA, VOID_MCP_REGISTRY: pluginBase, VOID_PLUGIN_HOME: PLUGIN_HOME },
     timeout: 30000,
   });
   const page = await app.firstWindow();
@@ -197,23 +199,23 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await sleep(800);
   // The project's home, its Kanban: its tasks, and the input box to start another.
   await shot("kanban");
-  // A task's row pointed at: Start and ⋯ at its end; then its priority's menu, from its icon.
+  // A task's row pointed at: Start and ⋯ at its end; then two picked (⌘-clicked), to drag together.
   if (!ONLY.length || ONLY.some((name) => name.startsWith("kanban-"))) {
     await page.locator(".kanban .task-row").first().hover();
     await sleep(300);
     await shot("kanban-hover");
-    await page.locator(".kanban .task-row .task-priority button").first().click();
-    await page.locator(".menu").waitFor();
-    await shot("kanban-priority");
-    await page.keyboard.press("Escape");
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    for (const row of await page.locator(".kanban .task-row:not(.sub)").all().then((rows) => rows.slice(0, 2))) await row.click({ modifiers: [mod] });
     await page.mouse.move(0, 400);
+    await shot("kanban-picked");
+    await page.keyboard.press("Escape");
   }
   // The task box opened out (⇧↩): a title, its description, Priority, You, and what it makes by Send.
   if (!ONLY.length || ONLY.includes("kanban-box")) {
     await page.fill(".kanban .composer textarea", "Add a receipt page");
     await page.press(".kanban .composer textarea", "Shift+Enter");
     await page.keyboard.type("Show what was bought and the total.");
-    await page.locator(".kanban .composer-title").waitFor();
+    await page.locator(".kanban .composer-props").waitFor();
     await sleep(300);
     await shot("kanban-box");
     // Emptied, it's one line again (its arrows don't fold it while it's more than a line).
@@ -285,7 +287,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   // New project's menu, then Existing GitHub Repo's repositories in its place: only when some are suggested, as with none it opens
   // the system's folder picker.
   if ((await page.evaluate(() => window.api.suggestProjects())).length > 0) {
-    await page.locator(".sidebar-bottom .row-main", { hasText: "New project" }).click();
+    await page.locator('.sidebar button[aria-label="New project"]').click();
     await page.getByRole("menuitem", { name: "Existing GitHub Repo" }).click();
     await page.getByRole("menuitem", { name: "Choose folder…" }).waitFor();
     await sleep(200);
@@ -293,9 +295,10 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
     await page.keyboard.press("Escape");
   }
 
-  // Plugins: the page (added, from other apps, the curated ones, their logos), a plugin's tools; searched, the registry's,
-  // Install's and a key's dialogs; then a plugin's tool asking in a chat.
-  await page.locator(".sidebar-top .row-main", { hasText: "Plugins" }).click();
+  // Plugins, in Settings: the page (added, from other apps, the curated ones, their logos), a plugin's tools; searched, the
+  // registry's, Install's and a key's dialogs; then a plugin's tool asking in a chat.
+  await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
+  await page.locator(".settings-nav").getByRole("button", { name: "Plugins", exact: true }).click();
   await page.locator('.plugin-row[data-plugin="io.github.github/github-mcp-server"]').waitFor();
   await until(async () => (await page.locator('.plugin-row[data-plugin="notes"] .list-detail').textContent()) === "2 tools" && (await page.locator('.plugin-row[data-plugin="tracker"] button:text-is("Retry")').count()) > 0);
   await sleep(1500);
@@ -316,6 +319,8 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   await shot("plugins-key");
   await page.locator(".alert").getByRole("button", { name: "Cancel" }).click();
   await page.fill('.plugins-page input[aria-label="Search plugins"]', "");
+  await page.locator(".page-back").click();
+  await page.locator(".page.settings").waitFor({ state: "detached" });
   await page.evaluate(() => window.api.setAutoApprove(false));
   await openTask("Add the checkout flow");
   await page.locator(".thread-composer textarea").waitFor();
@@ -373,7 +378,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   if (!ONLY.length || ONLY.includes("welcome")) {
     const fresh = path.join(WORK, "fresh");
     fs.mkdirSync(fresh, { recursive: true });
-    const first = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, DISPATCH_DATA_DIR: fresh }, timeout: 30000 });
+    const first = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, VOID_DATA_DIR: fresh }, timeout: 30000 });
     const welcome = await first.firstWindow();
     await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800));
     await welcome.waitForSelector(".welcome");

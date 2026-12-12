@@ -52,7 +52,7 @@ function port(): Promise<number> {
 export async function serve(tools: Map<string, Tool>, signal: AbortSignal): Promise<{ mcp: McpServer; stop: () => void }> {
   const token = randomBytes(TOKEN_BYTES).toString("base64url");
   served.set(token, { tools, signal });
-  return { mcp: { name: "dispatch", url: `http://127.0.0.1:${String(await port())}/mcp`, token }, stop: () => served.delete(token) };
+  return { mcp: { name: "void", url: `http://127.0.0.1:${String(await port())}/mcp`, token }, stop: () => served.delete(token) };
 }
 
 async function respond(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -75,7 +75,7 @@ async function answer(rpc: Rpc, entry: Served): Promise<object> {
   switch (rpc.method) {
     case "initialize": {
       const version = typeof rpc.params.protocolVersion === "string" ? rpc.params.protocolVersion : "2025-06-18";
-      return { result: { protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "dispatch", title: "Dispatch", version: "1.0.0" } } };
+      return { result: { protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "void", title: "Void", version: "1.0.0" } } };
     }
     case "ping":
       return { result: {} };
@@ -106,8 +106,8 @@ export function stdioServer(mcp: McpServer): { command: string; args: string[]; 
     args: [path.join(__dirname, "mcp-stdio.js")],
     env: [
       { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-      { name: "DISPATCH_MCP_URL", value: mcp.url },
-      { name: "DISPATCH_MCP_AUTHORIZATION", value: `Bearer ${mcp.token}` },
+      { name: "VOID_MCP_URL", value: mcp.url },
+      { name: "VOID_MCP_AUTHORIZATION", value: `Bearer ${mcp.token}` },
     ],
   };
 }

@@ -9,7 +9,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const WORK = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e", "plugin-handshake");
+const WORK = path.join(fs.realpathSync(os.tmpdir()), "void-e2e", "plugin-handshake");
 const DATA = path.join(WORK, "data");
 const HOME = path.join(WORK, "home");
 const BIN = path.join(WORK, "bin");
@@ -56,11 +56,11 @@ fs.writeFileSync(path.join(HOME, ".claude.json"), JSON.stringify({ mcpServers: {
   const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: {
       ...process.env,
       PATH: `${BIN}:${process.env.PATH}`,
-      DISPATCH_DATA_DIR: DATA,
-      DISPATCH_PLUGIN_HOME: HOME,
+      VOID_DATA_DIR: DATA,
+      VOID_PLUGIN_HOME: HOME,
       CODEX_HOME: path.join(HOME, ".codex"),
-      DISPATCH_CURATED_PLUGINS: CURATED,
-      DISPATCH_MCP_REGISTRY: "http://127.0.0.1:9",
+      VOID_CURATED_PLUGINS: CURATED,
+      VOID_MCP_REGISTRY: "http://127.0.0.1:9",
     },
   });
   const page = await app.firstWindow();

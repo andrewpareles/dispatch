@@ -101,7 +101,15 @@ function SpecRow({ item, replying, asks, repliable, readOnly, onAnswer, onSend }
   // More about it: "[text n] …"; with no number, "[response] …". Not a revoked one's: it takes no replies until it's taken back.
   const send = repliable && !revoked ? (text: string) => onSend(callText(id !== null ? { name: "text", id, text } : { name: "reply", text })) : undefined;
   const act = id === null || readOnly ? undefined : (name: "done" | "revoke" | "unrevoke") => void onSend(callText({ name, id })).catch(() => {});
-  const done = act && (() => act("done"));
+  // Marked done, from its buttons or from under what it told them: it closes as it's pressed, its followups too, though it was
+  // done already (the agent marked it so, and only what it told them waited).
+  const done =
+    act &&
+    (() => {
+      setOpen(false);
+      setReplyOpen(false);
+      act("done");
+    });
   const [revokeLabel, RevokeIcon, revoke] = revoked ? (["Unrevoke", ArchiveRestore, "unrevoke"] as const) : (["Revoke", Trash2, "revoke"] as const);
   // Done, it closes: its words to a line, its followups and its bar to reply on gone.
   useEffect(() => {

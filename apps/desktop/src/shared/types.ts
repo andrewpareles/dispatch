@@ -11,7 +11,7 @@ export interface Worktree {
   isMain: boolean;
   /** A branch a task started: the task's worktree path. A task (any other worktree) has none. */
   task?: string;
-  /** Made by Dispatch: in a folder it makes worktrees in. Only these can be archived; other apps' are theirs to put away. */
+  /** Made by Void: in a folder it makes worktrees in. Only these can be archived; other apps' are theirs to put away. */
   own?: boolean;
 }
 
@@ -147,6 +147,11 @@ export interface Project {
   git: boolean;
   /** The branch its pull requests go into; null without a folder, or when there's none to tell. */
   defaultBranch: string | null;
+  /**
+   * Its repository on GitHub (github.com/owner/name, as its folder's origin says): only a project with one has its tasks
+   * sent to its team (cloud.ts). null: none, so its tasks are never shared.
+   */
+  repo: string | null;
   /** Its folder's other worktrees: the repository's own checkout isn't one of them. */
   worktrees: Worktree[];
   /** Worktrees archived out of the sidebar, their folders moved out of the way (into .archived, beside where they were) until restored. */
@@ -250,7 +255,7 @@ export type SearchEngine = "google" | "duckduckgo" | "bing";
 /** A pane opened, as usage data names it: a side tab chosen from the New tab, or the Tests tab. */
 export type Pane = "changes" | "files" | "terminal" | "browser" | "pull_request" | "ci" | "tests";
 
-/** A folder Dispatch makes things in: the one chosen in Settings, or its default one. */
+/** A folder Void makes things in: the one chosen in Settings, or its default one. */
 export interface FolderSetting {
   path: string;
   /** Chosen in Settings, not the default one. */
@@ -271,7 +276,7 @@ export interface GitHubAccount {
 
 /** Getting started (welcome/Welcome.tsx), before the app opens: what's left of it. */
 export interface SetupState {
-  /** The Dispatch account signed in: its email (null if it has none); null, signed out. */
+  /** The Void account signed in: its email (null if it has none); null, signed out. */
   email: string | null;
   /** Step 3, AI connections, is done on this computer (where the app has it: plugins/ConnectStep.tsx). */
   connectionsDone: boolean;
@@ -314,9 +319,14 @@ export interface Thread {
   unassigned?: true;
   /** How soon it's wanted; unset, no priority. */
   priority?: Priority;
+  /**
+   * Where it is on its board, as it was dragged there: a fractional index (fractional-indexing's), compared as text; unset,
+   * not dragged yet (it shows over those that have been, newest first). A shared task's is its team's, in the cloud too.
+   */
+  rank?: string;
   /** Shared with the team (the eye open) or kept on this Mac (crossed); unset, from before tasks could be shared: kept here. */
   visibility?: Visibility;
-  /** Who made it, as its Kanban row names them: their Dispatch account, and the name shown for it. Never changes. */
+  /** Who made it, as its Kanban row names them: their Void account, and the name shown for it. Never changes. */
   creator?: { id: string; name: string };
   /** The computer it's on: the app's install id there (`devices.install_id`). */
   deviceId?: string;
@@ -421,6 +431,8 @@ export interface RemoteTask {
   prNumber: number | null;
   prUrl: string | null;
   updatedAt: number;
+  /** Where it is on its board, as the team dragged it (Thread's rank); null, not dragged yet. */
+  rank: string | null;
 }
 
 /** A PR reviewer's color: its robot's, its badges', and its comments' tag ("[red-bot]: …"), one bot to a color in a project. */
@@ -642,10 +654,10 @@ export interface Api {
   createThread: (input: CreateThreadInput) => Promise<{ state: AppState; threadId: string }>;
   /** Starts a backlog task: into the swarm it belongs to, else its own worktree. */
   startThread: (threadId: string) => Promise<AppState>;
-  /** The project a task typed on every project's board is for: the model's pick; null, none. */
-  pickProject: (text: string) => Promise<string | null>;
   setThreadVisibility: (threadId: string, visibility: Visibility) => Promise<AppState>;
   setPriority: (threadId: string, priority: Priority | null) => Promise<AppState>;
+  /** Where tasks are on their boards, as they were dragged (by a chat's id, or a shared task's): theirs here, and the team's in the cloud. */
+  setTaskRanks: (ranks: { id: string; rank: string }[]) => Promise<AppState>;
   /** Made now, then again every hour, day or week while the app's open. */
   addRecurring: (recurring: Omit<Recurring, "id" | "nextAt">) => Promise<AppState>;
   deleteRecurring: (id: string) => Promise<AppState>;
@@ -746,7 +758,7 @@ export interface Api {
   /** In the browser: resolves once signed in; null once cancelled (cancelGoogle). */
   signInWithGoogle: () => Promise<SetupState | null>;
   cancelGoogle: () => Promise<void>;
-  /** The GitHub login linked to the Dispatch account, which PR reviewers go by. */
+  /** The GitHub login linked to the Void account, which PR reviewers go by. */
   gitHubLinked: () => Promise<string | null>;
   /** In the browser: its login once it's back; null once cancelled (cancelGitHub). */
   connectGitHub: () => Promise<string | null>;

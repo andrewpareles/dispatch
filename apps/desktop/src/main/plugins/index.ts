@@ -9,7 +9,7 @@ import { iconData, iconOf, planFor, registryPage, serverNamed, titleOf } from ".
 import { PluginStore, type SavedPlugin } from "./store";
 
 // Checks (--mock-ai): secrets skip the keychain (whose first use can prompt), and other apps' servers are only those in the home
-// they give (DISPATCH_PLUGIN_HOME), Codex's there too whatever CODEX_HOME says.
+// they give (VOID_PLUGIN_HOME), Codex's there too whatever CODEX_HOME says.
 const mock = process.argv.includes("--mock-ai");
 
 let hub: PluginHub | undefined;
@@ -17,7 +17,7 @@ let hub: PluginHub | undefined;
 export const pluginTools = (approve: Approver, signal: AbortSignal) => hub?.forReply(approve, signal) ?? Promise.resolve({ tools: {}, release: () => {} });
 
 function foundServers() {
-  const home = mock ? process.env.DISPATCH_PLUGIN_HOME : os.homedir();
+  const home = mock ? process.env.VOID_PLUGIN_HOME : os.homedir();
   return home ? findServers(home, process.platform, mock ? { ...process.env, CODEX_HOME: undefined, APPDATA: undefined } : process.env) : Promise.resolve([]);
 }
 

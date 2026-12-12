@@ -13,7 +13,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "sidebar");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -92,7 +92,7 @@ fs.mkdirSync(plain, { recursive: true });
 fs.mkdirSync(path.join(DATA, "threads"), { recursive: true });
 // Its chats show as conversations (Chat), not specs.
 fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
-// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+// Its worktrees are where Void makes them (they're its own, so they can be archived).
 fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: WORK }));
 fs.writeFileSync(
   path.join(DATA, "projects.json"),
@@ -146,7 +146,7 @@ const savedThreads = () =>
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...gitEnv, HOME, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
+    env: { ...gitEnv, HOME, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA },
     timeout: 30000,
   });
   const errors = [];
@@ -338,14 +338,14 @@ const savedThreads = () =>
     [...document.querySelectorAll(".kanban .kanban-group > .kanban-heading")].map((h) => ({
       name: h.querySelector(".label")?.textContent,
       count: h.querySelector(".kanban-count")?.textContent ?? null,
-      caret: !!h.querySelector(".kanban-caret"),
+      caret: !!h.querySelector(":scope > .caret:first-child"),
       icon: !!h.querySelector(".status-icon"),
       rows: String(h.closest(".kanban-group").querySelectorAll(".task-row").length),
     })),
   );
   check(
     headings.some((h) => h.name === "Done") && headings.every((h) => h.caret && h.icon && h.count === h.rows) && (await page.locator(".kanban-bots").count()) === 0,
-    "the board's groups' headings: each its caret, icon, name and count; no PR Reviewers",
+    "the board's groups' headings: each its caret at its left, then its icon, name and count; no PR Reviewers",
     headings,
   );
   check((await page.locator(":is(.kanban, .sidebar) :is(.line-counts, .pr-action)").count()) === 0, "the board's rows show no line counts or next steps, nor the sidebar's");
@@ -496,8 +496,8 @@ const savedThreads = () =>
     selected: [...document.querySelectorAll(".sidebar .row.selected .label")].map((l) => l.textContent),
   }));
   check(
-    same(noProject, { title: "No project", tasks: ["Call the bank: none", "Sketch an idea: none"], menu: 1, filters: 0, selected: ["No project"] }),
-    "the No project row opens its Kanban, No project: each chat in no project a task, newest first, nothing marked (nothing's shared from it, so no filters); its ⋯ where every board's is; its row the selected one",
+    same(noProject, { title: "No project", tasks: ["Call the bank: none", "Sketch an idea: none"], menu: 1, filters: 1, selected: ["No project"] }),
+    "the No project row opens its Kanban, No project: each chat in no project a task, newest first, nothing marked (nothing's shared from it); its header as every board's, its filters and ⋯; its row the selected one",
     noProject,
   );
   // Its box is a project's: opened out, what it makes, a priority, who sees it and you (nothing in no project is shared; a

@@ -13,7 +13,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "header-tabs");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -58,7 +58,7 @@ const appMode = () => readJson("chat-settings.json")?.mode;
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
     env: Object.fromEntries(
-      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }).filter(
+      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA }).filter(
         ([key]) => !["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"].includes(key),
       ),
     ),
@@ -129,17 +129,18 @@ const appMode = () => readJson("chat-settings.json")?.mode;
     const [spec] = [...document.querySelectorAll(".main-header .main-tab-item")].map(box);
     const add = box(document.querySelector('.main-header button[aria-label="New agent"]'));
     return {
-      // Its project's name, a chevron, its title; no Back anywhere.
+      // Its project's name, a chevron, its title, its facts; Back first in the bar under it.
       title: [...titleBar.children].map((el) => (el.matches(".crumb") ? `project ${el.textContent}` : el.matches(".crumb-sep") ? "›" : el.matches(".bar-title") ? "title" : el.className)),
       backs: document.querySelectorAll(".bar-back").length,
-      specFromLeft: Math.round(spec.left - header.left),
+      backFirst: document.querySelector(".main-header")?.firstElementChild?.matches(".bar-back") ?? false,
+      specAfterBack: Math.round(spec.left - box(document.querySelector(".main-header .bar-back")).right),
       addAfterSpec: Math.round(add.left - spec.right),
       spaceAfter: Math.round(header.right - add.right),
     };
   });
   check(
-    JSON.stringify(placed.title) === JSON.stringify(["project demo", "›", "title", "task-facts"]) && placed.backs === 0 && placed.specFromLeft < 12 && placed.addAfterSpec === 0 && placed.spaceAfter > 200,
-    "the title bar: its project's name, ›, its title, its facts (no Back); under it, Swarm manager at the header's left, + beside it, the very last",
+    JSON.stringify(placed.title) === JSON.stringify(["project demo", "›", "title", "task-facts"]) && placed.backs === 1 && placed.backFirst && placed.specAfterBack >= 0 && placed.specAfterBack <= 8 && placed.addAfterSpec === 0 && placed.spaceAfter > 200,
+    "the title bar: its project's name, ›, its title, its facts; under it, Back first, then Swarm manager, + beside it, the very last",
     placed,
   );
 

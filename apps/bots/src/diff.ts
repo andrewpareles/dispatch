@@ -27,7 +27,7 @@ export function trimDiff(diff: string, budget = DIFF_BUDGET): Diff {
   const rest = diff.slice(cut);
   const omitted = [...rest.matchAll(FILE_HEADER)].map((match) => match[1]);
   const partly = rest.startsWith("diff --git ") ? undefined : [...kept.matchAll(FILE_HEADER)].at(-1)?.[1];
-  const note = [`[Dispatch cut the diff here: it’s ${count(diff.length)} characters, and a review reads ${count(budget)}.`];
+  const note = [`[Void cut the diff here: it’s ${count(diff.length)} characters, and a review reads ${count(budget)}.`];
   if (partly) note.push(`The rest of ${partly} isn’t shown.`);
   if (omitted.length) {
     const more = omitted.length - NAMED;

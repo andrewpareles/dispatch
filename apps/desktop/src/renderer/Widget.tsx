@@ -34,7 +34,7 @@ export function Widget({ html }: { html: string }) {
       if (source !== frame.current?.contentWindow || typeof data !== "object" || data === null) return;
       if ("height" in data && typeof data.height === "number" && Number.isFinite(data.height)) setHeight(Math.ceil(data.height));
       if ("link" in data && typeof data.link === "string") {
-        window.dispatchEvent(new CustomEvent("dispatch:open-link", { detail: { url: data.link, outside: "outside" in data && data.outside === true } }));
+        window.dispatchEvent(new CustomEvent("void:open-link", { detail: { url: data.link, outside: "outside" in data && data.outside === true } }));
       }
     };
     window.addEventListener("message", onMessage);

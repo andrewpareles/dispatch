@@ -15,7 +15,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "kanban");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -40,6 +40,8 @@ fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
 git(REPO, "init", "-qb", "main");
 git(REPO, "add", ".");
 git(REPO, "commit", "-qm", "init");
+// On GitHub: its tasks shared with the team, Just me on its board.
+git(REPO, "remote", "add", "origin", "git@github.com:acme/demo.git");
 git(REPO, "worktree", "add", "-qb", "task", TASK);
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }]));
 const at = Date.now() - 30 * 60_000;
@@ -67,7 +69,7 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA },
   });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
@@ -188,15 +190,15 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   await page.keyboard.press("Escape");
   await modal.waitFor({ state: "detached" });
 
-  // ---- a row, as Linear's: its priority and group's icon, its title, who sees it, who made it (their face), when; Start and ⋯
-  // only on hover; its group's name with a count
+  // ---- a row, as Linear's: its title, who sees it, who made it (their face), when; Start and ⋯ only on hover; its group's
+  // name with a count, its title starting where that name does
   await page.mouse.move(2, 400);
   const rowLook = await page.evaluate(() => {
     const r = [...document.querySelectorAll(".kanban .task-row")].find((el) => el.dataset.title === "Write the docs");
     const group = r.closest(".kanban-group");
     return {
       columns: [...r.children].map((c) => c.getAttribute("class")),
-      priority: r.querySelector(".task-priority button")?.getAttribute("aria-label") ?? null,
+      under: Math.round(r.querySelector(".task-title > .label").getBoundingClientRect().left - group.querySelector(".kanban-heading .label").getBoundingClientRect().left),
       avatar: r.querySelector(".task-person .avatar")?.textContent ?? null,
       height: Math.round(r.getBoundingClientRect().height),
       buttons: getComputedStyle(r.querySelector(".row-buttons")).visibility,
@@ -206,19 +208,95 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
   });
   check(
     JSON.stringify(rowLook.columns) === JSON.stringify(["task-priority", "task-title", "task-share", "task-person", "task-time", "task-actions"]) &&
-      rowLook.priority === "Priority: None" &&
+      rowLook.under === 0 &&
       rowLook.avatar === "S" &&
       rowLook.height === 36 &&
       rowLook.buttons === "hidden" &&
       rowLook.heading === "Backlog" &&
       rowLook.count === "2",
-    "a row: its priority (none), its title (its state its group's heading's, not its own), who sees it, who made it (their face), when; Start and ⋯ only on hover; under Backlog, with its count",
+    "a row: its priority, its title (its state its group's heading's, not its own), under its group's name, who sees it, who made it (their face), when; Start and ⋯ only on hover; under Backlog, with its count",
     rowLook,
   );
   await row("Write the docs").hover();
   check((await row("Write the docs").getByRole("button", { name: "Start" }).isVisible()) === true, "hovered, a backlog task's row shows Start");
 
+  // ---- dragged into order: not dragged yet, newest first; one dragged (the board ranked, as it showed), it stays where it's
+  // let go, the click it ends in opening nothing; ⌘-clicked, two are picked and dragged together; Esc lets them go
+  await page.fill(box, "Tidy the README");
+  await page.press(box, `${mod}+Enter`);
+  await row("Tidy the README").waitFor({ timeout: 5000 });
+  const backlog = () => page.locator('.kanban-group[data-group="backlog"] .task-row').evaluateAll((rows) => rows.map((r) => r.dataset.title));
+  const ranked = (...titles) => titles.map((t) => savedTitled(t)?.rank ?? null);
+  check(JSON.stringify(await backlog()) === JSON.stringify(["Tidy the README", "Private chore", "Write the docs"]), "not dragged yet, newest first", await backlog());
+  /** Drags `from`'s row (by its title's middle) till it's over `onto`'s, as a hand does: down, a little along, then across. */
+  const drag = async (from, onto) => {
+    const a = await row(from).locator(".task-title > .label").boundingBox();
+    const b = await row(onto).boundingBox();
+    await page.mouse.move(a.x + 10, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 10, a.y + a.height / 2 + (b.y > a.y ? 8 : -8), { steps: 3 });
+    await page.mouse.move(a.x + 10, b.y + b.height / 2, { steps: 12 });
+    await sleep(150);
+    await page.mouse.up();
+    await sleep(300);
+  };
+  await drag("Write the docs", "Tidy the README");
+  await until(async () => JSON.stringify(await backlog()) === JSON.stringify(["Write the docs", "Tidy the README", "Private chore"]), 5000).catch(() => {});
+  const once = { order: await backlog(), ranks: ranked("Write the docs", "Tidy the README", "Private chore"), board: await page.locator(".kanban").count() };
+  check(
+    JSON.stringify(once.order) === JSON.stringify(["Write the docs", "Tidy the README", "Private chore"]) && once.ranks.every((r) => typeof r === "string") && once.ranks[0] < once.ranks[1] && once.ranks[1] < once.ranks[2] && once.board === 1,
+    "dragged to the top, it stays there, ranked over the rest (the board's ranked, as it showed); the drag opens nothing",
+    once,
+  );
+  await row("Tidy the README").click({ modifiers: [mod] });
+  await row("Private chore").click({ modifiers: [mod] });
+  const picked = await page.locator(".kanban .task-row[data-selected]").evaluateAll((rows) => rows.map((r) => r.dataset.title));
+  check(JSON.stringify(picked) === JSON.stringify(["Tidy the README", "Private chore"]) && (await page.locator(".kanban").count()) === 1, "⌘-clicked, they're picked (nothing opens)", picked);
+  await drag("Private chore", "Write the docs");
+  await until(async () => JSON.stringify(await backlog()) === JSON.stringify(["Tidy the README", "Private chore", "Write the docs"]), 5000).catch(() => {});
+  const together = { order: await backlog(), ranks: ranked("Tidy the README", "Private chore", "Write the docs") };
+  check(
+    JSON.stringify(together.order) === JSON.stringify(["Tidy the README", "Private chore", "Write the docs"]) && together.ranks[0] < together.ranks[1] && together.ranks[1] < together.ranks[2],
+    "dragging one of those picked takes both, in their order",
+    together,
+  );
+  await page.keyboard.press("Escape");
+  check((await page.locator(".kanban .task-row[data-selected]").count()) === 0, "Esc lets them go");
+
+  // ---- four picked and dragged: over the board (not in it), the one held, then two more, "+1 more"; all four dimmed in the
+  // list as it goes; Esc, before it's let go, puts it back
+  for (const title of ["Plan the beta", "Write the FAQ"]) {
+    await page.fill(box, title);
+    await page.press(box, `${mod}+Enter`);
+    await row(title).waitFor({ timeout: 5000 });
+  }
+  const five = await backlog();
+  for (const title of five.slice(0, 4)) await row(title).click({ modifiers: [mod] });
+  const held = five[3];
+  const heldAt = await row(held).locator(".task-title > .label").boundingBox();
+  await page.mouse.move(heldAt.x + 10, heldAt.y + heldAt.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(heldAt.x + 10, heldAt.y + heldAt.height / 2 - 8, { steps: 3 });
+  await page.mouse.move(heldAt.x + 10, heldAt.y + heldAt.height / 2 - 40, { steps: 8 });
+  await sleep(200);
+  const stack = await page.evaluate(() => {
+    const s = document.querySelector(".drag-stack");
+    return s && { titles: [...s.querySelectorAll(".task-row")].map((r) => r.dataset.title), count: s.querySelector(".drag-count")?.textContent ?? null, inBoard: !!s.closest(".kanban") };
+  });
+  const listed = await backlog();
+  const dimmed = await page.locator(".kanban .task-drag.moving > .task-row").evaluateAll((rows) => rows.map((r) => r.dataset.title));
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await sleep(300);
+  check(
+    !!stack && JSON.stringify(stack.titles) === JSON.stringify([held]) && stack.count === "4" && !stack.inBoard && JSON.stringify(listed) === JSON.stringify([held, five[4]]) && JSON.stringify(dimmed) === JSON.stringify([held]),
+    "four picked and dragged: over the board its row alone, 4 on it; the other three fold into it, out of the list (only the rest make way), it dimmed where it'll land",
+    { stack, listed, dimmed, five },
+  );
+  check(JSON.stringify(await backlog()) === JSON.stringify(five) && (await page.locator(".drag-stack").count()) === 0, "Esc while dragging: nothing moved, the stack gone", await backlog());
+
   // ---- Start: its worktree's made and its agent starts; it leaves the Backlog
+  await row("Write the docs").hover();
   await row("Write the docs").getByRole("button", { name: "Start" }).click();
   const started = await until(() => {
     const t = savedTitled("Write the docs");
@@ -243,6 +321,13 @@ const readProjects = () => JSON.parse(fs.readFileSync(path.join(DATA, "projects.
     "and opens it: its project › its title, Swarm manager (shown), +",
     { tabs: await tabs(), shown: await shownTab() },
   );
+  // Back, at the very left of the bar under its title bar, its tooltip naming its board.
+  const back = await page.evaluate(() => {
+    const bar = document.querySelector(".main-header");
+    const first = bar?.firstElementChild;
+    return { first: first?.getAttribute("aria-label") ?? null, isBack: !!first?.matches(".bar-back"), crumb: document.querySelector(".page-title .crumb")?.textContent ?? null };
+  });
+  check(back.isBack && back.first === "Back to demo" && back.crumb === "demo", "Back first in the bar under its title bar (Back to demo), its project's name over its title too", back);
   // Its place was set as it was made: its own box has none to switch it.
   await page.locator(".thread-composer textarea").waitFor({ timeout: 5000 }).catch(() => {});
   const taskPlace = { box: await page.locator(".thread-composer").count(), places: await page.locator(".thread-composer .composer-eye").count() };

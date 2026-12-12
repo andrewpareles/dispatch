@@ -7,9 +7,11 @@
 //   are: rebuilding it would compile it, for the other chip too.
 // - Linux: for the chip of the machine this runs on, node-pty compiled for it as it installed (it brings no Linux builds).
 import { execFileSync } from "node:child_process";
+// Each chip's Claude Code, where electron-builder.yml takes the app's own from.
+import "./claude-code.mjs";
 
 const platform = { darwin: "--mac", win32: "--win", linux: "--linux" }[process.platform];
-if (!platform) throw new Error(`Dispatch isn't built for ${process.platform}.`);
+if (!platform) throw new Error(`Void isn't built for ${process.platform}.`);
 
 // Unset, not empty: CI passes each secret it has, empty if none, and electron-builder takes an empty CSC_LINK for a file.
 const env = { ...process.env };

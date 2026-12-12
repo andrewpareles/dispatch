@@ -192,7 +192,8 @@ textarea,
   align-items: center;
   height: 34px;
   margin: 10px 8px 0;
-  padding-right: 2px;
+  /* Its + as far in from its end as from its background's top and bottom (32 tall: 4). */
+  padding-right: calc((32px - var(--control-sm)) / 2);
   color: var(--faint);
 }
 
@@ -272,10 +273,11 @@ textarea,
 }
 
 /*
- * A sidebar row: a list's row's height and 6 more, its background (pointed at, chosen) 3 in from its top and bottom, so the
- * rows, touching, seem 6 apart: no space between them that's no row's.
+ * A sidebar row: 34 tall, its background (pointed at, chosen) 1 in from its top and bottom (32), so the rows, touching, seem
+ * 2 apart: no space between them that's no row's, and what's pointed at is the row whose background it's on.
  */
 .row {
+  --row-bg: 32px;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -415,14 +417,15 @@ textarea,
 /*
  * Hover buttons: a project's ⋯, a task's. Their box keeps its space while hidden, so the label and
  * indicators never move, and right-aligned they line up across rows. As far in from the row's end as
- * from its background's top and bottom (docs/design.md, Hover buttons): 2, a sidebar row's being 28.
+ * from its background's top and bottom (docs/design.md, Hover buttons): (--row-bg − 24) / 2, a list's
+ * row's background 28 unless its row says otherwise (a sidebar row's 32: 4; a task's 34: 5).
  */
 .row-buttons {
   display: flex;
   flex: none;
   align-items: center;
   gap: 1px;
-  margin-right: calc((var(--control-md) - var(--control-sm)) / 2);
+  margin-right: calc((var(--row-bg, var(--control-md)) - var(--control-sm)) / 2);
   visibility: hidden;
 }
 
@@ -510,22 +513,16 @@ textarea,
 }
 
 /* As big and as dark as the Projects heading's +, its middle on the same line (14 in from the row's end, as a row's ⋯). */
+/* As far in from its row's end as from its background's top and bottom (32 tall, it 14: 9), over the +'s and ⋯'s middles. */
 .team-switcher-chevron {
   flex: none;
-  margin-right: 7px;
-  color: var(--muted);
-}
-
-/* The team picked, checked in the switcher's menu, at the item's right. */
-.menu-check {
-  flex: none;
-  margin-left: auto;
+  margin-right: calc((var(--row-bg) - 14px) / 2);
   color: var(--muted);
 }
 
 /*
  * A newer version of the app, ready: a small round button over Settings' row, in the words' color, that puts it in. At the
- * right, centered on the rows' ⋯ (24 wide, 2 in from their end), in a row's height.
+ * right, centered on the rows' ⋯ (24 wide, 4 in from their end), in a row's height.
  */
 .update-button {
   display: grid;
@@ -534,7 +531,7 @@ textarea,
   align-self: flex-end;
   width: 22px;
   height: 22px;
-  margin: 6px 3px;
+  margin: 6px calc((32px - var(--control-sm)) / 2 + 1px);
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);
@@ -669,8 +666,9 @@ textarea,
 }
 
 /*
- * Its filters, then a project's ⋯: under its title bar, at the top right of its column (as far in as its tasks), on its own
- * background; they stay as its tasks scroll.
+ * Every board's header, tasks or none: its filters, then a project's ⋯, under its title bar, at the top right of its column
+ * (as far in as its tasks), on its own background; they stay as its tasks scroll. As tall with its ⋯ as without (All
+ * projects', No project's), so every board's tasks start as high.
  */
 .board-tools {
   display: flex;
@@ -678,6 +676,7 @@ textarea,
   justify-content: flex-end;
   align-items: center;
   gap: 4px;
+  height: calc(8px + var(--control-md));
   padding: 8px max(28px, round(down, (100% - var(--kanban-width)) / 2, 1px)) 0;
 }
 
@@ -692,26 +691,73 @@ textarea,
   margin-bottom: auto;
 }
 
+/* Its rows' titles start where its headings' names do: past a caret, an icon and their gaps (12, 14, 8 each), 8 in. */
+.kanban-tasks,
+.drag-stack {
+  --title-in: calc(var(--inset-row) + 12px + 8px + 14px + 8px);
+}
+
+/* No tasks (or none its filters leave): the line in its first heading's place (right under its filters), as tall, its words where that heading's name is. */
+.kanban-empty {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding-left: var(--title-in);
+}
+
 .kanban-group {
   display: flex;
   flex-direction: column;
 }
 
 /*
- * A group's name over its rows, on the board's own background (no bar): its state's icon (theirs isn't on them) in a column
- * of its own, its name where their priorities start (they're in under it), its count; its caret hanging in the margin at
- * its left. Clicked, it folds or opens.
+ * What's dragged, over the board (a drag's copy, with the pointer): the task held, as its row is (not picked out, nothing
+ * pointed at), on a lifted card (--bg, a --border line, --shadow-sm); picked with others, how many go in all, a Count where
+ * its title's in from (as a heading's caret is, its row's middle). Its own box is the held task's, which is what's measured
+ * for where they land; the card hangs from its top, over what's under it.
+ */
+.drag-stack {
+  position: relative;
+  height: 100%;
+  pointer-events: none;
+}
+
+.drag-stack-card {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-sm);
+}
+
+.drag-stack .list-item.task-row::before {
+  background: none;
+}
+
+.drag-count {
+  position: absolute;
+  top: calc((36px - 18px) / 2);
+  left: var(--inset-row);
+}
+
+/*
+ * A group's heading: a row as its rows are (36 tall, as wide, its background 1 in from its top and bottom; --hover pointed
+ * at), nothing of it out in the column's margin: 8 in, its caret (right while the group's folded, down while it's open),
+ * its state's icon (its rows' state: not on them), its name where their titles start, and its count. 16 under the group
+ * before it, right on its rows. Clicked, it folds or opens.
  */
 .kanban-heading {
   position: relative;
-  display: grid;
-  grid-template-columns: var(--control-sm) auto auto;
-  justify-content: start;
+  isolation: isolate;
+  display: flex;
+  flex: none;
   align-items: center;
-  gap: 10px;
-  height: 32px;
-  margin-top: 8px;
-  padding: 0 4px;
+  gap: 8px;
+  height: 36px;
+  margin-top: 16px;
+  padding: 0 var(--inset-row);
   border: 0;
   background: none;
   color: var(--text);
@@ -721,37 +767,25 @@ textarea,
   text-align: left;
 }
 
+.kanban-heading::before {
+  content: "";
+  position: absolute;
+  inset: 1px 0;
+  z-index: -1;
+  border-radius: var(--radius-md);
+}
+
+.kanban-heading:hover::before {
+  background: var(--hover);
+}
+
 .kanban-group:first-child > .kanban-heading {
   margin-top: 0;
 }
 
-.kanban-caret {
-  position: absolute;
-  top: calc(50% - 7px);
-  left: -18px;
-  color: var(--faint);
-  transition: transform 0.12s;
-}
-
-.kanban-heading > .status-icon {
-  justify-self: center;
-}
-
-/*
- * Its rows, in under its name: their priorities' icons starting where its name does (its state's icon in a column of its
- * own, left of theirs): in past its state's column and its gap, less the room around a priority's icon in its button.
- */
-.kanban-group .task-row {
-  width: auto;
-  margin-left: calc(var(--control-sm) + 10px - (var(--control-sm) - 14px) / 2);
-}
-
-.kanban-caret.open {
-  transform: rotate(90deg);
-}
-
+/* Its count, a little nearer its name than the gap. */
 .kanban-count {
-  margin-left: -4px;
+  margin-left: -2px;
   color: var(--faint);
   font-weight: normal;
 }
@@ -791,10 +825,12 @@ textarea,
   background: var(--bg);
 }
 
+/* Under it, its pills' line on the sidebar's bottom row's (Settings') middle: 8 over the window's bottom, as Settings is 5
+   over it and 3 more to its middle's (34 tall, the pills 28). */
 .new-chat-under {
   width: 100%;
   max-width: var(--kanban-width);
-  padding-bottom: 24px;
+  padding-bottom: 8px;
 }
 
 /* Under the input box: the worktree's chats from other agents, each to go on with here; their icons and heading in line with its text, as the pills under it have theirs. */

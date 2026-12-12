@@ -14,13 +14,13 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "tasks");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const REPO = path.join(WORK, "demo");
 const HOME = path.join(WORK, "home"); // new worktrees go in its .void/worktrees
-// The task: a worktree where Dispatch makes them, its own (so it can be archived).
+// The task: a worktree where Void makes them, its own (so it can be archived).
 const TASK = path.join(HOME, ".void", "worktrees", "demo", "demo-task");
 const OTHER = path.join(WORK, "demo-other");
 const OUT = path.join(TMP, "shots");
@@ -88,7 +88,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA },
   });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
@@ -159,8 +159,8 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   let message = await ask(T, "/system");
   check(message.text.includes("This chat is a task, and you lead it") && message.text.includes("start_branch"), "a worktree's chat is a task: its agent leads it, told of start_branch", message.text.slice(-700));
   check(
-    message.text.includes("its work goes to subagents by default") && message.text.includes("(dispatch://chat/…)"),
-    "its work goes to subagents by default, and it links them as start_branch and list_branches give them",
+    message.text.includes("its work goes to its branches by default") && message.text.includes("(void://chat/…)") && message.text.includes("A branch's agent and a subagent aren't the same"),
+    "its work goes to its branches by default (each an agent in a tab), linked as start_branch and list_branches give them; a subagent told apart from a branch's agent",
     message.text.slice(-1400),
   );
 
@@ -178,7 +178,7 @@ const isMergeMessage = (text) => typeof text === "string" && /^\[text \d+\] /.te
   check(layout().branches?.[BRANCH] === TASK, "the app remembers whose branch it is", layout().branches);
   const branchChat = savedThreads().find((t) => t.worktreePath === BRANCH);
   check(branchChat?.title === "Add the page" && branchChat?.messages[0]?.text === "[text 1] Write the page", "its chat is named after the title, and starts with the prompt", branchChat);
-  check(started?.link === `[Add the page](dispatch://chat/${branchChat?.id})`, "start_branch gives its chat's link, for what the agent tells the user of it", started);
+  check(started?.link === `[Add the page](void://chat/${branchChat?.id})`, "start_branch gives its chat's link, for what the agent tells the user of it", started);
   const B = { id: branchChat?.id };
   const answered = await until(() => {
     const reply = saved(B).messages[1];

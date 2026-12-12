@@ -60,7 +60,7 @@ export function shellEnv(): Promise<Record<string, string>> {
   cached ??= (async () => {
     const base = Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined));
     if (windows) return base;
-    const marker = "__DISPATCH_ENV__";
+    const marker = "__VOID_ENV__";
     const said = await sessionOutput(userShell, ["-ilc", `printf '${marker}'; env -0`], 10_000).catch(() => "");
     const found: Record<string, string> = {};
     for (const [, key = "", value = ""] of said.slice(said.indexOf(marker) + marker.length).matchAll(/([^=\0]+)=([^\0]*)/g)) found[key] = value;

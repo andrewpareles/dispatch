@@ -220,19 +220,16 @@ function byWords(task: string, choices: Choice[]): string | null {
 export const pickSwarm = (task: string, swarms: Choice[]) =>
   pick("You put a task from a software project's backlog into the swarm it belongs to: a task being worked on now. Pick the one whose work it's part of (the same feature, page or area), or none if none clearly fits.", task, swarms);
 
-export const pickProject = (task: string, projects: Choice[]) =>
-  pick("You put a new task into the software project it's for, by the project's name and what its tasks are about. Pick none if it's for none of them.", task, projects);
-
 /** The checks' environment for finding providers: never the developer's own keys. */
 function checksEnv(): Record<string, string> {
-  const parsed: unknown = JSON.parse(process.env.DISPATCH_PROVIDER_ENV || "{}");
+  const parsed: unknown = JSON.parse(process.env.VOID_PROVIDER_ENV || "{}");
   return Object.fromEntries(Object.entries(typeof parsed === "object" && parsed !== null ? parsed : {}).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
 }
 
 /** Settings › AI, and the chats' replies, streamed to the page. `onChange`: a reply started or ended, or a tool call waits for the user or no longer does. */
 export async function registerAiIpc(store: Store, onChange: () => void) {
   const encryptor = mockAi ? fakeEncryptor : safeStorageEncryptor;
-  const fixture = process.env.DISPATCH_MODELS_PATH;
+  const fixture = process.env.VOID_MODELS_PATH;
   // The coding agents run as their own programs, on the user's own plans: never for checks.
   const providers = new Providers(store.dir, new Secrets(path.join(store.dir, "api-keys.json"), encryptor), {
     mock: mockAi,
@@ -650,7 +647,7 @@ function agentOnly(option: ModelOption): ProviderModel {
 
 /** Where an agent works for a chat with no folder. */
 function noFolder(): string {
-  const dir = path.join(os.tmpdir(), "dispatch-no-folder");
+  const dir = path.join(os.tmpdir(), "void-no-folder");
   mkdirSync(dir, { recursive: true });
   return dir;
 }

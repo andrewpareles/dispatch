@@ -1,7 +1,7 @@
 import type { FileUIPart } from "ai";
-import { CircleDashed, CornerDownRight, GitBranch, Maximize2, Minimize2, Play, Plus, Repeat, Search, User, X } from "lucide-react";
+import { CircleDashed, CornerDownRight, Folder, GitBranch, Maximize2, Minimize2, Play, Plus, Repeat, Search, User, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { PRIORITIES, type AgentThread, type AppState, type Every, type Priority, type Visibility } from "../shared/types";
+import { PRIORITIES, type AgentThread, type AppState, type Every, type Priority, type Project, type Visibility } from "../shared/types";
 import { AgentIcon } from "./AgentIcon";
 import { errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
@@ -10,10 +10,12 @@ import { Composer } from "./Composer";
 import { setIncognito, useIncognito } from "./incognito";
 import { ModelPicker } from "./ModelPicker";
 import { draftKey, draftOf, moveDraft, setDraft } from "./newChatDrafts";
+import { askNewProject, useNewProjectMenu } from "./newProject";
 import { PermissionPicker } from "./PermissionPicker";
 import { Picker } from "./Picker";
 import { PRIORITY_LABEL, PriorityIcon } from "./Priority";
 import { useAgentThreads, useSetDefaultModel } from "./queries";
+import { PillMenu, type MenuEntry } from "./RightClickMenu";
 import type { Target } from "./target";
 import { Tip } from "./Tip";
 import { Avatar } from "./ui/Avatar";
@@ -53,6 +55,8 @@ interface NewChatProps {
   onRemoveFile: (file: FileUIPart) => void;
   onContinue: (thread: AgentThread) => void;
   onTargetChange: (target: Target) => void;
+  /** On every project's board, its project picker, right of the worktree's: the target's project, or no project. */
+  projectPicker?: boolean;
   onSubmit: (target: Target, text: string, task: NewTask) => Promise<void>;
   onOpenSettings: () => void;
   suggestion: ReactNode;
@@ -64,13 +68,14 @@ interface NewChatProps {
  * (generated if left blank), the description, a priority, who's making it and what it makes. While Just me's on (only the
  * board's ⋯ turns it on), it says so, its × turning it off.
  */
-export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, onContinue, onTargetChange, onSubmit, onOpenSettings, suggestion }: NewChatProps) {
+export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, onContinue, onTargetChange, projectPicker = false, onSubmit, onOpenSettings, suggestion }: NewChatProps) {
   const setDefaultModel = useSetDefaultModel();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { dropProps, dragging } = useFileDrop(onAddFiles, setError);
   const project = state.projects.find((p) => p.id === target.projectId);
-  const justMe = useIncognito(project?.id) ? project : undefined;
+  // Just me, only where a task's shared at all (a project on GitHub).
+  const justMe = useIncognito(project?.repo ? project.id : undefined) ? project : undefined;
   // Opened by its arrows (folded by them too, unless what's typed is more than a line).
   const [arrowsOpen, setArrowsOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -119,6 +124,11 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
   const making: Kind = open ? kind : "run";
   // Just me, while it's on: right by Send one line; opened out, left of what it makes.
   const justMePill = justMe && <JustMe onOff={() => setIncognito(justMe.id, false)} />;
+  /** Another place picked for it (a worktree, or a project on every project's board): what's typed goes with it. */
+  const move = (moved: Target) => {
+    if (key) moveDraft(key, draftKey(moved));
+    onTargetChange(moved);
+  };
   const type = (typed: string) => {
     if (!open && typed.includes("\n")) opening.current = true;
     setText(typed);
@@ -252,18 +262,38 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
                 ]),
               { value: NEW_WORKTREE, label: "New worktree", icon: <Plus size={14} /> },
             ]}
-            onChange={(value) => {
-              const moved = { projectId: target.projectId, worktreePath: value === NEW_WORKTREE ? null : value };
-              if (key) moveDraft(key, draftKey(moved));
-              onTargetChange(moved);
-            }}
+            onChange={(value) => move({ projectId: target.projectId, worktreePath: value === NEW_WORKTREE ? null : value })}
           />
+          {projectPicker && <ProjectPicker projects={state.projects} target={target} onPick={move} />}
         </Composer>
       </div>
       <div className="new-chat-under">
         <AgentChats target={target} onContinue={onContinue} />
       </div>
     </div>
+  );
+}
+
+/**
+ * On every project's board, where what's sent goes: a project, No project, or New project, whose menu (the sidebar's +'s)
+ * opens beside it; what's chosen there the sidebar does, as from its own.
+ */
+function ProjectPicker({ projects, target, onPick }: { projects: Project[]; target: Target; onPick: (target: Target) => void }) {
+  const newProject = useNewProjectMenu(askNewProject);
+  const picked = projects.find((p) => p.id === target.projectId) ?? null;
+  const pick = (projectId: string | null) => () => onPick({ projectId, worktreePath: null });
+  return (
+    <PillMenu
+      label="Project"
+      icon={picked ? <Folder size={14} /> : <X size={14} />}
+      text={picked?.name ?? "No project"}
+      onOpenChange={newProject.onOpenChange}
+      entries={[
+        ...projects.map((p): MenuEntry => ({ label: p.name, icon: <Folder size={14} />, checked: p === picked, run: pick(p.id) })),
+        { label: "No project", icon: <X size={14} />, checked: picked === null, run: pick(null) },
+        { label: "New project", icon: <Plus size={14} />, submenu: newProject.entries },
+      ]}
+    />
   );
 }
 
@@ -284,7 +314,7 @@ function AgentChats({ target, onContinue }: { target: Target; onContinue: (threa
   if (chats.length === 0) return null;
   return (
     <div className="new-chat-agents">
-      <p className="section-label new-chat-agents-head">Or, continue these in Dispatch</p>
+      <p className="section-label new-chat-agents-head">Or, continue these in Void</p>
       <div className="new-chat-agents-list">
         {chats.map((thread) => (
           <button key={agentKey(thread)} type="button" className="list-item new-chat-agent" onClick={() => onContinue(thread)}>

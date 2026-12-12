@@ -14,10 +14,10 @@ import { readJson, writeJson } from "./store";
 /** The Supabase project "dispatch". Its publishable key is public: row level security keeps each person to their own rows. */
 const SUPABASE_URL = "https://mehuvnuwnhrvuirpuipr.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iOU8OSq5qCafYZJcCgXBhA_89EBMZ-b";
-/** Sign-ins in the browser come back to a page served on 127.0.0.1: a dispatch:// link would reach only the packaged app. */
+/** Sign-ins in the browser come back to a page served on 127.0.0.1: a void:// link would reach only the packaged app. */
 const CALLBACK_PATH = "/auth/callback";
 const backPage = (done: string) =>
-  `<!doctype html><meta charset="utf-8"><title>Dispatch</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#141416;color:#ececf0;font:15px/22px system-ui,sans-serif"><p>${done} You can close this tab and go back to Dispatch.</p>`;
+  `<!doctype html><meta charset="utf-8"><title>Void</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#141416;color:#ececf0;font:15px/22px system-ui,sans-serif"><p>${done} You can close this tab and go back to Void.</p>`;
 
 type Columns<Row> = { Row: Row; Insert: Partial<Row>; Update: Partial<Row>; Relationships: [] };
 type Rpc<Args, Returns> = { Args: Args; Returns: Returns };
@@ -36,6 +36,8 @@ export type TaskRow = {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  /** Where it is on its board, as the team dragged it (Thread's rank); null, not dragged yet. Set only by set_task_ranks. */
+  rank: string | null;
 };
 type Member = { user_id: string; display_name: string | null; github_login: string | null; role: Team["role"] };
 type Device = ReturnType<typeof device>;
@@ -65,6 +67,7 @@ type Database = {
       rename_org: Rpc<{ org: string; name: string }, undefined>;
       link_github: Rpc<Nothing, string | null>;
       device_seen: Rpc<Device, undefined>;
+      set_task_ranks: Rpc<{ ranks: { id: string; rank: string }[] }, undefined>;
     };
     Enums: Nothing;
     CompositeTypes: Nothing;
@@ -157,7 +160,7 @@ async function inBrowser(start: (redirectTo: string) => Promise<{ url: string }>
 /** Its session kept in account.json, encrypted, so it survives restarts. */
 function supabase(dir: string, encryptor: Encryptor) {
   const kept = jsonFile<Partial<Record<string, string>>>(path.join(dir, "account.json"), () => ({}));
-  const client = createClient<Database>(process.env.DISPATCH_SUPABASE_URL || SUPABASE_URL, process.env.DISPATCH_SUPABASE_KEY || SUPABASE_KEY, {
+  const client = createClient<Database>(process.env.VOID_SUPABASE_URL || SUPABASE_URL, process.env.VOID_SUPABASE_KEY || SUPABASE_KEY, {
     auth: {
       storage: {
         getItem: async (key) => {
@@ -230,7 +233,7 @@ function supabase(dir: string, encryptor: Encryptor) {
 /**
  * For the checks (--mock-ai): no network, the account kept in fake-account.json for them to read. Signed in to start with on
  * data used before (theirs is seeded). Any password but "wrong" signs in; the emailed code is 123456; Google signs in at once,
- * or with DISPATCH_FAKE_GOOGLE=wait never comes back (but for Cancel), or with =fail fails.
+ * or with VOID_FAKE_GOOGLE=wait never comes back (but for Cancel), or with =fail fails.
  */
 function standIn(dir: string, setUpBefore: boolean): Backend {
   interface Fake {
@@ -269,8 +272,8 @@ function standIn(dir: string, setUpBefore: boolean): Backend {
     forgot: pending("recovery"),
     newPassword: async () => {},
     google: async () => {
-      if (process.env.DISPATCH_FAKE_GOOGLE === "fail") throw new Error("Google didn’t sign you in.");
-      if (process.env.DISPATCH_FAKE_GOOGLE === "wait") {
+      if (process.env.VOID_FAKE_GOOGLE === "fail") throw new Error("Google didn’t sign you in.");
+      if (process.env.VOID_FAKE_GOOGLE === "wait") {
         await cancelled();
         return false;
       }
@@ -278,8 +281,8 @@ function standIn(dir: string, setUpBefore: boolean): Backend {
       return true;
     },
     gitHub: async () => {
-      if (process.env.DISPATCH_FAKE_GITHUB === "fail") throw new Error("GitHub didn’t connect.");
-      await fake.change((f) => void (f.github = "dispatch-tester"));
+      if (process.env.VOID_FAKE_GITHUB === "fail") throw new Error("GitHub didn’t connect.");
+      await fake.change((f) => void (f.github = "void-tester"));
       return true;
     },
     signOut: () => fake.change((f) => void (f.user = null)),
@@ -336,7 +339,7 @@ export async function firstRun(dir: string): Promise<boolean> {
 /** Call it once analytics is registered, before the window opens. */
 export async function registerAccount(dir: string): Promise<void> {
   const checks = process.argv.includes("--mock-ai");
-  const standingIn = checks && !process.env.DISPATCH_SUPABASE_URL;
+  const standingIn = checks && !process.env.VOID_SUPABASE_URL;
   seeded = standingIn && !(await firstRun(dir));
   backend = standingIn ? standIn(dir, seeded) : supabase(dir, checks ? fakeEncryptor : safeStorageEncryptor);
   onPrivacyChange((on) => void backend.analytics(!on).catch(() => {}));
@@ -391,7 +394,7 @@ export async function registerSetup(dir: string) {
     cancelGoogle: () => stopBrowser(),
     gitHubLinked: () => backend.linkGitHub(),
     connectGitHub: async () => {
-      if (!(await currentAccount())) throw new Error("Sign in to Dispatch first.");
+      if (!(await currentAccount())) throw new Error("Sign in to Void first.");
       if (!(await backend.gitHub())) return null;
       const login = await backend.linkGitHub();
       if (!login) throw new Error("GitHub didn’t connect.");

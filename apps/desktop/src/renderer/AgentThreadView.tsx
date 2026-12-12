@@ -59,7 +59,7 @@ export function AgentThreadView({ thread, onRun, onOpenFile, onContinue, suggest
             {suggestion && <div className="composer-suggestion">{suggestion}</div>}
             {continues && (
               <button type="button" className="button large" disabled={!data} onClick={() => data && onContinue(chatFile(thread, data.messages))}>
-                Continue in Dispatch
+                Continue in Void
               </button>
             )}
           </div>

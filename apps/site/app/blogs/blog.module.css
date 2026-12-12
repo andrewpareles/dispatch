@@ -1,25 +1,15 @@
 .shell {
+  width: 100%;
   max-width: calc(var(--blog-width) + 2 * var(--blog-inset));
   margin: 0 auto;
-  padding: calc(var(--blog-space) * 10) var(--blog-inset) calc(var(--blog-space) * 24);
+  padding: calc(var(--blog-space) * 16) var(--blog-inset) 0;
 }
 
-.navigation {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--blog-inset);
-  margin-bottom: calc(var(--blog-space) * 16);
-  font-size: var(--blog-body);
-  line-height: var(--blog-body-line);
-}
-
-.navigation a,
 .postLink {
   color: var(--text);
   text-decoration: none;
 }
 
-.navigation a:hover,
 .postLink:hover h2 {
   text-decoration: underline;
   text-underline-offset: var(--blog-space);

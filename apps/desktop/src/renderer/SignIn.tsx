@@ -50,7 +50,7 @@ export function SignIn({ account }: { account: GitHubAccount }) {
     return (
       <main className="sign-in">
         <h1 className="sign-in-title">Sign in to GitHub</h1>
-        <p className="sign-in-text">Dispatch signs in with the GitHub CLI, which isn’t installed. Install it, then try again.</p>
+        <p className="sign-in-text">Void signs in with the GitHub CLI, which isn’t installed. Install it, then try again.</p>
         <code className="sign-in-command">brew install gh</code>
         <button type="button" className="button large" onClick={retry}>
           Try again

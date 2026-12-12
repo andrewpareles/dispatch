@@ -1,5 +1,5 @@
-// Other agents' chats in a worktree, gone on with in Dispatch: picked under the Kanban's box (its Worktree picker on
-// theirs), or "Continue in Dispatch" under a Claude Code chat; either way the box gets the chat attached as Markdown,
+// Other agents' chats in a worktree, gone on with in Void: picked under the Kanban's box (its Worktree picker on
+// theirs), or "Continue in Void" under a Claude Code chat; either way the box gets the chat attached as Markdown,
 // which the model gets as text. Fixtures sit where each agent keeps them, under a stand-in home folder; replies come from
 // the mock model (--mock-ai).
 // Usage: node e2e/continue.js [shots-prefix]
@@ -14,7 +14,7 @@ const { DatabaseSync } = require("node:sqlite");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "continue");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -119,7 +119,7 @@ const dataText = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64")
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
     env: Object.fromEntries(
-      Object.entries({ ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }).filter(
+      Object.entries({ ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA }).filter(
         ([key]) => !["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"].includes(key),
       ),
     ),

@@ -5,11 +5,11 @@ import { CSS } from "@dnd-kit/utilities";
 import type { ReactNode } from "react";
 
 // The same objects each time: dnd-kit's sensors are made from them.
-const DRAG = { activationConstraint: { distance: 5 } };
+export const DRAG = { activationConstraint: { distance: 5 } };
 const ALONG = [restrictToHorizontalAxis, restrictToParentElement];
 
 /** The click a drag ends in, on the tab let go of (or its ×), isn't one: it's taken before it gets there, if it comes. */
-function dropClick() {
+export function dropClick() {
   const drop = (event: Event) => {
     event.stopPropagation();
     event.preventDefault();

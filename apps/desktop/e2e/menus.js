@@ -1,6 +1,6 @@
 // Rows' ⋯ menus match their right-click menus, with every action and its key: a project's in the sidebar, a task's on its
 // Kanban; keys choose entries; renaming in place a project and a task's chat (as its row's named); a project's View in
-// Settings; Continue in Dispatch from a Claude Code tab; icons in the Kanban box's worktree picker. Replies come from the
+// Settings; Continue in Void from a Claude Code tab; icons in the Kanban box's worktree picker. Replies come from the
 // mock model.
 // Usage: node e2e/menus.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
@@ -13,7 +13,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "menus");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -48,7 +48,7 @@ git(FRONT, "commit", "-qm", "front");
 git(MAIN, "worktree", "add", "-q", "--detach", LOOSE);
 git(MAIN, "worktree", "add", "-q", "-b", "spare", SPARE);
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-shop", name: "shop", path: MAIN }]));
-// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+// Its worktrees are where Void makes them (they're its own, so they can be archived).
 fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: WORK }));
 fs.mkdirSync(path.join(DATA, "threads"));
 const chatId = randomUUID();
@@ -95,7 +95,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
     env: Object.fromEntries(
-      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }).filter(
+      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA }).filter(
         ([key]) => !["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"].includes(key),
       ),
     ),

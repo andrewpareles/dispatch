@@ -177,13 +177,13 @@ export class Store {
   projectsFolder = (): Promise<FolderSetting> => this.folder("projects-folder.json", this.defaultProjectsFolder());
   saveProjectsFolder = (folder: string | null): Promise<FolderSetting> => this.saveFolder("projects-folder.json", folder, this.defaultProjectsFolder());
 
-  /** The folders Dispatch makes worktrees in: the one chosen, and the default one (as it may have been before). */
+  /** The folders Void makes worktrees in: the one chosen, and the default one (as it may have been before). */
   async ownWorktreeFolders(): Promise<string[]> {
     return [...new Set([(await this.worktreesFolder()).path, defaultWorktreesFolder()])];
   }
 
   private defaultProjectsFolder(): string {
-    return process.env.DISPATCH_DATA_DIR ? path.join(this.dir, "projects") : path.join(homedir(), "Desktop");
+    return process.env.VOID_DATA_DIR ? path.join(this.dir, "projects") : path.join(homedir(), "Desktop");
   }
 
   private async folder(name: string, fallback: string): Promise<FolderSetting> {

@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from "react";
 
 const FILM = "/marks/stardust.mp4";
 const STILL = "/marks/stardust.webp"; // its first frame
-const SIZE = 132; // px: the film's square, its cube at rest 105 px across in the middle of the 150 px mark
+const BOX = 100; // px: the mark's square
+const SIZE = 88; // px: the film's square, its cube at rest 70 px across in the middle of the mark
 const REST = 1500; // ms after it has played before a click plays it again
 
 /**
- * The footer's mark: the Void cube as stardust (brand/void-logo/3d/particles-through.html), 150 px, its cube 0.70 of that
+ * The footer's mark: the Void cube as stardust (brand/void-logo/3d/particles-through.html), 100 px, its cube 0.70 of that
  * across. Clicked, it dissolves into a galaxy and gathers again, once: the brand's film, cut from rest back to rest. Its
  * ground is black: the still, and the film's frames as it plays, are drawn into a canvas and screened onto the page's
  * color there, so only their light shows, the film itself playing unseen under it. (Screened onto the page by CSS, its
@@ -113,7 +114,7 @@ export default function Stardust() {
 
   return (
     <button type="button" className="mark" aria-label="The Void cube, as stardust: play it" aria-busy={phase !== "still"} onClick={play}>
-      <span className="mark-media" style={{ width: SIZE, height: SIZE, left: (150 - SIZE) / 2, top: (150 - SIZE) / 2 }}>
+      <span className="mark-media" style={{ width: SIZE, height: SIZE, left: (BOX - SIZE) / 2, top: (BOX - SIZE) / 2 }}>
         <video
           ref={video}
           className="mark-film"

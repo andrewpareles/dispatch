@@ -1,28 +1,22 @@
 "use client";
 
 import posthog from "posthog-js";
-import { useEffect, useState } from "react";
-import { FaGithub } from "react-icons/fa";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { FaGithub, FaStar } from "react-icons/fa";
 import { FiDownload } from "react-icons/fi";
 import { UAParser } from "ua-parser-js";
+import { NAMED, REPO, formatStars, type Files } from "../lib/github";
 
-const REPO = "https://github.com/andrewpareles/dispatch";
 /** The latest release: where Download goes until the visitor's platform is known, and for one with no app (a phone). */
 const LATEST = `${REPO}/releases/latest`;
 
-/**
- * The app for each platform and chip, as CI publishes it to every release (.github/workflows/release.yml, by
- * apps/desktop/electron-builder.yml's artifact names). A Mac whose chip the browser doesn't say gets the universal app,
- * which runs on both; Windows' one installer puts in the app for the PC's chip, whichever it is.
- */
-const FILES = {
-  "mac-arm64": "Dispatch-arm64.dmg",
-  "mac-x64": "Dispatch-x64.dmg",
-  mac: "Dispatch-universal.dmg",
-  windows: "Dispatch-Setup.exe",
-  "linux-arm64": "Dispatch-arm64.AppImage",
-  linux: "Dispatch-x86_64.AppImage",
-} as const;
+/** The latest release's files (lib/github.ts's latestFiles), given every page by the layout. */
+const LatestFiles = createContext<Files>(NAMED);
+
+/** Gives what's in it the latest release's files, for its Download buttons. */
+export function DownloadFiles({ files, children }: { files: Files; children: ReactNode }) {
+  return <LatestFiles.Provider value={files}>{children}</LatestFiles.Provider>;
+}
 
 type Platform = "mac" | "windows" | "linux";
 
@@ -38,7 +32,7 @@ async function hintedChip(): Promise<"arm64" | "x64" | null> {
   return null;
 }
 
-/** The visitor's platform, from the user agent (ua-parser-js): null for one Dispatch doesn't run on. */
+/** The visitor's platform, from the user agent (ua-parser-js): null for one Void doesn't run on. */
 function platformOf(os: string | undefined): Platform | null {
   if (!os) return null;
   if (/^Mac OS/i.test(os)) return "mac";
@@ -52,44 +46,65 @@ function platformOf(os: string | undefined): Platform | null {
  * The download for a browser with this user agent, and the chip it hints at, if it does: the app for its platform and chip,
  * or the latest release's page. touch: whether its screen takes touches, as an iPad's does (it says it's a Mac).
  */
-export function downloadFor(userAgent: string, hinted: "arm64" | "x64" | null, touch = false): string {
+export function downloadFor(userAgent: string, hinted: "arm64" | "x64" | null, touch: boolean, files: Files): string {
   const { os, cpu } = new UAParser(userAgent).getResult();
   const platform = platformOf(os.name);
   if (!platform || (platform === "mac" && touch)) return LATEST;
   const said = cpu.architecture === "arm64" ? "arm64" : cpu.architecture === "amd64" ? "x64" : null;
   const chip = hinted ?? (platform === "mac" ? null : said); // a Mac's user agent always says Intel, so only a hint counts there
   const file =
-    platform === "mac" ? (chip ? FILES[`mac-${chip}`] : FILES.mac) : platform === "linux" && chip === "arm64" ? FILES["linux-arm64"] : FILES[platform];
+    platform === "mac" ? (chip ? files[`mac-${chip}`] : files.mac) : platform === "linux" && chip === "arm64" ? files["linux-arm64"] : files[platform];
   return `${LATEST}/download/${file}`;
 }
 
 /** Tells PostHog (instrumentation-client.ts) of a click on a link that's leaving the page, sent as it goes. */
-const clicked = (event: string, properties?: Record<string, string>) => posthog.capture(event, properties, { transport: "sendBeacon", send_instantly: true });
+export const clicked = (event: string, properties?: Record<string, string>) => posthog.capture(event, properties, { transport: "sendBeacon", send_instantly: true });
 
 /** The download for the visitor's platform and chip, once they're known (the latest release's page till then), and its click for PostHog. */
 export function useDownload(): { href: string; onClick: () => void } {
+  const files = useContext(LatestFiles);
   const [href, setHref] = useState(LATEST);
   useEffect(() => {
-    void hintedChip().then((hinted) => setHref(downloadFor(navigator.userAgent, hinted, navigator.maxTouchPoints > 1)), () => {});
-  }, []);
-  // The app's file it downloads (Dispatch-arm64.dmg, say); none for the latest release's page.
+    void hintedChip().then((hinted) => setHref(downloadFor(navigator.userAgent, hinted, navigator.maxTouchPoints > 1, files)), () => {});
+  }, [files]);
+  // The app's file it downloads (Void-arm64.dmg, say); none for the latest release's page.
   const file = href.split("/download/")[1];
   return { href, onClick: () => clicked("download_clicked", file ? { file } : undefined) };
 }
 
-/** Download, for the visitor's platform and chip once they're known; and the code on GitHub (its circled mark). Icons first. */
-export default function Downloads() {
+/** Download, for the visitor's platform and chip once they're known, its icon first, as a link styled by `className`. */
+export function DownloadButton({ className }: { className: string }) {
   const download = useDownload();
   return (
+    <a className={className} href={download.href} onClick={download.onClick}>
+      <FiDownload aria-hidden="true" />
+      Download
+    </a>
+  );
+}
+
+/** The code on GitHub, its circled mark first, then its stars once GitHub's said how many (lib/github.ts). */
+export function GitHubButton({ label, stars, className = "button" }: { label: string; stars: number | null; className?: string }) {
+  return (
+    <a className={className} href={REPO} aria-label={stars === null ? undefined : `${label}, ${stars.toLocaleString("en")} stars`} onClick={() => clicked("github_clicked")}>
+      <FaGithub aria-hidden="true" />
+      {label}
+      {stars !== null && (
+        <span className="gh-stars" aria-hidden="true">
+          <FaStar />
+          {formatStars(stars)}
+        </span>
+      )}
+    </a>
+  );
+}
+
+/** Download, for the visitor's platform and chip once they're known; and the code on GitHub with its stars. Icons first. */
+export default function Downloads({ stars }: { stars: number | null }) {
+  return (
     <div className="downloads">
-      <a className="button primary" href={download.href} onClick={download.onClick}>
-        <FiDownload aria-hidden="true" />
-        Download
-      </a>
-      <a className="button" href={REPO} onClick={() => clicked("github_clicked")}>
-        <FaGithub aria-hidden="true" />
-        GitHub
-      </a>
+      <DownloadButton className="button primary" />
+      <GitHubButton label="GitHub" stars={stars} />
     </div>
   );
 }

@@ -9,7 +9,7 @@ import "./Settings.css";
 /** Where void-dispatch, the PR reviewers' GitHub App, is put on repositories, or its access to them changed. */
 const BOTS_ACCESS = "https://github.com/apps/void-dispatch/installations/new";
 
-/** Settings › Account: the Dispatch account; the GitHub account linked to it, which PR reviewers go by; and void-dispatch's repositories. */
+/** Settings › Account: the Void account; the GitHub account linked to it, which PR reviewers go by; and void-dispatch's repositories. */
 export function AccountSettings() {
   const confirm = useConfirm();
   const client = useQueryClient();
@@ -30,7 +30,7 @@ export function AccountSettings() {
       .finally(() => setConnecting(false));
   };
   const signOut = () =>
-    void confirm({ title: "Sign out of Dispatch?", description: "You sign in again before you go on.", action: "Sign out" }).then((yes) => {
+    void confirm({ title: "Sign out of Void?", description: "You sign in again before you go on.", action: "Sign out" }).then((yes) => {
       if (yes) api.signOut().then(showGettingStarted, (err: unknown) => showError("Couldn’t sign out", err));
     });
   return (

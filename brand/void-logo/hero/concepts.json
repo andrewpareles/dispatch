@@ -48,7 +48,7 @@
   {
     "id": "halftone",
     "title": "Halftone",
-    "line": "The icon resampled into a grid of square dots: the three faces, the V-band and the asteroid read through dot size, the edges as clean gaps; Dispatch's light welcome screen in the manner of the reference.",
+    "line": "The icon resampled into a grid of square dots: the three faces, the V-band and the asteroid read through dot size, the edges as clean gaps; Void's light welcome screen in the manner of the reference.",
     "page": "hero/halftone.html",
     "poster": "hero/exports/halftone.png",
     "files": [
@@ -66,7 +66,7 @@
   {
     "id": "halftone-dark",
     "title": "Halftone, dark",
-    "line": "The same grid on Dispatch's dark background, where dots stand for light: the V-band glows, the edges become bright dotted lines, and a few stars sit around the cube.",
+    "line": "The same grid on Void's dark background, where dots stand for light: the V-band glows, the edges become bright dotted lines, and a few stars sit around the cube.",
     "page": "hero/halftone-dark.html",
     "poster": "hero/exports/halftone-dark.png",
     "files": [

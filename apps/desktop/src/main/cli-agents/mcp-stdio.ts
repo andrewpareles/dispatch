@@ -5,8 +5,8 @@ import { createInterface } from "node:readline";
  * message a line: for an agent that takes MCP servers only over stdio. Run by the app's own Node (ELECTRON_RUN_AS_NODE).
  */
 
-const url = process.env.DISPATCH_MCP_URL ?? "";
-const authorization = process.env.DISPATCH_MCP_AUTHORIZATION ?? "";
+const url = process.env.VOID_MCP_URL ?? "";
+const authorization = process.env.VOID_MCP_AUTHORIZATION ?? "";
 
 function idOf(line: string): unknown {
   try {

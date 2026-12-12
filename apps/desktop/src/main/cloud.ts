@@ -6,6 +6,7 @@ import { taskStatus } from "../shared/kanban";
 import { BOT_COLORS, type CloudState, type Message, type PrBot, type RemoteChat, type RemoteTask, type Team, type Thread, type UserRequest, type WorktreeStatus } from "../shared/types";
 import { cloudClient, currentAccount, onAccountChange, type Cloud, type TaskRow } from "./account";
 import { installId } from "./analytics";
+import { forgetKept, keep, readKept, type Kept } from "./cloudKept";
 import { exec } from "./children";
 import { emit, type Handlers } from "./ipc";
 import { readJson, writeJson, type Store } from "./store";
@@ -52,6 +53,8 @@ let projectByRepo = new Map<string, string>();
 const sentTasks = new Map<string, string>();
 const sentChats = new Map<string, Map<string, string>>();
 const sentMessages = new Map<string, Map<string, string>>();
+/** Each of this computer's shared tasks' rank, as the cloud last had it (sent from here, or dragged by the team). */
+const sentRanks = new Map<string, string>();
 /** The tasks up from here, as the server last said: null until it's asked again. */
 let lastSharing: Set<string> | null = null;
 /** Each chat's reply going, and when it was first sent: its row's time, so the row changes only as the reply grows. */
@@ -65,31 +68,49 @@ let botsTimer: ReturnType<typeof setTimeout> | null = null;
 const why = (err: unknown) => (err instanceof Error ? err.message : err);
 const iso = (ms: number) => new Date(ms).toISOString();
 const branch = (chat: Thread) => chat.worktreeLabel || null;
-const savedTeam = () => path.join(deps.store.dir, "team.json");
-/**
- * What the cloud last said (your teams, you, the others' tasks), kept on disk and shown as the app opens until it's read
- * again, so none of it moves in after the window shows; forgotten when the account signs out.
- */
-const seenFile = () => path.join(deps.store.dir, "cloud-seen.json");
-let seen: { state: CloudState; tasks: RemoteTask[] } | null = null;
 const changed = () => {
-  if (session) {
-    seen = { state: cloudState(), tasks: remoteTasks() };
-    void writeJson(seenFile(), seen).catch(() => {});
-  }
   emit("state:changed");
+  keepSoon();
 };
+const savedTeam = () => path.join(deps.store.dir, "team.json");
+
+/** The cloud as it last said, till it's reached as the app starts (cloudKept.ts): what the board first shows. */
+let kept: Kept<Shared> | null = null;
+let keeping: ReturnType<typeof setTimeout> | null = null;
+
+/** Kept for the next start, a second after the cloud last changed what's shown of it. */
+function keepSoon(): void {
+  if (keeping) clearTimeout(keeping);
+  keeping = setTimeout(() => {
+    keeping = null;
+    const s = session;
+    if (!s) return;
+    const now = { account: s.me.id, me: s.me, teams: s.teams, current: s.current, names: [...names], others: [...others.values()], projects: [...projectByRepo] };
+    keep(deps.store.dir, now).catch((err: unknown) => console.error("couldn't keep the cloud's state:", why(err)));
+  }, 1000);
+}
+
+/** Signed out: nothing of the cloud shown, nor kept for next time. */
+function forget(): void {
+  kept = null;
+  others.clear();
+  names = new Map();
+  forgetKept(deps.store.dir);
+}
 
 function ok<T>(response: { data: T; error: null } | { error: { message: string } }): T {
   if (response.error) throw new Error(response.error.message);
   return response.data;
 }
 
-export const cloudState = (): CloudState =>
-  session ? { available: true, me: session.me, teams: session.teams, currentTeam: session.current } : (seen?.state ?? { available: false, me: null, teams: [], currentTeam: null });
+/** The cloud's, as it's last said; till it's reached as the app starts, as it was last time (kept). */
+export const cloudState = (): CloudState => {
+  const known = session ?? kept;
+  return known ? { available: true, me: known.me, teams: known.teams, currentTeam: known.current } : { available: false, me: null, teams: [], currentTeam: null };
+};
 
 export const remoteTasks = (): RemoteTask[] =>
-  !session && seen ? seen.tasks : [...others.values()].map((row) => ({
+  [...others.values()].map((row) => ({
     id: row.id,
     projectId: projectByRepo.get(row.projects?.repo ?? "") ?? null,
     repo: row.projects?.repo ?? "",
@@ -99,10 +120,11 @@ export const remoteTasks = (): RemoteTask[] =>
     prNumber: row.pr_number,
     prUrl: row.pr_url,
     updatedAt: Date.parse(row.updated_at),
+    rank: row.rank,
   }));
 
 /** As the cloud names it: github.com/owner/name, lowercase. */
-function repoOf(folder: string): Promise<string | null> {
+export function repoOf(folder: string): Promise<string | null> {
   const found =
     repos.get(folder) ??
     exec("git", ["remote", "get-url", "origin"], { cwd: folder }).then(({ stdout }) => {
@@ -139,17 +161,17 @@ async function startAgain(): Promise<void> {
   // Another account's, perhaps: all of it's sent again, to what it can see.
   for (const kept of [sentTasks, sentChats, sentMessages, goingSince, projectRows]) kept.clear();
   lastSharing = null;
-  const opened = await openSession().catch((err: unknown) => {
-    // Offline, or the database without teams yet: nothing's shared, and the app works as it did (as last seen, meanwhile).
-    console.error("couldn't read the account's teams:", why(err));
-    return undefined;
-  });
-  session = opened ?? null;
-  // Signed out: what was seen was that account's.
-  if (opened === null) {
-    seen = null;
-    void writeJson(seenFile(), null).catch(() => {});
-  }
+  // Null, unreached: offline, or the database without teams yet; nothing more's shared, and what was last shown stays (kept).
+  const reached = await openSession().then(
+    (opened) => ({ opened }),
+    (err: unknown) => {
+      console.error("couldn't read the account's teams:", why(err));
+      return null;
+    },
+  );
+  session = reached?.opened ?? null;
+  if (session) kept = null;
+  else if (reached) forget();
   changed();
 }
 
@@ -180,10 +202,17 @@ async function readNames(client: Cloud, team: string): Promise<void> {
 /** This computer's own: shown from its chats, not from the cloud. */
 const mine = (s: Session, row: Pick<TaskRow, "creator_id" | "device_id">) => row.creator_id === s.me.id && (row.device_id === s.device || row.device_id === null);
 
+/** One of this computer's shared tasks as the cloud has it: its rank, as the team dragged it, kept here too. */
+function ownRank({ id, rank }: Pick<TaskRow, "id" | "rank">): void {
+  if (!rank || sentRanks.get(id) === rank) return;
+  sentRanks.set(id, rank);
+  deps.updateThread(id, (thread) => void (thread.rank = rank)).then(changed, () => {});
+}
+
+/** Its tasks stay shown till another team's (or the same, again) are read in their place: nothing's ever shown gone a while. */
 async function unfollow(): Promise<void> {
   await tasksChannel?.unsubscribe();
   tasksChannel = null;
-  others.clear();
 }
 
 async function follow(s: Session): Promise<void> {
@@ -193,12 +222,19 @@ async function follow(s: Session): Promise<void> {
   // Reversed, so a repository's first project here wins.
   projectByRepo = new Map(projects.reverse().map(({ project, repo }) => [repo, project.id]));
   const shared = () => s.client.from("tasks").select("*, projects(repo)");
-  for (const row of ok(await shared().eq("org_id", team).is("deleted_at", null))) if (!mine(s, row)) others.set(row.id, row);
+  const rows = ok(await shared().eq("org_id", team).is("deleted_at", null));
+  others.clear();
+  for (const row of rows) {
+    if (!mine(s, row)) others.set(row.id, row);
+    else ownRank(row);
+  }
   const taskChanged = (payload: RealtimePostgresChangesPayload<TaskRow>) => {
     if (payload.eventType === "DELETE" || payload.new.deleted_at) {
       const id = payload.eventType === "DELETE" ? payload.old.id : payload.new.id;
       if (id && others.delete(id)) changed();
-    } else if (!mine(s, payload.new)) {
+    } else if (mine(s, payload.new)) {
+      ownRank(payload.new);
+    } else {
       // Read whole for its repository; a new member's name with it.
       void (async () => {
         const row = ok(await shared().eq("id", payload.new.id).maybeSingle());
@@ -327,6 +363,7 @@ async function takeDown({ client, me, device }: Session, sharing: Set<string>): 
     try {
       ok(await client.from("tasks").delete().eq("id", id));
       sentTasks.delete(id);
+      sentRanks.delete(id);
       for (const chat of sentChats.get(id)?.keys() ?? []) forgetChat(chat);
       sentChats.delete(id);
     } catch (err) {
@@ -364,6 +401,31 @@ async function sendTask(s: Session, { root, agents, project, repo }: LocalTask, 
   for (const id of gone) forgetChat(id);
   for (const chat of chats) {
     await sync(keptOf(sentMessages, chat.id), messageRows(chat, replying), (rows) => client.from("messages").upsert(rows), (ids) => client.from("messages").delete().in("id", ids));
+  }
+  // Last, so nothing else waits on it.
+  await sendRank(s, root);
+}
+
+/** A task's rank, as it was dragged here: the cloud's to say from then on, once the team drags it (ownRank). */
+async function sendRank({ client }: Session, { id, rank }: Thread): Promise<void> {
+  if (!rank || sentRanks.get(id) === rank) return;
+  ok(await client.rpc("set_task_ranks", { ranks: [{ id, rank }] }));
+  sentRanks.set(id, rank);
+}
+
+/**
+ * Where tasks are on their boards, as they were dragged: the shared ones' (this computer's, once they're up, and the team's),
+ * in the cloud. set_task_ranks takes any task of a team the user's in, whoever made it.
+ */
+export async function setRanks(ranks: { id: string; rank: string }[]): Promise<void> {
+  const s = session;
+  const up = ranks.filter(({ id }) => others.has(id) || sentTasks.has(id));
+  if (!s || up.length === 0) return;
+  ok(await s.client.rpc("set_task_ranks", { ranks: up }));
+  for (const { id, rank } of up) {
+    const row = others.get(id);
+    if (row) others.set(id, { ...row, rank });
+    else sentRanks.set(id, rank);
   }
 }
 
@@ -452,7 +514,7 @@ async function botsOf(projectId: string): Promise<PrBot[]> {
 export async function newBot(projectId: string, name: string, instructions: string): Promise<string> {
   const taken = new Set((await botsOf(projectId)).map((b) => b.color));
   const color = BOT_COLORS.find((c) => !taken.has(c)) ?? BOT_COLORS[0];
-  if (!session?.current) throw new Error("Can’t reach Dispatch’s servers right now, so the bot can’t be saved.");
+  if (!session?.current) throw new Error("Can’t reach Void’s servers right now, so the bot can’t be saved.");
   const project = await cloudProjectOf(projectId, true);
   if (!project) throw new Error("Reviewers review pull requests on GitHub, and this project’s folder has no GitHub remote.");
   const bot = { name: name.trim().slice(0, 60) || `${color} bot`, color, system_prompt: instructions.trim() || "Review the pull request.", enabled: true };
@@ -500,11 +562,12 @@ const refreshTeams = (): Promise<void> =>
 
 export function registerCloud(given: Deps) {
   deps = given;
-  void readJson<NonNullable<typeof seen>>(seenFile()).then((last) => {
-    if (session || !last) return;
-    seen = last;
-    emit("state:changed");
-  });
+  kept = readKept<Shared>(deps.store.dir);
+  if (kept) {
+    names = new Map(kept.names);
+    projectByRepo = new Map(kept.projects);
+    for (const row of kept.others) others.set(row.id, row);
+  }
   onAccountChange(() => void restart());
   void restart();
   setInterval(() => void tick(), EVERY);

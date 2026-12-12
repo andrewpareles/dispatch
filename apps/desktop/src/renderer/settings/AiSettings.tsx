@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { RadioGroup, Switch } from "radix-ui";
 import { useEffect, useState } from "react";
 import type { ConnectField, ConnectMethod, ProviderChoice, AiSettings as Settings } from "../../shared/types";
@@ -8,6 +8,7 @@ import { api, errorMessage } from "../api";
 import { useErrorPopup } from "../ui/ErrorPopups";
 import { Picker } from "../Picker";
 import { aiSettingsKey as settingsKey } from "../queries";
+import { SearchField } from "../ui/SearchField";
 import "./Settings.css";
 
 /** The AI settings, and the one way to change them: every change answers with the new settings. */
@@ -114,14 +115,9 @@ function ConnectProvider({ onConnect, onCancel, onUnsavedChange, onEscapeChange 
   return (
     <div className="connect">
       <Command className="command connect-list" label="Providers">
-        <div className="command-search">
+        <SearchField close={onCancel ? { label: "Cancel", onClick: onCancel } : null}>
           <Command.Input className="command-input" placeholder="Search providers" autoFocus />
-          {onCancel && (
-            <button type="button" className="icon-button small" aria-label="Cancel" onClick={onCancel}>
-              <X size={12} />
-            </button>
-          )}
-        </div>
+        </SearchField>
         <Command.List className="command-list">
           {choices.isPending ? <Command.Loading>Loading providers…</Command.Loading> : <Command.Empty className="command-empty">No providers found</Command.Empty>}
           {choices.data && (
@@ -241,7 +237,7 @@ export function ChatSettings() {
   return (
     <>
       {settings.models.length === 0 ? (
-        <p className="empty">Connect a provider to choose a model</p>
+        <p className="setting empty">Connect a provider to choose a model</p>
       ) : (
         <div className="setting">
           <span className="setting-label">Default model</span>

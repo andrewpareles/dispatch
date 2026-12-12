@@ -61,7 +61,7 @@ const LOADER_FADE = 200;
 
 /**
  * Once what it shows is read, the window showing with it: getting started, till it's done, then the app; signed out of
- * Dispatch (Settings › Account), getting started again. Meanwhile, if reading takes a moment, the loader.
+ * Void (Settings › Account), getting started again. Meanwhile, if reading takes a moment, the loader.
  */
 function Boot() {
   const [screen, setScreen] = useState<Welcome | "app" | null>(null);

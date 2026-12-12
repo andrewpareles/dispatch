@@ -1,5 +1,5 @@
 /*
- * Dispatch's components (docs/design.md): the one button, icon button, input, pill, bar, tab, list item, menu, tooltip,
+ * Void's components (docs/design.md): the one button, icon button, input, pill, bar, tab, list item, menu, tooltip,
  * dialog, empty state, label, count, note and block the app's screens are made of, on the tokens (tokens.css). A screen's
  * own stylesheet places these; it doesn't restyle them.
  */
@@ -151,6 +151,89 @@ textarea.input {
 
 .input::placeholder {
   color: var(--faint);
+}
+
+/*
+ * A value to copy, in a field (a team's invite link): read-only, cut short at its end, Copy (a small icon button) inside it
+ * at its right, as far in from its end as from its top and bottom (2), what's shown stopping short of it. A click on either
+ * copies it: its words picked out, Copy a check in --added for 1.5s.
+ */
+.copy-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.copy-field > .input {
+  padding-right: calc(var(--control-sm) + 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+
+.copy-field > .icon-button {
+  position: absolute;
+  top: calc((var(--control-md) - var(--control-sm)) / 2);
+  right: calc((var(--control-md) - var(--control-sm)) / 2);
+}
+
+/* Copied: a check, then "Copied", in --added, over the field's end (what's under it hidden), its background as the field's. */
+.copy-field > .icon-button.done,
+.copy-field > .icon-button.done:hover {
+  display: flex;
+  gap: 4px;
+  width: auto;
+  padding: 0 6px;
+  background: var(--input);
+  color: var(--added);
+  font-size: var(--text-sm);
+}
+
+/*
+ * A name changed where it shows (a task's, named by the model a moment after it's made: NameIn): typed in, its letters left
+ * to right, 25ms a letter (0.8s at most). Not where motion's turned down.
+ */
+.name-in {
+  animation: name-in min(calc(var(--letters) * 25ms), 0.8s) steps(var(--letters), end);
+}
+
+@keyframes name-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .name-in {
+    animation: none;
+  }
+}
+
+/*
+ * Where a page's opened to show one thing (the invite link, from Invite people…): it glows twice as the page shows, a ring
+ * of --accent at 20% spreading to 4 round it and back, 0.8s each; then it's as it was. Motion turned down: the ring, still.
+ */
+.glow {
+  animation: glow 0.8s ease-in-out 0.2s 2;
+}
+
+@keyframes glow {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow {
+    animation: glow-still 1.6s steps(1, end) 0.2s;
+  }
+}
+
+@keyframes glow-still {
+  from {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  }
 }
 
 /* A field with its name over it, and what it's for under that: in a dialog asking for keys. */
@@ -315,6 +398,11 @@ textarea.input {
   font-weight: var(--weight-medium);
 }
 
+/* Back, at the very left of the bar under a page's title bar (a task opened from its board), before its tabs. */
+.bar-back {
+  flex: none;
+}
+
 /*
  * A page's project before its title (dispatch › Fix the login), as Linear has it: its name just as its board's title bar
  * has it, in the same place, the same size and color; pointed at, a rounded --hover behind it, as it goes back to its
@@ -368,17 +456,19 @@ textarea.input {
 }
 
 /*
- * A task on its project's board: a row 36 tall, every row the same columns: its priority; its title (its pull request's
- * number after it; its state is its group's heading's); who sees it (the team, or just them), who made it (their face) and
- * when it last changed; Start (a backlog task's) and its ⋯ at its end, on hover.
+ * A task on its project's board: a row 36 tall (its background 34), as wide as its group's heading, its title in where that
+ * heading's name is (--title-in); every row the same columns: its title (its pull request's number after it; its state is
+ * its group's heading's); who sees it (the team, or just them), who made it (their face) and when it last changed; Start (a
+ * backlog task's) and its ⋯ at its end, on hover, as far in from its end as from its background's top and bottom (5).
  */
 .list-item.task-row {
+  --row-bg: 34px;
   display: grid;
-  grid-template-columns: var(--control-sm) minmax(0, 1fr) 14px 20px 32px 76px;
+  grid-template-columns: minmax(0, 1fr) 14px 20px 32px 76px;
   gap: 10px;
   height: auto;
   min-height: 36px;
-  padding: 0 6px 0 4px;
+  padding: 0 0 0 var(--title-in, var(--inset-row));
   border-radius: var(--radius-md);
   font-size: var(--text-md);
 }
@@ -409,21 +499,36 @@ textarea.input {
   font-size: var(--text-sm);
 }
 
-/* Its priority, a button its menu opens from, its icon where a group's caret is. */
-.task-priority {
-  position: relative;
-  display: grid;
-  place-items: center;
-  align-self: stretch;
+/* On every project's board, a task's project: at its title's column's right end, so every row's line up there. */
+.task-place {
+  margin-left: auto;
 }
 
-/* A subtask's, under its task's row: a branch from that row's priority down and across to its title. */
-.task-row.sub > .task-priority::before {
+/*
+ * Its priority, a button its menu opens from, in the room before its title: its icon right under its group's heading's
+ * state icon (8 before where the name starts, as that one is), not a grid column, so its title starts where every row's does.
+ */
+.task-priority {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--title-in, var(--inset-row)) - 8px - 14px - (var(--control-sm) - 14px) / 2);
+  display: grid;
+  place-items: center;
+  width: var(--control-sm);
+}
+
+/* A subtask's, under its task's row: in past its task's title, a branch from under that title down and across to its own. */
+.list-item.task-row.sub {
+  padding-left: calc(var(--title-in, var(--inset-row)) + 20px);
+}
+
+.task-row.sub::after {
   content: "";
   position: absolute;
   top: -1px;
-  left: 50%;
-  width: 11px;
+  left: calc(var(--title-in, var(--inset-row)) + 6px);
+  width: 9px;
   height: 50%;
   border-bottom: 1px solid var(--border);
   border-left: 1px solid var(--border);
@@ -467,13 +572,12 @@ textarea.input {
   top: -1px;
 }
 
-/* A priority (Priority.tsx): arrows up for higher, down for lower, = between, in --muted; urgent's red, high's orange; none faint. */
+/* A priority (Priority.tsx), as Linear draws it: its bars (none, its dashes) in --muted; urgent's in --busy. */
 .priority-icon {
   flex: none;
   color: var(--muted);
 }
 
-/* As Linear's: gray bars and dashes; urgent orange. */
 .priority-icon[data-priority="urgent"] {
   color: var(--busy);
 }
@@ -586,6 +690,11 @@ textarea.input {
   line-height: 1;
 }
 
+/* Everyone, none picked (the board's who-made-them filter): its E on green, so it's never taken for someone's face. */
+.avatar.everyone {
+  background: var(--added);
+}
+
 /* Tabs: words (and an icon) in --muted, pointed at or shown alike; --hover behind one pointed at, --selected behind the one
    shown, as rows have them (no line under it). Inside a pane, in a .tab-bar, 28 tall over its line. Each one the pointing
    hand, the bar behind them not. */
@@ -690,6 +799,28 @@ textarea.input {
 
 .list-item.task-row:is(:hover, :focus-visible, [data-state="open"], :has(.row-button[aria-expanded="true"]))::before {
   background: var(--hover);
+}
+
+/* Picked (⌘ or ⇧ clicked), to drag with others: --selected, hovered or not. */
+.list-item.task-row[data-selected]::before {
+  background: var(--selected);
+}
+
+/*
+ * A task being dragged (its copy goes with the pointer: .drag-stack), its subtasks with it, dimmed where it'll land; those
+ * picked with it out of the list till it's let go, when they land with it.
+ */
+.task-drag.moving {
+  opacity: 0.4;
+}
+
+/* While a task's dragged, nothing under the pointer's pointed at: no row's background, no row's buttons. */
+[data-dragging] .list-item.task-row:hover::before {
+  background: none;
+}
+
+[data-dragging] .task-row:hover .row-buttons {
+  visibility: hidden;
 }
 
 .list-item:is(.selected, [aria-selected="true"], [data-state="active"]) {
@@ -827,11 +958,16 @@ button.link {
   max-width: 320px;
 }
 
-/* Nothing in a list inside a page: the line alone, where the list would be; a whole line tall, so what's under it stays on whole pixels. */
+/*
+ * Nothing in a list inside a page: the line alone in its first row's place, as that row is (as tall, its words where that
+ * row's are: one of the list's own rows, `.empty` too), in --muted, nothing about it pointed at. A whole line tall at least,
+ * so what's under it stays on whole pixels.
+ */
 .empty {
   margin: 0;
   color: var(--muted);
   line-height: var(--leading-md);
+  pointer-events: none;
 }
 
 /*
@@ -1005,6 +1141,13 @@ button.link {
   max-height: var(--radix-select-content-available-height);
 }
 
+/* A pill's list that's a menu (PillMenu), as a select's is: at least as wide as its pill, scrolled where it's long. */
+.pill-menu {
+  min-width: var(--radix-dropdown-menu-trigger-width);
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+}
+
 .menu-item {
   position: relative;
   display: flex;
@@ -1122,10 +1265,12 @@ button.link {
   color: var(--faint);
 }
 
+/* The one picked, or on, in a menu or a select: a check (12) at its item's right, 8 in. */
 .menu-check {
   position: absolute;
   right: 8px;
   display: inline-flex;
+  color: var(--muted);
 }
 
 .menu-separator {

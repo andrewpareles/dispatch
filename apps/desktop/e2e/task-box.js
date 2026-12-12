@@ -1,7 +1,8 @@
-// The board's task box, filters and priorities (docs/design.md, The Kanban): rows most urgent first in each group, a row's
-// priority changed from its icon; the title bar's filters (who sees a task, who made it); the task box opened out by ⇧↩ to a
-// title (its first line's, unless typed), what it makes (Run mode at first; Backlog, Recurring: a task made now and again
-// every hour, day or week, listed in the project's settings, removed there), a priority, who sees it and You.
+// The board's task box, filters, order and priorities (docs/design.md, The Kanban): rows not dragged yet newest first in each
+// group, a row's priority changed from its icon (kept, not moving it: dragging orders rows); the title bar's filters (who
+// sees a task, who made it); the task box opened out by ⇧↩ to a title (its first line's, unless typed), what it makes (Run
+// mode at first; Backlog, Recurring: a task made now and again every hour, day or week, listed in the project's settings,
+// removed there), a priority, who sees it and You.
 // Usage: node e2e/task-box.js
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -11,7 +12,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const WORK = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e", "task-box");
+const WORK = path.join(fs.realpathSync(os.tmpdir()), "void-e2e", "task-box");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const REPO = path.join(WORK, "demo");
@@ -35,6 +36,8 @@ fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
 git(REPO, "init", "-qb", "main");
 git(REPO, "add", ".");
 git(REPO, "commit", "-qm", "init");
+// On GitHub: its tasks shared with the team, Just me on its board.
+git(REPO, "remote", "add", "origin", "git@github.com:acme/demo.git");
 git(REPO, "worktree", "add", "-qb", "old", TASK);
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }]));
 const at = Date.now() - 3_600_000;
@@ -63,7 +66,7 @@ const titled = (title) => saved().find((t) => t.title === title);
 const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON.parse(fs.readFileSync(path.join(DATA, "recurring.json"), "utf8")) : []);
 
 (async () => {
-  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA } });
+  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA } });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 860));
   const logs = [];
@@ -95,8 +98,13 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   await page.locator(".tree .row-main", { hasText: "demo" }).click();
   await row("Low thing").waitFor({ timeout: 15000 });
 
-  // ---- rows most urgent first in their group, then newest
-  check(same(await inGroup("backlog"), ["Low thing", "Private chore"]), "in Backlog, the task with a priority (Low) over the newer one with none", await inGroup("backlog"));
+  // ---- rows not dragged yet newest first in their group; one saved with a priority keeps it
+  const loaded = (await page.evaluate(() => window.api.getState())).threads.find((t) => t.title === "Low thing");
+  check(
+    same(await inGroup("backlog"), ["Low thing", "Private chore"]) && loaded?.priority === "low",
+    "in Backlog, not dragged yet: newest first; the one saved with a priority (Low) keeps it",
+    { order: await inGroup("backlog"), priority: loaded?.priority },
+  );
 
   // ---- the filters: who sees a task (the team's, or just yours), who made it
   const all = await shown();
@@ -107,24 +115,40 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   await page.locator('.board-filters .segmented button[aria-label="Shared with team"]').click();
   check(same(await shown(), all), "clicked again, off: every task", await shown());
   const faces = await page.locator(".board-filters .facepile .avatar").allInnerTexts();
+  // Everyone's E on --added (green), resolved as a color is.
+  const green = await page.evaluate(() => {
+    const e = document.querySelector(".board-filters .facepile .avatar.everyone");
+    const probe = document.createElement("span");
+    probe.style.color = "var(--added)";
+    document.body.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return { bg: e && getComputedStyle(e).backgroundColor, want };
+  });
   await page.locator(".board-filters .facepile").click();
   const people = await menu();
-  check(same(faces.sort(), ["AL", "BP"]) && same(people, ["Everyone", "Ann Lee", "Bo Park"]), "who made them: their faces; clicked, Everyone and each of them", { faces, people });
+  const everyoneInMenu = await page.locator(".menu .menu-item", { hasText: "Everyone" }).locator(".avatar.everyone").count();
+  check(
+    same(faces, ["E"]) && green.bg === green.want && same(people, ["Everyone", "Ann Lee", "Bo Park"]) && everyoneInMenu === 1,
+    "who made them, none picked: Everyone's E alone, on green (no one's face); clicked, Everyone (its E) and each of them",
+    { faces, green, people, everyoneInMenu },
+  );
   await page.locator(".menu .menu-item", { hasText: "Bo Park" }).click();
-  check(same(await shown(), ["Private chore"]), "Bo Park picked: only theirs", await shown());
+  const picked = await page.locator(".board-filters .facepile .avatar").allInnerTexts();
+  check(same(await shown(), ["Private chore"]) && picked[0] === "BP" && !picked.includes("E"), "Bo Park picked: only theirs; their face first, no E", { shown: await shown(), picked });
   await page.locator(".board-filters .facepile").click();
   await page.locator(".menu .menu-item", { hasText: "Everyone" }).click();
   check(same(await shown(), all), "Everyone: all again", await shown());
 
-  // ---- a row's priority, from its icon: saved, and the row moves up its group
+  // ---- a row's priority, from its icon: saved, the row where it was (dragging orders rows, not priority)
   await row("Private chore").hover();
   await row("Private chore").locator(".task-priority button").click();
   const priorities = await menu();
   await page.locator(".menu .menu-item", { hasText: "Urgent" }).click();
   const urgent = await until(() => titled("Private chore")?.priority === "urgent");
   check(
-    same(priorities, ["No priority", "Urgent", "High", "Medium", "Low"]) && !!urgent && same(await inGroup("backlog"), ["Private chore", "Low thing"]),
-    "its priority icon, clicked: No priority to Low; Urgent saved, the row now atop Backlog",
+    same(priorities, ["No priority", "Urgent", "High", "Medium", "Low"]) && !!urgent && same(await inGroup("backlog"), ["Low thing", "Private chore"]),
+    "its priority icon, clicked: No priority to Low; Urgent saved, the row where it was",
     { priorities, saved: titled("Private chore")?.priority, order: await inGroup("backlog") },
   );
   await row("Low thing").click({ button: "right" });

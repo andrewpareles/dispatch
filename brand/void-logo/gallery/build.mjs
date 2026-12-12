@@ -11,7 +11,7 @@ const FAMILIES = [
   { key: 'svg', title: 'Vector', blurb: 'The cube drawn without pixels: the faithful fractal version, a filter-free flat one, dot fields, one-color marks for UI, a favicon and lockups.', manifests: ['master', 'svg'] },
   { key: '3d', title: '3D', blurb: 'The cube as an object you can turn. Live WebGL pages that tumble and then settle back to rest, the version 2s as glass a little turned, the rest in the icon’s exact pose; drag to spin them.', manifests: ['3d', 'lab'] },
   { key: 'ascii', title: 'Characters', blurb: 'The cube in monospace: a live terminal renderer, a zero-dependency CLI, a C program shaped like the logo, and posters set in code.', manifests: ['ascii'] },
-  { key: 'hero', title: 'Big screen', blurb: 'Welcome screens in the spirit of the Factory reference, built on Dispatch’s own colors and type, with the cube bleeding off the edge.', manifests: ['hero'] },
+  { key: 'hero', title: 'Big screen', blurb: 'Welcome screens in the spirit of the Factory reference, built on Void’s own colors and type, with the cube bleeding off the edge.', manifests: ['hero'] },
   { key: 'renders', title: 'Renders', blurb: 'The cube as a physical object, rendered in Blender with Cycles.', manifests: ['renders'] },
 ];
 

@@ -19,11 +19,11 @@ export function shell({ theme = 'light', copy = true } = {}) {
     'beforeend',
     `<div class="backdrop"><div class="window">
       <div class="stage"></div>
-      <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span><span class="brand"><canvas></canvas>Dispatch</span></div>
+      <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span><span class="brand"><canvas></canvas>Void</span></div>
       ${
         showCopy
           ? `<main class="copy">
-        <h1>Welcome to<br>Dispatch</h1>
+        <h1>Welcome to<br>Void</h1>
         <p>Write what you want as a spec, an item a line. Agents work through it, each in its own worktree.</p>
         <div class="actions"><button class="button primary" type="button">Open a project</button><button class="button" type="button">Connect a provider</button></div>
         <div class="rule"></div>

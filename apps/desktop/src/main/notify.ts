@@ -2,7 +2,7 @@ import { Notification, type BrowserWindow } from "electron";
 import { emit } from "./ipc";
 
 // Automated runs keep the window hidden and show no notifications, unless a check asks for them.
-const quiet = process.argv.includes("--hidden") && !process.env.DISPATCH_NOTIFICATIONS;
+const quiet = process.argv.includes("--hidden") && !process.env.VOID_NOTIFICATIONS;
 
 /** Tells the user, while they're in another app, that a chat waits on them: clicked, the window comes up on that chat. */
 export function notifyWaiting(win: BrowserWindow | null, threadId: string, chat: string, what: string): void {

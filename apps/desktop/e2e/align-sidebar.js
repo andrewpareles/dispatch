@@ -4,7 +4,8 @@
 // project and Settings is on their ⋯' column, at their right, in a row's height. On the Kanban's task rows, a table's,
 // where each is (a cloud or a laptop), next steps, who made it and its buttons sit on their name's lowercase letters too,
 // its smaller words (why it waits, PR numbers, when) and line counts on its baseline, every row's columns at the same
-// edges; each group's heading's caret and icon on its name's, its rows in under its name, their priorities where it starts.
+// edges; each group's heading's caret and icon on its name's, as tall and wide as its rows, their titles under its name and
+// their priorities under its icon.
 // The title bar, the header's buttons under it, menus, tooltips, the Kanban box's suggestions, dialogs and Settings sit on
 // whole pixels, their icons on their words' lowercase letters too; renaming in place keeps the name where it was.
 // Text's lowercase middle: its baseline (a marker on it) less half the font's x-height (canvas).
@@ -18,7 +19,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "align-sidebar");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -122,7 +123,7 @@ write(
 );
 // A project's env variable, saved as the fake encryptor (--mock-ai) keeps it.
 write(path.join(DATA, "env-vars.json"), JSON.stringify({ "p-demo": { DATABASE_URL: Buffer.from("secret").toString("base64") } }));
-// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+// Its worktrees are where Void makes them (they're its own, so they can be archived).
 fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: WORK }));
 write(
   path.join(DATA, "projects.json"),
@@ -254,7 +255,32 @@ function sidebarRows() {
   const bottom = document.querySelector(".sidebar-bottom");
   const update = bottom.querySelector(":scope > .update-button");
   const top = bottom.getBoundingClientRect().top + parseFloat(getComputedStyle(bottom).paddingTop);
-  return { rows, head: text(document.querySelector(".sidebar-head-label")), update: update && { box: box(update), svg: box(update.querySelector("svg")), top } };
+  // The projects' heading, a row of its own, and New project's + at its end.
+  const heading = document.querySelector(".sidebar-head");
+  const plus = heading?.querySelector('button[aria-label="New project"]');
+  return {
+    rows,
+    head: text(document.querySelector(".sidebar-head-label")),
+    heading: heading && { row: box(heading), plus: box(plus) },
+    update: update && { box: box(update), svg: box(update.querySelector("svg")), top },
+  };
+}
+
+/**
+ * A row's last button (its ⋯, Projects' +) as far in from the row's end as from its background's top and bottom (docs/
+ * design.md, Hover buttons): its background 1 in from the row's top and bottom, the sidebar's and the board's.
+ */
+function endInsets(what, row, button) {
+  const top = button.y - (row.y + 1);
+  const bottom = row.b - 1 - button.b;
+  const right = row.r - button.r;
+  return offBy(
+    [
+      [`${what}: in from the end − from the top`, right, top],
+      [`${what}: in from the end − from the bottom`, right, bottom],
+    ],
+    0.01,
+  );
 }
 
 /**
@@ -297,12 +323,15 @@ function kanbanRows() {
     };
   });
   const headings = [...document.querySelectorAll(".kanban .kanban-heading")].map((heading) => {
-    const [caret, icon] = heading.querySelectorAll(":scope > svg");
+    const caret = heading.querySelector(":scope > .caret");
+    const icon = heading.querySelector(":scope > .status-icon");
     const b = box(heading);
     return {
       group: heading.closest(".kanban-group")?.dataset.group,
       // Its box: what's in it is in its middle.
       background: { y: b.y, b: b.b },
+      // Its edges and height, its rows' too.
+      edges: { x: b.x, r: b.r, h: b.h },
       caret: box(caret),
       // Its icon's middle.
       icon: icon && { cx: box(icon).cx, cy: box(icon).cy },
@@ -444,7 +473,7 @@ async function crispTop(b, scale) {
   return { crisp: inked.length === scale && inked.every((v) => Math.abs(v - inked[0]) < 0.05), rows: rows.map(r2) };
 }
 
-function checkSidebar(theme, { rows, head, update }) {
+function checkSidebar(theme, { rows, head, heading, update }) {
   const at = (what) => `${theme}: ${what}`;
   const named = (r) => `"${r.name}"`;
   // Its chats' state is on their tasks' rows, on its board: a project's row is its letter and name alone.
@@ -470,6 +499,15 @@ function checkSidebar(theme, { rows, head, update }) {
     ]),
   );
   check(pixels.length === 0, at("the rows' icons and buttons are on whole pixels"), pixels);
+  const ends = [
+    ...rows.flatMap((r) => r.buttons.slice(-1).flatMap((b) => endInsets(`${named(r)} ${b.label}`, r.row, b.box))),
+    ...(heading ? endInsets("Projects' +", heading.row, heading.plus) : ["no Projects heading"]),
+  ];
+  check(
+    rows.some((r) => r.buttons.length > 0) && ends.length === 0,
+    at("a row's ⋯, and Projects' +, as far in from its end as from its background's top and bottom"),
+    ends,
+  );
   // Columns: New task's and Settings' names at one edge, their icons' middles at another; the projects' names (no letter
   // before them) where their Projects heading's words start.
   const lefts = (among, pick) => [...new Set(among.map(pick).filter((v) => v !== undefined).map(r2))];
@@ -510,8 +548,8 @@ function checkSidebar(theme, { rows, head, update }) {
  * The Kanban's task rows: their clouds or laptops, next steps, avatars and buttons on their names' lowercase letters'
  * middle, in their rows' middle; their smaller words (why it waits, the PR's number, when) and line counts' digits on their
  * names' baseline; all on whole pixels; a next step a button's size; names, places and every column each at one edge. Each
- * group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; its rows in
- * under its name, their priorities where it starts, right of its icon (their state is its).
+ * group's heading: its caret and icon on its name's lowercase letters' middle, in its background's middle; as tall and
+ * wide as its rows; their titles under its name, right of its icon (their state is its).
  */
 function checkKanban(theme, { rows, headings }) {
   const at = (what) => `${theme}: ${what}`;
@@ -555,10 +593,13 @@ function checkKanban(theme, { rows, headings }) {
     ]),
   );
   check(pixels.length === 0, at("the task rows' who-sees-it icons, avatars and buttons are on whole pixels"), pixels);
+  const ends = rows.flatMap((r) => r.buttons.slice(-1).flatMap((b) => endInsets(`${named(r)} ${b.label}`, r.row, b.box)));
+  check(rows.some((r) => r.buttons.length > 0) && ends.length === 0, at("a task row's ⋯ as far in from its end as from its background's top and bottom"), ends);
   const lefts = (pick) => [...new Set(rows.map(pick).filter((v) => v !== undefined && v !== null).map(r2))];
   const columns = [lefts((r) => r.label?.left), ...rows[0].columns.map((_, i) => lefts((r) => r.columns[i]))].filter((l) => l.length > 1).map((l) => `not one edge: ${l}`);
   check(rows.length > 1 && columns.length === 0, at("the task rows' names, and each of their columns, start at one edge"), { columns, rows: rows.map((r) => [r.name, r2(r.label?.left ?? 0), ...r.columns.map(r2)]) });
-  // Each group's heading over its rows: its caret and icon on its name, in its middle; its name over their names.
+  // Each group's heading over its rows: its caret and icon on its name, in its middle; as tall and wide as they are; its
+  // name over their names.
   const shown = headings.filter((h) => rows.some((r) => r.group === h.group));
   const heads = shown.flatMap((h) => {
     const under = rows.filter((r) => r.group === h.group);
@@ -566,14 +607,22 @@ function checkKanban(theme, { rows, headings }) {
     return [
       ...offCenter([[`${h.group}'s caret`, h.caret, h.label], [`${h.group}'s icon`, h.icon, h.label]]),
       ...offBy([[`${h.group}'s caret off its middle`, h.caret.cy, middle], [`${h.group}'s icon off its middle`, h.icon.cy, middle]], 0.01),
-      // Its rows in under its name: their priorities' icons (14, in the middle of their 24) where its name starts; its own
-      // icon (by its middle) left of them, in a column of its own.
-      ...offBy(under.map((r) => [`${h.group}'s name over ${named(r)}'s priority`, h.label.left, r.columns[0] + 5])),
-      ...(under.some((r) => h.icon.cx + 7 > r.columns[0] + 5) ? [`${h.group}'s icon not left of its rows' priorities`] : []),
+      ...offBy(
+        under.flatMap((r) => [
+          [`${h.group}'s left off ${named(r)}'s`, h.edges.x, r.row.x],
+          [`${h.group}'s right off ${named(r)}'s`, h.edges.r, r.row.r],
+          [`${h.group}'s height off ${named(r)}'s`, h.edges.h, r.row.h],
+        ]),
+      ),
+      // Its rows in under its name: their titles start where its name does; its own icon (by its middle) left of them, in a
+      // column of its own, right over their priorities' icons (each in the middle of its 24).
+      ...offBy(under.map((r) => [`${h.group}'s name over ${named(r)}'s title`, h.label.left, r.label?.left ?? 0])),
+      ...offBy(under.filter((r) => r.columns.length > 5).map((r) => [`${h.group}'s icon over ${named(r)}'s priority`, h.icon.cx, (r.columns[0] ?? 0) + 12])),
+      ...(under.some((r) => h.icon.cx + 7 > (r.label?.left ?? 0)) ? [`${h.group}'s icon not left of its rows' titles`] : []),
       ...offPixels([[`${h.group}'s caret`, h.caret]]),
     ];
   });
-  check(shown.length > 1 && heads.length === 0, at("each group's heading: its caret and icon on its name's lowercase letters' middle, in its middle; its rows in under its name, their priorities where it starts, right of its icon"), heads);
+  check(shown.length > 1 && heads.length === 0, at("each group's heading: its caret and icon on its name's lowercase letters' middle, in its middle; as tall and wide as its rows; their titles under its name, right of its icon"), heads);
 }
 
 /**
@@ -674,7 +723,7 @@ function checkSettings(theme, page, s) {
   app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MODELS_PATH: path.join(WORK, "api.json") },
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA, VOID_MODELS_PATH: path.join(WORK, "api.json") },
   });
   page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));

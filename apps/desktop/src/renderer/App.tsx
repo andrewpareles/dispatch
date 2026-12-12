@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FileUIPart } from "ai";
 import clsx from "clsx";
-import { ChevronRight, LoaderCircle, PanelRight } from "lucide-react";
+import { ArrowLeft, ChevronRight, LoaderCircle, PanelRight } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { lazyWithPreload } from "react-lazy-with-preload";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
@@ -31,6 +31,7 @@ import { isPlace, noProject, projectTarget, type Target } from "./target";
 import { Tip } from "./Tip";
 import { EmptyState } from "./ui/EmptyState";
 import { showError } from "./ui/ErrorPopups";
+import { NameIn } from "./ui/NameIn";
 import "./panels.css";
 
 // Loaded once the window's first idle, so they draw at once from then on (`lazy` alone waits on the import even once it's
@@ -47,9 +48,9 @@ requestIdleCallback(() => {
 declare global {
   interface WindowEventMap {
     /** A link clicked in an agent's visual (Widget): beside the chat, or (`outside`) in the system's browser. */
-    "dispatch:open-link": CustomEvent<{ url: string; outside: boolean }>;
+    "void:open-link": CustomEvent<{ url: string; outside: boolean }>;
     /** A chat a reply links (Markdown's ChatLink). */
-    "dispatch:open-chat": CustomEvent<string>;
+    "void:open-chat": CustomEvent<string>;
   }
 }
 
@@ -60,6 +61,16 @@ interface Box {
   files: FileUIPart[];
 }
 
+/** Every project's board's box's project at first: the one a message was last sent in (a task's, or one sent to it); none, none. */
+function lastProject({ threads, projects }: AppState): Target {
+  let last = { at: 0, projectId: null as string | null };
+  for (const thread of threads) {
+    const sent = thread.messages.reduce((at, m) => (m.role === "user" && m.createdAt > at ? m.createdAt : at), 0);
+    if (sent > last.at && (thread.projectId === null || projects.some((p) => p.id === thread.projectId))) last = { at: sent, projectId: thread.projectId };
+  }
+  return { projectId: last.projectId, worktreePath: null };
+}
+
 /** What the page shows. Being made (a chat, a project), a page shows at once, quiet until what's made takes its place. */
 type View =
   | ({ kind: "new" } & Box)
@@ -68,7 +79,8 @@ type View =
   | { kind: "remote"; taskId: string }
   | { kind: "starting"; title: string; target: Target; spec: boolean }
   | { kind: "making-project"; key: string }
-  | { kind: "all" };
+  // `pick`, the project its box's picker has (or no project); till one's picked, the one last written to (lastProject).
+  | { kind: "all"; pick?: Target };
 
 type Made = Pick<NewTask, "title" | "priority" | "visibility">;
 
@@ -227,6 +239,8 @@ function Shell({ state }: { state: AppState }) {
   const [chosenView, setView] = useState<View | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("account");
+  // Settings opened from Invite people…, till it's closed: its invite link glows as it shows.
+  const [glowInvite, setGlowInvite] = useState(false);
   const [projectSettingsFor, setProjectSettingsFor] = useState<string | null>(null);
   const [makingProjects, setMakingProjects] = useState<{ key: string; name: string }[]>([]);
   /** Each task's column beside the chat, by sideKey; NEW_TAB's, the boards' (it goes with the chat a box starts). */
@@ -253,7 +267,7 @@ function Shell({ state }: { state: AppState }) {
   const agentThread = view.kind === "agent" ? (agentThreads.find((t) => t.agent === view.thread.agent && t.id === view.thread.id) ?? view.thread) : undefined;
   const shownKey = thread ? thread.id : agentThread ? agentKey(agentThread) : null;
   // A board in Just me: the whole window tinted, so it's plain the next task won't be shared.
-  const incognitoShown = useIncognito(board?.kind === "project" ? board.project.id : undefined);
+  const incognitoShown = useIncognito(board?.kind === "project" && board.project.repo ? board.project.id : undefined);
   const shownAgent = agentChats.find((a) => a.chat.id === thread?.id) ?? null;
   const sideKey = taskRoot?.id ?? shownKey ?? NEW_TAB;
   const side = sides[sideKey] ?? closedSide;
@@ -350,9 +364,9 @@ function Shell({ state }: { state: AppState }) {
       }
     })();
   };
-  /** What a box makes: on every project's board, in the project it's for, the model's pick (or none). */
+  /** What a box makes: on every project's board, in the project picked in it (or none). */
   const makeTask = async (target: Target, text: string, task: NewTask, box: Box) => {
-    const where = view.kind === "all" ? { projectId: await api.pickProject(text), worktreePath: null } : target;
+    const where = target;
     const made: Made = { title: task.title, visibility: task.visibility, ...some("priority", task.priority) };
     // A PR reviewer or a recurring task, a project's: made, and its settings, which list them, open.
     const addToProject = async (add: (projectId: string) => Promise<AppState>) => {
@@ -609,7 +623,10 @@ function Shell({ state }: { state: AppState }) {
         (s) => ({ ...s, projects: [...s.projects].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }),
       ).catch(report),
     openSettings: () => setSettingsOpen(true),
-    openShare: () => settingsAt("share"),
+    openShare: () => {
+      setGlowInvite(true);
+      settingsAt("share");
+    },
     openApiKeys: () => settingsAt("providers"),
     switchTeam: (teamId: string) => void api.switchTeam(teamId).then(() => client.invalidateQueries({ queryKey: stateKey }), report),
     newTask,
@@ -693,8 +710,8 @@ function Shell({ state }: { state: AppState }) {
         if (platform === "darwin" ? event.metaKey : event.ctrlKey) void api.openExternal(href).catch(report);
         else actions.openUrl(href);
       }),
-      listen("dispatch:open-link", ({ detail }) => (detail.outside ? void api.openExternal(detail.url).catch(report) : actions.openUrl(detail.url))),
-      listen("dispatch:open-chat", ({ detail }) => actions.openChat(detail)),
+      listen("void:open-link", ({ detail }) => (detail.outside ? void api.openExternal(detail.url).catch(report) : actions.openUrl(detail.url))),
+      listen("void:open-chat", ({ detail }) => actions.openChat(detail)),
     ];
     void client.invalidateQueries({ queryKey: stateKey });
     return () => {
@@ -748,6 +765,14 @@ function Shell({ state }: { state: AppState }) {
       ...some("menu", agentMenu(chat)),
     }),
   );
+  // Back, at the very left of the bar under its title bar (docs/design.md, Back), as the project's name over its title goes.
+  const backButton = backTo && (
+    <Tip label={`Back to ${backTo.name}`}>
+      <button type="button" className="icon-button bar-back" aria-label={`Back to ${backTo.name}`} onClick={() => showBoard(backTo.target)}>
+        <ArrowLeft size={16} />
+      </button>
+    </Tip>
+  );
   const crumb = backTo && (
     <>
       <button type="button" className="crumb" onClick={() => showBoard(backTo.target)}>
@@ -779,8 +804,8 @@ function Shell({ state }: { state: AppState }) {
       </Tip>
     </div>
   );
-  // Every project's board's box: in no project till it's sent, then in the one it's for (makeTask).
-  const box: Box = view.kind === "new" ? view : { target: noProject, send: null, files: [] };
+  // Every project's board's box: in the project picked in it, at first the one last written to.
+  const box: Box = view.kind === "new" ? view : { target: view.kind === "all" ? (view.pick ?? lastProject(state)) : noProject, send: null, files: [] };
   const settingsProject = state.projects.find((p) => p.id === projectSettingsFor);
   // A backlog task starts as it's written to: its worktree first, then what was sent.
   const sendTo = (chat: Thread, request: () => Promise<AppState>) =>
@@ -825,12 +850,15 @@ function Shell({ state }: { state: AppState }) {
                     onRemoveFile={(file) => setView((current) => (current?.kind === "new" ? { ...current, files: current.files.filter((f) => f !== file) } : current))}
                     // Keeps what it sends and the files: picking another place doesn't reset the box.
                     onTargetChange={(target) => {
+                      // On every project's board, it stays: its box in the project picked.
+                      if (view.kind === "all") return setView({ kind: "all", pick: target });
                       if (view.kind === "new") {
                         markBox(view.target, false);
                         markBox(target, true);
                       }
                       setView({ kind: "new", ...box, target });
                     }}
+                    projectPicker={view.kind === "all"}
                     onOpenSettings={actions.openApiKeys}
                     onSubmit={(target, text, task) => makeTask(target, text, task, box)}
                   />
@@ -851,7 +879,7 @@ function Shell({ state }: { state: AppState }) {
             )}
             {view.kind === "remote" &&
               (remote ? (
-                <RemoteTaskPage task={remote} crumb={crumb} />
+                <RemoteTaskPage task={remote} crumb={crumb} back={backButton} />
               ) : (
                 <div className="remote-task">
                   <EmptyState>No longer shared</EmptyState>
@@ -865,6 +893,7 @@ function Shell({ state }: { state: AppState }) {
                 </header>
                 {view.kind === "starting" && (
                   <header className="bar main-header">
+                    {backButton}
                     <MainTabs manager mode={view.spec ? "spec" : "chat"} view={view.spec ? "spec" : "chat"} onChange={() => {}} />
                   </header>
                 )}
@@ -877,7 +906,7 @@ function Shell({ state }: { state: AppState }) {
               <OpenAttachment.Provider value={actions.openAttachment}>
                 <header className="bar page-title">
                   {crumb}
-                  <span className="bar-title">{taskRoot?.title ?? thread?.title ?? agentThread?.title ?? "New chat"}</span>
+                  <NameIn id={taskRoot?.id ?? thread?.id ?? agentThread?.id ?? ""} className="bar-title" text={taskRoot?.title ?? thread?.title ?? agentThread?.title ?? "New chat"} />
                   {taskRoot && <TaskFacts state={state} task={taskRoot} />}
                 </header>
                 <Group orientation="horizontal" className="main-split">
@@ -887,6 +916,7 @@ function Shell({ state }: { state: AppState }) {
                       <Group orientation="vertical" className="chat-split">
                         <Panel id="conversation" minSize="160px" className="conversation">
                           <header className="bar main-header">
+                            {backButton}
                             <MainTabs
                               manager={!!headerChat || !agentThread}
                               mode={headerTab}
@@ -971,7 +1001,18 @@ function Shell({ state }: { state: AppState }) {
           </main>
         </Panel>
       </Group>
-      <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} section={settingsSection} onSectionChange={setSettingsSection} state={state} actions={actions} />
+      <SettingsModal
+        open={settingsOpen}
+        onOpenChange={(open) => {
+          setSettingsOpen(open);
+          if (!open) setGlowInvite(false);
+        }}
+        section={settingsSection}
+        glowInvite={glowInvite}
+        onSectionChange={setSettingsSection}
+        state={state}
+        actions={actions}
+      />
       {settingsProject && (
         <ProjectSettingsModal
           project={settingsProject}
