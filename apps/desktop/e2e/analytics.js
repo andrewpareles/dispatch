@@ -19,6 +19,8 @@ const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
 const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "analytics");
+// The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
+const HOME = path.join(WORK, "home");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const REPO = path.join(WORK, "secret-repo");
@@ -45,6 +47,7 @@ async function until(fn, ms = 10000) {
 }
 
 fs.rmSync(WORK, { recursive: true, force: true });
+fs.mkdirSync(HOME, { recursive: true });
 for (const dir of [DATA, BIN, REPO, OUT]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(BIN, "gh"), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
@@ -80,7 +83,7 @@ const launch = async () => {
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_ANALYTICS: "1", DISPATCH_ANALYTICS_HOST: `http://127.0.0.1:${server.address().port}` },
+    env: { ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_ANALYTICS: "1", DISPATCH_ANALYTICS_HOST: `http://127.0.0.1:${server.address().port}` },
   });
   const page = await app.firstWindow();
   const logs = [];

@@ -12,6 +12,8 @@ const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
 const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
 const WORK = path.join(TMP, "ai");
+// The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
+const HOME = path.join(WORK, "home");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const OUT = path.join(TMP, "shots");
@@ -37,7 +39,7 @@ async function launch() {
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
+    env: { ...process.env, HOME, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA },
     timeout: 30000,
   });
   app.process().stdout.on("data", (d) => process.stdout.write(`  [main] ${d}`));
@@ -91,6 +93,7 @@ async function replyFailed(page, words) {
 
 (async () => {
   fs.rmSync(WORK, { recursive: true, force: true });
+  fs.mkdirSync(HOME, { recursive: true });
   for (const dir of [DATA, BIN, REPO, OUT]) fs.mkdirSync(dir, { recursive: true });
   // Its chats show as conversations (Chat), not specs.
   fs.writeFileSync(path.join(DATA, "chat-settings.json"), JSON.stringify({ mode: "legacy" }));
