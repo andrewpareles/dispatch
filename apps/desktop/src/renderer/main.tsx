@@ -1,7 +1,7 @@
 // The design tokens and components first, so each screen's own styles (imported with it) place them.
 import "./tokens.css";
 import "./ui.css";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import clsx from "clsx";
 import { LucideProvider } from "lucide-react";
 import { Tooltip } from "radix-ui";
@@ -12,14 +12,10 @@ import { api, platform } from "./api";
 import { App } from "./App";
 import { ConfirmProvider } from "./ConfirmDialog";
 import { onGettingStarted } from "./gettingStarted";
-import { accountQuery, agentThreadsQuery, aiSettingsQuery, stateKey, statusQuery } from "./queries";
+import { accountQuery, agentThreadsQuery, aiSettingsQuery, queryClient, stateKey, statusQuery } from "./queries";
 import { ErrorPopups } from "./ui/ErrorPopups";
 import { VoidBraille } from "./ui/VoidBraille";
 import "./styles.css";
-
-// Data only changes through the app's own calls, which update the cache; git status polls (queries.ts). Kept, not dropped
-// once unseen for a while: shown again, it's there at once, not read again from nothing.
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, gcTime: Infinity, retry: false, refetchOnWindowFocus: false } } });
 
 document.documentElement.dataset.platform = platform;
 
