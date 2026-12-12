@@ -86,11 +86,12 @@ deb:
 # The AppImage's newer runtime, which needs no FUSE 2 (Ubuntu 22.04 and later leave it out).
 toolsets:
   appimage: "1.0.3"
-# Where the app looks for updates: this repo's releases.
+# Where the app looks for updates: this repo's releases. Releases up to 0.2.26 look in andrewpareles/dispatch, its name until
+# Dec 12 2026, which GitHub sends on here for as long as no other repo of andrewpareles's takes that name.
 publish:
   provider: github
   owner: andrewpareles
-  repo: dispatch
+  repo: void
 # The installer's window, as big as its background: Finder (macOS 26 and up) shows its tab bar in it, and its path bar if that's
 # on, though it's told not to, so it's taller than electron-builder's, and the app and Applications, and the arrow between them
 # (build/background.svg), are higher, in the middle of what's left.

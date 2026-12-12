@@ -1,5 +1,5 @@
 /** The app's code on GitHub. */
-const PATH = "andrewpareles/dispatch";
+const PATH = "andrewpareles/void";
 export const REPO = `https://github.com/${PATH}`;
 
 /**

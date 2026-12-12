@@ -8,8 +8,8 @@ See the [website](https://void-dispatch.com) and [blog](https://void-dispatch.co
 A desktop app for chats with coding agents, each working in its own git worktree. Write what you want as a spec, an item a
 line, and the agent works through it, showing under each item what it did and what it needs from you.
 
-[Download for Mac](https://github.com/andrewpareles/dispatch/releases/latest/download/Void-arm64.dmg) (Apple silicon) ·
-[Intel](https://github.com/andrewpareles/dispatch/releases/latest/download/Void-x64.dmg) · [void-dispatch.com](https://void-dispatch.com)
+[Download for Mac](https://github.com/andrewpareles/void/releases/latest/download/Void-arm64.dmg) (Apple silicon) ·
+[Intel](https://github.com/andrewpareles/void/releases/latest/download/Void-x64.dmg) · [void-dispatch.com](https://void-dispatch.com)
 
 Its worktrees are made by copy-on-write cloning your checkout instead of writing out every file: the new worktree comes with
 your `node_modules`, `.env` and build caches, in a fraction of the time and disk of `git worktree add` (on a 100k-file repo,
