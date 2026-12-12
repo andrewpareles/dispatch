@@ -18,7 +18,7 @@ test("a diff over the budget is cut at a line's end, with a note naming what's l
   const { text, trimmed, omitted } = trimDiff(diff, budget);
   assert.equal(trimmed, true);
   assert.deepEqual(omitted, ["c.ts", "d.ts"]);
-  const kept = text.slice(0, text.indexOf("\n[Dispatch cut the diff here"));
+  const kept = text.slice(0, text.indexOf("\n[Void cut the diff here"));
   assert.ok(kept.length <= budget);
   assert.ok(diff.startsWith(kept));
   assert.ok(kept.endsWith("\n"));

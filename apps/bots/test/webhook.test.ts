@@ -115,7 +115,7 @@ test("the same delivery again adds no runs and starts no checks, but queues the 
   assert.deepEqual(asked.enqueued, [["run-1", "run-2"], ["run-2"]]);
 });
 
-test("an author with no Dispatch account, or no bots for the repository, gets none", async () => {
+test("an author with no Void account, or no bots for the repository, gets none", async () => {
   const { deps, asked } = setUp([]);
   assert.deepEqual(JSON.parse((await handle(delivery("pull_request", pullRequest()), deps)).body!), { queued: 0 });
   assert.deepEqual(asked.enqueued, []);

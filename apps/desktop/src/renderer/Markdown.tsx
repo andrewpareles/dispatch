@@ -62,7 +62,7 @@ function Anchor({ children, href, node: _node, ...props }: ComponentProps<"a"> &
   if (!chat) return href ? <FileOf path={decoded(href)} plain={link}>{children}</FileOf> : link;
   return (
     <Tip label="Open its chat">
-      <button type="button" className="chat-link link" onClick={() => window.dispatchEvent(new CustomEvent("dispatch:open-chat", { detail: chat }))}>
+      <button type="button" className="chat-link link" onClick={() => window.dispatchEvent(new CustomEvent("void:open-chat", { detail: chat }))}>
         <Bot size={12} />
         {children}
       </button>

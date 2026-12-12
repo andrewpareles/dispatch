@@ -11,7 +11,7 @@ export interface Worktree {
   isMain: boolean;
   /** A branch a task started: the task's worktree path. A task (any other worktree) has none. */
   task?: string;
-  /** Made by Dispatch: in a folder it makes worktrees in. Only these can be archived; other apps' are theirs to put away. */
+  /** Made by Void: in a folder it makes worktrees in. Only these can be archived; other apps' are theirs to put away. */
   own?: boolean;
 }
 
@@ -253,7 +253,7 @@ export type SearchEngine = "google" | "duckduckgo" | "bing";
 /** A pane opened, as usage data names it: a side tab chosen from the New tab, or the Tests tab. */
 export type Pane = "changes" | "files" | "terminal" | "browser" | "pull_request" | "ci" | "tests";
 
-/** A folder Dispatch makes things in: the one chosen in Settings, or its default one. */
+/** A folder Void makes things in: the one chosen in Settings, or its default one. */
 export interface FolderSetting {
   path: string;
   /** Chosen in Settings, not the default one. */
@@ -274,7 +274,7 @@ export interface GitHubAccount {
 
 /** Getting started (welcome/Welcome.tsx), before the app opens: what's left of it. */
 export interface SetupState {
-  /** The Dispatch account signed in: its email (null if it has none); null, signed out. */
+  /** The Void account signed in: its email (null if it has none); null, signed out. */
   email: string | null;
   /** Step 3, AI connections, is done on this computer (where the app has it: plugins/ConnectStep.tsx). */
   connectionsDone: boolean;
@@ -322,7 +322,7 @@ export interface Thread {
   rank?: string;
   /** Shared with the team (the eye open) or kept on this Mac (crossed); unset, from before tasks could be shared: kept here. */
   visibility?: Visibility;
-  /** Who made it, as its Kanban row names them: their Dispatch account, and the name shown for it. Never changes. */
+  /** Who made it, as its Kanban row names them: their Void account, and the name shown for it. Never changes. */
   creator?: { id: string; name: string };
   /** The computer it's on: the app's install id there (`devices.install_id`). */
   deviceId?: string;
@@ -750,7 +750,7 @@ export interface Api {
   /** In the browser: resolves once signed in; null once cancelled (cancelGoogle). */
   signInWithGoogle: () => Promise<SetupState | null>;
   cancelGoogle: () => Promise<void>;
-  /** The GitHub login linked to the Dispatch account, which PR reviewers go by. */
+  /** The GitHub login linked to the Void account, which PR reviewers go by. */
   gitHubLinked: () => Promise<string | null>;
   /** In the browser: its login once it's back; null once cancelled (cancelGitHub). */
   connectGitHub: () => Promise<string | null>;

@@ -36,7 +36,7 @@ class RpcError extends Error {
 }
 
 const NOT_HANDLED = -32601;
-export const notHandled = (method: string) => new RpcError(`Dispatch doesn't handle ${method}.`, NOT_HANDLED);
+export const notHandled = (method: string) => new RpcError(`Void doesn't handle ${method}.`, NOT_HANDLED);
 const KILL_AFTER_MS = 2000;
 const STDERR_KEPT = 4000;
 const STDERR_LINES = 3;

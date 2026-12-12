@@ -377,7 +377,7 @@ ${hairlines(lum(HAIRLINE.lum), HAIRLINE.width * E, true)}
 );
 
 // ---------------------------------------------------------------------------------------------------------------
-// 5. Loaders: animated SVG (CSS inside the file), for Dispatch's busy states. They animate in <img> too, and stop
+// 5. Loaders: animated SVG (CSS inside the file), for Void's busy states. They animate in <img> too, and stop
 //    under prefers-reduced-motion.
 //    Trace: the outline rests faint while a comet of light runs along the V-band at one steady speed, its tail
 //    fading behind it (five stacked dashes, shorter ones brighter), so the loop never pauses or lurches; the

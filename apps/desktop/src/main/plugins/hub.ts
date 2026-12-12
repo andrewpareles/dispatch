@@ -157,7 +157,7 @@ export class PluginHub {
       const { createMCPClient } = await import("@ai-sdk/mcp");
       const client = await createMCPClient({
         transport: opened.transport,
-        clientName: "Dispatch",
+        clientName: "Void",
         onUncaughtError: () => {},
         protocolVersionDiscovery: !legacy,
         initializationOptions: { timeout: CONNECT_TIMEOUT[plugin.kind] },
@@ -202,10 +202,10 @@ export class PluginHub {
     return { transport: http, finishAuth: (code) => http.finishAuth(code) };
   }
 
-  /** Turned away, with no sign-in that works for Dispatch: the keys it takes, if it says it takes any. */
+  /** Turned away, with no sign-in that works for Void: the keys it takes, if it says it takes any. */
   private async turnedAway(plugin: SavedPlugin): Promise<Outcome> {
     const inputs = plugin.inputs.filter((input) => input.secret && !input.id.startsWith("env:"));
-    if (inputs.length === 0) return failed("Its server turned Dispatch away: its sign-in only takes apps registered with it.");
+    if (inputs.length === 0) return failed("Its server turned Void away: its sign-in only takes apps registered with it.");
     const given = await this.store.values(plugin.id);
     return { state: "keys", inputs, ...(inputs.some((input) => given[input.id]) && { error: "Its server didn’t take the key given." }) };
   }

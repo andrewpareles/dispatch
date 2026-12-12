@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const marks = fileURLToPath(new URL('../public/marks/', import.meta.url));
-const temp = mkdtempSync(join(tmpdir(), 'dispatch-stardust-'));
+const temp = mkdtempSync(join(tmpdir(), 'void-stardust-'));
 try {
   // Include a short rest at either end, so the poster handoff and replay both start on a settled cube.
   execFileSync(process.execPath, [

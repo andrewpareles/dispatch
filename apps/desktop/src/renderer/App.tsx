@@ -48,9 +48,9 @@ requestIdleCallback(() => {
 declare global {
   interface WindowEventMap {
     /** A link clicked in an agent's visual (Widget): beside the chat, or (`outside`) in the system's browser. */
-    "dispatch:open-link": CustomEvent<{ url: string; outside: boolean }>;
+    "void:open-link": CustomEvent<{ url: string; outside: boolean }>;
     /** A chat a reply links (Markdown's ChatLink). */
-    "dispatch:open-chat": CustomEvent<string>;
+    "void:open-chat": CustomEvent<string>;
   }
 }
 
@@ -713,8 +713,8 @@ function Shell({ state }: { state: AppState }) {
         if (platform === "darwin" ? event.metaKey : event.ctrlKey) void api.openExternal(href).catch(report);
         else actions.openUrl(href);
       }),
-      listen("dispatch:open-link", ({ detail }) => (detail.outside ? void api.openExternal(detail.url).catch(report) : actions.openUrl(detail.url))),
-      listen("dispatch:open-chat", ({ detail }) => actions.openChat(detail)),
+      listen("void:open-link", ({ detail }) => (detail.outside ? void api.openExternal(detail.url).catch(report) : actions.openUrl(detail.url))),
+      listen("void:open-chat", ({ detail }) => actions.openChat(detail)),
     ];
     void client.invalidateQueries({ queryKey: stateKey });
     return () => {

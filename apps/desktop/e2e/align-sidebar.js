@@ -18,7 +18,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "align-sidebar");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -122,7 +122,7 @@ write(
 );
 // A project's env variable, saved as the fake encryptor (--mock-ai) keeps it.
 write(path.join(DATA, "env-vars.json"), JSON.stringify({ "p-demo": { DATABASE_URL: Buffer.from("secret").toString("base64") } }));
-// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+// Its worktrees are where Void makes them (they're its own, so they can be archived).
 fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: WORK }));
 write(
   path.join(DATA, "projects.json"),
@@ -721,7 +721,7 @@ function checkSettings(theme, page, s) {
   app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MODELS_PATH: path.join(WORK, "api.json") },
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA, VOID_MODELS_PATH: path.join(WORK, "api.json") },
   });
   page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));

@@ -7,8 +7,8 @@ import "./app-window.css";
 import "./stars.css";
 
 export const metadata: Metadata = {
-  title: "Dispatch",
-  description: "Dispatch is an experimental AI coding tool.",
+  title: "Void",
+  description: "Void is an experimental AI coding tool.",
 };
 
 /** Every page: the site's header, the page, and the site's footer. */

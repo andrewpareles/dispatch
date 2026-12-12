@@ -4,7 +4,7 @@ import { formatBlogDate, getBlogPosts, siteUrl } from "../../lib/blogs";
 import styles from "./blog.module.css";
 
 export const metadata: Metadata = {
-  title: "Blog | Dispatch",
+  title: "Blog | Void",
   alternates: { canonical: `${siteUrl}/blogs` },
 };
 

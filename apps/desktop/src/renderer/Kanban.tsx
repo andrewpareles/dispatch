@@ -171,7 +171,7 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  // Merge branches while its agents' branches have work it hasn't; Archive only Dispatch's own; Delete not the repository's checkout.
+  // Merge branches while its agents' branches have work it hasn't; Archive only Void's own; Delete not the repository's checkout.
   const worktreeMenu = (where: Project, worktree: Worktree, rename: MenuEntry): MenuEntry[] => {
     const unmerged = where.worktrees.some((w) => w.task === worktree.path && statuses[w.path]?.merge === "unmerged");
     const away: MenuEntry[] = [

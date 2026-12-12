@@ -24,7 +24,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "flicker");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -85,7 +85,7 @@ git(ADDED, "init", "-qb", "main");
 git(ADDED, "add", ".");
 git(ADDED, "commit", "-qm", "init");
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }, { id: "p-notes", name: "notes" }]));
-// Its worktrees are where Dispatch makes them (they're its own, so they can be archived).
+// Its worktrees are where Void makes them (they're its own, so they can be archived).
 fs.writeFileSync(path.join(DATA, "worktrees.json"), JSON.stringify({ path: WORK }));
 fs.writeFileSync(path.join(DATA, "sidebar.json"), JSON.stringify({ projects: [], worktrees: {}, agentTabs: {}, archivedWorktrees: [], branches: { [FIX]: ALPHA } }));
 fs.writeFileSync(path.join(DATA, "api-keys.json"), JSON.stringify({ anthropic: { encrypted: Buffer.from("sk-ant-e2e-fake-1234").toString("base64"), hint: "1234" } }));
@@ -256,7 +256,7 @@ function installRecorder() {
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
     env: Object.fromEntries(
-      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }).filter(
+      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA }).filter(
         ([name]) => !["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"].includes(name),
       ),
     ),

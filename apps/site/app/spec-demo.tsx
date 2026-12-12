@@ -197,7 +197,7 @@ export default function SpecDemo() {
   const counts = FILES.filter((_, i) => frame.files[i]).reduce<[number, number]>(([a, r], f) => [a + f.counts[0], r + f.counts[1]], [0, 0]);
   return (
     <>
-      <div ref={windowRef} className={`aw${live ? " live" : ""}`} role="img" aria-label="Dispatch: a task's spec sent item by item, its Swarm manager's agents at all of them at once, finishing them out of order, its reviewer passing the work">
+      <div ref={windowRef} className={`aw${live ? " live" : ""}`} role="img" aria-label="Void: a task's spec sent item by item, its Swarm manager's agents at all of them at once, finishing them out of order, its reviewer passing the work">
         <Sidebar projects={["desktop", "site", "api"]} board={null} />
         <TitleBar project="desktop" title="Auth Improvements" />
 

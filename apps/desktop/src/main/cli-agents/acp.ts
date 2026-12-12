@@ -79,7 +79,7 @@ function server(spec: AcpSpec, at: { found: Found; cwd: string; env: Record<stri
 }
 
 async function initialize(acp: RpcProcess): Promise<Capabilities> {
-  const params = { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "dispatch", title: "Dispatch", version: "1.0.0" } };
+  const params = { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "void", title: "Void", version: "1.0.0" } };
   return (await acp.request({ method: "initialize", params, schema: Initialized })).agentCapabilities;
 }
 
@@ -136,7 +136,7 @@ interface Described {
 }
 
 const str = (value: unknown) => (typeof value === "string" ? value : "");
-/** Antigravity names the tool; others' titles do ("Run mcp_dispatch_run_tests"). */
+/** Antigravity names the tool; others' titles do ("Run mcp_void_run_tests"). */
 const toolName = (call: ToolCall) => call.name ?? /^Run (\S+)$/.exec(call.title ?? "")?.[1] ?? call.title ?? call.kind ?? "tool";
 
 /** A call's tool (an MCP tool's without its `mcp_<server>_` prefix, or one called through call_mcp_tool), its server and arguments. */
@@ -269,7 +269,7 @@ class AcpTurn {
 
 /** What a new session offers the account: its models, its default first. Throws when the program isn't this agent's ACP server, or isn't signed in. */
 async function probe(spec: AcpSpec, found: Found, env: Record<string, string>): Promise<AgentModel[]> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `dispatch-${spec.id}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `void-${spec.id}-`));
   const acp = server(spec, { found, cwd: dir, env });
   try {
     const session = await within(initialize(acp).then(() => acp.request({ method: "session/new", params: { cwd: dir, mcpServers: [] }, schema: Session })), ASK_MS);

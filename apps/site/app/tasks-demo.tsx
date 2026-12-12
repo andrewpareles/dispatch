@@ -246,7 +246,7 @@ export default function TasksDemo() {
   const held = frame.pointer?.kind === "drag" && (frame.pointer.phase === "hold" || frame.pointer.phase === "move") ? frame.pointer.key : null;
   return (
     <>
-      <div ref={windowRef} className={`aw board${live ? " live" : ""}`} role="img" aria-label="Dispatch: a task added to a project's board, a teammate adding theirs to it, the tasks at work dragged into order, and a test agent on each task under way">
+      <div ref={windowRef} className={`aw board${live ? " live" : ""}`} role="img" aria-label="Void: a task added to a project's board, a teammate adding theirs to it, the tasks at work dragged into order, and a test agent on each task under way">
         <Sidebar projects={["web", "api", "mobile"]} board="web" />
         <TitleBar project="web" />
         <main className="aw-main">

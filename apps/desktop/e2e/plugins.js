@@ -1,8 +1,8 @@
 // Plugins, driven through the built app, hidden, with --mock-ai, against a registry, MCP servers and authorization servers
 // faked on this computer (no real network): Plugins in the sidebar opens the page; the curated plugins are listed (here a
-// list of the checks' own, DISPATCH_CURATED_PLUGINS), a logo bundled or read; searched, the registry's too (one with nothing
+// list of the checks' own, VOID_CURATED_PLUGINS), a logo bundled or read; searched, the registry's too (one with nothing
 // that runs here left out, none twice), paged as it's scrolled; Connect signs in with OAuth in the "browser"
-// (shell.openExternal, stubbed, its page fetched here), registering Dispatch by its Client ID Metadata Document (the site's
+// (shell.openExternal, stubbed, its page fetched here), registering Void by its Client ID Metadata Document (the site's
 // file) or, where the authorization server takes none, by Dynamic Client Registration, with PKCE, back to the app's
 // loopback; cancelling a sign-in and signing in again; a server that needs a key asks for it with its description first,
 // and one that turns the app away with no sign-in that works asks for the key it takes; Install shows a package's command
@@ -20,7 +20,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "plugins");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin"); // a stand-in GitHub CLI, and a stand-in npx
@@ -36,7 +36,7 @@ const lib = (name) => require(require.resolve(name, { paths: [APP] }));
 const { McpServer } = lib("@modelcontextprotocol/sdk/server/mcp.js");
 const { StreamableHTTPServerTransport } = lib("@modelcontextprotocol/sdk/server/streamableHttp.js");
 const { z } = lib("zod");
-/** Dispatch's Client ID Metadata Document, as the site serves it. */
+/** Void's Client ID Metadata Document, as the site serves it. */
 const CIMD = JSON.parse(fs.readFileSync(path.join(APP, "..", "site", "public", "oauth", "client-metadata.json"), "utf8"));
 
 let failures = 0;
@@ -107,7 +107,7 @@ const entries = () => [
     description: "Forecasts by city",
     remotes: [{ type: "streamable-http", url: `${base}/weather/mcp`, headers: [{ name: "X-Api-Key", description: "Your Weather API key, from its dashboard", isRequired: true, isSecret: true }] }],
   },
-  { name: "io.test/gated", title: "Gated", description: "Takes a token, and no sign-in that knows Dispatch", remotes: [{ type: "streamable-http", url: `${base}/gated/mcp`, headers: [{ name: "Authorization", description: "A Gated token, as Bearer <token>", isSecret: true }] }] },
+  { name: "io.test/gated", title: "Gated", description: "Takes a token, and no sign-in that knows Void", remotes: [{ type: "streamable-http", url: `${base}/gated/mcp`, headers: [{ name: "Authorization", description: "A Gated token, as Bearer <token>", isSecret: true }] }] },
   {
     name: "io.test/files",
     title: "Files",
@@ -302,7 +302,7 @@ async function browse(url) {
     const app = await electron.launch({
       executablePath: ELECTRON,
       args: [APP, "--hidden", "--mock-ai"],
-      env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MCP_REGISTRY: base, DISPATCH_CURATED_PLUGINS: CURATED_FILE, DISPATCH_PLUGIN_HOME: HOME, CODEX_HOME: ELSEWHERE },
+      env: { ...process.env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA, VOID_MCP_REGISTRY: base, VOID_CURATED_PLUGINS: CURATED_FILE, VOID_PLUGIN_HOME: HOME, CODEX_HOME: ELSEWHERE },
       timeout: 30000,
     });
     const page = await app.firstWindow();
@@ -434,12 +434,12 @@ async function browse(url) {
   });
   check(cleared.value === "" && cleared.focused && !cleared.clear, "Clear empties it, keeps it to type in, and goes", cleared);
 
-  // ---- Connect: signs in in the browser, Dispatch registered by its Client ID Metadata Document, with PKCE
+  // ---- Connect: signs in in the browser, Void registered by its Client ID Metadata Document, with PKCE
   await button("io.test/notes", "Connect").click();
   const notesUrl = new URL(await until(opened, "the browser opened to sign in"));
   const asked = Object.fromEntries(notesUrl.searchParams);
   check(notesUrl.href.startsWith(`${base}/as/cimd/authorize`), "the authorization server's page opens in the browser", notesUrl.href);
-  check(asked.client_id === "https://void-dispatch.com/oauth/client-metadata.json" && seen.register.length === 0, "Dispatch's client_id is its metadata document's address: nothing registered", asked.client_id);
+  check(asked.client_id === "https://void-dispatch.com/oauth/client-metadata.json" && seen.register.length === 0, "Void's client_id is its metadata document's address: nothing registered", asked.client_id);
   check(asked.code_challenge_method === "S256" && asked.code_challenge?.length >= 43, "with a PKCE challenge (S256)");
   check(CIMD.redirect_uris.includes(asked.redirect_uri) && /^http:\/\/127\.0\.0\.1:\d+\/callback$/.test(asked.redirect_uri), "it comes back to the app's loopback, which the document lists", asked.redirect_uri);
   check(asked.resource === `${base}/notes/mcp` && !!asked.state, "for the server's resource, with a state", asked);
@@ -462,11 +462,11 @@ async function browse(url) {
   check(same(tools, [["list_notes", "Allow"], ["delete_note", "Ask"]]), "opened, its tools: the read-only one allowed, the destructive one asks", tools);
   await shot("tools");
 
-  // ---- Tickets: its authorization server takes no document, so Dispatch registers itself (DCR); cancelled, then signed in
+  // ---- Tickets: its authorization server takes no document, so Void registers itself (DCR); cancelled, then signed in
   await button("io.test/tickets", "Connect").click();
   const cancelled = new URL(await until(opened, "the browser opened for Tickets"));
   check(seen.register.length === 1 && cancelled.searchParams.get("client_id") === Object.keys(Object.fromEntries(registered))[0], "with no document taken, it registered (DCR) and signs in as that client", seen.register);
-  check(seen.register[0]?.client_name === "Dispatch" && same(seen.register[0]?.redirect_uris, CIMD.redirect_uris) && seen.register[0]?.token_endpoint_auth_method === "none", "registered as Dispatch, a public client, with the document's redirects", seen.register[0]);
+  check(seen.register[0]?.client_name === "Void" && same(seen.register[0]?.redirect_uris, CIMD.redirect_uris) && seen.register[0]?.token_endpoint_auth_method === "none", "registered as Void, a public client, with the document's redirects", seen.register[0]);
   await button("tickets", "Cancel").click();
   await until(async () => (await detail("tickets")) === "Sign in needed", "Tickets' sign-in cancelled");
   check((await button("tickets", "Sign in").count()) === 1, "cancelled, it needs signing in, with Sign in");
@@ -490,7 +490,7 @@ async function browse(url) {
   check((await detail("weather")) === "1 tool", "with its key, it's connected");
   check(!fs.readFileSync(path.join(DATA, "plugin-secrets.json"), "utf8").includes("wx-key-123") && !JSON.stringify(plugins()).includes("wx-key-123"), "the key's kept encrypted, not in plain text");
 
-  // ---- Gated turns the app away, with no sign-in that takes Dispatch: the key it takes is asked for
+  // ---- Gated turns the app away, with no sign-in that takes Void: the key it takes is asked for
   await button("io.test/gated", "Connect").click();
   await dialog.waitFor();
   check((await dialog.locator(".alert-title").textContent()) === "Connect Gated" && (await dialog.locator(".alert-description").textContent()) === "Gated asks for a key to connect.", "turned away, the key its server takes is asked for", await dialog.locator(".alert-description").textContent());

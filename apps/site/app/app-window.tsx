@@ -24,7 +24,7 @@ import {
 } from "react-icons/lu";
 
 /*
- * The app's window, drawn in HTML as Dispatch draws it (apps/desktop: its dark tokens, its sidebar, a board's and a task's
+ * The app's window, drawn in HTML as Void draws it (apps/desktop: its dark tokens, its sidebar, a board's and a task's
  * bars, a board's groups and rows, the input boxes), for the walkthroughs of it (spec-demo.tsx, tasks-demo.tsx). Styled
  * in app-window.css.
  */

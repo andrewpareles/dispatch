@@ -1,6 +1,6 @@
 // Getting started, in the built app, hidden, with a mock model (--mock-ai), whose account is a stand-in for Supabase
 // (account.ts: fake-account.json, the emailed code 123456, the password "wrong" wrong). With nothing set up, it shows instead
-// of the app, in the dark theme whatever the one chosen: "Welcome to Dispatch", its words, the cube in dots (none of it near
+// of the app, in the dark theme whatever the one chosen: "Welcome to Void", its words, the cube in dots (none of it near
 // the words), then logging in: Continue with Google, "or", an email and a password with Continue, Forgot password? in the
 // middle under them, and Don't have an account? Sign up under the form; Continue with Google primary, and only the strip along
 // the top moving the window. A wrong password says so, in an error popup: what failed, and
@@ -20,7 +20,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "welcome");
 // The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
 const HOME = path.join(WORK, "home");
@@ -32,7 +32,7 @@ const GOOGLE = path.join(WORK, "google");
 const USED = path.join(WORK, "used");
 const OUT = path.join(TMP, "shots");
 const EMAIL = "someone@example.com";
-const WELCOME = "Welcome to Dispatch";
+const WELCOME = "Welcome to Void";
 const LOG_IN = "Log in to start working with specs, swarms, and dispatch agents.";
 const SIGN_UP = "Sign up to start working with specs, swarms, and dispatch agents.";
 
@@ -61,11 +61,11 @@ fs.writeFileSync(path.join(NO_GITHUB, "gh"), '#!/bin/sh\ncase "$1 $2" in\n  "aut
 // Someone who used the app before: a project on file.
 fs.writeFileSync(path.join(USED, "projects.json"), JSON.stringify([{ id: "p-blog", name: "blog" }]));
 
-// `google`: the stand-in Google's way (DISPATCH_FAKE_GOOGLE): "wait", in the browser till it's cancelled; "fail".
+// `google`: the stand-in Google's way (VOID_FAKE_GOOGLE): "wait", in the browser till it's cancelled; "fail".
 const launch = async (data, { bin = BIN, google } = {}) => {
-  const env = { ...process.env, HOME, PATH: `${bin}:${process.env.PATH}`, DISPATCH_DATA_DIR: data };
-  if (google) env.DISPATCH_FAKE_GOOGLE = google;
-  else delete env.DISPATCH_FAKE_GOOGLE;
+  const env = { ...process.env, HOME, PATH: `${bin}:${process.env.PATH}`, VOID_DATA_DIR: data };
+  if (google) env.VOID_FAKE_GOOGLE = google;
+  else delete env.VOID_FAKE_GOOGLE;
   const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env });
   const page = await app.firstWindow();
   const logs = [];
@@ -161,7 +161,7 @@ const pastConnections = async (page) => {
     });
     check(
       (await words(page)) === LOG_IN && theme.source === "dark" && theme.dark && look.background === "rgb(25, 24, 23)" && look.inked > 2000,
-      "titled Welcome to Dispatch, with its words, over the cube in dots, in the dark theme",
+      "titled Welcome to Void, with its words, over the cube in dots, in the dark theme",
       { title: await title(page), words: await words(page), theme, look },
     );
     check(look.near === 0, "none of the dots under the words, nor within 40 of them", look.near);

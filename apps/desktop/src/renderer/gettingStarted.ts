@@ -10,5 +10,5 @@ export function onGettingStarted(show: (setup: SetupState) => void): () => void 
   };
 }
 
-/** Signed out of Dispatch, in Settings. */
+/** Signed out of Void, in Settings. */
 export const showGettingStarted = (setup: SetupState) => listener?.(setup);

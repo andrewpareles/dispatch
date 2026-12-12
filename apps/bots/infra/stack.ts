@@ -51,7 +51,7 @@ export class BotsStack extends Stack {
     });
     const supabase = new Secret(this, "Supabase", {
       secretName: SUPABASE_SECRET,
-      description: "Dispatch's Supabase project: its URL (url) and service role key (serviceRoleKey, or a secret key, sb_secret_…).",
+      description: "Void's Supabase project: its URL (url) and service role key (serviceRoleKey, or a secret key, sb_secret_…).",
       secretObjectValue: { url: SecretValue.unsafePlainText(""), serviceRoleKey: SecretValue.unsafePlainText("") },
     });
 

@@ -3,8 +3,11 @@
 # visitor whose chip the site can't tell), a .zip of each chip's and latest-mac.yml; for Windows, one installer for both
 # chips, which puts in the one the PC has, and latest.yml; for Linux, an AppImage and a .deb for each chip, each built on a
 # machine of its own chip (node-pty has no Linux builds to bring), and latest-linux.yml or latest-linux-arm64.yml.
+# Its id, its data folder (src/main/main.ts) and the name it runs under (package.json's productName, Dispatch, which Electron
+# files its Keychain key under: the key its sign-in, provider keys and plugin tokens are encrypted with) are still the ones it
+# had before it was Void, so an update keeps them all. It's shown as Void everywhere.
 appId: com.void.dispatch
-productName: Dispatch
+productName: Void
 copyright: Copyright © 2026 Glass Devtools, Inc.
 directories:
   output: release
@@ -39,7 +42,7 @@ mac:
       arch:
         - arm64
         - x64
-  artifactName: Dispatch-${arch}.${ext}
+  artifactName: Void-${arch}.${ext}
 win:
   icon: build/icon.png
   target:
@@ -48,10 +51,10 @@ win:
         - x64
         - arm64
 nsis:
-  artifactName: Dispatch-Setup.${ext}
+  artifactName: Void-Setup.${ext}
 linux:
-  # its command, and the name its window's known by to the desktop (WM_CLASS), as dispatch.desktop says
-  executableName: dispatch
+  # its command, and the name its window's known by to the desktop (WM_CLASS), as void.desktop says
+  executableName: void
   syncDesktopName: true
   icon: build/icon.png
   category: Development
@@ -60,7 +63,7 @@ linux:
   target:
     - AppImage
     - deb
-  artifactName: Dispatch-${arch}.${ext}
+  artifactName: Void-${arch}.${ext}
 # The AppImage's newer runtime, which needs no FUSE 2 (Ubuntu 22.04 and later leave it out).
 toolsets:
   appimage: "1.0.3"

@@ -17,8 +17,8 @@ import { agentEnv, messageOf, saidBy, type Agent, type AgentEvent, type AgentMod
 
 /** What would sign Codex in some other way than the user's login, and other agents' variables. */
 const DROP = ["OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_", "CLAUDE", "ANTHROPIC_"];
-/** Where the app-server reads Dispatch's MCP token from (in no config; Codex's commands don't inherit *TOKEN* variables). */
-const TOKEN_VAR = "DISPATCH_MCP_TOKEN";
+/** Where the app-server reads Void's MCP token from (in no config; Codex's commands don't inherit *TOKEN* variables). */
+const TOKEN_VAR = "VOID_MCP_TOKEN";
 const FALLBACK: AgentModel[] = [{ id: "gpt-6.2-sol", label: "GPT-6.2-Sol" }, { id: "gpt-6.2-astra", label: "GPT-6.2-Astra" }];
 const ARGS = ["app-server"];
 const ASK_MS = 20_000;
@@ -113,7 +113,7 @@ function ownServersOff(env: Record<string, string>): Record<string, Json> {
 
 async function initialize(codex: RpcProcess): Promise<void> {
   // Experimental: for its base instructions (the app's system prompt in place of its own).
-  await codex.request({ method: "initialize", params: { clientInfo: { name: "dispatch", title: "Dispatch", version: "1.0.0" }, capabilities: { experimentalApi: true, requestAttestation: false } }, schema: z.unknown() });
+  await codex.request({ method: "initialize", params: { clientInfo: { name: "void", title: "Void", version: "1.0.0" }, capabilities: { experimentalApi: true, requestAttestation: false } }, schema: z.unknown() });
   codex.notify({ method: "initialized", params: {} });
 }
 
@@ -208,7 +208,7 @@ class CodexTurn {
   /** Starts the turn on its thread, and waits for it to end. */
   private async converse(): Promise<void> {
     const { codex, turn } = this;
-    // Dispatch's MCP server, its token in TOKEN_VAR; its tools allowed without asking.
+    // Void's MCP server, its token in TOKEN_VAR; its tools allowed without asking.
     const ours = turn.mcp ? { [`mcp_servers.${turn.mcp.name}`]: { url: turn.mcp.url, default_tools_approval_mode: "approve", tool_timeout_sec: DAY_SECONDS, bearer_token_env_var: TOKEN_VAR } } : {};
     const config = { ...OWN_TOOLS_OFF, ...ownServersOff(turn.env), ...ours };
     const settings: Record<string, Json> = { cwd: turn.cwd, model: turn.model || null, approvalPolicy: "untrusted", sandbox: "workspace-write", config, baseInstructions: turn.system, developerInstructions: null, ephemeral: turn.ephemeral };
@@ -343,7 +343,7 @@ class CodexTurn {
     return decision(await this.turn.approve({ id: asked.itemId, tool: "Run command", summary: command || (asked.reason ?? "A command") }));
   }
 
-  /** Codex's own ask before an MCP tool call (Dispatch's are allowed); a server's own form, the app can't show. */
+  /** Codex's own ask before an MCP tool call (Void's are allowed); a server's own form, the app can't show. */
   private async approveMcp(asked: Params<"mcpServer/elicitation/request">): Promise<Json> {
     const codexAsks = asked._meta?.codex_approval_kind !== undefined;
     const allowed =

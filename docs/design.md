@@ -1,4 +1,4 @@
-# Dispatch's design
+# Void's design
 
 One set of pieces for the whole desktop app. Every screen is built from the tokens and components below; a screen that
 needs something they don't have adds it here first, then uses it. The tokens are in `apps/desktop/src/renderer/tokens.css`,
@@ -332,7 +332,7 @@ A number after words (a tab's, a menu choice's tag): 18 tall, `--radius-full`, `
 
 Words in `--accent`, underlined in `--faint` 3px under them, the line in their color when pointed at: a reply's links,
 the files it names, a search's results. On a button, one that acts in place, without a button's box: the Welcome
-screen's Forgot password?, Sign up and Log in. A chat a reply links (`.chat-link`: `[its title](dispatch://chat/<id>)`, as
+screen's Forgot password?, Sign up and Log in. A chat a reply links (`.chat-link`: `[its title](void://chat/<id>)`, as
 a task's agent links its subagents): the sidebar's icon for it (`Bot`, 12) 4 before its words; clicking opens the chat,
 as its row does.
 
@@ -526,7 +526,7 @@ tall with its icon (14) and words in `--muted`.
   24 down, just under the page's top fade. Its sections' list follows the page: the one across the line a divider's
   height down (so one scrolled to is) is chosen, or at the page's end, the last. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to its words and
   its box; no lines between skills. Account: Email (Sign out at its right), then GitHub: the GitHub account linked to the
-  Dispatch account (`@login`), which PR reviewers go by, or Connect (GitHub's sign-in in the browser; while it waits,
+  Void account (`@login`), which PR reviewers go by, or Connect (GitHub's sign-in in the browser; while it waits,
   Waiting for GitHub… and Cancel); then Repos, void-dispatch's access, with Configure, GitHub's page for the repositories
   it can review, in the browser. Providers: each connected one's name, how it's signed in and Disconnect; then Connect a
   provider, which opens the list to pick one from (its search's ×, as Escape, goes back; with none connected, the list's
@@ -547,7 +547,7 @@ tall with its icon (14) and words in `--muted`.
   name, and Leave, which asks first), Invite link (a Copy field, and for its owners New link, which asks first), then a
   row per member, Members the first one's label (their Avatar and name, then their GitHub login and Owner, `--faint`;
   Remove, for its owners, which asks first); last, a little apart, Create a team (ghost), which becomes an input for its
-  name: Enter makes it, theirs, and shows it. Dispatch's servers out of reach (no teams read): a line, `.empty`, Teams
+  name: Enter makes it, theirs, and shows it. Void's servers out of reach (no teams read): a line, `.empty`, Teams
   aren’t available right now.
 - **Someone else's task**: what its row on the Kanban opens, only to read: its title bar (its project › its title), then a bar
   with Swarm manager and its agents' tabs (no ×,
@@ -562,12 +562,12 @@ tall with its icon (14) and words in `--muted`.
   row's height), in `--text` with the page's color for its icon, named by its tooltip.
 - **Loading**: as the window opens, if what it first shows takes more than 300ms to read, the window, empty, and in its
   middle the Braille cube (in `--muted`), fading in over 0.3s. Shown 600ms at least, it fades out (0.2s) to what's drawn under it.
-- **The Welcome screen**: getting started, until a Dispatch account's signed in and it's been gone through on this
+- **The Welcome screen**: getting started, until a Void account's signed in and it's been gone through on this
   computer; always dark. The cube in dots with the V through it (the brand's Halftone, dark, through, in `--faint` to
   `--text`) bleeds off the window's right and fades out toward the words, none of it under them or within 40 of them: a
   column 400 wide, 120 from the left (360 wide, 40 in, in a window under 860), centered down the window. A step at a
   time, each its title, 16 under it its words in `--muted`, 32 under them what it asks, its fields and buttons all
-  large, 8 apart. The account step opens on logging in: its title ("Welcome to Dispatch"), its words, then Continue with
+  large, 8 apart. The account step opens on logging in: its title ("Welcome to Void"), its words, then Continue with
   Google (primary, Google's G before its words), "or" in a divider, the email field, then the password field and
   Continue (primary) side by side, all as wide as the column; Forgot password?, a link, in the middle 8 under them; and
   16 under the form, in its middle, Don't have an account? Sign up (`--text-md` in `--muted`, Sign up a link). Signing

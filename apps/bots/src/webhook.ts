@@ -12,7 +12,7 @@ import type { BotMatch } from "./types";
 /**
  * The void-dispatch GitHub App's webhook (a Lambda function URL): a pull request opened, reopened, pushed to or made ready gets a
  * run of each of its project's PR reviewers whose people can read the repository, within the limits. Each run's charged to the
- * pull request's author, whose Dispatch account is found by their GitHub account; a run waits on the queue for the worker, and
+ * pull request's author, whose Void account is found by their GitHub account; a run waits on the queue for the worker, and
  * its check shows on the commit in progress meanwhile. It answers at once: the reviews happen in the worker.
  */
 

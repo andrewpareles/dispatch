@@ -9,7 +9,7 @@ __pycache__/
 # Claude Code creates worktrees here in the main checkout
 .claude/worktrees/
 
-# The packaged desktop app (pnpm --filter @dispatch/desktop dist)
+# The packaged desktop app (pnpm --filter @void/desktop dist)
 apps/desktop/release/
 # Next.js
 .next/

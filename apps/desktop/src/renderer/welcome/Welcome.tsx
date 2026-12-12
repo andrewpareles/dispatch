@@ -15,7 +15,7 @@ type Connect = ComponentType<{ onDone: () => void }>;
 /** Step 3, AI connections: the Plugins page's ConnectStep, where the app's built with it. */
 const connectStep = Object.values(import.meta.glob<{ ConnectStep: Connect }>("../plugins/ConnectStep.tsx")).at(0);
 
-/** Getting started: 1, a Dispatch account; 2, GitHub; 3, AI connections; each step done skipped. */
+/** Getting started: 1, a Void account; 2, GitHub; 3, AI connections; each step done skipped. */
 export function Welcome({ state: first, onDone }: { state: SetupState; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLCanvasElement>(null);
@@ -193,7 +193,7 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
 
   if (view === "google") {
     return (
-      <Step title="Welcome to Dispatch" words="Sign in with Google in your browser to continue.">
+      <Step title="Welcome to Void" words="Sign in with Google in your browser to continue.">
         <p className="sign-in-waiting welcome-waiting">
           <LoaderCircle size={14} className="spin" />
           Waiting for Google
@@ -283,7 +283,7 @@ function AccountStep({ suggestedEmail, onSignedIn }: { suggestedEmail: string | 
     else askForCode("signup");
   };
   return (
-    <Step title="Welcome to Dispatch" words={`${shape.verb} to start working with specs, swarms, and dispatch agents.`}>
+    <Step title="Welcome to Void" words={`${shape.verb} to start working with specs, swarms, and dispatch agents.`}>
       <div className="welcome-column">
         <button type="button" className="button primary large" disabled={busy} onClick={google}>
           <GoogleMark />
@@ -347,7 +347,7 @@ function GitHubStep({ account }: { account: GitHubAccount }) {
   );
   if (!account.gh) {
     return (
-      <Step title={yourGitHub} words="Dispatch signs in with the GitHub CLI, which isn’t installed. Install it, then try again.">
+      <Step title={yourGitHub} words="Void signs in with the GitHub CLI, which isn’t installed. Install it, then try again.">
         <code className="sign-in-command welcome-command">brew install gh</code>
         <div className="welcome-links">
           <button type="button" className="button large" onClick={retry}>
@@ -377,7 +377,7 @@ function GitHubStep({ account }: { account: GitHubAccount }) {
     );
   }
   return (
-    <Step title={yourGitHub} words="Dispatch opens your pull requests, and makes new projects’ repositories, as you.">
+    <Step title={yourGitHub} words="Void opens your pull requests, and makes new projects’ repositories, as you.">
       <div className="welcome-links welcome-actions">
         <button type="button" className="button primary large" disabled={starting} onClick={signIn}>
           {starting && <LoaderCircle size={14} className="spin" />}

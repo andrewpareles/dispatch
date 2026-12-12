@@ -1,11 +1,11 @@
 {
-  "name": "@dispatch/desktop",
+  "name": "@void/desktop",
   "productName": "Dispatch",
   "private": true,
   "version": "0.2.25",
-  "description": "Dispatch: chats with coding agents, each in its own git worktree.",
+  "description": "Void: chats with coding agents, each in its own git worktree.",
   "homepage": "https://void-dispatch.com",
-  "desktopName": "dispatch.desktop",
+  "desktopName": "void.desktop",
   "type": "commonjs",
   "main": "dist/main/main.js",
   "scripts": {

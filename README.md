@@ -3,13 +3,13 @@ See the [website](https://void-dispatch.com) and [blog](https://void-dispatch.co
 
 <details>
   
-# Dispatch
+# Void
 
 A desktop app for chats with coding agents, each working in its own git worktree. Write what you want as a spec, an item a
 line, and the agent works through it, showing under each item what it did and what it needs from you.
 
-[Download for Mac](https://github.com/andrewpareles/dispatch/releases/latest/download/Dispatch-arm64.dmg) (Apple silicon) ·
-[Intel](https://github.com/andrewpareles/dispatch/releases/latest/download/Dispatch-x64.dmg) · [void-dispatch.com](https://void-dispatch.com)
+[Download for Mac](https://github.com/andrewpareles/dispatch/releases/latest/download/Void-arm64.dmg) (Apple silicon) ·
+[Intel](https://github.com/andrewpareles/dispatch/releases/latest/download/Void-x64.dmg) · [void-dispatch.com](https://void-dispatch.com)
 
 Its worktrees are made by copy-on-write cloning your checkout instead of writing out every file: the new worktree comes with
 your `node_modules`, `.env` and build caches, in a fraction of the time and disk of `git worktree add` (on a 100k-file repo,
@@ -29,7 +29,7 @@ your `node_modules`, `.env` and build caches, in a fraction of the time and disk
   <img alt="How a spec works: each item's buttons and states; what the agent can put under an item, on any number of items at once; your responses going into its followups, which show while it's open; Revoke and Unrevoke" src="docs/spec-model.png" width="720">
 </picture>
 
-## What Dispatch keeps about its users
+## What Void keeps about its users
 
 Two places: usage data in PostHog (project 786865, US Cloud), and accounts in Supabase (the `dispatch` project, in the
 VoidScript organization), with what people share with their org (and, from the site, enterprise inquiries: Enterprise
@@ -46,8 +46,8 @@ with Electron's `safeStorage`.
 Sent by the packaged desktop app's main process (`apps/desktop/src/main/analytics.ts`), anonymously: events go by a random
 ID made for the install the first time it runs (kept in `analytics.json` in the app's data folder), with no PostHog person
 profile, and are never tied to an account. Sent unless Settings › Configurations › Share anonymous analytics? is turned
-off, and never by builds run from source, the smoke test or the e2e tests (`DISPATCH_ANALYTICS=1` makes a run send, to
-`DISPATCH_ANALYTICS_HOST` if it's given; `e2e/analytics.js` uses a stand-in server). Every event also has `$app_version`,
+off, and never by builds run from source, the smoke test or the e2e tests (`VOID_ANALYTICS=1` makes a run send, to
+`VOID_ANALYTICS_HOST` if it's given; `e2e/analytics.js` uses a stand-in server). Every event also has `$app_version`,
 `$os`, `$os_version` and `arch`.
 
 | Event | Properties | When |
@@ -69,7 +69,7 @@ the site's own `/ingest` (`next.config.ts`).
 ### Accounts (Supabase)
 
 The desktop app asks everyone to sign in before it opens (getting started, `apps/desktop/src/renderer/welcome/Welcome.tsx`):
-1. **A Dispatch account**: Sign up or Log in, either with Google or with an email and a password. A new account's email
+1. **A Void account**: Sign up or Log in, either with Google or with an email and a password. A new account's email
    is confirmed with a 6-digit code emailed to it, as is choosing a new password once it's forgotten.
 2. **GitHub**, as the app signs in to it (the GitHub CLI); its login and numeric ID go on the profile.
 3. **AI connections**, where the app has them (the Plugins page's step, `apps/desktop/src/renderer/plugins/ConnectStep.tsx`):
@@ -82,7 +82,7 @@ off) is kept on the profile as `analytics_enabled`.
 The main process signs in (`apps/desktop/src/main/account.ts`, `@supabase/supabase-js` with the project's publishable key)
 and keeps the session in `account.json` in the app's data folder, encrypted with `safeStorage`. Google's sign-in opens in the
 browser and comes back to a page the app serves for it on this computer, `http://127.0.0.1:<a port of the moment>/auth/callback`
-(a link of the app's own, `dispatch://`, would reach only the packaged app: run from source, macOS never hands it over).
+(a link of the app's own, `void://`, would reach only the packaged app: run from source, macOS never hands it over).
 Settings › Account shows the account's email and signs out of it. The e2e tests never reach Supabase: with `--mock-ai` the account is a stand-in
 kept in `fake-account.json` (any password but `wrong`, the code `123456`), signed in already where the seeded data has been
 used before.
@@ -143,7 +143,7 @@ them through the Data API. They're read in Supabase's dashboard (Table Editor �
 A project's PR reviewers review the pull requests its org's members open there, as the void-dispatch GitHub App: GitHub's
 webhook reaches a Lambda function URL, which queues a run of each bot (SQS); a worker asks Claude on Amazon Bedrock with the
 bot's prompt and the pull request's diff, then sets the bot's check on the commit and, on a fail, comments (`[red-bot]: …`).
-Nothing but the run is kept. A pull request's author counts as a member only by the GitHub account linked to their Dispatch
+Nothing but the run is kept. A pull request's author counts as a member only by the GitHub account linked to their Void
 account (signed in to GitHub through Supabase Auth, never what the app says it is), and a bot runs only where its project's
 creator and its last editor can both read the repository on GitHub; each account has a daily limit of runs. The stack is
 [`apps/bots`](apps/bots) (CDK), in us-east-1; its README says how it's deployed and set up.
@@ -184,9 +184,9 @@ pnpm typecheck
 `pnpm e2e tasks prs` runs just those tests. Each drives the app hidden with `--mock-ai`, against
 scratch repos and data in the temp dir, with a fake `gh`, so nothing reaches a provider or GitHub.
 
-`pnpm --filter @dispatch/desktop smoke` loads the desktop app without showing a window.
+`pnpm --filter @void/desktop smoke` loads the desktop app without showing a window.
 It checks that the UI rendered, saves a screenshot to the temp dir, and exits non-zero on failure.
-Set `DISPATCH_DATA_DIR` to point the app at a scratch data folder instead of your real one.
+Set `VOID_DATA_DIR` to point the app at a scratch data folder instead of your real one.
 Pass `--mock-ai` (e.g. `electron . --hidden --mock-ai` in `apps/desktop`) to get replies from the AI SDK's mock model
 and keep API keys out of the system keychain, so nothing calls a provider or raises a Keychain prompt.
 With it, a message like `/tool read_file {"path":"README.md"}` makes the mock model call that tool, to try every tool for free.
@@ -198,7 +198,7 @@ silicon and one for Intel, and publishes them as a GitHub release, which the dow
 signed and notarized as Void was, when the repository has Void's secrets: `CERTIFICATE_OSX_P12_DATA` (the Developer ID
 certificate, base64) and `CERTIFICATE_OSX_P12_PASSWORD`, and `CERTIFICATE_OSX_ID`, `CERTIFICATE_OSX_APP_PASSWORD` and
 `CERTIFICATE_OSX_TEAM_ID` (the Apple ID, app-specific password and team that notarize); without them it's signed ad hoc, and macOS opens it once it's
-allowed in System Settings › Privacy & Security. `pnpm --filter @dispatch/desktop dist` builds the same locally, into
+allowed in System Settings › Privacy & Security. `pnpm --filter @void/desktop dist` builds the same locally, into
 `apps/desktop/release`.
 
 ## Updating the website's numbers

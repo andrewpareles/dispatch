@@ -65,7 +65,7 @@ const PACKAGES: Partial<Record<string, (settings: Settings, id: string) => Promi
   "@ai-sdk/cohere": async (s) => (await import("@ai-sdk/cohere")).createCohere(s),
   "@ai-sdk/gateway": async (s) => (await import("@ai-sdk/gateway")).createGateway(s),
   "@openrouter/ai-sdk-provider": async (s) => {
-    const provider = (await import("@openrouter/ai-sdk-provider")).createOpenRouter({ ...s, headers: { "X-Title": "Dispatch" } });
+    const provider = (await import("@openrouter/ai-sdk-provider")).createOpenRouter({ ...s, headers: { "X-Title": "Void" } });
     return (modelId) => provider.chat(modelId);
   },
 };

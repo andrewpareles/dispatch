@@ -389,7 +389,7 @@ h1 {
   }
 }
 
-/* Under the hero, well clear of it, one after another: what Dispatch does, each its title over its walkthrough (the app's
+/* Under the hero, well clear of it, one after another: what Void does, each its title over its walkthrough (the app's
    window, app-window.tsx), in the middle of the page with room on either side, always its size. */
 .feature {
   display: flex;

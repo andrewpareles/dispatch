@@ -1,5 +1,5 @@
 /*
- * Dispatch's components (docs/design.md): the one button, icon button, input, pill, bar, tab, list item, menu, tooltip,
+ * Void's components (docs/design.md): the one button, icon button, input, pill, bar, tab, list item, menu, tooltip,
  * dialog, empty state, label, count, note and block the app's screens are made of, on the tokens (tokens.css). A screen's
  * own stylesheet places these; it doesn't restyle them.
  */

@@ -13,7 +13,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "widgets");
 // The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
 const HOME = path.join(WORK, "home");
@@ -66,7 +66,7 @@ const tool = (name, input) => `/tool ${name} ${JSON.stringify(input)}`;
 const BOX = '<div id="box" style="height:140px;background:var(--accent);color:var(--on-accent)">Hello <a id="out" href="https://example.com/w">a link</a></div><script>document.getElementById("box").dataset.ran = "yes"</script>';
 
 (async () => {
-  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA } });
+  const app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA } });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));
   const logs = [];
@@ -100,7 +100,7 @@ const BOX = '<div id="box" style="height:140px;background:var(--accent);color:va
   const widget = page.locator(".messages:not([hidden]) .reply iframe.widget");
   await widget.waitFor({ state: "attached", timeout: 10000 });
   await until(async () => Math.round((await widget.boundingBox())?.height ?? 0) === 140, 5000);
-  const frame = await until(() => page.frames().find((f) => f.url().startsWith("dispatch-widget:")), 5000);
+  const frame = await until(() => page.frames().find((f) => f.url().startsWith("void-widget:")), 5000);
   const inside = await frame.evaluate(() => {
     const box = document.getElementById("box");
     let reached;
@@ -140,7 +140,7 @@ const BOX = '<div id="box" style="height:140px;background:var(--accent);color:va
   await frame.click("#out", { modifiers: ["Meta"] });
   await until(async () => (await app.evaluate(() => globalThis.__opened)).length === 1, 5000);
   check(
-    (await browsers()) === 1 && JSON.stringify(await app.evaluate(() => globalThis.__opened)) === '["https://example.com/w"]' && frame.url().startsWith("dispatch-widget:"),
+    (await browsers()) === 1 && JSON.stringify(await app.evaluate(() => globalThis.__opened)) === '["https://example.com/w"]' && frame.url().startsWith("void-widget:"),
     "a link in it opens in a browser tab beside the chat; ⌘-clicked, in the system's browser; the visual stays",
     { browsers: await browsers(), opened: await app.evaluate(() => globalThis.__opened), frame: frame.url().slice(0, 30) },
   );

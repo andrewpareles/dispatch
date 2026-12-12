@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { PluginInput, RegistryPage, RegistryServer } from "../../shared/types";
 
 /** GitHub's mirror of the official MCP Registry: sorted by its repositories' stars. */
-const REGISTRY = (process.env.DISPATCH_MCP_REGISTRY || "https://api.mcp.github.com").replace(/\/$/, "");
+const REGISTRY = (process.env.VOID_MCP_REGISTRY || "https://api.mcp.github.com").replace(/\/$/, "");
 const OFFICIAL = "io.modelcontextprotocol.registry/official";
 
 const Text = z.string().optional();
@@ -118,7 +118,7 @@ const CURATED = (
 
 let loaded: ServerJson[] | undefined;
 function curated(): ServerJson[] {
-  const file = process.env.DISPATCH_CURATED_PLUGINS;
+  const file = process.env.VOID_CURATED_PLUGINS;
   loaded ??= file ? z.array(ServerJsonSchema).parse(JSON.parse(fs.readFileSync(file, "utf8"))) : CURATED;
   return loaded;
 }

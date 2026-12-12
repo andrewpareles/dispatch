@@ -72,7 +72,7 @@ function resultText(content: unknown): string {
 /** The app's tools ask the user themselves, as they do for any model; anything else of Claude Code's is refused (none should be there). */
 function permissions(turn: AgentTurn): CanUseTool {
   return async (tool, input) =>
-    turn.mcp !== null && splitName(tool).server === turn.mcp.name ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "Use this app's tools (the dispatch MCP server's)." };
+    turn.mcp !== null && splitName(tool).server === turn.mcp.name ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "Use this app's tools (the void MCP server's)." };
 }
 
 function options(found: Found, turn: AgentTurn & { stderr: string[]; abort: AbortController }): Options {

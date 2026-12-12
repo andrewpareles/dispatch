@@ -99,14 +99,7 @@ d, w, cap, xh = shape(INTER, 'void', size, tracking_em=-0.025)
 for suffix, ink, bg, mark in [('', '#1b1a18', None, 'void-fractal.svg'), ('-dark', '#efede9', '#0c0c0d', 'void-fractal-outlined.svg')]:
     lockup(f'lockup-void{suffix}.svg', mark, d, w, xh / 2, 44, ink, bg)
 
-# 3. Dispatch, the product, as the site sets it: semibold, slightly tight
-size = 200 * 0.5 / 0.727
-d, w, cap, xh = shape(INTER, 'Dispatch', size, tracking_em=-0.02)
-for suffix, ink, bg, mark in [('', '#1b1a18', None, 'void-fractal.svg'), ('-dark', '#efede9', '#0c0c0d', 'void-fractal-outlined.svg')]:
-    lockup(f'lockup-dispatch{suffix}.svg', mark, d, w, cap / 2, 44, ink, bg)
-
-
-# 4. VOID drawn from the cube's geometry, monoline
+# 3. VOID drawn from the cube's geometry, monoline
 def geo_void(h=120.0, sw=10.5):
     t = math.tan(math.radians(30))
     s = h / 2 * t  # a 60° side, top to middle, moves this far sideways

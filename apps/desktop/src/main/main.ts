@@ -53,9 +53,16 @@ let specFiles: SpecFiles;
 let recurring: RecurringTasks;
 let repoReviewers: RepoReviewers;
 
-// The app's data, with Chromium's own storage in it; the checks give their own (DISPATCH_DATA_DIR).
-const DATA_DIR = process.env.DISPATCH_DATA_DIR || path.join(app.getPath("appData"), "dispatch");
-if (!process.env.DISPATCH_DATA_DIR) {
+/**
+ * The name the app's shown by (electron-builder.yml's productName). Electron's own, app.name, is still Dispatch (see there):
+ * it would name the menu's About, Hide and Quit, and the About panel.
+ */
+const NAME = "Void";
+
+// The app's data, with Chromium's own storage in it; the checks give their own (VOID_DATA_DIR). Its folder's named for the
+// app before it was Void (~/Library/Application Support/dispatch on macOS), and kept, so an update finds it.
+const DATA_DIR = process.env.VOID_DATA_DIR || path.join(app.getPath("appData"), "dispatch");
+if (!process.env.VOID_DATA_DIR) {
   // From when the app was Efficient Worktrees: moved here once, never over what's here.
   const was = path.join(app.getPath("appData"), "efficient-worktrees");
   if (!existsSync(DATA_DIR) && existsSync(was)) renameSync(was, DATA_DIR);
@@ -111,7 +118,7 @@ async function shownWorktrees(project: StoredProject): Promise<Worktree[]> {
   return markBranches(worktrees.filter((w) => !archived(w)), layout);
 }
 
-/** Dispatch's own worktrees: in a folder it makes worktrees in (`Worktree.own`). */
+/** Void's own worktrees: in a folder it makes worktrees in (`Worktree.own`). */
 async function ownWorktrees(): Promise<(worktreePath: string) => boolean> {
   const roots = (await store.ownWorktreeFolders()).flatMap((folder) => {
     const resolved = path.resolve(folder);
@@ -400,7 +407,7 @@ async function archive(projectId: string, worktreePath: string, archived: boolea
   const repo = project.path;
   // The main worktree is the repository itself; another app's worktree is that app's to put away.
   if (repo && path.resolve(worktreePath) === path.resolve(repo)) throw new Error("The default working tree stays.");
-  if (archived && !(await ownWorktrees())(worktreePath)) throw new Error("Only worktrees Dispatch made can be archived.");
+  if (archived && !(await ownWorktrees())(worktreePath)) throw new Error("Only worktrees Void made can be archived.");
   const layout = await store.layout();
   const branchesOf = (task: string) => Object.keys(layout.branches).filter((branch) => layout.branches[branch] === task);
   const folders = repo ? (await worktreesOf(repo)).worktrees.map((w) => w.path) : [];
@@ -811,8 +818,11 @@ function setMenu(): void {
     process.platform === "darwin"
       ? [
           {
-            label: app.name,
-            submenu: [{ role: "about" }, separator, settings, separator, { role: "services" }, separator, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, separator, { role: "quit" }],
+            label: NAME,
+            submenu: [
+              { role: "about", label: `About ${NAME}` }, separator, settings, separator, { role: "services" }, separator,
+              { role: "hide", label: `Hide ${NAME}` }, { role: "hideOthers" }, { role: "unhide" }, separator, { role: "quit", label: `Quit ${NAME}` },
+            ],
           },
           { label: "File", submenu: [closeWindow] },
           { role: "editMenu" },
@@ -820,6 +830,7 @@ function setMenu(): void {
           { role: "windowMenu" },
         ]
       : [{ label: "File", submenu: [settings, separator, { role: "quit" }] }, { role: "editMenu" }, { role: "viewMenu" }, { label: "Window", submenu: [{ role: "minimize" }, closeWindow] }];
+  app.setAboutPanelOptions({ applicationName: NAME });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
@@ -829,7 +840,7 @@ function createWindow(): BrowserWindow {
     height: 780,
     minWidth: 760,
     minHeight: 480,
-    title: "Dispatch",
+    title: "Void",
     show: false,
     // A click while another app's in front acts at once, rather than only bringing the window forward.
     acceptFirstMouse: true,
@@ -863,15 +874,15 @@ function createWindow(): BrowserWindow {
 
 /** The smoke test's checks of what the app runs here: the terminal's shell, a command, and a worktree made of a repository. */
 async function smokeRuns(): Promise<void> {
-  const scratch = mkdtempSync(path.join(tmpdir(), "dispatch-smoke-"));
+  const scratch = mkdtempSync(path.join(tmpdir(), "void-smoke-"));
   try {
     await smokeShell(scratch);
-    const { exitCode, output } = await run("echo dispatch-smoke", scratch, 30_000, new AbortController().signal);
-    if (exitCode !== 0 || !output.includes("dispatch-smoke")) throw new Error(`a command didn't run (${exitCode}): ${output.trim()}`);
+    const { exitCode, output } = await run("echo void-smoke", scratch, 30_000, new AbortController().signal);
+    if (exitCode !== 0 || !output.includes("void-smoke")) throw new Error(`a command didn't run (${exitCode}): ${output.trim()}`);
     const repo = path.join(scratch, "repo");
     mkdirSync(repo);
     writeFileSync(path.join(repo, "README.md"), "# smoke\n");
-    const identity = ["-c", "user.name=Dispatch", "-c", "user.email=smoke@example.com"];
+    const identity = ["-c", "user.name=Void", "-c", "user.email=smoke@example.com"];
     for (const args of [["init", "-q", "-b", "main"], ["add", "."], [...identity, "commit", "-q", "-m", "smoke"]]) await exec("git", args, { cwd: repo });
     const made = await createWorktree(repo, "smoke", { path: path.join(scratch, "worktrees"), custom: false });
     if (!existsSync(path.join(made.path, "README.md"))) throw new Error(`the new worktree (${made.path}) has no README.md`);
@@ -898,7 +909,7 @@ async function runSmokeTest(win: BrowserWindow): Promise<void> {
     await smokeRuns();
     const image = await win.webContents.capturePage();
     if (image.isEmpty()) throw new Error("captured an empty page");
-    const out = path.join(tmpdir(), "dispatch-smoke.png");
+    const out = path.join(tmpdir(), "void-smoke.png");
     writeFileSync(out, image.toPNG());
     console.log(`smoke test passed; screenshot: ${out}`);
     app.exit(0);

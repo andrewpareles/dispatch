@@ -6,7 +6,7 @@ import { Avatar, ME, MORGAN, Replay } from "./app-window";
 
 /*
  * Reach the stars: suns (drawn in CSS, stars.css), and spaceships flying out from one to take the rest, a tree of them. A
- * ship that's steered heads a little off course; what steers agents in Dispatch (a spec's items, reviewer agents, tasks
+ * ship that's steered heads a little off course; what steers agents in Void (a spec's items, reviewer agents, tasks
  * from the board, tests that fail) shows over its way, then drops straight into it as it passes under; and it turns back,
  * straight at its sun's middle. Every ship flies at the same speed the whole way; nothing grows or shrinks. A scene is laid out in
  * its own units (`width` by `height`), scaled to fit, and drawn for a moment of it (draw), each frame as it plays.

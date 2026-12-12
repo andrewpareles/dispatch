@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 
 const platform = { darwin: "--mac", win32: "--win", linux: "--linux" }[process.platform];
-if (!platform) throw new Error(`Dispatch isn't built for ${process.platform}.`);
+if (!platform) throw new Error(`Void isn't built for ${process.platform}.`);
 
 // Unset, not empty: CI passes each secret it has, empty if none, and electron-builder takes an empty CSC_LINK for a file.
 const env = { ...process.env };

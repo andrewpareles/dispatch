@@ -66,13 +66,13 @@ export function systemPrompt(ctx: PromptContext, subagent = false): string {
 function placeLines(cwd: string | null, label: string, subagent: boolean): string[] {
   if (cwd === null) {
     return [
-      ...(subagent ? [] : ["You are an assistant in Dispatch, a desktop app for chats with coding agents."]),
+      ...(subagent ? [] : ["You are an assistant in Void, a desktop app for chats with coding agents."]),
       "This chat has no folder, so you can't read or change files or run commands.",
       "Your tools search and read the web, open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
     ];
   }
   return [
-    ...(subagent ? [] : ["You are a coding agent in Dispatch, a desktop app where each chat works in its own git worktree."]),
+    ...(subagent ? [] : ["You are a coding agent in Void, a desktop app where each chat works in its own git worktree."]),
     `You work in the git worktree at ${cwd} (${label}). Relative paths are inside it, and commands run there.`,
     "Your tools read and change files (images and PDFs too), run shell commands (with background tasks for long-running ones), search and read the web, use the terminal and open browser tabs the user sees, start subagents, and read the user's other chats in this app.",
     "Commands and file changes ask the user first. If they decline, don't try the same thing another way; ask what they want instead.",
@@ -91,7 +91,7 @@ function workLines(ctx: PromptContext): string[] {
     ...(lead
       ? [
           "This chat is a task, and you lead it: its work goes to its branches by default, not to you. Each part that can go on side by side (in a spec, each item that's a change of its own) gets a branch: start_branch starts one off this one (commit first) with an agent of its own working there, which the user sees as a tab on this task's page (Agent 1, Agent 2…) and can talk to. Start them together, then follow them with list_branches or wait_for_branches, and when they're done, merge their branches into this one. Do yourself only what's quick, or what they all need first.",
-          "When you tell the user of a branch's agent, link its chat as start_branch and list_branches give it, e.g. [Add the settings page](dispatch://chat/…): the app opens its tab when it's clicked.",
+          "When you tell the user of a branch's agent, link its chat as start_branch and list_branches give it, e.g. [Add the settings page](void://chat/…): the app opens its tab when it's clicked.",
           "A branch's agent and a subagent aren't the same. A branch's agent works in a worktree of its own, in a tab the user can open and talk to, and its work is merged into this branch. A subagent (the agent tool) is a helper inside one of your replies, working in this worktree, that the user sees only as a line in your reply and the report it gives you. Call each by its name when you tell the user of it: an agent (on its branch) for the one, a subagent for the other.",
         ]
       : []),

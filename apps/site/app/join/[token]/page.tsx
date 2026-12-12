@@ -9,9 +9,9 @@ import { useDownload } from "../../downloads";
 import styles from "../join.module.css";
 
 /**
- * A team's invite link, void-dispatch.com/join/<token> (Settings › Team, in the app): the visitor signs in to Dispatch
+ * A team's invite link, void-dispatch.com/join/<token> (Settings › Team, in the app): the visitor signs in to Void
  * (Google, coming back here, or an email and a password, a new account confirmed with an emailed code), joins the team
- * (accept_invite()), and is shown which it was, with Dispatch's download.
+ * (accept_invite()), and is shown which it was, with Void's download.
  */
 
 type Stage =
@@ -38,7 +38,7 @@ function said(error: unknown): string {
 }
 
 /** Noted in the tab as this page sends them to Google, so only coming back from that joins at once. */
-const GOOGLE = "dispatch:join-google";
+const GOOGLE = "void:join-google";
 
 /** Session storage, which a browser can refuse: then nothing's noted, and they're asked before joining. */
 function noted<T>(use: () => T): T | null {
@@ -166,7 +166,7 @@ export default function Join() {
     case "joining":
       body = (
         <>
-          <h1 className={styles.title}>Join a team on Dispatch</h1>
+          <h1 className={styles.title}>Join a team on Void</h1>
           <p className={styles.text}>{stage.name === "joining" ? "Joining…" : "One moment…"}</p>
         </>
       );
@@ -174,8 +174,8 @@ export default function Join() {
     case "sign in":
       body = (
         <>
-          <h1 className={styles.title}>Join a team on Dispatch</h1>
-          <p className={styles.text}>Sign in to Dispatch to join it.</p>
+          <h1 className={styles.title}>Join a team on Void</h1>
+          <p className={styles.text}>Sign in to Void to join it.</p>
           <button className={`button ${styles.action}`} onClick={google} disabled={busy}>
             <FaGoogle aria-hidden="true" />
             Continue with Google
@@ -236,7 +236,7 @@ export default function Join() {
     case "ready":
       body = (
         <>
-          <h1 className={styles.title}>Join a team on Dispatch</h1>
+          <h1 className={styles.title}>Join a team on Void</h1>
           <p className={styles.text}>
             You’re signed in as <strong>{stage.email}</strong>.
           </p>
@@ -256,11 +256,11 @@ export default function Join() {
         <>
           <h1 className={styles.title}>You joined {stage.team}</h1>
           <p className={styles.text}>
-            Open Dispatch signed in as <strong>{stage.email}</strong> to see its tasks.
+            Open Void signed in as <strong>{stage.email}</strong> to see its tasks.
           </p>
           <a className="button primary" href={download.href} onClick={download.onClick}>
             <FiDownload aria-hidden="true" />
-            Download Dispatch
+            Download Void
           </a>
           <div className={styles.links}>
             <span>

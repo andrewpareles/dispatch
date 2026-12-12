@@ -45,7 +45,7 @@ export function ProjectsSettings() {
   useErrorPopup(disconnect.error, "Couldn’t disconnect GitHub");
   const ask = {
     title: "Disconnect GitHub?",
-    description: "This signs the GitHub CLI out on this Mac. Dispatch asks you to sign in again before you go on.",
+    description: "This signs the GitHub CLI out on this Mac. Void asks you to sign in again before you go on.",
     action: "Disconnect",
     danger: true,
   };

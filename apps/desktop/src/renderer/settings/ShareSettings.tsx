@@ -15,7 +15,7 @@ import "./Settings.css";
 /** `glowInvite`: opened from Invite people…, its invite link glows as it shows. */
 export function ShareSettings({ cloud, glowInvite = false }: { cloud: CloudState; glowInvite?: boolean }) {
   const team = cloud.teams.find((o) => o.id === cloud.currentTeam);
-  // Settings is only ever open signed in: no teams means Dispatch's servers weren't reached (offline, or the checks' stand-in).
+  // Settings is only ever open signed in: no teams means Void's servers weren't reached (offline, or the checks' stand-in).
   if (!cloud.available || !team) return <p className="setting empty">Teams aren’t available right now</p>;
   return <TeamSettings key={team.id} team={team} me={cloud.me?.id} glowInvite={glowInvite} />;
 }

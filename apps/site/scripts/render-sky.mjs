@@ -23,7 +23,7 @@ const loop = source.match(/const T = ([\d.]+);/)?.[1];
 if (!shader || !loop) throw new Error("monolith.js's sky shader, or its loop, wasn't found");
 const fragment = shader.replace('${T.toFixed(1)}', Number(loop).toFixed(1));
 
-const temp = mkdtempSync(join(tmpdir(), 'dispatch-sky-'));
+const temp = mkdtempSync(join(tmpdir(), 'void-sky-'));
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],

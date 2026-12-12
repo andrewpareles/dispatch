@@ -13,7 +13,7 @@ const path = require("node:path");
 
 const APP = path.join(__dirname, "..");
 const ELECTRON = require("electron");
-const WORK = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e", "board-header");
+const WORK = path.join(fs.realpathSync(os.tmpdir()), "void-e2e", "board-header");
 const DATA = path.join(WORK, "data");
 const REPO = path.join(WORK, "shop");
 const WT = path.join(WORK, "wt");
@@ -65,7 +65,7 @@ fs.writeFileSync(path.join(DATA, "threads", `${NOPROJ}.json`), JSON.stringify({ 
       wc.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["meta"] });
       wc.sendInputEvent({ type: "keyUp", keyCode: "W", modifiers: ["meta"] });
     });
-  app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_PROVIDER_ENV: JSON.stringify({ ANTHROPIC_API_KEY: "sk-ant-e2e-fake-key" }) }, timeout: 30000 });
+  app = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA, VOID_PROVIDER_ENV: JSON.stringify({ ANTHROPIC_API_KEY: "sk-ant-e2e-fake-key" }) }, timeout: 30000 });
   const page = await app.firstWindow();
   await page.waitForSelector(".sidebar");
   await page.locator(".kanban").waitFor();

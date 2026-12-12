@@ -22,7 +22,7 @@ export default function SiteHeader() {
   return (
     <header className="site-header">
       <nav className="site-column site-header-row" aria-label="Main">
-        <Link className="site-lockup" href="/" aria-label="Dispatch home">
+        <Link className="site-lockup" href="/" aria-label="Void home">
           <img src="/brand/cube-void-dark.svg" alt="" width={26} height={29} />
           <span>Void</span>
         </Link>

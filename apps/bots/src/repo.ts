@@ -1,5 +1,5 @@
 /**
- * A repository as Dispatch keeps it (projects.repo): its git remote's host and path, lowercase, with no scheme, user, port or
+ * A repository as Void keeps it (projects.repo): its git remote's host and path, lowercase, with no scheme, user, port or
  * .git, as "github.com/owner/name". The app keeps a project's so, and the runner finds a pull request's projects by it. A page of
  * a GitHub repository (…/pull/12, as copied from the browser) is the repository. Null for what isn't a remote.
  */

@@ -104,7 +104,7 @@ export async function agentReply({ agent, found, tools, write, ...turn }: AgentR
         }
         return write({ type: "text-delta", id: text, delta: event.delta });
       case "tool-start":
-        if (event.server === "dispatch") return;
+        if (event.server === "void") return;
         closeText();
         own.add(event.id);
         return write({ type: "tool-input-available", toolCallId: event.id, toolName: event.server ? `${event.server}: ${event.name}` : event.name, input: event.input ?? {}, dynamic: true });

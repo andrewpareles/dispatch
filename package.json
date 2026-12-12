@@ -1,19 +1,19 @@
 {
-  "name": "dispatch",
+  "name": "void",
   "private": true,
-  "description": "Dispatch, a desktop app for chats with coding agents, each in its own git worktree; its copy-on-write worktree core, and websites.",
+  "description": "Void, a desktop app for chats with coding agents, each in its own git worktree; its copy-on-write worktree core, and websites.",
   "packageManager": "pnpm@9.12.3",
   "engines": {
     "node": ">=20.19"
   },
   "scripts": {
-    "dev": "pnpm --filter @dispatch/website dev",
-    "site": "pnpm --filter @dispatch/site dev",
-    "desktop": "pnpm --filter @dispatch/desktop start",
+    "dev": "pnpm --filter @void/website dev",
+    "site": "pnpm --filter @void/site dev",
+    "desktop": "pnpm --filter @void/desktop start",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "e2e": "pnpm --filter @dispatch/desktop e2e"
+    "e2e": "pnpm --filter @void/desktop e2e"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

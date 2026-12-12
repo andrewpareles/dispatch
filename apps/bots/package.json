@@ -1,5 +1,5 @@
 {
-  "name": "@dispatch/bots",
+  "name": "@void/bots",
   "private": true,
   "version": "0.0.0",
   "description": "Review bots: the void-dispatch GitHub App's webhook, and the worker that reviews each pull request with Claude on Amazon Bedrock; on AWS, deployed with CDK (infra/).",

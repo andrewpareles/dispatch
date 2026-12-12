@@ -272,7 +272,7 @@ function AgentChats({ target, onContinue }: { target: Target; onContinue: (threa
   if (chats.length === 0) return null;
   return (
     <div className="new-chat-agents">
-      <p className="section-label new-chat-agents-head">Or, continue these in Dispatch</p>
+      <p className="section-label new-chat-agents-head">Or, continue these in Void</p>
       <div className="new-chat-agents-list">
         {chats.map((thread) => (
           <button key={agentKey(thread)} type="button" className="list-item new-chat-agent" onClick={() => onContinue(thread)}>

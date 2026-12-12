@@ -59,28 +59,28 @@ jobs:
           - name: mac
             runs-on: macos-15
             files: |
-              apps/desktop/release/Dispatch-*.dmg
-              apps/desktop/release/Dispatch-*.zip
-              apps/desktop/release/Dispatch-*.zip.blockmap
+              apps/desktop/release/Void-*.dmg
+              apps/desktop/release/Void-*.zip
+              apps/desktop/release/Void-*.zip.blockmap
               apps/desktop/release/latest-mac.yml
           - name: windows
             runs-on: windows-latest
             files: |
-              apps/desktop/release/Dispatch-Setup.exe
-              apps/desktop/release/Dispatch-Setup.exe.blockmap
+              apps/desktop/release/Void-Setup.exe
+              apps/desktop/release/Void-Setup.exe.blockmap
               apps/desktop/release/latest.yml
           # Ubuntu 22.04: node-pty's compiled against its older glibc, so it loads on older systems too
           - name: linux-x64
             runs-on: ubuntu-22.04
             files: |
-              apps/desktop/release/Dispatch-*.AppImage
-              apps/desktop/release/Dispatch-*.deb
+              apps/desktop/release/Void-*.AppImage
+              apps/desktop/release/Void-*.deb
               apps/desktop/release/latest-linux.yml
           - name: linux-arm64
             runs-on: ubuntu-22.04-arm
             files: |
-              apps/desktop/release/Dispatch-*.AppImage
-              apps/desktop/release/Dispatch-*.deb
+              apps/desktop/release/Void-*.AppImage
+              apps/desktop/release/Void-*.deb
               apps/desktop/release/latest-linux-arm64.yml
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.runs-on }}
@@ -107,7 +107,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build
-        run: pnpm --filter @dispatch/desktop dist
+        run: pnpm --filter @void/desktop dist
         env:
           CSC_LINK: ${{ matrix.name == 'mac' && secrets.CERTIFICATE_OSX_P12_DATA || '' }}
           CSC_KEY_PASSWORD: ${{ matrix.name == 'mac' && secrets.CERTIFICATE_OSX_P12_PASSWORD || '' }}
@@ -127,16 +127,16 @@ jobs:
         timeout-minutes: 10
         working-directory: apps/desktop/release
         run: |
-          export DISPATCH_DATA_DIR="$RUNNER_TEMP/dispatch-data"
+          export VOID_DATA_DIR="$RUNNER_TEMP/void-data"
           case "${{ matrix.name }}" in
-            mac) apps=(mac-arm64/Dispatch.app/Contents/MacOS/Dispatch mac-universal/Dispatch.app/Contents/MacOS/Dispatch) ;;
-            windows) apps=(win-unpacked/Dispatch.exe) ;;
-            linux-x64) apps=(linux-unpacked/dispatch) ;;
-            linux-arm64) apps=(linux-arm64-unpacked/dispatch) ;;
+            mac) apps=(mac-arm64/Void.app/Contents/MacOS/Void mac-universal/Void.app/Contents/MacOS/Void) ;;
+            windows) apps=(win-unpacked/Void.exe) ;;
+            linux-x64) apps=(linux-unpacked/void) ;;
+            linux-arm64) apps=(linux-arm64-unpacked/void) ;;
           esac
           for app in "${apps[@]}"; do
             echo "== $app"
-            rm -rf "$DISPATCH_DATA_DIR"
+            rm -rf "$VOID_DATA_DIR"
             if [ "$RUNNER_OS" = Linux ]; then
               xvfb-run -a "./$app" --smoke-test --no-sandbox
             else
@@ -164,7 +164,7 @@ jobs:
         run: |
           ls -la built
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
-          notes="Download for the Mac ([Apple silicon]($url/Dispatch-arm64.dmg), [Intel]($url/Dispatch-x64.dmg), or [either]($url/Dispatch-universal.dmg)), [Windows]($url/Dispatch-Setup.exe), or Linux (the AppImage or .deb for your chip, below)."
+          notes="Download for the Mac ([Apple silicon]($url/Void-arm64.dmg), [Intel]($url/Void-x64.dmg), or [either]($url/Void-universal.dmg)), [Windows]($url/Void-Setup.exe), or Linux (the AppImage or .deb for your chip, below)."
           notes="$notes"$'\n\n'"Windows' and Linux's aren't signed: if Windows says it protected your PC, choose More info, then Run anyway; on Linux, make the AppImage executable (chmod +x) to run it."
           if [ -z "$SIGNED" ]; then
             notes="$notes"$'\n\n'"The Mac's isn't notarized: if macOS won't open it, allow it in System Settings › Privacy & Security (Open Anyway)."
@@ -172,7 +172,7 @@ jobs:
           # Each platform's installers, and what the app updates itself from (src/main/updates.ts): latest-mac.yml, latest.yml
           # and latest-linux(-arm64).yml, which say which version's newest, and the files they name, with their blockmaps,
           # so an update downloads only what changed.
-          gh release create "$TAG" built/* --title "Dispatch $TAG" --notes "$notes" --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
+          gh release create "$TAG" built/* --title "Void $TAG" --notes "$notes" --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}

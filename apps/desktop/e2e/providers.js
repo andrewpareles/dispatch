@@ -14,7 +14,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "providers");
 // The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
 const HOME = path.join(WORK, "home");
@@ -141,9 +141,9 @@ async function launch(providerEnv) {
       ...process.env,
       HOME,
       PATH: `${BIN}:${process.env.PATH}`,
-      DISPATCH_DATA_DIR: DATA,
-      DISPATCH_MODELS_PATH: CATALOG_FILE,
-      DISPATCH_PROVIDER_ENV: JSON.stringify(providerEnv),
+      VOID_DATA_DIR: DATA,
+      VOID_MODELS_PATH: CATALOG_FILE,
+      VOID_PROVIDER_ENV: JSON.stringify(providerEnv),
     },
   });
   const page = await app.firstWindow();

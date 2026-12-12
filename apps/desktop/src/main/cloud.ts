@@ -514,7 +514,7 @@ async function botsOf(projectId: string): Promise<PrBot[]> {
 export async function newBot(projectId: string, name: string, instructions: string): Promise<string> {
   const taken = new Set((await botsOf(projectId)).map((b) => b.color));
   const color = BOT_COLORS.find((c) => !taken.has(c)) ?? BOT_COLORS[0];
-  if (!session?.current) throw new Error("Can’t reach Dispatch’s servers right now, so the bot can’t be saved.");
+  if (!session?.current) throw new Error("Can’t reach Void’s servers right now, so the bot can’t be saved.");
   const project = await cloudProjectOf(projectId, true);
   if (!project) throw new Error("Reviewers review pull requests on GitHub, and this project’s folder has no GitHub remote.");
   const bot = { name: name.trim().slice(0, 60) || `${color} bot`, color, system_prompt: instructions.trim() || "Review the pull request.", enabled: true };

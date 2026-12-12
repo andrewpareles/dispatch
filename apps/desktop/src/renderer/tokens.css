@@ -1,5 +1,5 @@
 /*
- * Dispatch's design tokens (docs/design.md): its colors by role, light and dark; its type, corners, sizes, space and
+ * Void's design tokens (docs/design.md): its colors by role, light and dark; its type, corners, sizes, space and
  * elevation. Every stylesheet uses these rather than a value of its own; agents' visuals get the colors and the font too
  * (Widget.tsx), by these names.
  */

@@ -16,12 +16,12 @@ const LATEST = `${REPO}/releases/latest`;
  * which runs on both; Windows' one installer puts in the app for the PC's chip, whichever it is.
  */
 const FILES = {
-  "mac-arm64": "Dispatch-arm64.dmg",
-  "mac-x64": "Dispatch-x64.dmg",
-  mac: "Dispatch-universal.dmg",
-  windows: "Dispatch-Setup.exe",
-  "linux-arm64": "Dispatch-arm64.AppImage",
-  linux: "Dispatch-x86_64.AppImage",
+  "mac-arm64": "Void-arm64.dmg",
+  "mac-x64": "Void-x64.dmg",
+  mac: "Void-universal.dmg",
+  windows: "Void-Setup.exe",
+  "linux-arm64": "Void-arm64.AppImage",
+  linux: "Void-x86_64.AppImage",
 } as const;
 
 type Platform = "mac" | "windows" | "linux";
@@ -38,7 +38,7 @@ async function hintedChip(): Promise<"arm64" | "x64" | null> {
   return null;
 }
 
-/** The visitor's platform, from the user agent (ua-parser-js): null for one Dispatch doesn't run on. */
+/** The visitor's platform, from the user agent (ua-parser-js): null for one Void doesn't run on. */
 function platformOf(os: string | undefined): Platform | null {
   if (!os) return null;
   if (/^Mac OS/i.test(os)) return "mac";
@@ -72,7 +72,7 @@ export function useDownload(): { href: string; onClick: () => void } {
   useEffect(() => {
     void hintedChip().then((hinted) => setHref(downloadFor(navigator.userAgent, hinted, navigator.maxTouchPoints > 1)), () => {});
   }, []);
-  // The app's file it downloads (Dispatch-arm64.dmg, say); none for the latest release's page.
+  // The app's file it downloads (Void-arm64.dmg, say); none for the latest release's page.
   const file = href.split("/download/")[1];
   return { href, onClick: () => clicked("download_clicked", file ? { file } : undefined) };
 }

@@ -19,7 +19,7 @@ export interface SignInSession {
 }
 
 /**
- * Its client_id is Dispatch's Client ID Metadata Document's address where the authorization server takes one; else it registers
+ * Its client_id is Void's Client ID Metadata Document's address where the authorization server takes one; else it registers
  * (DCR). Not signing in (no `session`), a server that wants the user to sign in is only noted: nothing opens on its own.
  */
 export function pluginOAuth(id: string, store: PluginStore, session: SignInSession | undefined) {
@@ -29,7 +29,7 @@ export function pluginOAuth(id: string, store: PluginStore, session: SignInSessi
     needsSignIn: false,
     clientMetadataUrl: "https://void-dispatch.com/oauth/client-metadata.json",
     clientMetadata: {
-      client_name: "Dispatch",
+      client_name: "Void",
       client_uri: "https://void-dispatch.com",
       redirect_uris: PORTS.map(callbackUrl),
       grant_types: ["authorization_code", "refresh_token"],
@@ -68,7 +68,7 @@ export async function listenForCallback() {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     if (url.pathname !== "/callback") return void res.writeHead(404).end();
     const failed = url.searchParams.get("error");
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page(failed ? "Couldn’t sign in" : "Signed in", failed ? (url.searchParams.get("error_description") ?? failed) : "You can close this tab and go back to Dispatch."));
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page(failed ? "Couldn’t sign in" : "Signed in", failed ? (url.searchParams.get("error_description") ?? failed) : "You can close this tab and go back to Void."));
     arrived(url);
   });
   const listening = (port: number) =>
@@ -78,7 +78,7 @@ export async function listenForCallback() {
     });
   let port = 0;
   for (const candidate of PORTS) if (!port && (await listening(candidate))) port = candidate;
-  if (!port) throw new Error(`Another app is using the ports Dispatch signs in on (${PORTS.join(", ")}).`);
+  if (!port) throw new Error(`Another app is using the ports Void signs in on (${PORTS.join(", ")}).`);
   return {
     redirectUrl: callbackUrl(port),
     code: (state: string, signal: AbortSignal) =>
@@ -99,5 +99,5 @@ export async function listenForCallback() {
 
 function page(title: string, line: string): string {
   const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  return `<!doctype html><meta charset="utf-8"><title>Dispatch</title><meta name="color-scheme" content="light dark"><body style="font: 15px/1.5 system-ui, sans-serif; display: grid; place-content: center; height: 100vh; margin: 0; text-align: center"><h1 style="font-size: 18px; margin: 0 0 8px">${escape(title)}</h1><p style="margin: 0; opacity: 0.7">${escape(line)}</p></body>`;
+  return `<!doctype html><meta charset="utf-8"><title>Void</title><meta name="color-scheme" content="light dark"><body style="font: 15px/1.5 system-ui, sans-serif; display: grid; place-content: center; height: 100vh; margin: 0; text-align: center"><h1 style="font-size: 18px; margin: 0 0 8px">${escape(title)}</h1><p style="margin: 0; opacity: 0.7">${escape(line)}</p></body>`;
 }

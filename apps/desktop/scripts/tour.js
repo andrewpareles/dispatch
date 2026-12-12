@@ -12,7 +12,7 @@ const { _electron: electron } = require("playwright-core");
 const ELECTRON = require("electron");
 const OUT = path.resolve(process.argv[2] ?? "tour-out");
 const ONLY = process.argv.slice(3);
-const WORK = path.join(fs.realpathSync(require("node:os").tmpdir()), "dispatch-tour");
+const WORK = path.join(fs.realpathSync(require("node:os").tmpdir()), "void-tour");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
 const MAIN = path.join(WORK, "shop");
@@ -150,7 +150,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_MCP_REGISTRY: pluginBase, DISPATCH_PLUGIN_HOME: PLUGIN_HOME },
+    env: { ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA, VOID_MCP_REGISTRY: pluginBase, VOID_PLUGIN_HOME: PLUGIN_HOME },
     timeout: 30000,
   });
   const page = await app.firstWindow();
@@ -378,7 +378,7 @@ const pluginServer = require("node:http").createServer(async (req, res) => {
   if (!ONLY.length || ONLY.includes("welcome")) {
     const fresh = path.join(WORK, "fresh");
     fs.mkdirSync(fresh, { recursive: true });
-    const first = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, DISPATCH_DATA_DIR: fresh }, timeout: 30000 });
+    const first = await electron.launch({ executablePath: ELECTRON, args: [APP, "--hidden", "--mock-ai"], env: { ...env, VOID_DATA_DIR: fresh }, timeout: 30000 });
     const welcome = await first.firstWindow();
     await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800));
     await welcome.waitForSelector(".welcome");

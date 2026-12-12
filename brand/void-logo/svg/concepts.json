@@ -163,17 +163,15 @@
   {
     "id": "lockups",
     "title": "Lockups",
-    "line": "The cube with VOID, void and Dispatch set in Inter (as outlines, kerned), and a VOID drawn from the cube's own 60° geometry.",
+    "line": "The cube with VOID and void set in Inter (as outlines, kerned), and a VOID drawn from the cube's own 60° geometry.",
     "page": null,
     "poster": "svg/png/lockup-caps.png",
     "files": [
       "svg/lockup-caps.svg",
       "svg/lockup-void.svg",
-      "svg/lockup-dispatch.svg",
       "svg/lockup-geometric.svg",
       "svg/lockup-caps-dark.svg",
       "svg/lockup-void-dark.svg",
-      "svg/lockup-dispatch-dark.svg",
       "svg/lockup-geometric-dark.svg"
     ],
     "ground": "light",
@@ -182,7 +180,7 @@
   {
     "id": "in-context",
     "title": "In context",
-    "line": "The marks where they would live, at their real sizes and in both themes: the favicon in a browser tab, the icon in the Dock, the line mark and loaders in Dispatch's sidebar.",
+    "line": "The marks where they would live, at their real sizes and in both themes: the favicon in a browser tab, the icon in the Dock, the line mark and loaders in Void's sidebar.",
     "page": "svg/in-context.html",
     "poster": "svg/png/in-context.png",
     "files": [

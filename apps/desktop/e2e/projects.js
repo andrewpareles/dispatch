@@ -13,7 +13,7 @@ const path = require("node:path");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "projects");
 const DATA = path.join(WORK, "data");
 const BIN = path.join(WORK, "bin");
@@ -74,7 +74,7 @@ const threads = () =>
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
     env: Object.fromEntries(
-      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA }).filter(
+      Object.entries({ ...env, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA }).filter(
         ([key]) => !["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"].includes(key),
       ),
     ),
@@ -464,7 +464,7 @@ const threads = () =>
   await page.keyboard.press("Escape");
   check(
     !folderMenu.some((t) => /^(Archive|Delete)/.test(t)) && folderMenu.some((t) => /^Rename/.test(t)),
-    "its menu can't archive the folder (it isn't Dispatch's own) or delete it; its Rename is its chat's, as its row's named",
+    "its menu can't archive the folder (it isn't Void's own) or delete it; its Rename is its chat's, as its row's named",
     folderMenu,
   );
   await folderRow.click();

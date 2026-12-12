@@ -1,5 +1,5 @@
 // Usage data, in the built app, hidden, with a mock model (--mock-ai), sent to a stand-in for PostHog here (never PostHog
-// itself): DISPATCH_ANALYTICS=1 makes a run from source send, to DISPATCH_ANALYTICS_HOST. The first run sends app_opened
+// itself): VOID_ANALYTICS=1 makes a run from source send, to VOID_ANALYTICS_HOST. The first run sends app_opened
 // (first_open) from a random ID kept in analytics.json, with no person profile, and so, anonymous, are the rest, signed in (the
 // stand-in account) or not, never tied to the account: getting started done, a project added, a spec
 // made in a new worktree, its reply, an item sent to it, a pane chosen from a new tab and the Tests tab; each with the app's
@@ -17,7 +17,7 @@ const zlib = require("node:zlib");
 const APP = path.join(__dirname, "..");
 const PREFIX = process.argv[2];
 const ELECTRON = require("electron");
-const TMP = path.join(fs.realpathSync(os.tmpdir()), "dispatch-e2e");
+const TMP = path.join(fs.realpathSync(os.tmpdir()), "void-e2e");
 const WORK = path.join(TMP, "analytics");
 // The app's own home: what it makes in one (new worktrees, in .void/worktrees) stays out of the real one.
 const HOME = path.join(WORK, "home");
@@ -83,7 +83,7 @@ const launch = async () => {
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [APP, "--hidden", "--mock-ai"],
-    env: { ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, DISPATCH_DATA_DIR: DATA, DISPATCH_ANALYTICS: "1", DISPATCH_ANALYTICS_HOST: `http://127.0.0.1:${server.address().port}` },
+    env: { ...env, HOME, PATH: `${BIN}:${process.env.PATH}`, VOID_DATA_DIR: DATA, VOID_ANALYTICS: "1", VOID_ANALYTICS_HOST: `http://127.0.0.1:${server.address().port}` },
   });
   const page = await app.firstWindow();
   const logs = [];

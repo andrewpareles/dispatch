@@ -1,5 +1,5 @@
 /*
- * The app's window, drawn in HTML (app-window.tsx and the walkthroughs), as Dispatch draws it dark: its tokens
+ * The app's window, drawn in HTML (app-window.tsx and the walkthroughs), as Void draws it dark: its tokens
  * (apps/desktop/src/renderer/tokens.css), sizes and corners. A task's window: its sidebar, the task in the middle, its
  * Changes at the right; a board's (.board), the sidebar and the board. Narrower, the right column goes, then the sidebar.
  */
