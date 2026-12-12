@@ -88,13 +88,13 @@ body > main {
 }
 
 /* The cube and Void, as voideditor.com has them: its cube picture (brand/cube.png, its logo_cube_noshadow.png) 24 by 27, Void
-   at 20, semibold, white */
+   at 20, semibold */
 .site-lockup {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-right: auto;
-  color: #fff;
+  color: var(--text);
   font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -138,11 +138,10 @@ body > main {
   font-size: 15px;
 }
 
-/* ---- The site's footer (site-footer.tsx), under a line: the cube as stardust at the left, the links at the right, and under
-   them, the copyright and the license. */
+/* ---- The site's footer (site-footer.tsx), with no lines in it: the cube as stardust at the left, the links at the right, and
+   under them, the copyright and the license. */
 .site-footer {
   margin-top: 128px;
-  border-top: 1px solid var(--line);
 }
 
 .site-footer-main {
@@ -198,7 +197,6 @@ body > main {
   justify-content: space-between;
   gap: 8px 24px;
   padding: 24px 0 40px;
-  border-top: 1px solid var(--line);
   color: var(--faint);
   font-size: 13px;
   line-height: 20px;
