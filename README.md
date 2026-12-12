@@ -8,8 +8,8 @@ See the [website](https://void-dispatch.com) and [blog](https://void-dispatch.co
 A desktop app for chats with coding agents, each working in its own git worktree. Write what you want as a spec, an item a
 line, and the agent works through it, showing under each item what it did and what it needs from you.
 
-[Download for Mac](https://github.com/andrewpareles/dispatch/releases/latest/download/Void-arm64.dmg) (Apple silicon) ·
-[Intel](https://github.com/andrewpareles/dispatch/releases/latest/download/Void-x64.dmg) · [void-dispatch.com](https://void-dispatch.com)
+[Download for Mac](https://github.com/andrewpareles/void/releases/latest/download/Void-arm64.dmg) (Apple silicon) ·
+[Intel](https://github.com/andrewpareles/void/releases/latest/download/Void-x64.dmg) · [void-dispatch.com](https://void-dispatch.com)
 
 Its worktrees are made by copy-on-write cloning your checkout instead of writing out every file: the new worktree comes with
 your `node_modules`, `.env` and build caches, in a fraction of the time and disk of `git worktree add` (on a 100k-file repo,
@@ -37,21 +37,24 @@ inquiries, below). Nothing a person types, no file's name or contents, no
 path and no project, repository, branch or chat name goes to either, but for a task they share with their org (its eye
 open, as new tasks start): its title, branch, pull request and chats go to Supabase, for their org to read (Sharing,
 below); its chats include what its agents did (tool calls, their output cut short), so they can quote code. A project's
-PR reviewers send each pull request's diff to Claude on Amazon Bedrock, as void-dispatch, and keep what they said, which can
+PR reviewers send each pull request's diff to Claude on Amazon Bedrock, as void-swarm, and keep what they said, which can
 quote it too, but not the diff (PR Reviewers, below). Model keys and MCP servers' settings stay on the computer, encrypted
 with Electron's `safeStorage`.
 
 ### Usage data (PostHog)
 
-Sent by the packaged desktop app's main process (`apps/desktop/src/main/analytics.ts`), anonymously: events go by a random
-ID made for the install the first time it runs (kept in `analytics.json` in the app's data folder), with no PostHog person
-profile, and are never tied to an account. Sent unless Settings › Configurations › Share anonymous analytics? is turned
-off, and never by builds run from source, the smoke test or the e2e tests (`VOID_ANALYTICS=1` makes a run send, to
-`VOID_ANALYTICS_HOST` if it's given; `e2e/analytics.js` uses a stand-in server). Every event also has `$app_version`,
-`$os`, `$os_version` and `arch`.
+Sent by the packaged desktop app's main process (`apps/desktop/src/main/analytics.ts`). Signed in, events go by the
+account's ID (`auth.users.id`) to its PostHog person, which has the account's email; the first time an account signs in on
+an install, what the install sent before is merged into that person. Signed out, events go by a random ID made for the
+install the first time it runs (kept in `analytics.json` in the app's data folder), with no person of their own. Sent
+unless Settings › Configurations › Share analytics? is turned off, and never by builds run from source, the smoke test or
+the e2e tests (`VOID_ANALYTICS=1` makes a run send, to `VOID_ANALYTICS_HOST` if it's given; `e2e/analytics.js` uses a
+stand-in server). Every event also has `$app_version`, `$os`, `$os_version` and `arch`; none says what was typed, a name
+given or a path.
 
 | Event | Properties | When |
 |---|---|---|
+| `$identify` | `$set`: `email`; `$anon_distinct_id`, the install's ID, the first time on the install | Before a run's first event with an account signed in |
 | `app_opened` | `first_open` | The app opens (`first_open`: a new install that's never been used) |
 | `welcome_completed` | none | Getting started is done, the first time on the install |
 | `provider_connected` | `provider` (its ID, or `custom` for one the user named), `method` | A model provider is connected in Settings |
@@ -76,13 +79,13 @@ The desktop app asks everyone to sign in before it opens (getting started, `apps
    MCP servers brought over from the person's other apps. They stay on the computer; that the step's done, and then that
    getting started is, are kept in `getting-started.json`.
 
-Whether the app shares anonymous analytics (Settings › Configurations › Share anonymous analytics?, on unless it's turned
-off) is kept on the profile as `analytics_enabled`.
+Whether the app shares analytics (Settings › Configurations › Share analytics?, on unless it's turned off) is kept on the
+profile as `analytics_enabled`.
 
 The main process signs in (`apps/desktop/src/main/account.ts`, `@supabase/supabase-js` with the project's publishable key)
 and keeps the session in `account.json` in the app's data folder, encrypted with `safeStorage`. Google's sign-in opens in the
 browser and comes back to a page the app serves for it on this computer, `http://127.0.0.1:<a port of the moment>/auth/callback`
-(a link of the app's own, `void://`, would reach only the packaged app: run from source, macOS never hands it over).
+(a link of the app's own, `void-desktop://`, would reach only the packaged app: run from source, macOS never hands it over).
 Settings › Account shows the account's email and signs out of it. The e2e tests never reach Supabase: with `--mock-ai` the account is a stand-in
 kept in `fake-account.json` (any password but `wrong`, the code `123456`), signed in already where the seeded data has been
 used before.
@@ -99,7 +102,7 @@ read and change only their own rows, and only the columns the migration grants.
 | `id` | The account (`auth.users.id`) |
 | `email` | The account's email, as Supabase Auth has it (kept by a trigger, not written by the app) |
 | `github_login`, `github_id` | The GitHub account signed in to in the app, as the app reports it |
-| `analytics_enabled` | Whether the person shares anonymous analytics: Settings › Configurations › Share anonymous analytics? |
+| `analytics_enabled` | Whether the person shares analytics: Settings › Configurations › Share analytics? |
 | `created_at`, `updated_at` | |
 
 `devices`, one per computer each person signs in on (added, or seen again, by `device_seen()` as the app opens):
@@ -140,7 +143,7 @@ them through the Data API. They're read in Supabase's dashboard (Table Editor �
 
 ### PR Reviewers (AWS)
 
-A project's PR reviewers review the pull requests its org's members open there, as the void-dispatch GitHub App: GitHub's
+A project's PR reviewers review the pull requests its org's members open there, as the void-swarm GitHub App: GitHub's
 webhook reaches a Lambda function URL, which queues a run of each bot (SQS); a worker asks Claude on Amazon Bedrock with the
 bot's prompt and the pull request's diff, then sets the bot's check on the commit and, on a fail, comments (`[red-bot]: …`).
 Nothing but the run is kept. A pull request's author counts as a member only by the GitHub account linked to their Void

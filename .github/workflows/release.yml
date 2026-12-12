@@ -130,9 +130,9 @@ jobs:
           export VOID_DATA_DIR="$RUNNER_TEMP/void-data"
           case "${{ matrix.name }}" in
             mac) apps=(mac-arm64/Void.app/Contents/MacOS/Void mac-universal/Void.app/Contents/MacOS/Void) ;;
-            windows) apps=(win-unpacked/Void.exe) ;;
-            linux-x64) apps=(linux-unpacked/void) ;;
-            linux-arm64) apps=(linux-arm64-unpacked/void) ;;
+            windows) apps=(win-unpacked/void-desktop.exe) ;;
+            linux-x64) apps=(linux-unpacked/void-desktop) ;;
+            linux-arm64) apps=(linux-arm64-unpacked/void-desktop) ;;
           esac
           for app in "${apps[@]}"; do
             echo "== $app"

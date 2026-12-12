@@ -6,7 +6,7 @@ import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { TaskStatus } from "../shared/kanban";
 import type { BotColor, CodeKind, SetupState, Team } from "../shared/types";
-import { installId, onPrivacyChange, privacyMode, track, usageAsked } from "./analytics";
+import { identify, installId, onPrivacyChange, privacyMode, track, usageAsked } from "./analytics";
 import { appWindow, type Handlers } from "./ipc";
 import { fakeEncryptor, safeStorageEncryptor, type Encryptor } from "./secrets";
 import { readJson, writeJson } from "./store";
@@ -14,7 +14,7 @@ import { readJson, writeJson } from "./store";
 /** The Supabase project "dispatch". Its publishable key is public: row level security keeps each person to their own rows. */
 const SUPABASE_URL = "https://mehuvnuwnhrvuirpuipr.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iOU8OSq5qCafYZJcCgXBhA_89EBMZ-b";
-/** Sign-ins in the browser come back to a page served on 127.0.0.1: a void:// link would reach only the packaged app. */
+/** Sign-ins in the browser come back to a page served on 127.0.0.1: a void-desktop:// link would reach only the packaged app. */
 const CALLBACK_PATH = "/auth/callback";
 const backPage = (done: string) =>
   `<!doctype html><meta charset="utf-8"><title>Void</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#141416;color:#ececf0;font:15px/22px system-ui,sans-serif"><p>${done} You can close this tab and go back to Void.</p>`;
@@ -304,9 +304,14 @@ export const cloudClient = (): Cloud | null => backend.client;
 
 export const onAccountChange = (listener: () => void): void => void (accountChanged = listener);
 
-/** Kept on the account, not waited for (offline, next time): this computer, whether it shares analytics, its GitHub account. */
+/**
+ * The app's usage data goes to the account's person in PostHog. Kept on the account, not waited for (offline, next time):
+ * this computer, whether it shares analytics, its GitHub account.
+ */
 async function signedIn(): Promise<void> {
-  if (!(await currentAccount())) return;
+  const account = await currentAccount();
+  identify(account);
+  if (!account) return;
   accountChanged();
   void Promise.all([backend.deviceSeen(), backend.analytics(!privacyMode()), backend.linkGitHub()]).catch((err: unknown) =>
     console.error("couldn't update the account:", err instanceof Error ? err.message : err),
@@ -403,6 +408,7 @@ export async function registerSetup(dir: string) {
     cancelGitHub: () => stopBrowser(),
     signOut: async () => {
       await backend.signOut();
+      identify(null);
       accountChanged();
       return state();
     },

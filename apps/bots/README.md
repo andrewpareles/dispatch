@@ -2,13 +2,13 @@
 
 The runner behind a project's review bots. A project's bots are rows in Supabase (`pr_bots`), set up in the app and shared by
 the project's org. Each reviews every pull request in the project's repository whose author is in that org (when the people
-behind the bot can read the repository, and within limits: below), and answers on GitHub as the **void-dispatch** GitHub
+behind the bot can read the repository, and within limits: below), and answers on GitHub as the **void-swarm** GitHub
 App: a check per bot on the pull request's commit (`red-bot · Tests`) and, when a bot fails it, that bot's comment, starting
 `[red-bot]: `. Each review is a run in `pr_bot_runs`, with its verdict, feedback, tokens and credits, charged to the pull
 request's author; the app shows them. No code or diff is kept.
 
 ```
-GitHub (void-dispatch) ─ webhook ─▶ webhook Lambda (function URL) ─ a message per run ─▶ SQS ─▶ worker Lambda ─▶ Claude on Bedrock
+GitHub (void-swarm) ─ webhook ─▶ webhook Lambda (function URL) ─ a message per run ─▶ SQS ─▶ worker Lambda ─▶ Claude on Bedrock
                                  reads the bots, adds the runs                         checks and comments on GitHub, saves the run
 ```
 
@@ -86,7 +86,7 @@ You need AWS credentials for the account (the AWS CLI's), and the Supabase migra
    10 unreserved: a new account's quota can be as low as 10, so ask for more (Service Quotas), or deploy with
    `-c workerConcurrency=0`.
 3. **The GitHub App.** `pnpm --filter @void/bots create-app --webhook <WebhookUrl>` (and `--org <organization>` to make it
-   an organization's). It opens GitHub to create void-dispatch from the manifest (if the name's taken, change it there: checks and
+   an organization's). It opens GitHub to create void-swarm from the manifest (if the name's taken, change it there: checks and
    comments still say `red-bot`), then keeps the app's id, private key and webhook secret in `dispatch-bots/github-app`, and
    prints the link to install it. Made by hand instead: the manifest's permissions (pull requests: write, checks: write,
    contents: read, metadata: read) and event (pull request), the webhook URL `WebhookUrl` and a webhook secret; then generate
@@ -96,7 +96,7 @@ You need AWS credentials for the account (the AWS CLI's), and the Supabase migra
    aws secretsmanager put-secret-value --secret-id dispatch-bots/supabase \
      --secret-string '{"url":"https://mehuvnuwnhrvuirpuipr.supabase.co","serviceRoleKey":"…"}'
    ```
-5. **Install void-dispatch** on the repositories of the projects with bots. A pull request then gets the bots of its project if its
+5. **Install void-swarm** on the repositories of the projects with bots. A pull request then gets the bots of its project if its
    author's Void account has their GitHub account on it (the app keeps it as they sign in to GitHub) and is in the
    project's org, and the project's creator and each bot's last editor can read the repository on GitHub.
 

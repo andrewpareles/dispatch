@@ -205,7 +205,7 @@ window.
 ### Project › title — `.crumb`
 
 A page opened from another in the main area (a task from its project's board) has Back at the very left of the bar under
-its title bar (`.bar-back`): an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to dispatch"; a
+its title bar (`.bar-back`): an icon button (`ArrowLeft`, 16), its tooltip naming where it goes ("Back to void"; a
 chat in no project's, "Back to No project"). Its title bar starts
 with its project's name (`.crumb`; No project's chats, "No project") just as its board's title bar has it, in the same
 place, the same size and color (as Linear has a project's name over an issue), a rounded `--hover` behind it when pointed
@@ -345,7 +345,7 @@ A number after words (a tab's, a menu choice's tag): 18 tall, `--radius-full`, `
 
 Words in `--accent`, underlined in `--faint` 3px under them, the line in their color when pointed at: a reply's links,
 the files it names, a search's results. On a button, one that acts in place, without a button's box: the Welcome
-screen's Forgot password?, Sign up and Log in. A chat a reply links (`.chat-link`: `[its title](void://chat/<id>)`, as
+screen's Forgot password?, Sign up and Log in. A chat a reply links (`.chat-link`: `[its title](void-desktop://chat/<id>)`, as
 a task's agent links its subagents): the sidebar's icon for it (`Bot`, 12) 4 before its words; clicking opens the chat,
 as its row does.
 
@@ -562,7 +562,7 @@ tall with its icon (14) and words in `--muted`.
   height down (so one scrolled to is) is chosen, or at the page's end, the last. A skill is its name at first, a chevron (12, `--faint`) before it that turns down as it opens to its words and
   its box; no lines between skills. Account: Email (Sign out at its right), then GitHub: the GitHub account linked to the
   Void account (`@login`), which PR reviewers go by, or Connect (GitHub's sign-in in the browser; while it waits,
-  Waiting for GitHub… and Cancel); then Repos, void-dispatch's access, with Configure, GitHub's page for the repositories
+  Waiting for GitHub… and Cancel); then Repos, void-swarm's access, with Configure, GitHub's page for the repositories
   it can review, in the browser. Providers: each connected one's name, how it's signed in and Disconnect; then Connect a
   provider, which opens the list to pick one from (its search's ×, as Escape, goes back; with none connected, the list's
   always there), then the one picked's ways of signing in (its back button, as Escape, goes back to the list, what was

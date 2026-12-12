@@ -30,7 +30,7 @@ import {
  */
 
 /** The team the walkthroughs are in, and who's in it: you, and a teammate your tasks are shared with. */
-export const TEAM = "Acme";
+export const TEAM = "Acme, Inc.";
 export const ME = "Alex";
 export const MORGAN = "Morgan";
 

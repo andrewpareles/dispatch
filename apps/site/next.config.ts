@@ -11,6 +11,8 @@ const config: NextConfig = {
   },
   // PostHog's API paths end in a slash, which Next.js would otherwise redirect away.
   skipTrailingSlashRedirect: true,
+  // No Next.js badge in the corner while developing: it sat over the footer's copyright on any screen narrower than the column.
+  devIndicators: false,
 };
 
 export default config;

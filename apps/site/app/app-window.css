@@ -127,7 +127,8 @@
   text-overflow: ellipsis;
 }
 
-/* The team picked: its letter on a square in the text's color, its name, and the switcher's arrows. */
+/* The team picked: its letter on a square in the text's color, its name, and the switcher's arrows. The letter's line is no
+   taller than the letter, so it sits in the middle of its square: the window's 20px line had sat it low. */
 .aw-team {
   font-weight: 500;
 }
@@ -144,6 +145,7 @@
   color: var(--a-bg);
   font-size: 10px;
   font-weight: 700;
+  line-height: 1;
 }
 
 /* Projects: a heading that's a row of its own, its words small and faint in capitals, its + at its right. */

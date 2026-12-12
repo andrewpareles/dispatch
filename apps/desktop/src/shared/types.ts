@@ -871,6 +871,8 @@ export interface Events {
   "browser:state": [id: string, state: BrowserState];
   /** A chat's agent opened a page in a new browser tab. */
   "browser:opened": [threadId: string, id: string];
+  /** A chat's agent closed a browser tab. */
+  "browser:closed": [id: string];
   /** A chat's agent is using the terminal. */
   "panel:show": [panel: "terminal", threadId: string];
   /** Settings… from the menu (⌘,). */

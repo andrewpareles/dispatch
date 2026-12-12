@@ -20,7 +20,7 @@ export interface PullRequest extends PullRequestShown {
 export type Conclusion = "success" | "failure" | "neutral" | "skipped";
 
 /**
- * What the runner does on GitHub, as the void-dispatch app installed on the repository. Repositories are as projects.repo has
+ * What the runner does on GitHub, as the void-swarm app installed on the repository. Repositories are as projects.repo has
  * them. What it writes there (a check's title and summary, a comment) is posted neutralized.
  */
 export interface GitHub {
@@ -68,7 +68,7 @@ export function gitHub(token: string, request: typeof fetch = fetch): GitHub {
       headers: {
         accept,
         authorization: `Bearer ${token}`,
-        "user-agent": "void-dispatch",
+        "user-agent": "void-swarm",
         "x-github-api-version": "2022-11-28",
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
@@ -155,8 +155,8 @@ export async function installationGitHub(secret: GitHubAppSecret, installationId
 /** The app's installation on a repository, by the app's own token (a JWT). */
 async function installationOf(appToken: string, repo: string): Promise<number> {
   const response = await fetch(`${API}${repoPath(repo)}/installation`, {
-    headers: { accept: "application/vnd.github+json", authorization: `Bearer ${appToken}`, "user-agent": "void-dispatch", "x-github-api-version": "2022-11-28" },
+    headers: { accept: "application/vnd.github+json", authorization: `Bearer ${appToken}`, "user-agent": "void-swarm", "x-github-api-version": "2022-11-28" },
   });
-  if (!response.ok) throw new GitHubError(response.status, `GitHub: void-dispatch isn’t installed on ${repo} (${response.status}).`);
+  if (!response.ok) throw new GitHubError(response.status, `GitHub: void-swarm isn’t installed on ${repo} (${response.status}).`);
   return ((await response.json()) as { id: number }).id;
 }

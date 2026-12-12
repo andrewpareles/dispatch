@@ -69,8 +69,8 @@ body > main {
   padding: 0 var(--inset);
 }
 
-/* ---- The site's header (site-header.tsx), on the page's black, a line at its foot: the lockup at the left; Enterprise, Blog,
-   GitHub and Download at the right, in the page's text color, the page that's open (or hovered) underlined. */
+/* ---- The site's header (site-header.tsx), on the page's black, a line at its foot: the lockup at the left; Enterprise, Blog
+   and GitHub at the right, each a button the header's full height, lit while hovered or while its page is open; then Download. */
 .site-header {
   position: sticky;
   top: 0;
@@ -82,7 +82,6 @@ body > main {
 .site-header-row {
   display: flex;
   align-items: center;
-  gap: 32px;
   height: var(--bar);
 }
 
@@ -105,26 +104,35 @@ body > main {
   height: 29px;
 }
 
+/* A page's button: the header's height, less the line at its foot */
 .site-header-link {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  margin-bottom: 1px;
+  padding: 0 20px;
   color: var(--text);
   font-size: 16px;
   font-weight: 500;
   text-decoration: none;
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 6px;
+  transition: background 0.15s;
 }
 
-.site-header-link:hover,
+.site-header-link:hover {
+  background: #161618;
+}
+
 .site-header-link[aria-current] {
-  text-decoration-line: underline;
+  background: #1d1d20;
 }
 
-/* The site's button, as tall as the header's words want */
+/* Download: the site's primary button, a size smaller than the page's */
 .site-header .button {
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 10px;
-  font-size: 16px;
+  height: 36px;
+  margin-left: 16px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 15px;
 }
 
 /* ---- The site's footer (site-footer.tsx), under a line: the cube as stardust at the left, the links at the right, and under
@@ -200,8 +208,8 @@ body > main {
 /* A phone: the header without Download (a phone has no app); the footer's cube over its links, and all of the
    footer centered */
 @media (max-width: 600px) {
-  .site-header-row {
-    gap: 18px;
+  .site-header-link {
+    padding: 0 10px;
   }
 
   .site-header .button {

@@ -1,5 +1,5 @@
 {
-  "name": "void-dispatch",
+  "name": "void-swarm",
   "url": "https://void-dispatch.com",
   "description": "Void's review bots: each bot a project's team sets up in Void reviews the project's pull requests, answering with a check and, when it fails one, a comment.",
   "hook_attributes": {

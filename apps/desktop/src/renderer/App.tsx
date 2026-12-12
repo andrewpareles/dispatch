@@ -90,6 +90,13 @@ interface Side {
   panes: Panes;
 }
 const closedSide: Side = { open: false, panes: noPanes };
+/** Each column without the tab of browser tab `id`, which its agent closed. */
+function withoutBrowser(sides: Readonly<Record<string, Side>>, id: string): Readonly<Record<string, Side>> {
+  const key = `browser:${id}`;
+  const has = (side: Side) => side.panes.side.some((t) => t.key === key);
+  if (!Object.values(sides).some(has)) return sides;
+  return Object.fromEntries(Object.entries(sides).map(([k, side]) => [k, has(side) ? { ...side, panes: closeSide(side.panes, key) } : side]));
+}
 const noRequests: UserRequest[] = [];
 const PR_URL = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/;
 
@@ -706,6 +713,7 @@ function Shell({ state }: { state: AppState }) {
       on("browser:state", (id, browser) => client.setQueryData(["browser", id], browser)),
       on("panel:show", (_panel, threadId) => actions.openBesideChat(threadId, (p) => openSide(p, "terminal"))),
       on("browser:opened", (threadId, id) => actions.openBesideChat(threadId, (p) => openBrowser(p, id))),
+      on("browser:closed", (id) => setSides((all) => withoutBrowser(all, id))),
       on("chat:open", (threadId) => actions.openChat(threadId)),
       on("chat:reply", (threadId) => void replyAsSaved(threadId).catch(report)),
       on("settings:open", () => setSettingsOpen(true)),

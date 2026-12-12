@@ -6,7 +6,7 @@
 // the top moving the window. A wrong password says so, in an error popup: what failed, and
 // why. Sign up: a new account's email is confirmed with the code emailed (its Back, back to signing up; a wrong code says
 // so), then, GitHub signed in already, the app opens, in its own theme again, getting started kept as done, the account
-// keeping this computer and that it shares anonymous analytics (on unless turned off). Opened again, straight in. Settings › Account signs out, back to it;
+// keeping this computer and that it shares analytics (on unless turned off). Opened again, straight in. Settings › Account signs out, back to it;
 // signing up with that email again says to log in; Google signs in at once. Google, waiting in the browser: Cancel goes
 // back to where it came from, quietly; Google failing goes back, saying so. A forgotten password is chosen anew with a code
 // (each one's Back, back a view). Signed out of GitHub, its step comes after signing in. And someone who used the app before
@@ -236,7 +236,7 @@ const pastConnections = async (page) => {
       const f = fake(FRESH);
       return f.user?.email === EMAIL && f.profile.analytics_enabled === true && f.devices.length === 1 && f;
     });
-    check(!!account && account.devices[0].install === saved(FRESH).id && account.devices[0].platform === process.platform, "the account keeps this computer, by the install's ID, and that it shares anonymous analytics", fake(FRESH));
+    check(!!account && account.devices[0].install === saved(FRESH).id && account.devices[0].platform === process.platform, "the account keeps this computer, by the install's ID, and that it shares analytics", fake(FRESH));
     check(logs.length === 0, "no errors", logs);
     await app.close();
   }

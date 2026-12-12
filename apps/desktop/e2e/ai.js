@@ -105,7 +105,7 @@ async function replyFailed(page, words) {
   git("add", ".");
   git("commit", "-qm", "init");
   git("worktree", "add", "-qb", BRANCH, path.join(WORK, BRANCH));
-  fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: crypto.randomUUID(), name: "dispatch", path: REPO }]));
+  fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: crypto.randomUUID(), name: "void", path: REPO }]));
 
   let { app, page } = await launch();
 
@@ -123,7 +123,7 @@ async function replyFailed(page, words) {
   await page.waitForSelector(".page.settings .connect-list");
   const tabs = await page.locator(".settings-nav-item").allTextContents();
   check(
-    JSON.stringify(tabs) === JSON.stringify(["Account", "Team", "Providers", "Plugins", "Configurations", "Skills", "Closed chats", "Archived worktrees", "New projects", "dispatch"]),
+    JSON.stringify(tabs) === JSON.stringify(["Account", "Team", "Providers", "Plugins", "Configurations", "Skills", "Closed chats", "Archived worktrees", "New projects", "void"]),
     "settings: a sidebar of sections, then each project's",
     tabs,
   );
@@ -503,7 +503,7 @@ async function replyFailed(page, words) {
 
   // 6. A new chat gets its first reply: from the project's Kanban (its row in the sidebar opens it), in the worktree picked in its
   // box.
-  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("dispatch")') });
+  const projectRow = page.locator(".tree .row", { has: page.locator('.row-main .label:text-is("void")') });
   const taskRow = page.locator('.kanban .task-row[data-title^="Hello there"]');
   await projectRow.locator(".row-main").click();
   await pickWorktree(page);

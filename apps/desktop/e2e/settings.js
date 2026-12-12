@@ -214,8 +214,8 @@ thread("aaaaaaaa-0000-4000-8000-000000000006", "Draft posts", "p-blog", DRAFTS, 
   check((await gitHubRow.getByRole("button", { name: "Connect" }).count()) === 0, "Connect links it: its login, and no Connect", await gitHubRow.innerText());
   const reposRow = page.locator('.page.settings [data-section="account"] .setting', { has: page.locator('.setting-label:text-is("Repos")') });
   check(
-    (await reposRow.locator(".setting-value").innerText()) === "void-dispatch’s access" && (await reposRow.getByRole("button", { name: "Configure" }).count()) === 1,
-    "then Repos: void-dispatch’s access, with Configure (GitHub's page for it)",
+    (await reposRow.locator(".setting-value").innerText()) === "void-swarm’s access" && (await reposRow.getByRole("button", { name: "Configure" }).count()) === 1,
+    "then Repos: void-swarm’s access, with Configure (GitHub's page for it)",
     await reposRow.innerText(),
   );
   await shot("providers");

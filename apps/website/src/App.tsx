@@ -1,7 +1,7 @@
 import { datasets, ratio, result } from "./benchmarks";
 import { Race } from "./Race";
 
-const REPO_URL = "https://github.com/andrewpareles/dispatch";
+const REPO_URL = "https://github.com/andrewpareles/void";
 
 const large = datasets.find((d) => d.id === "large")!;
 const medium = datasets.find((d) => d.id === "medium")!;
@@ -134,15 +134,15 @@ export default function App() {
           <pre>
             <code>
               <span className="comment"># no dependencies beyond Python 3.9+ and git</span>
-              {"\n"}git clone {REPO_URL} ~/dispatch
+              {"\n"}git clone {REPO_URL} ~/void
               {"\n\n"}
               <span className="comment"># then, inside any git repo on an APFS disk</span>
-              {"\n"}python3 ~/dispatch/packages/cow-worktree/cow_worktree.py my-feature -v
+              {"\n"}python3 ~/void/packages/cow-worktree/cow_worktree.py my-feature -v
             </code>
           </pre>
           <ul className="fine-print">
             <li>
-              Prefer a command? <code>pipx install ~/dispatch/packages/cow-worktree</code> gives you{" "}
+              Prefer a command? <code>pipx install ~/void/packages/cow-worktree</code> gives you{" "}
               <code>cow-worktree my-feature</code>.
             </li>
             <li>macOS with APFS only for now. Anywhere else it falls back to a normal checkout.</li>
