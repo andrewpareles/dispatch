@@ -11,6 +11,7 @@ __pycache__/
 
 # The packaged desktop app (pnpm --filter @void/desktop dist)
 apps/desktop/release/
+apps/desktop/claude-code/
 # Next.js
 .next/
 next-env.d.ts

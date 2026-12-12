@@ -15,14 +15,18 @@ directories:
 files:
   - dist/**/*
   - package.json
+  # The Agent SDK's Claude Code for every chip: each app gets its own chip's in its resources instead (below).
+  - "!**/node_modules/@anthropic-ai/claude-agent-sdk-*/**"
 asarUnpack:
   - "**/node_modules/node-pty/**/*"
-  # The Claude Code the Agent SDK comes with (src/main/cli-agents/claude-code.ts), which has to run from a file of its own.
-  - "**/node_modules/@anthropic-ai/claude-agent-sdk-*/**/*"
-# The copy-on-write tool new worktrees are made with (src/main/git.ts), outside the asar, where python3 can read it.
 extraResources:
+  # The copy-on-write tool new worktrees are made with (src/main/git.ts), outside the asar, where python3 can read it.
   - from: ../../packages/cow-worktree/cow_worktree.py
     to: cow-worktree/cow_worktree.py
+  # The Claude Code the Agent SDK comes with (src/main/cli-agents/claude-code.ts), the app's own chip's (scripts/claude-code.mjs
+  # puts each chip's in claude-code/), a file of its own it runs from; the universal Mac app's is both chips' in one.
+  - from: claude-code/${arch}
+    to: claude-code
 mac:
   category: public.app-category.developer-tools
   # Signed as Void was: its entitlements (VS Code's, build/azure-pipelines/darwin), the app's, and its plugin helper's for every

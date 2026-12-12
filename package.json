@@ -16,6 +16,10 @@
     "e2e": "pnpm --filter @void/desktop e2e"
   },
   "pnpm": {
+    "supportedArchitectures": {
+      "os": ["current"],
+      "cpu": ["x64", "arm64"]
+    },
     "onlyBuiltDependencies": [
       "electron",
       "node-pty"

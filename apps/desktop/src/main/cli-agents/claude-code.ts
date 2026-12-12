@@ -1,7 +1,9 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import type { CanUseTool, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { app } from "electron";
 import { z } from "zod";
 import { exec } from "../children";
 import { asText, parseAs } from "../json";
@@ -42,11 +44,18 @@ function labels(listed: z.infer<typeof Listed>): AgentModel[] {
   });
 }
 
-/** The Claude Code the Agent SDK comes with: new enough for it, and signed in as the user's is. Packaged, it's unpacked beside the app's archive. */
+/**
+ * The Claude Code the Agent SDK comes with: new enough for it, and signed in as the user's is. Packaged, the app's own chip's, in
+ * its resources (electron-builder.yml, scripts/claude-code.mjs); from source, the SDK's for this machine.
+ */
 function bundledClaude(): string | null {
+  if (app.isPackaged) {
+    const dir = path.join(process.resourcesPath, "claude-code");
+    return (process.platform === "win32" ? ["claude.exe", "claude"] : ["claude"]).map((name) => path.join(dir, name)).find((file) => existsSync(file)) ?? null;
+  }
   try {
     const pkg = createRequire(require.resolve("@anthropic-ai/claude-agent-sdk")).resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`);
-    return path.join(path.dirname(pkg), "claude").replace(/app\.asar([\\/])/, "app.asar.unpacked$1");
+    return path.join(path.dirname(pkg), "claude");
   } catch {
     return null;
   }
