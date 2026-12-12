@@ -1,19 +1,23 @@
 import { WebContentsView, type BrowserWindow, type Rectangle, type WebContents } from "electron";
 import { once } from "node:events";
 import path from "node:path";
-import { z } from "zod";
 import type { BrowserState, SearchEngine } from "../shared/types";
+import { Cdp } from "./browserCdp";
 import { appWindow, emit, type Handlers } from "./ipc";
 import { handleShortcuts } from "./shortcuts";
 import { readJson, writeJson } from "./store";
 
 /** A browser tab: a page of its own, drawn over the window where its tab's box is while it's shown. */
-interface Tab {
+export interface Tab {
   id: string;
   view: WebContentsView;
   console: string[];
   /** The chat it was opened beside, whose agent finds it with browser_tabs. */
   owner: string | null;
+  /** Its page through Chrome's DevTools protocol, for the agent's tools. */
+  cdp: Cdp;
+  /** The page's pixels to one of its last screenshot's (wider than 1280, it's made smaller): the agent's x and y are the screenshot's. */
+  scale: number;
 }
 
 const tabs = new Map<string, Tab>();
@@ -61,7 +65,7 @@ function openTab(owner: string | null): Tab {
   win.contentView.addChildView(view);
   const wc = view.webContents;
   handleShortcuts(wc, true);
-  const tab: Tab = { id: `b${++opened}`, view, console: [], owner };
+  const tab: Tab = { id: `b${++opened}`, view, console: [], owner, cdp: new Cdp(wc), scale: 1 };
   wc.on("console-message", ({ level, message }) => {
     tab.console.push(`[${level}] ${message}`);
     if (tab.console.length > 200) tab.console.shift();
@@ -77,7 +81,7 @@ function openTab(owner: string | null): Tab {
   return tab;
 }
 
-function closeTab(id: string): void {
+export function closeTab(id: string): void {
   const tab = tabs.get(id);
   if (!tab) return;
   tabs.delete(id);
@@ -132,14 +136,14 @@ async function load(wc: WebContents, url: string): Promise<void> {
 const defaultTab = (threadId: string): Tab | undefined => tabs.get(lastUsed.get(threadId) ?? "") ?? [...tabs.values()].filter((tab) => tab.owner === threadId).at(-1);
 
 /** The tab an agent's tool works on. Hidden tabs keep their size, so it's laid out either way. */
-function agentTab(threadId: string, id: string | undefined): Tab {
+export function agentTab(threadId: string, id: string | undefined): Tab {
   const tab = id ? tabOf(id) : defaultTab(threadId);
   if (!tab) throw new Error("No browser tab is open: open a page with browser_open.");
   lastUsed.set(threadId, tab.id);
   return tab;
 }
 
-const page = (tab: Tab) => ({ tab: tab.id, url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle() });
+export const page = (tab: Tab) => ({ tab: tab.id, url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle() });
 
 export async function openPage(threadId: string, url: string) {
   normalizeUrl(url); // a bad one is refused before a tab opens for it
@@ -161,114 +165,10 @@ export async function navigate(threadId: string, url: string, id?: string) {
 export const listTabs = (threadId: string) => [...tabs.values()].filter((tab) => tab.owner === threadId).map(page);
 
 /** After a click or a submit: waits for any navigation it started (10 s at most). */
-async function settle(wc: WebContents): Promise<void> {
+export async function settle(wc: WebContents): Promise<void> {
   await sleep(300);
   if (wc.isLoading()) await Promise.race([once(wc, "did-stop-loading"), sleep(10_000)]);
 }
-
-/** Gives every visible link, button and field a ref, and lists them after the page's text. */
-const SNAPSHOT = String.raw`(() => {
-  const roleOf = (el) => {
-    const role = el.getAttribute("role");
-    if (role) return role;
-    const tag = el.tagName.toLowerCase();
-    if (tag === "a") return "link";
-    if (tag === "button" || tag === "summary") return "button";
-    if (tag === "select") return "combobox";
-    if (tag === "textarea" || el.isContentEditable) return "textbox";
-    if (tag !== "input") return tag;
-    const type = (el.getAttribute("type") || "text").toLowerCase();
-    if (type === "checkbox" || type === "radio") return type;
-    return ["button", "submit", "reset", "image"].includes(type) ? "button" : "textbox";
-  };
-  const clean = (s) => (s || "").replace(/\s+/g, " ").trim().slice(0, 80);
-  const nameOf = (el) => clean(el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute("placeholder") ||
-    el.getAttribute("title") || el.getAttribute("alt") || (el.tagName === "INPUT" ? el.value : el.innerText));
-  const shown = (el) => {
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
-  };
-  document.querySelectorAll("[data-agent-ref]").forEach((el) => el.removeAttribute("data-agent-ref"));
-  const elements = [];
-  const selector =
-    'a[href], button, input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [contenteditable=""], [contenteditable=true]';
-  for (const el of document.querySelectorAll(selector)) {
-    if (elements.length >= 150 || !shown(el)) continue;
-    const ref = "e" + (elements.length + 1);
-    el.setAttribute("data-agent-ref", ref);
-    const role = roleOf(el);
-    let line = "[" + ref + "] " + role + ' "' + nameOf(el) + '"';
-    if (role === "textbox" && "value" in el) line += " value=" + JSON.stringify(el.type === "password" ? "••••" : String(el.value).slice(0, 80));
-    if ((role === "checkbox" || role === "radio") && el.checked) line += " (checked)";
-    if (role === "link") line += " -> " + el.getAttribute("href");
-    if (el.disabled) line += " (disabled)";
-    elements.push(line);
-  }
-  const text = (document.body ? document.body.innerText : "").replace(/\n{3,}/g, "\n\n").trim();
-  return { url: location.href, title: document.title, text: text.slice(0, 8000), truncated: text.length > 8000, elements };
-})()`;
-const Snapshot = z.object({ url: z.string(), title: z.string(), text: z.string(), truncated: z.boolean(), elements: z.array(z.string()) });
-const Point = z.object({ x: z.number(), y: z.number() }).nullable();
-
-/** In the page, the element with this ref from the last snapshot. */
-function find(ref: string): string {
-  if (!/^e\d+$/.test(ref)) throw new Error(`${ref} isn't a ref from browser_snapshot (like e3).`);
-  return `document.querySelector('[data-agent-ref="${ref}"]')`;
-}
-
-const gone = (ref: string) => new Error(`There's no ${ref} on the page now; take a new browser_snapshot.`);
-
-export async function snapshot(threadId: string, id?: string) {
-  const tab = agentTab(threadId, id);
-  return { tab: tab.id, ...Snapshot.parse(await tab.view.webContents.executeJavaScript(SNAPSHOT)) };
-}
-
-export async function click(threadId: string, ref: string, id?: string) {
-  const tab = agentTab(threadId, id);
-  const wc = tab.view.webContents;
-  const point = Point.parse(
-    await wc.executeJavaScript(`(() => {
-      const el = ${find(ref)};
-      if (!el) return null;
-      el.scrollIntoView({ block: "center", inline: "center" });
-      const r = el.getBoundingClientRect();
-      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-    })()`),
-  );
-  if (!point) throw gone(ref);
-  for (const type of ["mouseDown", "mouseUp"] as const) wc.sendInputEvent({ type, x: point.x, y: point.y, button: "left", clickCount: 1 });
-  await settle(wc);
-  return page(tab);
-}
-
-export async function type(threadId: string, { ref, text, submit, tab: id }: { ref: string; text: string; submit?: boolean | undefined; tab?: string | undefined }) {
-  const tab = agentTab(threadId, id);
-  const wc = tab.view.webContents;
-  const focused: unknown = await wc.executeJavaScript(`(() => {
-    const el = ${find(ref)};
-    if (!el) return false;
-    el.scrollIntoView({ block: "center" });
-    el.focus();
-    if (typeof el.select === "function") el.select();
-    else if (el.isContentEditable) document.execCommand("selectAll");
-    return true;
-  })()`);
-  if (focused !== true) throw gone(ref);
-  await wc.insertText(text);
-  if (submit) {
-    for (const event of ["keyDown", "char", "keyUp"] as const) wc.sendInputEvent({ type: event, keyCode: "Return" });
-    await settle(wc);
-  }
-  return page(tab);
-}
-
-export async function screenshot(threadId: string, id?: string): Promise<string> {
-  const image = await agentTab(threadId, id).view.webContents.capturePage();
-  if (image.isEmpty()) throw new Error("The page hasn't drawn anything yet.");
-  return (image.getSize().width > 1280 ? image.resize({ width: 1280 }) : image).toJPEG(70).toString("base64");
-}
-
-export const consoleMessages = (threadId: string, id?: string): string[] => agentTab(threadId, id).console.slice(-50);
 
 /** The browser's tabs, and the engine its address bar searches with (saved in `dir`). */
 export async function browserHandlers(dir: string) {

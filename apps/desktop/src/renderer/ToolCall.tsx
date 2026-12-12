@@ -2,6 +2,7 @@ import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
 import clsx from "clsx";
 import { Bot, Camera, Check, ChevronRight, Circle, CircleCheck, CircleX, FilePen, FileText, GitBranch, Globe, Hourglass, KeyRound, ListTodo, LoaderCircle } from "lucide-react";
 import { MessageCircleQuestion, MessagesSquare, MousePointerClick, ScrollText, Search, Shapes, SquareTerminal, Timer, Type, Wrench, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, Braces, Keyboard, ListChecks, MousePointer2, Move, Network, Upload, X } from "lucide-react";
 import { Checkbox, Collapsible, RadioGroup } from "radix-ui";
 import { useState, type ReactElement } from "react";
 import type { Question, RequestAnswer, UserRequest } from "../shared/types";
@@ -49,6 +50,8 @@ const VERBS = {
   "Look for": ["Looking for", "Looked for"], List: ["Listing", "Listed"], Open: ["Opening", "Opened"], "Go to": ["Going to", "Went to"],
   Click: ["Clicking", "Clicked"], "Type into": ["Typing into", "Typed into"], Take: ["Taking", "Took"], Check: ["Checking", "Checked"],
   Stop: ["Stopping", "Stopped"], "Wait for": ["Waiting for", "Waited for"], Message: ["Messaging", "Messaged"], Update: ["Updating", "Updated"],
+  "Hover over": ["Hovering over", "Hovered over"], Drag: ["Dragging", "Dragged"], Scroll: ["Scrolling", "Scrolled"], Press: ["Pressing", "Pressed"],
+  Type: ["Typing", "Typed"], Set: ["Setting", "Set"], Upload: ["Uploading", "Uploaded"], Close: ["Closing", "Closed"],
 } as const;
 type Verb = keyof typeof VERBS;
 
@@ -68,6 +71,11 @@ const read = on(FileText, "Read", file, baseName);
 const write = on(FilePen, "Write", file, baseName);
 const edit = on(FilePen, "Edit", file, baseName);
 const webSearch = (query: string) => step(Search, "Search the web", query && `for ${clip(query)}`, query && `for ${query}`);
+/** Where a browser tool acts: an element's ref, or a point in a screenshot ("to_" for where a drag ends). */
+const spot = (i: Input, to = "") => str(i[`${to}ref`]) || [i[`${to}x`], i[`${to}y`]].flatMap((v) => (typeof v === "number" ? [Math.round(v)] : [])).join(", ");
+const listed = (value: unknown) => (Array.isArray(value) ? value : [value]).map((v) => (isString(v) ? v : JSON.stringify(v))).join(", ");
+const waitedFor = (i: Input) => (isString(i.text) ? `"${clip(i.text)}"` : isString(i.gone) ? `"${clip(i.gone)}" to go` : `${typeof i.seconds === "number" ? i.seconds : 1} s`);
+const filesOf = (i: Input) => (Array.isArray(i.files) ? i.files.map(str) : []);
 const todosOf = (i: Input) => (Array.isArray(i.todos) ? i.todos : []).filter(isRecord).map((t) => ({ content: str(t.content), status: str(t.status) }));
 const plan: Describe = (i) => {
   const todos = todosOf(i);
@@ -121,8 +129,19 @@ const TOOLS: [string, Describe][] = [
   ["browser_navigate", on(Globe, "Go to", field("url"), site)],
   ["browser_tabs", () => step(Globe, "List", "the browser tabs")],
   ["browser_snapshot", () => step(Globe, "Read", "the page")],
-  ["browser_click", on(MousePointerClick, "Click", field("ref"), short)],
-  ["browser_type", on(Type, "Type into", field("ref"), short)],
+  ["browser_click", (i) => step(MousePointerClick, "Click", spot(i))],
+  ["browser_hover", (i) => step(MousePointer2, "Hover over", spot(i))],
+  ["browser_drag", (i) => step(Move, "Drag", `${spot(i)} to ${spot(i, "to_")}`)],
+  ["browser_scroll", (i) => step(ArrowDownUp, "Scroll", isString(i.ref) ? `to ${i.ref}` : str(i.direction) || "down")],
+  ["browser_press", on(Keyboard, "Press", field("keys"), short)],
+  ["browser_type", (i) => (isString(i.ref) ? step(Type, "Type into", short(i.ref), i.ref) : step(Type, "Type", `"${clip(str(i.text))}"`, `"${str(i.text)}"`))],
+  ["browser_select", (i) => step(ListChecks, "Set", `${str(i.ref)} to ${short(listed(i.value))}`, `${str(i.ref)} to ${listed(i.value)}`)],
+  ["browser_wait", (i) => step(Hourglass, "Wait for", waitedFor(i))],
+  ["browser_find", on(Search, "Look for", field("query"), clip)],
+  ["browser_eval", (i) => step(Braces, "Run", "JavaScript in the page", str(i.code))],
+  ["browser_network", (i) => step(Network, "Read", isString(i.request) ? "a response" : "the network requests")],
+  ["browser_upload", (i) => step(Upload, "Upload", clip(filesOf(i).map(baseName).join(", ")), `${filesOf(i).join(", ")} to the page`)],
+  ["browser_close", () => step(X, "Close", "the tab")],
   ["browser_screenshot", () => step(Camera, "Take", "a screenshot")],
   ["browser_console", () => step(ScrollText, "Read", "the console")],
   ["read_lints", () => step(ScrollText, "Check", "for errors")],

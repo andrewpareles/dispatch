@@ -1,7 +1,7 @@
 import {
   siAirtable, siAtlassian, siBuildkite, siCircleci, siClerk, siCloudflare, siDatadog, siDigitalocean, siGithub, siGitlab,
-  siGrafana, siHuggingface, siLinear, siNeon, siNetlify, siNotion, siPagerduty, siPlanetscale, siPostman, siPosthog,
-  siPrisma, siRailway, siResend, siSentry, siStripe, siSupabase, siUpstash, siVercel, siZapier,
+  siGooglechrome, siGrafana, siHuggingface, siLinear, siNeon, siNetlify, siNotion, siPagerduty, siPlanetscale, siPostman,
+  siPosthog, siPrisma, siRailway, siResend, siSentry, siStripe, siSupabase, siUpstash, siVercel, siZapier,
 } from "simple-icons";
 
 /** Relative luminance, 0 (black) to 1 (white). */
@@ -15,7 +15,7 @@ const luminance = (hex: string) =>
 export const LOGOS: Record<string, { path: string; color: string | null }> = Object.fromEntries(
   [
     siAirtable, siAtlassian, siBuildkite, siCircleci, siClerk, siCloudflare, siDatadog, siDigitalocean, siGithub, siGitlab,
-    siGrafana, siHuggingface, siLinear, siNeon, siNetlify, siNotion, siPagerduty, siPlanetscale, siPostman, siPosthog,
-    siPrisma, siRailway, siResend, siSentry, siStripe, siSupabase, siUpstash, siVercel, siZapier,
+    siGooglechrome, siGrafana, siHuggingface, siLinear, siNeon, siNetlify, siNotion, siPagerduty, siPlanetscale, siPostman,
+    siPosthog, siPrisma, siRailway, siResend, siSentry, siStripe, siSupabase, siUpstash, siVercel, siZapier,
   ].map((icon) => [icon.slug, { path: icon.path, color: luminance(icon.hex) < 0.05 ? null : `#${icon.hex}` }]),
 );

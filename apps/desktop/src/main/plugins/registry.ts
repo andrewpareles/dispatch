@@ -67,8 +67,9 @@ interface AddPlan {
 }
 
 /**
- * Each maker's own server on the web, picked by hand: one whose sign-in the app can do (auth.ts), that takes a key, or needs none.
- * Its logo's Simple Icons slug, or its icon's address; the headers it takes.
+ * Each maker's own server, picked by hand: one on the web whose sign-in the app can do (auth.ts), that takes a key, or needs
+ * none; or one that runs on the user's computer ("npm:", its package, run with npx, and its arguments). Its logo's Simple
+ * Icons slug, or its icon's address; the headers it takes.
  */
 const CURATED = (
   [
@@ -89,6 +90,11 @@ const CURATED = (
     ["com.cloudflare.mcp/mcp", "Cloudflare", "Workers, KV, R2 and D1", "https://bindings.mcp.cloudflare.com/mcp", "cloudflare"],
     ["com.neon/mcp", "Neon", "Postgres projects and branches", "https://mcp.neon.tech/mcp", "neon"],
     ["io.github.upstash/context7", "Context7", "Libraries’ up-to-date docs", "https://mcp.context7.com/mcp", { src: "https://raw.githubusercontent.com/upstash/context7/master/public/icon.png" }],
+    // The user's own Chrome (144 and later), once they've turned on remote debugging at chrome://inspect/#remote-debugging:
+    // Chrome asks them before it lets it in. Google's usage statistics, off.
+    ["io.github.ChromeDevTools/chrome-devtools-mcp", "Chrome DevTools", "Your own Chrome: pages, console, network and performance", "npm:chrome-devtools-mcp --autoConnect --no-usage-statistics", "googlechrome"],
+    // The user's own Chrome, through the Playwright Extension they add to it.
+    ["microsoft/playwright-mcp", "Playwright", "Your own Chrome, through Playwright’s extension", "npm:@playwright/mcp --extension", { src: "https://playwright.dev/img/playwright-logo.svg" }],
     ["com.datadoghq/mcp", "Datadog", "Logs, metrics, traces and monitors", "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp", "datadog"],
     ["co.huggingface/hf-mcp-server", "Hugging Face", "Models, datasets and Spaces", "https://huggingface.co/mcp?login", "huggingface"],
     ["com.gitlab/mcp", "GitLab", "Projects, issues and merge requests", "https://gitlab.com/api/v4/mcp", "gitlab"],
@@ -110,10 +116,15 @@ const CURATED = (
     ["com.airtable/mcp", "Airtable", "Bases, tables and records", "https://mcp.airtable.com/mcp", "airtable"],
     ["com.zapier/mcp", "Zapier", "Actions in thousands of apps", "https://mcp.zapier.com/api/v1/connect", "zapier"],
     ["ai.exa/exa", "Exa", "Web search and pages’ contents", "https://mcp.exa.ai/mcp", { src: "https://exa.ai/images/logo/exa-logomark-blue.svg" }],
-  ] satisfies [name: string, title: string, description: string, url: string, look: string | { src: string }, headers?: Input[]][]
-).map(([name, title, description, url, look, headers]): ServerJson => {
-  const remotes = [{ type: "streamable-http", url, ...(headers && { headers }) }];
-  return { name, title, description, remotes, ...(typeof look === "string" ? { logo: look } : { icons: [look] }) };
+  ] satisfies [name: string, title: string, description: string, where: string, look: string | { src: string }, headers?: Input[]][]
+).map(([name, title, description, where, look, headers]): ServerJson => {
+  const [, identifier, args = ""] = /^npm:(\S+)(.*)$/.exec(where) ?? [];
+  const packageArguments = args.split(" ").filter(Boolean).map((arg) => ({ type: "named", name: arg }));
+  const runs =
+    identifier === undefined
+      ? { remotes: [{ type: "streamable-http", url: where, ...(headers && { headers }) }] }
+      : { packages: [{ registryType: "npm", identifier, transport: { type: "stdio" }, packageArguments }] };
+  return { name, title, description, ...runs, ...(typeof look === "string" ? { logo: look } : { icons: [look] }) };
 });
 
 let loaded: ServerJson[] | undefined;
