@@ -31,7 +31,7 @@ your `node_modules`, `.env` and build caches, in a fraction of the time and disk
 
 ## What Void keeps about its users
 
-Two places: usage data in PostHog (project 786865, US Cloud), and accounts in Supabase (the `dispatch` project, in the
+Two places: usage data in PostHog (project 786865, US Cloud), and accounts in Supabase (the `void` project, in the
 VoidScript organization), with what people share with their org (and, from the site, enterprise inquiries: Enterprise
 inquiries, below). Nothing a person types, no file's name or contents, no
 path and no project, repository, branch or chat name goes to either, but for a task they share with their org (its eye
