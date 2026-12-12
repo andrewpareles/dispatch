@@ -71,6 +71,8 @@ const unit = (from: Point, to: Point) => {
   const L = Math.hypot(to.x - from.x, to.y - from.y) || 1;
   return { x: (to.x - from.x) / L, y: (to.y - from.y) / L };
 };
+/** An angle (radians) brought into -π to π: the shorter way round. */
+const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 interface Flight {
   def: FlightDef;
@@ -112,27 +114,26 @@ function plan(scene: Scene) {
     const points: Point[] = [a];
     let turnAt = 0;
     let last = a;
-    // Where it picks up each of its items: the last as it's gone OUT of the way, the others just before.
+    // Where it picks up each of its items: the last as it's gone OUT of the way, the others just before; each right at a
+    // point of its way (a whole number of STEPs along it), the point its turn starts from.
     const picks: number[] = [];
     if (items.length) {
       turnAt = OUT * Math.hypot(to.x - a.x, to.y - a.y);
-      items.forEach((_, i) => picks.push(Math.max(10, turnAt - (items.length - 1 - i) * SPACING)));
-      // Straight; as each hits, a quick turn: the first ones part of the way to the sun's middle, the last all of it.
-      const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+      items.forEach((_, i) => picks.push(STEP * Math.round(Math.max(10, turnAt - (items.length - 1 - i) * SPACING) / STEP)));
+      // Straight till each hits; then, from the point it's hit at, a quick turn: the first ones part of the way to the sun's
+      // middle, the last all of it. Point i is i STEPs along; the line from it on is the first that's turned.
       let theta = off;
       let target = off;
       let homing = false;
-      let along = 0;
       for (let i = 0; i < 4000 && Math.hypot(to.x - last.x, to.y - last.y) > to.r + 3 + STEP; i++) {
         picks.forEach((p, n) => {
-          if (p <= along || p > along + STEP) return;
+          if (Math.round(p / STEP) !== i) return;
           if (n === picks.length - 1) homing = true;
           else target = theta + wrap(Math.atan2(to.y - last.y, to.x - last.x) - theta) * ((n + 1) / picks.length);
         });
         if (homing) target = Math.atan2(to.y - last.y, to.x - last.x);
         theta += wrap(target - theta) * Math.min(1, QUICK * STEP);
         last = { x: last.x + Math.cos(theta) * STEP, y: last.y + Math.sin(theta) * STEP };
-        along += STEP;
         points.push(last);
       }
     }
@@ -227,7 +228,18 @@ function place(f: Flight, from: Point, scene: Scene, flights: Flight[], placed: 
   return true;
 }
 
-/** The point `s` along a flight's way, and which way it's going there (degrees). */
+/** Which way a way's line from its point i - 1 to its point i goes (radians). */
+const direction = (points: Point[], i: number) => {
+  const a = points[i - 1] ?? { x: 0, y: 0 };
+  const b = points[i] ?? a;
+  return Math.atan2(b.y - a.y, b.x - a.x);
+};
+
+/**
+ * The point `s` along a flight's way, and which way it's going there (degrees). Along each line of its way it turns from
+ * the way it came in on to the way the line goes, so a ship that's steered turns a little every frame (each line's own way,
+ * held till the next, had it turn in jumps), and only from the point it's hit at on: never before what steers it hits it.
+ */
 function pointAt(f: Flight, s: number) {
   const { along, points } = f;
   let i = 1;
@@ -237,7 +249,9 @@ function pointAt(f: Flight, s: number) {
   const s0 = along[i - 1] ?? 0;
   const s1 = along[i] ?? s0 + 1;
   const k = Math.min(1, Math.max(0, (s - s0) / (s1 - s0 || 1)));
-  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI };
+  const came = direction(points, Math.max(1, i - 1));
+  const angle = came + wrap(direction(points, i) - came) * k;
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, angle: (angle * 180) / Math.PI };
 }
 
 /** Playback: the scene's start (drawn at once), then each frame, once it's a third in view, paused while it's out of view. */
@@ -358,17 +372,22 @@ function Sky({ scene }: { scene: Scene }) {
   const { flights, taken, end } = useMemo(() => plan(scene), [scene]);
   const items = useMemo(() => flights.flatMap((f) => f.items.map((it) => ({ ...it, f }))), [flights]);
 
-  // Its size: the scene's units scaled to the frame's width, all of it alike.
+  // Its size: the scene's units scaled to fit the frame, all of it alike, in its middle. The frame's as tall as the scene wants
+  // for its width, up to its max height (stars.css); past that, the scene's scaled to the height, with sky to its sides.
   useLayoutEffect(() => {
     const frame = frameRef.current;
     const world = worldRef.current;
     if (!frame || !world) return;
-    const fit = () => world.style.setProperty("--k", String(frame.clientWidth / scene.width));
+    const fit = () => {
+      const k = Math.min(frame.clientWidth / scene.width, frame.clientHeight / scene.height);
+      world.style.setProperty("--k", String(k));
+      world.style.setProperty("--x", `${(frame.clientWidth - scene.width * k) / 2}px`);
+    };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [scene.width]);
+  }, [scene.width, scene.height]);
 
   /**
    * The scene at `t`: each sun ours or not (a ship parked on top of each that's ours); each ship flying where it is along
