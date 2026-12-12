@@ -33,18 +33,27 @@ const LOCAL = new Set(["ollama", "lmstudio", "vllm"]);
 
 const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { darwin: "Mac OS X", win32: "Windows", linux: "Linux" };
 
-/** analytics.json: `privacy`, Share anonymous analytics? turned off; `asked`, getting started's old last step answered here. */
+/**
+ * analytics.json: `privacy`, Share analytics? turned off; `asked`, getting started's old last step answered here; `merged`,
+ * the account the install's own ID went into (PostHog merges an ID into one person only).
+ */
 interface Saved {
   id: string;
   privacy: boolean;
   asked?: boolean;
+  merged?: string;
 }
+
+type Person = { id: string; email: string | null };
 
 let saved: Saved = { id: "", privacy: false };
 let file = "";
 let made = false;
 let sending = false;
 let client: PostHog | null = null;
+let person: Person | null = null;
+/** The account told to PostHog this run (its email, and the install's ID merged in once): before its first event. */
+let identified = "";
 const privacyListeners: ((on: boolean) => void)[] = [];
 
 /** The model too, if the app lists it: a custom provider's are the user's own. */
@@ -70,12 +79,31 @@ export function onPrivacyChange(listener: (on: boolean) => void): void {
   privacyListeners.push(listener);
 }
 
-/** Anonymous: the install's random ID its only name (never the account's, nor a person in PostHog). */
+/** Who's signed in (account.ts), or no one: their events are theirs from then on. */
+export function identify(account: Person | null): void {
+  person = account;
+}
+
+/** The signed-in account's person: its email, and the first time on this install, what was done before signing in. */
+function identifyPerson(posthog: PostHog, account: Person): void {
+  const merge = saved.merged === undefined;
+  posthog.identify({
+    distinctId: account.id,
+    properties: { ...(account.email && { $set: { email: account.email } }), ...(merge && { $anon_distinct_id: saved.id }) },
+  });
+  identified = account.id;
+  if (!merge) return;
+  saved.merged = account.id;
+  void writeJson(file, saved).catch(() => {});
+}
+
+/** By the signed-in account's ID, to its person in PostHog; signed out, by the install's random ID, with no person of its own. */
 export function track<E extends keyof Events>(event: E, ...[properties]: Events[E] extends Record<string, never> ? [] : [Events[E]]): void {
   if (!sending || saved.privacy) return;
   client ??= new PostHog(TOKEN, { host: process.env.VOID_ANALYTICS_HOST || "https://us.i.posthog.com", flushAt: 20, flushInterval: 10_000 });
+  if (person && identified !== person.id) identifyPerson(client, person);
   client.capture({
-    distinctId: saved.id,
+    distinctId: person?.id ?? saved.id,
     event,
     properties: {
       ...properties,
@@ -84,7 +112,7 @@ export function track<E extends keyof Events>(event: E, ...[properties]: Events[
       $os_version: process.getSystemVersion(),
       arch: process.arch,
     },
-    options: { process_person_profile: false },
+    ...(!person && { options: { process_person_profile: false } }),
   });
 }
 

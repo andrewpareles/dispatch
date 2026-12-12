@@ -1,10 +1,12 @@
 // Usage data, in the built app, hidden, with a mock model (--mock-ai), sent to a stand-in for PostHog here (never PostHog
 // itself): VOID_ANALYTICS=1 makes a run from source send, to VOID_ANALYTICS_HOST. The first run sends app_opened
-// (first_open) from a random ID kept in analytics.json, with no person profile, and so, anonymous, are the rest, signed in (the
-// stand-in account) or not, never tied to the account: getting started done, a project added, a spec
-// made in a new worktree, its reply, an item sent to it, a pane chosen from a new tab and the Tests tab; each with the app's
-// version, the system and the chip. None says what was typed, a name, a path, the email or the account. A pane that isn't one is sent nowhere. Settings › Configurations › Share anonymous analytics?, on till it's turned off, then sends nothing more, then or the
-// next time the app opens (not even app_opened); on again, it does, and an install opened before sends first_open false.
+// (first_open), signed out, from a random ID kept in analytics.json, with no person profile; signed in (the stand-in
+// account), the account's person ($identify: its email, and the install's ID merged in), then the rest by the account's ID:
+// getting started done, a project added, a spec made in a new worktree, its reply, an item sent to it, a pane chosen from a
+// new tab and the Tests tab; each with the app's version, the system and the chip. None says what was typed, a name or a
+// path, and only $identify the email. A pane that isn't one is sent nowhere. Settings › Configurations › Share analytics?,
+// on till it's turned off, then sends nothing more, then or the next time the app opens (not even app_opened); on again,
+// it does, and an install opened before sends first_open false.
 // Usage: node e2e/analytics.js [shots-prefix]
 const { _electron: electron } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
@@ -114,7 +116,7 @@ const openConfigurations = async (page) => {
   await page.locator(".sidebar-bottom .row-main", { hasText: "Settings" }).click();
   await page.locator(".page.settings").waitFor();
   await page.locator(".settings-nav").getByRole("button", { name: "Configurations", exact: true }).click();
-  const row = page.locator(".setting-switch", { hasText: "Share anonymous analytics?" });
+  const row = page.locator(".setting-switch", { hasText: "Share analytics?" });
   await row.waitFor();
   return row.getByRole("switch");
 };
@@ -159,12 +161,14 @@ const openConfigurations = async (page) => {
     id = saved().id;
     user = JSON.parse(fs.readFileSync(path.join(DATA, "fake-account.json"), "utf8")).user.id;
 
-    check(typeof id === "string" && /^[0-9a-f-]{36}$/.test(id) && saved().privacy === false && saved().aliased === undefined, "a random ID for the install, kept with sharing on (as it is unless turned off) and tied to no account (analytics.json)", saved());
+    check(typeof id === "string" && /^[0-9a-f-]{36}$/.test(id) && saved().privacy === false && saved().merged === user, "a random ID for the install, kept with sharing on (as it is unless turned off), merged into the account's person (analytics.json)", saved());
     check(
-      JSON.stringify(names(events)) === JSON.stringify(["app_opened", "welcome_completed", "project_added", "chat_created", "reply_finished", "message_sent", "reply_finished", "pane_opened"]),
-      "each thing done, in order: opened, getting started done, a project, a spec, its reply, an item, its reply, a pane (signed in, nothing ties the install to the account)",
+      JSON.stringify(names(events)) === JSON.stringify(["app_opened", "$identify", "welcome_completed", "project_added", "chat_created", "reply_finished", "message_sent", "reply_finished", "pane_opened"]),
+      "each thing done, in order: opened, signed in (the account's person), getting started done, a project, a spec, its reply, an item, its reply, a pane",
       names(events),
     );
+    const person = events.find((e) => e.event === "$identify");
+    check(person?.distinct_id === user && person.properties.$set?.email === EMAIL && person.properties.$anon_distinct_id === id, "$identify: the account's ID, its email, and the install's ID merged into it", person);
     const by = (name, i = 0) => events.filter((e) => e.event === name)[i];
     check(JSON.stringify(props(by("app_opened"))) === JSON.stringify({ first_open: true }), "app_opened: a first open", props(by("app_opened")));
     check(JSON.stringify(props(by("welcome_completed"))) === "{}", "welcome_completed: nothing more (not the email)", props(by("welcome_completed")));
@@ -174,10 +178,11 @@ const openConfigurations = async (page) => {
     check(reply.provider === "anthropic" && typeof reply.model === "string" && reply.model.startsWith("claude-") && reply.outcome === "done" && reply.steps >= 1 && Number.isInteger(reply.seconds), "reply_finished: the provider and its listed model, done, its steps and seconds", reply);
     check(JSON.stringify(props(by("message_sent"))) === JSON.stringify({ mode: "spec", kind: "item", with_files: false }), "message_sent: a spec's new item, no files", props(by("message_sent")));
     check(JSON.stringify(events.filter((e) => e.event === "pane_opened").map((e) => e.properties.pane)) === JSON.stringify(["changes"]), "pane_opened: Changes from a new tab", events.filter((e) => e.event === "pane_opened").map(props));
-    const tracked = events;
+    const tracked = events.filter((e) => e.event !== "$identify");
+    const [opened, ...theirs] = tracked;
     check(
-      tracked.every((e) => e.distinct_id === id && e.options?.process_person_profile === false),
-      "every event the install's, anonymous, with no person profile, before signing in and after",
+      opened.distinct_id === id && opened.options?.process_person_profile === false && theirs.every((e) => e.distinct_id === user && e.options?.process_person_profile !== false),
+      "signed out, app_opened the install's, with no person of its own; signed in, every event the account's, to its person",
       tracked.map((e) => [e.event, e.distinct_id, e.options]),
     );
     check(
@@ -187,25 +192,31 @@ const openConfigurations = async (page) => {
     );
     check(bodies.length > 0 && bodies.every((b) => b.token.startsWith("phc_")), "sent with the project's public token", bodies.map((b) => b.token.slice(0, 4)));
     const all = bodies.map((b) => b.text).join("\n");
-    const leaks = [EMAIL, user, PROMPT, ITEM, "hidden-orchid", "velvet-falcon", "secret-repo", WORK, os.homedir(), os.userInfo().username].filter((s) => all.includes(s));
-    check(leaks.length === 0, "nothing typed, no name, path, email or account in anything sent", leaks);
+    const leaks = [PROMPT, ITEM, "hidden-orchid", "velvet-falcon", "secret-repo", WORK, os.homedir(), os.userInfo().username].filter((s) => all.includes(s));
+    const emailed = tracked.filter((e) => JSON.stringify(e).includes(EMAIL)).map((e) => e.event);
+    check(leaks.length === 0 && emailed.length === 0, "nothing typed, no name or path in anything sent, and the email only on the account's person", { leaks, emailed });
   }
 
-  // ---- Share anonymous analytics?, turned off: nothing more, then or the next time
+  // ---- Share analytics?, turned off: nothing more, then or the next time
   {
     const before = events.length;
     const { app, page, logs } = await launch();
     await page.waitForSelector(".sidebar");
     const toggle = await openConfigurations(page);
-    check((await toggle.getAttribute("aria-checked")) === "true", "Settings › Configurations › Share anonymous analytics?, on");
+    check((await toggle.getAttribute("aria-checked")) === "true", "Settings › Configurations › Share analytics?, on");
     await shot(app, "sharing-on");
     await toggle.click();
     await until(() => saved().privacy === true);
     check(saved().privacy === true && saved().id === id, "turned off, it's kept (the same ID)", saved());
     await until(() => events.length > before, 5000);
     await shot(app, "sharing-off");
-    // What was sent before it was turned off is there: this run's app_opened.
-    check(JSON.stringify(names(events.slice(before))) === JSON.stringify(["app_opened"]) && events.at(-1).properties.first_open === false, "what came before it was turned off was sent as it did: app_opened, not a first open", names(events.slice(before)));
+    // What was sent before it was turned off is there: this run's app_opened, signed in from the start.
+    const sent = events.slice(before);
+    check(
+      JSON.stringify(names(sent)) === JSON.stringify(["$identify", "app_opened"]) && sent[0].properties.$anon_distinct_id === undefined && sent[1].distinct_id === user && sent[1].properties.first_open === false,
+      "what came before it was turned off was sent as it did: the account's person (the install's ID merged already), app_opened by the account's ID, not a first open",
+      sent.map((e) => [e.event, e.distinct_id, e.properties.$anon_distinct_id ?? null]),
+    );
     const at = events.length;
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.api.trackPane("files"));
@@ -231,9 +242,9 @@ const openConfigurations = async (page) => {
     check(logs.length === 0, "no errors", logs);
     await app.close();
     check(
-      JSON.stringify(events.slice(at).map((e) => [e.event, e.properties.pane ?? null])) === JSON.stringify([["pane_opened", "browser"]]),
-      "opened with it off: no app_opened, nor a pane; turned on, the next pane's sent",
-      events.slice(at).map((e) => [e.event, e.properties.pane ?? null]),
+      JSON.stringify(events.slice(at).map((e) => [e.event, e.properties.pane ?? null, e.distinct_id === user])) === JSON.stringify([["$identify", null, true], ["pane_opened", "browser", true]]),
+      "opened with it off: no app_opened, nor a pane; turned on, the next pane's sent, the account's",
+      events.slice(at).map((e) => [e.event, e.properties.pane ?? null, e.distinct_id]),
     );
   }
 
