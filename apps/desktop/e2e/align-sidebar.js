@@ -332,7 +332,7 @@ function kanbanRows() {
       // Its edges and height, its rows' too.
       edges: { x: b.x, r: b.r, h: b.h },
       caret: box(caret),
-      // Its icon's middle (Working's turns, its box with it, but not its middle).
+      // Its icon's middle.
       icon: icon && { cx: box(icon).cx, cy: box(icon).cy },
       label: words(heading.querySelector(":scope > .label")),
     };

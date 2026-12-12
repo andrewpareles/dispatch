@@ -182,21 +182,83 @@ h1 {
   }
 }
 
-/* Under the hero: the app (app-preview.tsx) */
-/* Under the hero, well clear of it: the app (app-preview.tsx), in the middle of the page with room on either side; a little big as
-   it comes into view, it settles to its size as the page scrolls it up (showcase.tsx's --settled, 0 to 1) */
-.showcase {
+/* Under the hero, well clear of it, one after another: what Dispatch does, each its title over its walkthrough (the app's
+   window, app-window.tsx), in the middle of the page with room on either side, always its size. */
+.feature {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   padding: 140px clamp(24px, 7vw, 120px) 0;
   overflow-x: clip;
 }
 
+.feature + .feature {
+  padding-top: 150px;
+}
+
+.feature h2 {
+  margin: 0 0 44px;
+  font-size: clamp(28px, 2.4vw, 40px);
+  font-weight: 340;
+  line-height: 1.1;
+  letter-spacing: -0.028em;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.feature h2 + .feature-line {
+  max-width: 34em;
+  margin: -30px 0 44px;
+  color: var(--muted);
+  font-size: clamp(16px, 1.05vw, 19px);
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+
 .showcase-frame {
-  --settled: 1;
   width: min(1040px, 100%);
-  transform: scale(calc(1.12 - 0.12 * var(--settled)));
-  transform-origin: 50% 0;
+}
+
+/* Under a walkthrough once it's played to its end: Replay, small and quiet, its room kept till then. */
+.replay-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 22px;
+}
+
+.replay {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.4s, visibility 0.4s, color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.replay[data-shown] {
+  opacity: 1;
+  visibility: visible;
+}
+
+.replay:hover {
+  border-color: #48484c;
+  background: #1a1a1c;
+  color: var(--text);
+}
+
+.replay svg {
+  width: 13px;
+  height: 13px;
 }
 
 /* At the bottom: the cube as stardust, which dissolves into a galaxy and back when clicked. */
@@ -206,13 +268,13 @@ h1 {
   padding: 140px 20px 96px;
 }
 
-/* The mark (mark.tsx): a 150 px square, its film in the middle, unseen, under the canvas it's drawn into (screened onto
+/* The mark (mark.tsx): a 100 px square, its film in the middle, unseen, under the canvas it's drawn into (screened onto
    the page's color there, so only its light shows). Tapped, no highlight over the square; held, no selection or menu. */
 .mark {
   position: relative;
   display: block;
-  width: 150px;
-  height: 150px;
+  width: 100px;
+  height: 100px;
   padding: 0;
   border: 0;
   background: none;
@@ -238,773 +300,4 @@ h1 {
 
 .mark-film {
   opacity: 0;
-}
-
-/*
- * The app, drawn in HTML (app-preview.tsx) as its window looks, in its own dark colors and sizes (apps/desktop's tokens): its
- * sidebar, the spec open in the middle, its changes and tests at the right. Narrower, the right column goes, then the sidebar.
- */
-.ap-window {
-  --ap-bg: #141416;
-  --ap-sidebar: #0e0e10;
-  --ap-hover: rgb(255 255 255 / 0.045);
-  --ap-selected: rgb(255 255 255 / 0.08);
-  --ap-text: #ececef;
-  --ap-muted: #a0a0a8;
-  --ap-faint: #6c6c75;
-  --ap-border: #26262b;
-  --ap-input: #1c1c20;
-  --ap-busy: #f59a3c;
-  --ap-unread: #5b93ff;
-  --ap-added: #3fb950;
-  --ap-removed: #f85149;
-  --ap-create: #238636;
-  position: relative;
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 260px;
-  width: 100%;
-  height: 680px;
-  overflow: hidden;
-  border: 1px solid var(--ap-border);
-  border-radius: 12px;
-  background: var(--ap-bg);
-  color: var(--ap-text);
-  font-size: 13px;
-  line-height: 20px;
-  box-shadow: 0 40px 120px rgb(0 0 0 / 0.55);
-}
-
-.ap-window svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
-
-.ap-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: 14px 8px 10px;
-  border-right: 1px solid var(--ap-border);
-  background: var(--ap-sidebar);
-}
-
-.ap-lights {
-  display: flex;
-  gap: 8px;
-  padding: 0 6px 22px;
-}
-
-.ap-lights i {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #ff5f57;
-}
-
-.ap-lights i:nth-child(2) {
-  background: #febc2e;
-}
-
-.ap-lights i:nth-child(3) {
-  background: #28c840;
-}
-
-.ap-row {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-}
-
-.ap-row.selected {
-  background: var(--ap-selected);
-}
-
-.ap-row-icon {
-  display: inline-flex;
-  flex: none;
-  justify-content: center;
-  width: 14px;
-  color: var(--ap-muted);
-}
-
-.ap-row-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ap-counts {
-  display: inline-flex;
-  flex: none;
-  gap: 4px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.ap-added {
-  color: var(--ap-added);
-}
-
-.ap-removed {
-  color: var(--ap-removed);
-}
-
-.ap-group {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  margin-top: 12px;
-  padding: 0 8px;
-  color: var(--ap-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-/* A project's heading, its new chat shown: selected, as the app's is */
-.ap-group.selected {
-  border-radius: 6px;
-  background: var(--ap-selected);
-  color: var(--ap-text);
-}
-
-.ap-window .ap-caret {
-  width: 12px;
-  height: 12px;
-}
-
-.ap-grow {
-  flex: 1;
-}
-
-.ap-dot {
-  display: block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.ap-dot.waiting {
-  background: var(--ap-busy);
-}
-
-.ap-dot.unread {
-  background: var(--ap-unread);
-}
-
-.ap-spin {
-  color: var(--ap-busy);
-  animation: ap-spin 1.1s linear infinite;
-}
-
-@keyframes ap-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.ap-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.ap-bar {
-  display: flex;
-  flex: none;
-  align-items: flex-end;
-  gap: 8px;
-  height: 37px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--ap-border);
-}
-
-.ap-tab {
-  margin-bottom: -1px;
-  padding: 0 4px 8px;
-  border-bottom: 2px solid transparent;
-  color: var(--ap-muted);
-}
-
-.ap-tab.active {
-  border-color: var(--ap-text);
-  color: var(--ap-text);
-}
-
-.ap-space {
-  flex: 1;
-}
-
-.ap-window .ap-bar-icon {
-  align-self: center;
-  width: 16px;
-  height: 16px;
-  color: var(--ap-muted);
-}
-
-.ap-spec,
-.ap-composer {
-  width: min(600px, calc(100% - 48px));
-  margin: 0 auto;
-}
-
-.ap-spec {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-  padding: 18px 0;
-  overflow: hidden;
-}
-
-.ap-line {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 3px 3px 6px 8px;
-}
-
-.ap-id {
-  flex: none;
-  min-width: 10px;
-  margin-top: 1px;
-  color: var(--ap-faint);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 18px;
-  text-align: right;
-}
-
-.ap-state {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  margin-top: 3px;
-  color: var(--ap-faint);
-}
-
-.ap-item.done .ap-state {
-  color: var(--ap-added);
-}
-
-.ap-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  line-height: 19px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ap-item.paused .ap-text {
-  color: var(--ap-muted);
-}
-
-.ap-window .ap-chevron {
-  margin-top: 3px;
-  color: var(--ap-faint);
-}
-
-/* Under an item's words, what more it has (app-preview.tsx's More): shut, none of it; opening, it grows to its height,
-   pushing what's under it down. What it's doing and what the agent told them are tucked up under the words. */
-.ap-more {
-  display: grid;
-  grid-template-rows: 1fr;
-}
-
-.ap-more > div {
-  min-height: 0;
-  overflow: hidden;
-}
-
-.ap-more.tucked {
-  margin-top: -4px;
-}
-
-.ap-more.shut {
-  grid-template-rows: 0fr;
-  margin-top: 0;
-}
-
-.ap-now {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 40px;
-  color: var(--ap-faint);
-  font-size: 12px;
-}
-
-.ap-now code {
-  color: var(--ap-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-}
-
-/* What the agent told them about an item, under its words: dimmed, after an ⓘ (the app's tell_user note). */
-.ap-told {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0 3px 2px 40px;
-  color: var(--ap-muted);
-  font-size: 12.5px;
-  line-height: 18px;
-}
-
-.ap-window .ap-told svg {
-  width: 13px;
-  height: 13px;
-  margin-top: 2.5px;
-  color: var(--ap-faint);
-}
-
-.ap-ask {
-  margin: 0 3px 4px 40px;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--ap-border);
-  border-radius: 8px;
-  background: var(--ap-input);
-}
-
-.ap-ask p {
-  margin: 0 0 10px;
-}
-
-.ap-ask-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.ap-ask-options span {
-  padding: 2px 10px;
-  white-space: nowrap;
-  border: 1px solid var(--ap-border);
-  border-radius: 6px;
-  background: var(--ap-bg);
-  font-size: 12px;
-}
-
-/* The answer clicked: picked, as the app's is */
-.ap-ask-options span.chosen {
-  border-color: var(--ap-muted);
-  background: var(--ap-selected);
-}
-
-/* The user's pointer, for the walkthrough's one click: the arrow, dark with a light edge, its tip where it points (the
-   transform, app-preview.tsx's, puts its corner there; pressed, it shrinks toward its tip). */
-.ap-pointer {
-  position: absolute;
-  top: -4px;
-  left: -3px;
-  z-index: 1;
-  opacity: 0;
-  transform-origin: 3px 4px;
-  pointer-events: none;
-}
-
-.ap-window .ap-pointer svg {
-  display: block;
-  width: 20px;
-  height: 20px;
-  fill: #111113;
-  stroke: #fff;
-  stroke-width: 1.5;
-  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.5));
-}
-
-.ap-composer {
-  position: relative;
-  flex: none;
-  padding-bottom: 14px;
-}
-
-/* Over the input box, centered: the task's next step, as the app floats it (Create PR, white on its green, a pill). The
-   spec keeps room under its last item for it. */
-.ap-suggestion {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  left: 0;
-  display: flex;
-  justify-content: center;
-}
-
-.ap-create-pr {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: var(--ap-create);
-  color: #fff;
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.16);
-}
-
-.ap-window .ap-create-pr svg {
-  width: 13px;
-  height: 13px;
-}
-
-.ap-main.pr .ap-spec {
-  padding-bottom: 54px;
-}
-
-.ap-input {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 46px;
-  padding: 0 10px 0 14px;
-  border: 1px solid var(--ap-border);
-  border-radius: 12px;
-  background: var(--ap-input);
-}
-
-/* What's in it, wrapping (the box growing with it); empty, the placeholder. */
-.ap-typed {
-  flex: 1;
-  min-width: 0;
-  padding: 13px 0;
-}
-
-.ap-said,
-.ap-placeholder {
-  display: block;
-}
-
-.ap-placeholder {
-  color: var(--ap-faint);
-}
-
-/* Send: faint while there's nothing to send, as the app's (disabled) is, then bright; pressed, a little smaller. */
-.ap-window .ap-send {
-  width: 24px;
-  height: 24px;
-  padding: 4px;
-  border: 1.5px solid var(--ap-faint);
-  border-radius: 50%;
-  color: var(--ap-muted);
-  transition: color 120ms, border-color 120ms, transform 120ms;
-}
-
-.ap-window .ap-send.ready {
-  border-color: var(--ap-text);
-  color: var(--ap-text);
-}
-
-.ap-window .ap-send.pressed {
-  transform: scale(0.86);
-}
-
-/* Narrow, the ones at the right go under the others, each kept on one line. */
-.ap-pills {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px 16px;
-  margin-top: 8px;
-  padding: 0 10px 0 14px;
-  color: var(--ap-muted);
-  font-size: 12px;
-}
-
-.ap-pills span {
-  white-space: nowrap;
-}
-
-/* A new chat's, at the left: its project, and its worktree (a new one). Gone once it's sent, taking no room. */
-.ap-place {
-  display: flex;
-  gap: 16px;
-  margin-right: auto;
-}
-
-.ap-place span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.ap-window .ap-place svg {
-  width: 13px;
-  height: 13px;
-}
-
-.ap-main.spec .ap-place {
-  position: absolute;
-  visibility: hidden;
-  opacity: 0;
-}
-
-/* Under the input box: on the new chat, half the page, its foot in the middle as the app's new chat has it; sent, none, the
-   box going down to the foot. */
-.ap-under {
-  flex: 0 0 0%;
-}
-
-.ap-main.new .ap-under {
-  flex-basis: 50%;
-}
-
-.ap-side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border-left: 1px solid var(--ap-border);
-}
-
-.ap-side .ap-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.ap-window .ap-close {
-  width: 12px;
-  height: 12px;
-  color: var(--ap-faint);
-}
-
-.ap-window .ap-add {
-  align-self: center;
-  margin-left: 6px;
-  width: 14px;
-  height: 14px;
-}
-
-.ap-files {
-  margin: 0;
-  padding: 8px 6px;
-  list-style: none;
-}
-
-.ap-files li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-}
-
-.ap-files li:first-child {
-  background: var(--ap-selected);
-}
-
-/* a file's type, as Seti draws TypeScript's: its letters in blue */
-.ap-file-type {
-  flex: none;
-  width: 16px;
-  color: #519aba;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.ap-file-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* Under the files: which changes the pane shows, all, the uncommitted ones, or a commit's */
-.ap-history {
-  margin-top: auto;
-  padding: 0 6px 10px;
-  border-top: 1px solid var(--ap-border);
-}
-
-.ap-history-tabs {
-  display: flex;
-  gap: 16px;
-  height: 37px;
-  align-items: flex-end;
-  margin: 0 -6px 6px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--ap-border);
-}
-
-.ap-count {
-  display: inline-flex;
-  min-width: 16px;
-  height: 16px;
-  justify-content: center;
-  align-items: center;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--ap-selected);
-  color: var(--ap-muted);
-  font-size: 11px;
-}
-
-.ap-scope {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 28px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ap-scope span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ap-scope.selected {
-  background: var(--ap-selected);
-}
-
-.ap-scope-detail {
-  color: var(--ap-faint);
-  font-size: 12px;
-}
-
-/*
- * The walkthrough (app-preview.tsx), playing: an item coming into the input box, whole; the box going down as the new chat
- * becomes its chat; what's under an item opening; what comes in as the agent goes (the worktree's row, a file, a commit, an
- * item's ✓ or dot) coming in. The spec isn't cut at its foot, so a sent item can move up into it from the input box.
- */
-.ap-window.live .ap-spec {
-  overflow: visible;
-}
-
-.ap-window.live :is(.ap-said, .ap-create-pr) {
-  animation: ap-rise 450ms ease-out both;
-}
-
-.ap-window.live .ap-under {
-  transition: flex-basis 700ms cubic-bezier(0.3, 0.7, 0.2, 1);
-}
-
-.ap-window.live .ap-place {
-  transition: opacity 300ms, visibility 300ms;
-}
-
-.ap-window.live .ap-more {
-  transition: grid-template-rows 450ms ease, margin-top 450ms ease;
-}
-
-.ap-window.live .ap-placeholder {
-  animation: ap-fade 350ms 200ms ease-out both;
-}
-
-.ap-window.live .ap-ask-options span {
-  transition: background 120ms, border-color 120ms;
-}
-
-.ap-window.live :is(.ap-row.selected, .ap-files li) {
-  overflow: hidden;
-  animation: ap-row-in 420ms ease-out both;
-}
-
-.ap-window.live .ap-commit {
-  animation: ap-commit-in 460ms ease-out both;
-}
-
-.ap-window.live .ap-item:is(.done, .asking) .ap-state {
-  animation: ap-pop 360ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
-}
-
-@keyframes ap-rise {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-
-@keyframes ap-fade {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes ap-row-in {
-  from {
-    height: 0;
-    opacity: 0;
-  }
-}
-
-@keyframes ap-commit-in {
-  from {
-    min-height: 0;
-    max-height: 0;
-    padding-block: 0;
-    opacity: 0;
-  }
-
-  to {
-    max-height: 48px;
-  }
-}
-
-@keyframes ap-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-}
-
-@media (max-width: 1060px) {
-  .ap-window {
-    grid-template-columns: 220px minmax(0, 1fr);
-    height: 620px;
-  }
-
-  .ap-side {
-    display: none;
-  }
-}
-
-/* A phone: the spec alone, as tall as it needs, each item up to two lines before it's cut */
-@media (max-width: 680px) {
-  .ap-window {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-  }
-
-  .ap-sidebar {
-    display: none;
-  }
-
-  .ap-spec,
-  .ap-composer {
-    width: calc(100% - 24px);
-  }
-
-  .ap-text {
-    display: -webkit-box;
-    white-space: normal;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ap-spin {
-    animation: none;
-  }
 }

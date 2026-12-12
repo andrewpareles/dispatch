@@ -584,7 +584,7 @@ async function replyFailed(page, words) {
   });
   check(
     working && JSON.stringify(marks) === JSON.stringify({ group: "working", first: "task-title", before: [], spinners: 0 }),
-    `status: its task's under Working on the Kanban while the agent's reply streams, its row its title first and its group's icon, still (only the group's turns), nothing before its name (${JSON.stringify(marks)})`,
+    `status: its task's under Working on the Kanban while the agent's reply streams, its row its title first, nothing turning on it or before its name (${JSON.stringify(marks)})`,
   );
   check((await projectRow.locator(".row-main > :not(.label)").count()) === 0, "status: the project's row in the sidebar has none: its name alone");
   const finished = await groupIs("ready", 20000);

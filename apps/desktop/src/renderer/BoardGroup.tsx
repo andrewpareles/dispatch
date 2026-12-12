@@ -1,7 +1,6 @@
 import { closestCenter, DndContext, DragOverlay } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import clsx from "clsx";
-import { CircleAlert, CircleCheck, CircleDashed, GitMerge, GitPullRequest, LoaderCircle, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, GitMerge, GitPullRequest, Timer, type LucideIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { TaskStatus } from "../shared/kanban";
@@ -9,7 +8,7 @@ import { ALONG, SortableTask, type Drag, type Ordered, type useBoardOrder } from
 import { Caret } from "./ui/Caret";
 
 /** Each state's icon (its color is its state's, styles.css). */
-const ICON: Record<TaskStatus, LucideIcon> = { needs_you: CircleAlert, working: LoaderCircle, ready: CircleCheck, in_pr: GitPullRequest, unassigned: CircleDashed, done: GitMerge };
+const ICON: Record<TaskStatus, LucideIcon> = { needs_you: CircleAlert, working: Timer, ready: CircleCheck, in_pr: GitPullRequest, unassigned: CircleDashed, done: GitMerge };
 
 interface GroupProps<R extends Ordered> {
   id: TaskStatus;
@@ -36,7 +35,7 @@ export function Group<R extends Ordered>({ id, label, rows, folded, order, renam
     <section className="kanban-group" data-group={id}>
       <button type="button" className="kanban-heading" aria-expanded={!folded} onClick={onFold}>
         <Caret open={!folded} />
-        <GroupIcon group={id} className={clsx("kanban-group-icon", id === "working" && "spin")} />
+        <GroupIcon group={id} className="kanban-group-icon" />
         <span className="label">{label}</span>
         <span className="kanban-count">{rows.reduce((n, r) => n + 1 + subtasksOf(r).length, 0)}</span>
       </button>

@@ -427,7 +427,7 @@ tall with its icon (14) and words in `--muted`.
   rows), a button that folds or opens it, nothing of it out in the column's margin: 8 in, its caret (Caret: right while
   it's folded, down while open), its state's icon (14, its color; a row has none of its own), its name (500) and its count
   (`--faint`); its rows' titles start where its name does: Needs you (`CircleAlert`, `--busy`), Working
-  (`LoaderCircle`, turning, `--busy`), Ready (`CircleCheck`, `--added`), In PR (`GitPullRequest`, `--pr-open`), Backlog
+  (`Timer`, a stopwatch, still, `--muted`), Ready (`CircleCheck`, `--added`), In PR (`GitPullRequest`, `--pr-open`), Backlog
   (`CircleDashed`, `--faint`), Done (`GitMerge`, `--pr-merged`; folded at first). No column names, no tabs; the column
   beside it doesn't show. With none, "No tasks yet". Under the column, kept at the bottom, the task box, as wide
   (`--text-md`): one line at first. ⇧↩ (a second line) or its arrows (`Maximize2`, two at an angle, at the bottom left under it; its tooltip

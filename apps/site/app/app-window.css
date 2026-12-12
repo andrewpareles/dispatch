@@ -1,0 +1,1063 @@
+/*
+ * The app's window, drawn in HTML (app-window.tsx and the walkthroughs), as Dispatch draws it dark: its tokens
+ * (apps/desktop/src/renderer/tokens.css), sizes and corners. A task's window: its sidebar, the task in the middle, its
+ * Changes at the right; a board's (.board), the sidebar and the board. Narrower, the right column goes, then the sidebar.
+ */
+.aw {
+  --a-bg: #191817;
+  --a-sidebar: #131211;
+  --a-hover: rgb(255 255 255 / 0.05);
+  --a-selected: rgb(255 255 255 / 0.09);
+  --a-text: #efede9;
+  --a-muted: #a19b93;
+  --a-faint: #6f6a63;
+  --a-border: #2b2926;
+  --a-input: #211f1d;
+  --a-bubble: #2a2826;
+  --a-busy: #f59a3c;
+  --a-added: #3fb950;
+  --a-removed: #f85149;
+  --a-merged: #a371f7;
+  --a-create: #238636;
+  --a-seti-blue: #519aba;
+  position: relative;
+  display: grid;
+  grid-template: "sidebar title title" 45px "sidebar main side" minmax(0, 1fr) / 220px minmax(0, 1fr) 260px;
+  width: 100%;
+  height: 680px;
+  overflow: hidden;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-bg);
+  color: var(--a-text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  box-shadow: 0 40px 120px rgb(0 0 0 / 0.55);
+}
+
+.aw.board {
+  grid-template: "sidebar title" 45px "sidebar main" minmax(0, 1fr) / 220px minmax(0, 1fr);
+}
+
+.aw svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.aw-grow {
+  flex: 1;
+}
+
+.aw-dim {
+  color: var(--a-faint);
+}
+
+.aw-spin {
+  color: var(--a-busy);
+  animation: aw-spin 1.1s linear infinite;
+}
+
+@keyframes aw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The sidebar: the window's buttons; the team picked and New task; Projects over its projects; Settings at its foot. */
+.aw-sidebar {
+  grid-area: sidebar;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px 8px 8px;
+  border-right: 1px solid var(--a-border);
+  background: var(--a-sidebar);
+}
+
+.aw-lights {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  height: 30px;
+  padding: 2px 6px 0;
+}
+
+.aw-lights i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+
+.aw-lights i:nth-child(2) {
+  background: #febc2e;
+}
+
+.aw-lights i:nth-child(3) {
+  background: #28c840;
+}
+
+.aw-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 3px 0;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.aw-row.selected {
+  background: var(--a-selected);
+}
+
+.aw-row-icon {
+  color: var(--a-muted);
+}
+
+.aw-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The team picked: its letter on a square in the text's color, its name, and the switcher's arrows. */
+.aw-team {
+  font-weight: 500;
+}
+
+.aw-team-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-left: -1px;
+  border-radius: 4px;
+  background: var(--a-text);
+  color: var(--a-bg);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Projects: a heading that's a row of its own, its words small and faint in capitals, its + at its right. */
+.aw-section {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  margin-top: 14px;
+  padding: 0 9px 0 8px;
+  color: var(--a-faint);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.aw-section svg {
+  color: var(--a-muted);
+}
+
+/* The main area: a page's title bar (its project, or its project › its title), then its tab bar, then the page. */
+.aw-main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.aw-title {
+  grid-area: title;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 45px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--a-border);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Its title, after its project's name: a chevron, then the title, cut short. */
+.aw-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.aw-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+.aw .aw-crumb-sep {
+  color: var(--a-faint);
+}
+
+.aw-tabs {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: 33px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--a-border);
+}
+
+.aw .aw-back {
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 8px 0 4px;
+  color: var(--a-muted);
+}
+
+.aw-tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--a-muted);
+  white-space: nowrap;
+}
+
+.aw-tab.selected {
+  color: var(--a-text);
+}
+
+.aw-tab.selected::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.aw .aw-tab-close {
+  width: 12px;
+  height: 12px;
+  color: var(--a-faint);
+}
+
+.aw .aw-tab-add {
+  align-self: center;
+  margin-left: 6px;
+  color: var(--a-muted);
+}
+
+.aw .aw-bar-icon {
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+}
+
+/* A reviewer's magnifier, checked once it's passed the work. */
+.aw .aw-passed {
+  color: var(--a-added);
+}
+
+/* A task's spec: its items, a line each, in the chat's column. */
+.aw-spec,
+.aw-composer {
+  width: min(600px, calc(100% - 48px));
+  margin: 0 auto;
+}
+
+.aw-spec {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 18px 0;
+  overflow: hidden;
+}
+
+.aw-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 3px 6px 8px;
+}
+
+.aw-id {
+  flex: none;
+  min-width: 10px;
+  margin-top: 1px;
+  color: var(--a-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: right;
+}
+
+.aw-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  color: var(--a-faint);
+}
+
+.aw-item.done .aw-state {
+  color: var(--a-added);
+}
+
+/* Waiting on the user: an orange dot. */
+.aw-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--a-busy);
+}
+
+.aw-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 19px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.aw .aw-chevron {
+  width: 12px;
+  height: 12px;
+  margin: 4px 5px 0 0;
+  color: var(--a-faint);
+}
+
+/* Under an item's words, what more it has: shut, none of it; opening, it grows to its height, pushing what's under it down. */
+.aw-more {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.aw-more > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.aw-more.tucked {
+  margin-top: -4px;
+}
+
+.aw-more.shut {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+}
+
+/* What the agent told them about an item, under its words: dimmed, after an ⓘ. */
+.aw-told {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 3px 2px 40px;
+  color: var(--a-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.aw .aw-told svg {
+  width: 13px;
+  height: 13px;
+  margin-top: 2.5px;
+  color: var(--a-faint);
+}
+
+/* What it asks, under the item, on a card: the question, then its answers. */
+.aw-ask {
+  margin: 0 3px 4px 40px;
+  padding: 10px 12px 12px;
+  border-radius: 8px;
+  background: var(--a-bubble);
+}
+
+.aw-ask p {
+  margin: 0 0 10px;
+}
+
+.aw-ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aw-ask-options span {
+  padding: 2px 10px;
+  border: 1px solid var(--a-border);
+  border-radius: 6px;
+  background: var(--a-bg);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.aw-ask-options span.chosen {
+  border-color: var(--a-muted);
+  background: var(--a-selected);
+}
+
+/* The input box, at the foot: what's typed, whole, or its placeholder; the send button. Under it, quiet, its pickers. */
+.aw-composer {
+  position: relative;
+  flex: none;
+  padding-bottom: 12px;
+}
+
+.aw-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 0 10px 0 15px;
+  border: 1px solid var(--a-border);
+  border-radius: 12px;
+  background: var(--a-input);
+}
+
+.aw-typed {
+  flex: 1;
+  min-width: 0;
+  padding: 13px 0;
+}
+
+.aw-said,
+.aw-placeholder {
+  display: block;
+}
+
+.aw-placeholder {
+  color: var(--a-faint);
+}
+
+.aw-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--a-faint);
+  border-radius: 50%;
+  color: var(--a-muted);
+  transition: color 120ms, border-color 120ms, transform 120ms;
+}
+
+.aw .aw-send svg {
+  width: 13px;
+  height: 13px;
+}
+
+.aw-send.ready {
+  border-color: var(--a-text);
+  color: var(--a-text);
+}
+
+.aw-send.pressed {
+  transform: scale(0.86);
+}
+
+.aw-pills {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 6px;
+  padding: 0 10px 0 15px;
+  color: var(--a-muted);
+}
+
+.aw-pills span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* Over the input box, in its middle: the task's next step, Create PR, white on its green, a pill. */
+.aw-suggestion {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.aw-create-pr {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--a-create);
+  color: #fff;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.16);
+}
+
+.aw .aw-create-pr svg {
+  width: 13px;
+  height: 13px;
+}
+
+.aw-main.pr .aw-spec {
+  padding-bottom: 54px;
+}
+
+/* The user's pointer: dark with a light edge, its tip where it points; pressed, it shrinks toward its tip. */
+.aw-pointer {
+  position: absolute;
+  top: -4px;
+  left: -3px;
+  z-index: 3;
+  opacity: 0;
+  transform-origin: 3px 4px;
+  pointer-events: none;
+}
+
+.aw .aw-pointer svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: #111113;
+  stroke: #fff;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.5));
+}
+
+/* The column beside a task: its Changes (the files), then which changes they are: all, the uncommitted ones, a commit's. */
+.aw-side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--a-border);
+}
+
+.aw-files {
+  margin: 0;
+  padding: 8px 6px;
+  list-style: none;
+}
+
+.aw-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.aw-files li:first-child {
+  background: var(--a-selected);
+}
+
+.aw-file-type {
+  flex: none;
+  width: 16px;
+  color: var(--a-seti-blue);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.aw-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.aw-counts {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-added {
+  color: var(--a-added);
+}
+
+.aw-removed {
+  color: var(--a-removed);
+}
+
+.aw-history {
+  margin-top: auto;
+  padding: 0 6px 10px;
+  border-top: 1px solid var(--a-border);
+}
+
+.aw-history-tabs {
+  display: flex;
+  align-items: stretch;
+  height: 33px;
+  margin: 0 -6px 6px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--a-border);
+}
+
+.aw-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--a-selected);
+  color: var(--a-muted);
+  font-size: 11px;
+}
+
+.aw-scope {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.aw-scope.selected {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--a-selected);
+}
+
+.aw-scope span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-scope-detail {
+  color: var(--a-faint);
+  font-size: 12px;
+}
+
+/* A board: its tasks in groups, each its heading (its caret, its state's icon, its name and count) over its rows; the box
+   that makes a task at its foot. */
+.aw-groups {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 28px 16px;
+  overflow: hidden;
+}
+
+.aw-group + .aw-group {
+  margin-top: 16px;
+}
+
+/* Its rows' titles start where its heading's name does: past its caret, its icon and their gaps. */
+.aw-group {
+  --title-in: 50px;
+  position: relative;
+}
+
+.aw-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px;
+  font-weight: 500;
+}
+
+.aw .aw-caret {
+  width: 12px;
+  height: 12px;
+  color: var(--a-faint);
+}
+
+.aw .aw-caret.folded {
+  transform: rotate(-90deg);
+}
+
+.aw-count {
+  margin-left: -2px;
+  color: var(--a-faint);
+  font-weight: normal;
+}
+
+.aw-group-icon {
+  color: var(--a-faint);
+}
+
+.aw-group-icon.needs_you {
+  color: var(--a-busy);
+}
+
+.aw-group-icon.working {
+  color: var(--a-muted);
+}
+
+.aw-group-icon:is(.ready, .in_pr) {
+  color: var(--a-added);
+}
+
+.aw-group-icon.done {
+  color: var(--a-merged);
+}
+
+/* A task's row: its title (its tags after it), who sees it, who made it, when it last changed. */
+.aw-task {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px 20px 32px;
+  gap: 10px;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px 0 var(--title-in);
+  border-radius: 8px;
+}
+
+.aw-task-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.aw-task-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.aw-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--a-hover);
+  color: var(--a-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.aw .aw-tag svg {
+  width: 12px;
+  height: 12px;
+}
+
+.aw-time {
+  color: var(--a-faint);
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* A person: their initials on a circle, gray (a teammate) or black (you, a faint line round it on the dark page). */
+.aw-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #6f6a63;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.aw-avatar.me {
+  background: #000;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+  color: var(--a-text, #efede9);
+}
+
+/* A task's test agent, on its row after its title: a flask while it runs (how many of its tests it's run), then a green
+   check and how many passed, or a red cross and how many failed; a spinner while what failed is fixed. */
+.aw-test {
+  font-variant-numeric: tabular-nums;
+}
+
+.aw .aw-test .aw-test-icon,
+.aw .aw-test.fixing svg {
+  color: var(--a-busy);
+}
+
+.aw .aw-test.passed svg {
+  color: var(--a-added);
+}
+
+.aw-test.failed,
+.aw .aw-test.failed svg {
+  color: var(--a-removed);
+}
+
+/* A task held, dragged into its place: lifted over the rows it passes, on the page's color, a line around it, a shadow. */
+.aw-task {
+  isolation: isolate;
+  transition: box-shadow 150ms, background 150ms;
+}
+
+.aw-task.lifted {
+  z-index: 2;
+  background: var(--a-bg);
+  box-shadow: 0 0 0 1px var(--a-border), 0 4px 12px rgb(0 0 0 / 0.4);
+}
+
+/* A task moving to another group, as it passes over the rows between. */
+.aw-task.passing {
+  z-index: 2;
+  background: var(--a-bg);
+}
+
+/* What lit a task that just came in, behind it, 1 in from its top and bottom. */
+.aw-task::before {
+  content: "";
+  position: absolute;
+  inset: 1px 0;
+  z-index: -1;
+  border-radius: 8px;
+}
+
+/* The box that makes a task, at the board's foot, as wide as its column. */
+.aw-taskbox {
+  flex: none;
+  padding: 0 16px 12px;
+}
+
+.aw-taskbox .aw-pills {
+  padding-left: 12px;
+}
+
+/* The walkthroughs, playing: what comes in, coming in; what opens, opening. A task's spec isn't cut at its foot, so a sent
+   item can move up into it from the input box. */
+.aw.live .aw-spec {
+  overflow: visible;
+}
+
+.aw.live :is(.aw-said, .aw-create-pr) {
+  animation: aw-rise 450ms ease-out both;
+}
+
+.aw.live .aw-placeholder {
+  animation: aw-fade 350ms 200ms ease-out both;
+}
+
+.aw.live .aw-more {
+  transition: grid-template-rows 450ms ease, margin-top 450ms ease;
+}
+
+.aw.live .aw-ask-options span {
+  transition: background 120ms, border-color 120ms;
+}
+
+.aw.live .aw-files li {
+  overflow: hidden;
+  animation: aw-row-in 420ms ease-out both;
+}
+
+.aw.live .aw-commit {
+  animation: aw-commit-in 460ms ease-out both;
+}
+
+.aw.live .aw-item:is(.done, .asking) .aw-state {
+  animation: aw-pop 360ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.aw.live .aw-tab-new {
+  animation: aw-fade 400ms ease-out both;
+}
+
+.aw.live .aw-task.fresh {
+  overflow: hidden;
+  animation: aw-task-in 450ms ease-out backwards;
+}
+
+.aw.live .aw-task.fresh::before {
+  animation: aw-lit 2.4s ease-out both;
+}
+
+/* A test agent's tag, coming in or changing as it plays (not one there from the start): popping in. */
+.aw.live .aw-test.pop {
+  animation: aw-pop 380ms cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+
+@keyframes aw-task-in {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes aw-lit {
+  from,
+  35% {
+    background: rgb(255 255 255 / 0.09);
+  }
+
+  to {
+    background: transparent;
+  }
+}
+
+@keyframes aw-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes aw-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes aw-row-in {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes aw-commit-in {
+  from {
+    min-height: 0;
+    max-height: 0;
+    padding-block: 0;
+    opacity: 0;
+  }
+
+  to {
+    max-height: 48px;
+  }
+}
+
+@keyframes aw-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@media (max-width: 1060px) {
+  .aw {
+    grid-template: "sidebar title" 45px "sidebar main" minmax(0, 1fr) / 220px minmax(0, 1fr);
+    height: 620px;
+  }
+
+  /* A task's window keeps its Changes, losing its sidebar instead; a board keeps its sidebar and its height. */
+  .aw:not(.board) {
+    grid-template: "title title" 45px "main side" minmax(0, 1fr) / minmax(0, 1fr) 236px;
+  }
+
+  .aw:not(.board) .aw-sidebar {
+    display: none;
+  }
+
+  .aw:not(.board) .aw-side {
+    display: flex;
+  }
+
+  .aw.board {
+    height: 680px;
+  }
+}
+
+/* A phone: the page alone, as tall as it needs (a task's), each spec item up to two lines before it's cut. */
+@media (max-width: 680px) {
+  /* One column: the page under its title bar, the sidebar and Changes gone (the task's two columns, above, undone). */
+  .aw,
+  .aw.board,
+  .aw:not(.board) {
+    grid-template: "title" 45px "main" minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .aw:not(.board) {
+    grid-template-rows: 45px auto;
+    height: auto;
+  }
+
+  .aw.board {
+    height: 700px;
+  }
+
+  /* The tabs cut off at the window's edge, the column's toggle gone; under the input box, the model and not Auto. */
+  .aw-tabs {
+    overflow: hidden;
+  }
+
+  .aw .aw-bar-icon,
+  .aw-pills > span:last-child {
+    display: none;
+  }
+
+  .aw-sidebar,
+  .aw:not(.board) .aw-side {
+    display: none;
+  }
+
+  .aw-spec,
+  .aw-composer {
+    width: calc(100% - 24px);
+  }
+
+  .aw-text {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .aw-groups,
+  .aw-board-tools {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .aw-group {
+    --title-in: 36px;
+  }
+
+  .aw-task {
+    grid-template-columns: minmax(0, 1fr) 20px 32px;
+  }
+
+  .aw-task > .aw-dim {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aw-spin {
+    animation: none;
+  }
+}

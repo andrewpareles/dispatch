@@ -800,14 +800,19 @@ textarea,
 }
 
 
-/* A state's icon, a group's and its rows', in its color: what needs you and what's working in orange, Ready green, In PR and Done their pull requests'. */
+/* A state's icon, a group's and its rows', in its color: what needs you in orange, what's working gray, Ready green, In PR and Done their pull requests'. */
 .kanban-group-icon {
   flex: none;
   color: var(--faint);
 }
 
-.kanban-group-icon:is([data-group="needs_you"], [data-group="working"]) {
+.kanban-group-icon[data-group="needs_you"] {
   color: var(--busy);
+}
+
+/* Working: a stopwatch, gray and still (what's at work shows in its rows, not in a spinner). */
+.kanban-group-icon[data-group="working"] {
+  color: var(--muted);
 }
 
 .kanban-group-icon[data-group="ready"] {
