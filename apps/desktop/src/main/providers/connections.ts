@@ -187,20 +187,10 @@ function azure(p: CatalogProvider, how: string, at: { resourceName: string | und
 }
 
 /** A provider's sign-in as Settings saved it: its secrets by field (none: its key), and their hints (their last characters). */
-interface SignIn {
-  method: ConnectMethod;
-  settings: Env;
-  hint: (field?: string) => string | undefined;
-  secret: (field?: string) => Promise<string>;
-}
+type SignIn = { method: ConnectMethod; settings: Env; hint: (field?: string) => string | undefined; secret: (field?: string) => Promise<string> };
 
 /** What's found here to start the sign-in forms' fields with. */
-interface Prefill {
-  env: Env;
-  profiles: string[];
-  project: string | undefined;
-  azureCli: boolean;
-}
+type Prefill = { env: Env; profiles: string[]; project: string | undefined; azureCli: boolean };
 
 /** How a provider signs in: its ways in Settings, as saved there, and as found in the environment. */
 interface Kind {
@@ -281,20 +271,11 @@ const KINDS: Partial<Record<string, Kind>> = {
       const region: ConnectField = { name: "region", label: "Region", value: awsRegion(undefined, env) };
       const endpoint: ConnectField = { name: "baseURL", label: "Endpoint URL", optional: true, placeholder: "For a VPC endpoint" };
       const profile = env.AWS_PROFILE || (profiles.includes("default") ? "default" : profiles[0]);
+      const keys: ConnectField[] = [{ name: "accessKeyId", label: "Access key ID" }, { name: "secretAccessKey", label: "Secret access key", secret: true }, { name: "sessionToken", label: "Session token", secret: true, optional: true }];
       return [
         { method: "aws-profile", label: "AWS profile (SSO or named profile)", fields: [{ name: "profile", label: "Profile", options: profiles, value: profile }, region, endpoint] },
         { method: "key", label: "Bedrock API key", fields: [{ ...KEY, label: "Bedrock API key" }, region, endpoint] },
-        {
-          method: "aws-keys",
-          label: "Access keys",
-          fields: [
-            { name: "accessKeyId", label: "Access key ID" },
-            { name: "secretAccessKey", label: "Secret access key", secret: true },
-            { name: "sessionToken", label: "Session token", secret: true, optional: true },
-            region,
-            endpoint,
-          ],
-        },
+        { method: "aws-keys", label: "Access keys", fields: [...keys, region, endpoint] },
       ];
     },
     saved: (p, { method, settings, hint, secret }, env) => {

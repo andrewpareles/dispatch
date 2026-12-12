@@ -120,7 +120,7 @@ class ClaudeTurn {
   /** Tool calls of a subagent (Task), which show only as the Task call. */
   private readonly inner = new Set<string>();
   failure: string | null = null;
-  finish: () => void = () => undefined;
+  finish: () => void = () => {};
   readonly finished = new Promise<void>((resolve) => (this.finish = resolve));
 
   constructor(private readonly turn: AgentTurn) {}

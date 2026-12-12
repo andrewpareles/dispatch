@@ -44,15 +44,9 @@ const UNOFFERED = new Set(["github-copilot"]);
 
 /** Each field as far as it's understood: one that isn't leaves the rest. */
 const RawModel = z.object({
-  name: opt(z.string()),
-  release_date: opt(z.string()),
-  tool_call: opt(z.boolean()),
-  type: z.unknown().optional(),
-  status: opt(z.string()),
-  modalities: opt(z.object({ output: opt(z.array(z.unknown())) })),
-  limit: opt(z.object({ output: opt(z.number()), context: opt(z.number()), input: opt(z.number()) })),
-  reasoning_options: each(z.object({ type: opt(z.string()), values: opt(z.array(z.unknown())) })),
-  provider: opt(z.object({ npm: opt(z.string()), api: opt(z.string()) })),
+  name: opt(z.string()), release_date: opt(z.string()), tool_call: opt(z.boolean()), type: z.unknown().optional(), status: opt(z.string()),
+  modalities: opt(z.object({ output: opt(z.array(z.unknown())) })), limit: opt(z.object({ output: opt(z.number()), context: opt(z.number()), input: opt(z.number()) })),
+  reasoning_options: each(z.object({ type: opt(z.string()), values: opt(z.array(z.unknown())) })), provider: opt(z.object({ npm: opt(z.string()), api: opt(z.string()) })),
 });
 const RawProvider = z.object({ name: z.string().min(1), npm: z.string(), api: opt(z.string()), env: each(z.string()), models: z.record(z.string(), z.unknown()).catch({}) });
 const Raw = z.record(z.string(), z.unknown()).catch({});
@@ -95,11 +89,7 @@ function trim(raw: unknown, packages: ReadonlySet<string>): Catalog {
   return catalog;
 }
 
-interface Saved {
-  fetchedAt: number;
-  catalog: Catalog;
-  version?: number;
-}
+type Saved = { fetchedAt: number; catalog: Catalog; version?: number };
 
 /**
  * models.dev's catalog, kept in `file`: fetched when there's none, then again in the background once it's an hour old.
