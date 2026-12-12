@@ -176,7 +176,7 @@ interface Placed {
 
 const HALF = 17; // half an item's height
 
-/** Whether a point's clear of the sky's faded edges (stars.css's mask: an ellipse, 72% by 70%, fading from 62% of it). */
+/** Whether a point's well inside the scene, where an item's put: within an ellipse 72% by 70% of it, up to 70% of the way out. */
 const seen = (scene: Scene, x: number, y: number) => Math.hypot((x / scene.width - 0.5) / 0.72, (y / scene.height - 0.5) / 0.7) < 0.7;
 
 /** Whether a ship flies through an item, or between it and its ship, while it's shown. */
