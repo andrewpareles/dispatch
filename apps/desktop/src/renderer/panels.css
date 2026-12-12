@@ -17,29 +17,26 @@
   align-items: center;
 }
 
-.main-tab-item {
+/* A tab: a pill in its bar, as rows have it: --hover behind it pointed at, --selected shown; its words never darker. */
+.main-tab-item,
+.side-tab {
   position: relative;
   display: flex;
   flex: none;
+  align-self: center;
   align-items: center;
-  height: 100%;
+  height: var(--control-md);
+  border-radius: var(--radius-sm);
 }
 
-/* The tab shown, underlined from 2px before its words to 2px past them (and past its ×). */
-:is(.main-tab-item, .side-tab).selected::after {
-  position: absolute;
-  right: 8px;
-  bottom: 0;
-  left: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--text);
-  content: "";
+.main-tab-item:hover,
+.side-tab:hover {
+  background: var(--hover);
 }
 
-.main-tab-item.selected:has(.main-tab-close)::after,
-.side-tab.selected::after {
-  right: 3px;
+.main-tab-item.selected,
+.side-tab.selected {
+  background: var(--selected);
 }
 
 /* Dragged, over the tabs it passes. */
@@ -58,11 +55,6 @@
   background: none;
   color: var(--muted);
   cursor: pointer;
-}
-
-.main-tab[data-state="active"],
-.side-tab.selected {
-  color: var(--text);
 }
 
 .main-tab:has(+ .main-tab-close),
@@ -102,7 +94,6 @@
 .main-header > .icon-button[aria-expanded="true"],
 .icon-button.on {
   background: var(--selected);
-  color: var(--text);
 }
 
 /* Scrolls sideways when the tabs don't fit, without a scrollbar. */
@@ -116,10 +107,6 @@
 }
 
 .side-tab {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
   min-width: 64px;
   max-width: 220px;
   color: var(--muted);

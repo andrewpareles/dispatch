@@ -101,10 +101,10 @@
   background: var(--hover);
 }
 
+/* Pressed, or its menu open: --selected behind it, its icon as it was (clicking never darkens a thing). */
 .icon-button.on,
 .icon-button[aria-expanded="true"] {
   background: var(--selected);
-  color: var(--text);
 }
 
 /* Off: disabled, or aria-disabled when a tooltip says why. */
@@ -264,7 +264,6 @@ textarea.input {
 
 .pill[data-state="open"] {
   background: var(--hover);
-  color: var(--text);
 }
 
 .pill svg {
@@ -321,6 +320,16 @@ textarea.input {
  * has it, in the same place, the same size and color; pointed at, a rounded --hover behind it, as it goes back to its
  * board. Then a chevron (16, --faint), as far from each.
  */
+/* A task's facts at its title bar's right (TaskFacts): its priority (a pill, its menu changes it) and who made it (a pill). */
+.task-facts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  -webkit-app-region: no-drag;
+}
+
 .bar.page-title > .crumb {
   position: relative;
   top: -1px;
@@ -499,7 +508,6 @@ textarea.input {
 
 .segmented > button[aria-pressed="true"] {
   background: var(--selected);
-  color: var(--text);
 }
 
 /* People, as a few faces overlapping (then how many more), a button: one picked, the others faded. */
@@ -578,8 +586,9 @@ textarea.input {
   line-height: 1;
 }
 
-/* Tabs: words (and an icon) in --muted, --text when pointed at or shown; the shown one underlined 2px. In a bar they're
-   its height; inside a pane, in a .tab-bar, 28 tall over its line. Each one the pointing hand, the bar behind them not. */
+/* Tabs: words (and an icon) in --muted, pointed at or shown alike; --hover behind one pointed at, --selected behind the one
+   shown, as rows have them (no line under it). Inside a pane, in a .tab-bar, 28 tall over its line. Each one the pointing
+   hand, the bar behind them not. */
 .tab-bar {
   display: flex;
   flex: none;
@@ -595,9 +604,11 @@ textarea.input {
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 100%;
+  align-self: center;
+  height: var(--control-sm);
   padding: 0 10px;
   border: 0;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
   font: inherit;
@@ -609,19 +620,12 @@ textarea.input {
   flex: none;
 }
 
-.tab:is([data-state="active"], [aria-selected="true"], .selected) {
-  color: var(--text);
+.tab:hover {
+  background: var(--hover);
 }
 
-.tab:is([data-state="active"], [aria-selected="true"], .selected)::after {
-  position: absolute;
-  right: 8px;
-  bottom: 0;
-  left: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
-  content: "";
+.tab:is([data-state="active"], [aria-selected="true"], .selected) {
+  background: var(--selected);
 }
 
 /*

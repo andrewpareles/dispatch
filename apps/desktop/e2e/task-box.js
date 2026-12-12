@@ -138,7 +138,7 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
   const title = page.locator(".kanban .composer-title");
   await title.waitFor({ timeout: 3000 });
   const opened = { placeholder: await title.getAttribute("placeholder"), props: await page.locator(".kanban .composer-props .pill .pill-label").allInnerTexts() };
-  check(opened.placeholder === "Title, generated if blank" && same(opened.props.map((t) => t.trim()), ["Priority", "You", "Run mode"]), "⇧↩ opens the box out: a title (generated if left blank, as it says); Priority, You, and what it makes (Run mode) right by Send", opened);
+  check(opened.placeholder === "Task name, generated if blank" && same(opened.props.map((t) => t.trim()), ["Priority", "You", "Run mode"]), "⇧↩ opens the box out: a title (generated if left blank, as it says); Priority, You, and what it makes (Run mode) right by Send", opened);
   await title.fill("Release notes");
   await pick("Priority", "High");
   const kinds = await (async () => {

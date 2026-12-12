@@ -209,10 +209,6 @@ textarea,
   background: var(--hover);
 }
 
-.sidebar-head:has(.sidebar-head-label[aria-pressed="true"]) {
-  color: var(--text);
-}
-
 .sidebar-head:has(.sidebar-head-label[aria-pressed="true"])::before {
   background: var(--selected);
 }
@@ -504,10 +500,9 @@ textarea,
   flex-direction: column;
 }
 
-/* Its menu: as wide as its row, its choices as tall as the sidebar's rows, so one pointed at is a row's highlight, not a strip. */
+/* Its menu: as wide as what's in it (a menu's least, 200), its choices as tall as the sidebar's rows. */
 .menu.team-menu {
-  width: var(--radix-dropdown-menu-trigger-width);
-  max-width: none;
+  min-width: 200px;
 }
 
 .menu.team-menu .menu-item {
@@ -993,16 +988,11 @@ textarea,
   grid-column: 1 / 3;
 }
 
-/* What grows in from nothing as it's put in. */
+/* What grows in from nothing as the box is opened out (NewChat animates it then, and only then). */
 .composer-head,
 .composer-props {
-  height: auto;
   min-height: 0;
   overflow: hidden;
-  transition:
-    height 0.2s ease,
-    opacity 0.2s ease;
-  interpolate-size: allow-keywords;
 }
 
 /* Its title as far under the box's top as the box's words are under it opened out; a gap, then the description. */
@@ -1038,13 +1028,6 @@ textarea,
   min-height: 63px;
 }
 
-@starting-style {
-  .composer-head,
-  .composer-props {
-    height: 0;
-    opacity: 0;
-  }
-}
 
 .composer-title {
   display: block;
@@ -1188,6 +1171,12 @@ textarea,
   gap: 12px;
   max-width: 720px;
   margin: 0 auto;
+}
+
+/* A task's first message's name, typed with it: its first line, bold (no bigger), as the task box had it atop the words. */
+.message-title {
+  display: block;
+  font-weight: var(--weight-bold);
 }
 
 .message {

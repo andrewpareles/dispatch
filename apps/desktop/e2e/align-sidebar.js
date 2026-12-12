@@ -598,13 +598,13 @@ function checkBars(theme, { title, header, side }, open) {
   const over = title
     ? [
         ...offPixels([["title bar", title.box, "yh"]]),
-        // The title bar is a page's, 12 taller than the header (--title-bar 44 over --bar 32).
-        ...offBy([["title bar's height − header's − 12", title.box.h - 12, header.box.h, 0.01], ["header's top − the title bar's bottom", header.box.y, title.box.b, 0.01]]),
-        // No buttons in it: its project's name (before its title) is what goes back to its board.
-        ...(title.buttons.length ? [`title bar's buttons: ${title.buttons.map((b) => b.label)}`] : []),
+        // The title bar is a page's, 8 taller than the header (--title-bar 40 over --bar 32).
+        ...offBy([["title bar's height − header's − 8", title.box.h - 8, header.box.h, 0.01], ["header's top − the title bar's bottom", header.box.y, title.box.b, 0.01]]),
+        // No buttons in it but a task's priority: its project's name (before its title) is what goes back to its board.
+        ...(title.buttons.some((b) => b.label !== "Priority") ? [`title bar's buttons: ${title.buttons.map((b) => b.label)}`] : []),
       ]
     : ["no title bar"];
-  check(over.length === 0, at("over them, the title bar: 12 taller, on whole pixels, no buttons in it, the header right under it"), over);
+  check(over.length === 0, at("over them, the title bar: 8 taller, on whole pixels, no buttons in it but a task's priority, the header right under it"), over);
 }
 
 /** A menu's entries: on whole pixels down, icons on their words' lowercase letters, keys and numbers on their baseline. */

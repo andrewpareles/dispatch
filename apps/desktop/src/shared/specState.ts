@@ -73,7 +73,7 @@ export function interrupted(messages: Thread["messages"]): boolean {
 }
 
 export function savedLog(messages: Thread["messages"]): UIMessage[] {
-  return messages.map((m) => ({ id: m.id, role: m.role, parts: m.parts ?? [{ type: "text", text: m.text }] }));
+  return messages.map((m) => ({ id: m.id, role: m.role, parts: m.parts ?? [{ type: "text", text: m.text }], ...(m.title ? { metadata: { title: m.title } } : {}) }));
 }
 
 /** The chat as saved, with the reply going (`live`, unless it's saved already) where it took in the messages added as it ran. */

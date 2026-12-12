@@ -215,7 +215,7 @@ async function createThread(input: CreateThreadInput): Promise<string> {
     ...(project && input.visibility ? { visibility: input.visibility } : {}),
     ...(input.priority ? { priority: input.priority } : {}),
     ...(await origin()),
-    messages: [userMessage(text, files, now, [])],
+    messages: [{ ...userMessage(text, files, now, []), ...(input.title?.trim() ? { title: input.title.trim() } : {}) }],
   };
   await store.saveThread(thread);
   // A new task with no name given: its first line's till the model names it, unless it's renamed meanwhile.
@@ -244,7 +244,9 @@ async function nameByModel(threadId: string, was: string, text: string): Promise
 async function swarmFor(thread: Thread): Promise<Thread | null> {
   const managers = await swarmManagers(store, thread.projectId);
   const said = [thread.title, ...thread.messages.filter((m) => m.role === "user").map((m) => m.text.replace(/^\[text \d+\] /, ""))].join("\n");
-  const id = await pickSwarm(said, await Promise.all(managers.map(async (m) => ({ id: m.id, about: `${m.title}. ${await specFiles.read(m.id)}` }))));
+  // Each swarm by its title and what it was first asked.
+  const about = (m: Thread) => `${m.title}. ${(m.messages.find((x) => x.role === "user")?.text ?? "").replace(/^\[text \d+\] /, "")}`;
+  const id = await pickSwarm(said, managers.map((m) => ({ id: m.id, about: about(m) })));
   return managers.find((m) => m.id === id) ?? null;
 }
 
@@ -480,7 +482,7 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
   });
   registerReviews({ store, updateThread, say, replying: replyingThreads, failed: replyFailed });
   onReplyEnded((threadId) => void replyEnded(threadId).then(stateChanged, (err: unknown) => console.error("A review failed:", err)));
-  for (const thread of await store.threads()) if (thread.mode === "legacy" && !thread.archivedAt) specFiles.followIfMade(thread.id);
+  for (const thread of await store.threads()) if (thread.mode === "legacy" && hasSpec(thread) && !thread.archivedAt) specFiles.followIfMade(thread.id);
   onTasksChange(stateChanged);
   const cloud = registerCloud({
     store,
@@ -660,13 +662,13 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
     sendSpec: async (threadId, value, attached) => {
       const files = attachedFiles(attached);
       const typed = messageText(value, files);
-      const { message, items, mode } = await updateThread(threadId, (thread) => {
+      const { message, items, mode, fileMode } = await updateThread(threadId, (thread) => {
         thread.updatedAt = Date.now();
-        const sent = { message: userMessage(typed, files, thread.updatedAt, thread.messages), items: itemIds(thread.messages), mode: thread.mode };
+        const sent = { message: userMessage(typed, files, thread.updatedAt, thread.messages), items: itemIds(thread.messages), mode: thread.mode, fileMode: thread.mode === "legacy" && hasSpec(thread) };
         thread.messages.push(sent.message);
         return sent;
       });
-      if (mode === "legacy" && typed) await specFiles.append(threadId, typed);
+      if (fileMode && typed) await specFiles.append(threadId, typed);
       specSent(threadId, message);
       const spec = (mode ?? (await defaultChatMode())) === "spec";
       track("message_sent", { mode: spec ? "spec" : "chat", kind: spec ? messageKind(message.text, items) : "message", with_files: files.length > 0 });
@@ -734,16 +736,6 @@ async function handlers(analytics: Awaited<ReturnType<typeof registerAnalytics>>
       return stated(repoReviewers.add({ projectId, name: name.trim() || (words.split("\n")[0] ?? "").slice(0, 60), instructions: words, runs }));
     },
     deleteRepoReviewer: (id) => stated(repoReviewers.remove(id)),
-    specFile: async (threadId) => {
-      const thread = await requireThread(threadId);
-      return { path: await specFiles.ensure(thread), text: await specFiles.read(thread.id) };
-    },
-    saveSpecFile: async (threadId, text) => {
-      const thread = await requireThread(threadId);
-      if (thread.mode !== "legacy") throw new Error("Only a chat in chat mode has a spec file.");
-      await specFiles.ensure(thread);
-      await specFiles.write(thread.id, text);
-    },
 
     openExternal: async (url) => {
       if (/^https?:\/\//i.test(url)) await shell.openExternal(url);
@@ -829,7 +821,7 @@ function createWindow(): BrowserWindow {
     // A click while another app's in front acts at once, rather than only bringing the window forward.
     acceptFirstMouse: true,
     backgroundColor: windowBackground(),
-    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 16 } } : {}),
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 13 } } : {}),
     webPreferences: { preload: path.join(__dirname, "..", "preload", "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: !hidden },
   });
   // Links open in the user's browser; the window never navigates away (the browser pane's pages are views of their own).

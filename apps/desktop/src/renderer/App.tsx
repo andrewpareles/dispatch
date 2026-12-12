@@ -13,13 +13,13 @@ import { agentKey, agentTabValue, MainTabs, NEW_TAB, placeTabs, type AgentTab } 
 import { useConfirm, useConfirming } from "./ConfirmDialog";
 import { closeFileTab } from "./fileDrafts";
 import { useIncognito } from "./incognito";
-import { Kanban, type Scope } from "./Kanban";
+import { Kanban, TaskFacts, type Scope } from "./Kanban";
 import { ChatPlace, KEPT_CHATS, KeptChats, useChatBoxes } from "./KeptChats";
 import { firstLine, NewChat, type NewTask } from "./NewChat";
 import { draftKey, draftOf, setDraft } from "./newChatDrafts";
 import { PopupBoundary } from "./popups";
 import { PrSuggestion } from "./prAction";
-import { accountQuery, aiSettingsKey, openWhenRead, refreshWorktree, stateKey, statusQuery, useAgentThreads, useAiSettings, useAppState, useSetChatMode, useStableCallbacks, useUpdateState } from "./queries";
+import { accountQuery, openWhenRead, refreshWorktree, stateKey, statusQuery, useAgentThreads, useAiSettings, useAppState, useSetChatMode, useStableCallbacks, useUpdateState } from "./queries";
 import { RemoteTaskPage } from "./RemoteTask";
 import type { MenuEntry } from "./RightClickMenu";
 import { SettingsModal, type SettingsSection } from "./SettingsModal";
@@ -322,7 +322,7 @@ function Shell({ state }: { state: AppState }) {
   /** A chat started from a box: its page at once, quiet while its worktree and chat are made, the box emptied for the next. */
   const startChat = (target: Target, text: string, task: Made, box: Box) => {
     const from = view;
-    const spec = aiSettings?.mode !== "legacy";
+    const spec = aiSettings?.mode === "spec";
     const starting: View = { kind: "starting", title: task.title || box.send?.worktreeName || firstLine(text), target, spec };
     setView(starting);
     void (async () => {
@@ -365,7 +365,7 @@ function Shell({ state }: { state: AppState }) {
       case "run":
         return startChat(where, text, made, box);
       case "backlog": {
-        const input = { ...where, text, files: box.files, spec: aiSettings?.mode !== "legacy", start: false, ...made, ...some("model", aiSettings?.model) };
+        const input = { ...where, text, files: box.files, spec: aiSettings?.mode === "spec", start: false, ...made, ...some("model", aiSettings?.model) };
         const { state: next } = await api.createThread(input);
         client.setQueryData(stateKey, next);
         if (box.files.length) setView((current) => (current?.kind === "new" ? { ...current, files: [] } : current));
@@ -415,18 +415,15 @@ function Shell({ state }: { state: AppState }) {
     if (tab?.kind === "chat") openThread(tab.thread.id);
     else if (next === NEW_TAB && view.kind !== "new") setView({ kind: "new", target: place, send: null, files: [] });
   };
-  const modeOf = (t: Thread): ChatMode => t.mode ?? aiSettings?.mode ?? "spec";
-  /** A chat's own mode, shown at once, then saved; Spec makes it the app's too, which new chats start in. */
-  const pickMode = (chat: Thread, mode: ChatMode) =>
-    editThread(chat.id, () => api.setThreadMode(chat.id, mode), (t) => ({ ...t, mode })).then(() => {
-      if (mode === "spec" && client.getQueryData(aiSettingsKey)?.mode !== "spec") setChatMode("spec");
-    }, report);
+  const modeOf = (t: Thread): ChatMode => t.mode ?? aiSettings?.mode ?? "legacy";
+  /** A chat's own mode, shown at once, then saved; new chats keep starting in the app's (chat, unless it's changed there). */
+  const pickMode = (chat: Thread, mode: ChatMode) => editThread(chat.id, () => api.setThreadMode(chat.id, mode), (t) => ({ ...t, mode })).catch(report);
   const skillFiles = (id: SkillId): FileUIPart[] => {
     const skill = skills?.find((s) => s.id === id);
     return skill ? [{ type: "file", mediaType: "text/markdown", filename: `${id}.md`, url: textDataUrl(skill.content, "text/markdown") }] : [];
   };
   /**
-   * Has the worktree's agent do `text`, with `files`, as a new item of its spec: the chat shown, if it's there, else the one
+   * Has the worktree's agent do `text`, with `files` (in spec mode, as a new item): the chat shown, if it's there, else the one
    * there written in last. With none there, a box sends it (keeping what's open beside the chat shown, if it's there).
    */
   const instructIn = (projectId: string, worktreePath: string, text: string, files: FileUIPart[]) => {
@@ -434,7 +431,7 @@ function Shell({ state }: { state: AppState }) {
     const chat = there(thread) ? thread : state.threads.filter(there).sort((a, b) => b.updatedAt - a.updatedAt).at(0);
     const here = at?.projectId === projectId && at.worktreePath === worktreePath;
     if (!chat) return startNew({ projectId, worktreePath }, { id: Date.now(), text, worktreeName: "" }, files, here ? panes : noPanes);
-    if (modeOf(chat) !== "spec") void update(() => api.setThreadMode(chat.id, "spec")).catch(report);
+    // In either mode: the agent gets it in its reply going, or in one of its own.
     void update(() => api.sendSpec(chat.id, text, files)).catch(report);
   };
   const showing = (shown: View | null, projectId: string, worktreePath?: string) => {
@@ -711,7 +708,7 @@ function Shell({ state }: { state: AppState }) {
 
   // Over a task with one of its agents shown, its Swarm manager tab is its own chat's.
   const headerChat = shownAgent && taskRoot ? taskRoot : thread;
-  const headerMode: ChatMode = headerChat ? modeOf(headerChat) : agentThread ? "legacy" : (aiSettings?.mode ?? "spec");
+  const headerMode: ChatMode = headerChat ? modeOf(headerChat) : agentThread ? "legacy" : (aiSettings?.mode ?? "legacy");
   const headerTab = headerMode === "spec" ? "spec" : "chat";
   const showManager = (chat: Thread, mode: ChatMode) => {
     if (shownAgent) openThread(chat.id);
@@ -881,6 +878,7 @@ function Shell({ state }: { state: AppState }) {
                 <header className="bar page-title">
                   {crumb}
                   <span className="bar-title">{taskRoot?.title ?? thread?.title ?? agentThread?.title ?? "New chat"}</span>
+                  {taskRoot && <TaskFacts state={state} task={taskRoot} />}
                 </header>
                 <Group orientation="horizontal" className="main-split">
                   {/* Menus and tooltips opened in the chat's pane stay in it, clear of the browser beside it. */}

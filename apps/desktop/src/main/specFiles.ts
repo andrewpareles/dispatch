@@ -49,18 +49,6 @@ export class SpecFiles {
     void readFile(specPath(this.dir, threadId), "utf8").then((text) => this.follow(threadId, text), () => {});
   }
 
-  /** The note atop the chat, saved: the agent's told what changed, as for a save in the user's editor. */
-  async write(threadId: string, text: string): Promise<void> {
-    const file = specPath(this.dir, threadId);
-    const before = await readFile(file, "utf8").catch(() => null);
-    const after = `${text.trimEnd()}\n`;
-    if (before === null || after === before) return;
-    // Told now, not again when the watch sees it.
-    this.remember(threadId, after);
-    await writeFile(file, after);
-    if (after.trim()) this.edited(threadId, { before, after });
-  }
-
   async append(threadId: string, typed: string): Promise<void> {
     const file = specPath(this.dir, threadId);
     const text = await readFile(file, "utf8").catch(() => null);

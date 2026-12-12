@@ -162,6 +162,8 @@ export interface Message {
   role: "user" | "assistant";
   /** Its text, without a reply's tool calls or the files sent with it. */
   text: string;
+  /** A task's first message: the name typed for the task with it, shown atop it and sent to the agent with it. */
+  title?: string;
   /** In order, as the AI SDK has them: a reply's text and tool calls, or the files sent and the text. Just `text` when missing. */
   parts?: UIMessage["parts"];
   /** In another agent's chat: its summary of the chat before, which this record goes on from. Not shown. */
@@ -365,7 +367,8 @@ export interface Recurring {
 export type Role = "agent" | "subtask" | "reviewer";
 
 /** Whether a chat works from a spec of its own: its task's (its swarm manager's), or a reviewer's instructions; an agent's doesn't. */
-export const hasSpec = (thread: Pick<Thread, "role">): boolean => thread.role === undefined || thread.role === "reviewer";
+/** Has a spec file in chat mode: only a reviewer, its instructions. A task's chat is plain messages, its first what it was asked. */
+export const hasSpec = (thread: Pick<Thread, "role">): boolean => thread.role === "reviewer";
 
 /**
  * A reviewer saved to a project's repo: a reviewer agent in every swarm of the project's, as a tab, running there once the
@@ -730,10 +733,6 @@ export interface Api {
   /** Posts the pending comments as one review; resolves to what's left pending (none). */
   submitReview: (url: string) => Promise<PendingComment[]>;
   ciConfigs: (worktreePath: string) => Promise<CiConfig[]>;
-  /** Chat mode: the chat's spec file (made if need be), and what it says. */
-  specFile: (threadId: string) => Promise<{ path: string; text: string }>;
-  /** Chat mode: saves the spec note to its file; the agent's told what changed. */
-  saveSpecFile: (threadId: string, text: string) => Promise<void>;
   /** The app's own part of every system prompt (Settings › Skills). */
   ownSystemPrompt: () => Promise<string>;
   setup: () => Promise<SetupState>;

@@ -99,7 +99,7 @@
   /* Heights: the bars over the chat and the panes (and their 1px line under), tabs inside a pane, and controls. */
   --bar: 32px;
   /* The bar with a page's title, over its tabs: taller than the others (its words level with the window's buttons), its title bigger. */
-  --title-bar: 44px;
+  --title-bar: 40px;
   --tab-bar: 28px;
   --control-sm: 24px;
   --control-md: 28px;

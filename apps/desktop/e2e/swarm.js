@@ -196,7 +196,7 @@ const byId = (id) => saved().find((t) => t.id === id);
   await until(async () => (await shownTab()) === "Agent 1", 3000);
   await page.locator(".messages:not([hidden]) .make-reviewer").click();
   await until(async () => (await tabs()).includes("Reviewer 2"), 5000);
-  check(same(await tabs(), ["Swarm manager", "Reviewer 1", "Reviewer 2"]) && (await page.locator(".messages:not([hidden]) textarea.spec-note").count()) === 1, "Make it a reviewer agent: its tab Reviewer 2, its instructions to write", await tabs());
+  check(same(await tabs(), ["Swarm manager", "Reviewer 1", "Reviewer 2"]) && (await page.locator(".messages:not([hidden]) .spec-note").count()) === 0, "Make it a reviewer agent: its tab Reviewer 2, its instructions to type as messages (no note)", await tabs());
   await page.locator(".page-title .crumb").click();
 
   // ---- its tabs, each picked: that one shown, and its chat; then quickly, one after another: the last one's

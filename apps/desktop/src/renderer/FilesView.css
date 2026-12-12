@@ -98,30 +98,26 @@
   scrollbar-width: none;
 }
 
+/* An open file's tab, as every tab: --hover behind it pointed at, --selected the one in front; its words never darker. */
 .file-tab {
   position: relative;
   display: flex;
   flex: none;
+  align-self: center;
   align-items: center;
+  height: var(--control-sm);
   max-width: 180px;
   padding-right: 4px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
 }
 
-.file-tab.selected {
-  color: var(--text);
+.file-tab:hover {
+  background: var(--hover);
 }
 
-/* The one in front, underlined as the column's tabs are: from 2px before its name to 2px past its ×. */
-.file-tab.selected::after {
-  position: absolute;
-  right: 2px;
-  bottom: 0;
-  left: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--text);
-  content: "";
+.file-tab.selected {
+  background: var(--selected);
 }
 
 /* Its words on a 19px line, which puts them as high on a 1x screen as on a 2x one. */

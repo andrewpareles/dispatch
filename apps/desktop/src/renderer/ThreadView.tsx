@@ -1,5 +1,4 @@
 import { useChat } from "@ai-sdk/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getToolName, isToolUIPart, type FileUIPart, type UIMessage } from "ai";
 import { ChevronRight, FoldVertical, LoaderCircle, Play, Search } from "lucide-react";
 import { Collapsible } from "radix-ui";
@@ -7,7 +6,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useStickToBottom } from "use-stick-to-bottom";
 import { callText, sentText } from "../shared/spec";
 import { interrupted, open as workLeft, savedLog, specOf, toldText } from "../shared/specState";
-import { hasSpec, type ChatMode, type RequestAnswer, type Thread, type UserRequest } from "../shared/types";
+import type { ChatMode, RequestAnswer, Thread, UserRequest } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { useFileDrop } from "./attachments";
 import { chatFor, retryReply } from "./chat";
@@ -16,12 +15,12 @@ import { FileLinks } from "./fileLinks";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPicker } from "./PermissionPicker";
-import { specFileQuery, useStableCallbacks } from "./queries";
+import { useStableCallbacks } from "./queries";
 import { RightClickMenus } from "./RightClickMenu";
 import { scrollQuietly } from "./scroll";
 import { SpecView, subagentsRunning, Working } from "./SpecView";
 import { inputOf, isRecord, isTodo, RequestCard, running, TodoList, ToolGroup, type OnAnswer, type Part, type Reply } from "./ToolCall";
-import { showError, useErrorPopup } from "./ui/ErrorPopups";
+import { useErrorPopup } from "./ui/ErrorPopups";
 import { Widget } from "./Widget";
 
 type Send = (text: string, files: FileUIPart[]) => Promise<void>;
@@ -145,7 +144,6 @@ export function ThreadView({ thread, mode, requests, onSend, onSendSpec, onAnswe
           chatScroll,
           <>
             {thread.role === "reviewer" && <p className="reviewer-hint"><Search size={14} /> Reviewer agents run after other agents finish</p>}
-            {!spec && hasSpec(thread) && <SpecNote threadId={thread.id} reviewer={thread.role === "reviewer"} />}
             {thread.role === "agent" && thread.messages.length === 0 && (
               <button type="button" className="make-reviewer" onClick={onMakeReviewer}>
                 <Search size={14} /> Make it a reviewer agent, to review the work once the other agents finish
@@ -281,40 +279,6 @@ function selecting(scroll: HTMLElement): boolean {
   return !!within && (within.contains(scroll) || scroll.contains(within));
 }
 
-/** Atop a chat (chat mode): its spec, written in where it is, saved once left; while it's written in, the file's changes don't overwrite it. */
-function SpecNote({ threadId, reviewer }: { threadId: string; reviewer: boolean }) {
-  const client = useQueryClient();
-  const [draft, setDraft] = useState<string | null>(null);
-  const query = specFileQuery(threadId);
-  const spec = useQuery({ ...query, refetchOnWindowFocus: true, refetchInterval: draft === null ? 2000 : false }).data;
-  const text = spec?.text.trimEnd() ?? "";
-  const leave = () => {
-    if (spec && draft !== null && draft.trimEnd() !== text) {
-      client.setQueryData(query.queryKey, { ...spec, text: `${draft.trimEnd()}\n` });
-      void api.saveSpecFile(threadId, draft).catch((err: unknown) => showError("Couldn’t save the spec", err));
-    }
-    setDraft(null);
-  };
-  return (
-    <textarea
-      className="spec-note"
-      aria-label={reviewer ? "Instructions" : "Spec"}
-      placeholder={reviewer ? "Check that …" : "What it should do"}
-      readOnly={!spec}
-      value={draft ?? text}
-      onFocus={() => setDraft(text)}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={leave}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        // Leaves it, saved; the chat stays.
-        e.stopPropagation();
-        e.currentTarget.blur();
-      }}
-    />
-  );
-}
-
 const noAnswer = () => {};
 const noWaiting: ReadonlyMap<string, UserRequest> = new Map();
 
@@ -385,15 +349,27 @@ function steered(m: UIMessage): UIMessage[] {
   return out;
 }
 
+/** The name typed for a task with its first message (savedLog's metadata), shown atop it. */
+const titleOf = (m: UIMessage): string | null => {
+  const meta = m.metadata;
+  return typeof meta === "object" && meta !== null && "title" in meta && typeof meta.title === "string" ? meta.title : null;
+};
+
 const MessageItem = memo(function MessageItem({ message: m, waiting, onAnswer, onReply, onRun, pinned }: ItemProps) {
   if (m.role === "user") {
     const files = m.parts.filter((part) => part.type === "file");
-    // As typed: its number (what the agent goes by) not shown; files alone, with no words, no bubble.
+    // As typed: its number (what the agent goes by) not shown, a task's name atop its first; files alone, with no words, no bubble.
     const text = m.parts.map((part) => (part.type === "text" ? part.text : "")).join("").replace(/^\[(?:text )?\d+\] ?/, "");
+    const title = titleOf(m);
     return (
       <>
         {files.length > 0 && <div className="message-files">{files.map((file, i) => <FileChip key={i} file={file} />)}</div>}
-        {text && <div className="message">{text}</div>}
+        {(title || text) && (
+          <div className="message">
+            {title && <strong className="message-title">{title}</strong>}
+            {text}
+          </div>
+        )}
       </>
     );
   }

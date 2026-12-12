@@ -124,6 +124,38 @@ function withPriority(chat: Thread, priority: Priority | null): Thread {
   return priority ? { ...rest, priority } : rest;
 }
 
+/** A task's priority menu, as its row and its title bar have it: each priority, its own checked; picked, set at once, then saved. */
+function usePriorityMenu(): (chat: Thread) => MenuEntry[] {
+  const update = useUpdateState();
+  const set = (threadId: string, priority: Priority | null) =>
+    void update(
+      () => api.setPriority(threadId, priority),
+      (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? withPriority(t, priority) : t)) }),
+    ).catch((err: unknown) => showError("Couldn’t set its priority", err));
+  return (chat) =>
+    [null, ...PRIORITIES].map((p) => ({ label: p ? PRIORITY_LABEL[p] : "No priority", icon: <PriorityIcon priority={p ?? undefined} />, checked: (chat.priority ?? null) === p, run: () => set(chat.id, p) }));
+}
+
+/** A task's facts at its title bar's right, as its row on the board has them: its priority (its menu changes it, as the row's does) and who made it. */
+export function TaskFacts({ state, task }: { state: AppState; task: Thread }) {
+  const priorityMenu = usePriorityMenu();
+  const person = state.cloud.me?.name ?? task.creator?.name ?? null;
+  return (
+    <span className="task-facts">
+      <MoreMenu entries={priorityMenu(task)} label="Priority" className="pill">
+        <PriorityIcon priority={task.priority} />
+        <span className="pill-label">{task.priority ? PRIORITY_LABEL[task.priority] : "Priority"}</span>
+      </MoreMenu>
+      {person && (
+        <span className="pill static" aria-label="Made by">
+          <Avatar name={person} />
+          <span className="pill-label">{person}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 interface KanbanProps {
   state: AppState;
   scope: Scope;
@@ -157,7 +189,6 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
     combine: (all): Statuses => Object.fromEntries(all.flatMap((q) => Object.entries(q.data ?? {}))),
   });
   const openIn = useOpenIn();
-  const update = useUpdateState();
   const incognito = useIncognito(project?.id);
   const me = state.cloud.me?.name ?? null;
   const context = { replying: new Set(state.replying), state };
@@ -201,13 +232,7 @@ export function Kanban({ state, scope, composer, onOpen, onStart, onOpenRemote, 
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  const setPriority = (threadId: string, priority: Priority | null) =>
-    void update(
-      () => api.setPriority(threadId, priority),
-      (s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? withPriority(t, priority) : t)) }),
-    ).catch((err: unknown) => showError("Couldn’t set its priority", err));
-  const priorityMenu = (chat: Thread): MenuEntry[] =>
-    [null, ...PRIORITIES].map((p) => ({ label: p ? PRIORITY_LABEL[p] : "No priority", icon: <PriorityIcon priority={p ?? undefined} />, checked: (chat.priority ?? null) === p, run: () => setPriority(chat.id, p) }));
+  const priorityMenu = usePriorityMenu();
   // Merge branches while its agents' branches have work it hasn't; Archive only Dispatch's own; Delete not the repository's checkout.
   const worktreeMenu = (where: Project, worktree: Worktree, rename: MenuEntry): MenuEntry[] => {
     const unmerged = where.worktrees.some((w) => w.task === worktree.path && statuses[w.path]?.merge === "unmerged");

@@ -4,6 +4,7 @@ import path from "node:path";
 import type { RepoReviewer, Thread } from "../shared/types";
 import { deleteBot, newBot } from "./cloud";
 import { serialized } from "./layout";
+import { userMessage } from "./messages";
 import { origin } from "./origin";
 import { specPath } from "./specFiles";
 import { readJson, writeJson, type Store } from "./store";
@@ -27,7 +28,9 @@ export async function makeReviewer(store: Store, manager: Thread, instructions: 
   const now = Date.now();
   const { projectId, worktreePath, worktreeLabel, model } = manager;
   const made = { id, projectId, worktreePath, worktreeLabel, title: "Reviewer", createdAt: now, updatedAt: now, mode: "legacy" as const, role: "reviewer" as const };
-  const thread: Thread = { ...made, ...(model === undefined ? {} : { model }), ...(saved && linkOf(saved)), ...(await origin()), messages: [] };
+  // What it checks: its first message, as a task's is (and its spec file, which its reviews read).
+  const messages = instructions.trim() ? [userMessage(instructions.trim(), [], now, [])] : [];
+  const thread: Thread = { ...made, ...(model === undefined ? {} : { model }), ...(saved && linkOf(saved)), ...(await origin()), messages };
   await store.saveThread(thread);
   return thread;
 }

@@ -86,7 +86,6 @@ export function openWhenRead(client: QueryClient, file: string, open: () => void
 
 export const accountQuery = queryOptions({ queryKey: ["github-account"], queryFn: () => api.gitHubAccount() });
 export const statusQuery = (projectId: string) => queryOptions({ queryKey: ["status", projectId], queryFn: () => api.getStatus(projectId) });
-export const specFileQuery = (threadId: string) => queryOptions({ queryKey: ["spec-file", threadId], queryFn: () => api.specFile(threadId) });
 export const agentThreadQuery = (thread: Pick<AgentThread, "agent" | "id">) =>
   queryOptions({
     queryKey: ["agent-thread", thread.agent, thread.id],

@@ -78,6 +78,8 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
   const [kind, setKind] = useState<Kind>("run");
   const [every, setEvery] = useState<Every>("day");
 
+  // What's typed, for the board's place (its project and worktree): kept for it till it's sent, there again when it shows
+  // again (not a message the page sends as it opens: that one wasn't typed).
   const key = send === null ? draftKey(target) : null;
   const [text, setText] = useState(() => send ?? (key ? draftOf(key) : ""));
   const [typedFor, setTypedFor] = useState(key);
@@ -94,22 +96,31 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
   // than a line.
   const multiline = text.includes("\n");
   const open = arrowsOpen || multiline;
-  // Opening out, its description eases from the height it had; else it's as tall as its text at once. On .new-chat-box:
-  // react-dropzone's ref on .new-chat would win over this one.
+  // Opened by the user (its arrows, or a second line typed): its title and choices grow in from nothing and its description
+  // eases from the height it had. Anything else (another board's draft shown, coming back to one) is as it'll be at once. On
+  // .new-chat-box: react-dropzone's ref on .new-chat would win over this one.
   const area = useRef<HTMLDivElement>(null);
   const was = useRef({ open, height: 0 });
+  const opening = useRef(false);
   useLayoutEffect(() => {
-    const textarea = area.current?.querySelector("textarea");
-    if (!textarea) return;
+    const box = area.current;
+    const textarea = box?.querySelector("textarea");
+    if (!box || !textarea) return;
     const height = textarea.getBoundingClientRect().height;
-    const from = `${was.current.height}px`;
-    if (open && !was.current.open) textarea.animate([{ height: from, minHeight: from }, { height: `${height}px`, minHeight: `${height}px` }], { duration: OPEN_MS, easing: "ease" });
+    if (open && !was.current.open && opening.current) {
+      const ease = { duration: OPEN_MS, easing: "ease" };
+      const from = `${was.current.height}px`;
+      textarea.animate([{ height: from, minHeight: from }, { height: `${height}px`, minHeight: `${height}px` }], ease);
+      for (const grown of box.querySelectorAll<HTMLElement>(".composer-head, .composer-props")) grown.animate([{ height: "0px", opacity: 0 }, { height: `${grown.offsetHeight}px`, opacity: 1 }], ease);
+    }
     was.current = { open, height };
+    opening.current = false;
   });
   const making: Kind = open ? kind : "run";
   // Just me, while it's on: right by Send one line; opened out, left of what it makes.
   const justMePill = justMe && <JustMe onOff={() => setIncognito(justMe.id, false)} />;
   const type = (typed: string) => {
+    if (!open && typed.includes("\n")) opening.current = true;
     setText(typed);
     if (key) setDraft(key, typed);
   };
@@ -139,7 +150,17 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
   const worktrees = project?.worktrees ?? [];
   return (
     <div className="new-chat" {...dropProps}>
-      <div className="new-chat-box" ref={area}>
+      <div
+        className="new-chat-box"
+        ref={area}
+        onKeyDownCapture={(e) => {
+          if (e.key !== "Enter" || !e.shiftKey || text || !(e.target instanceof HTMLTextAreaElement)) return;
+          // Nothing typed: ⇧↩ opens it out, putting no blank line in.
+          e.preventDefault();
+          opening.current = !open;
+          setArrowsOpen(true);
+        }}
+      >
         <Composer
           placeholder={making === "reviewer" ? "What it checks on each pull request" : "Describe a task"}
           busy={busy}
@@ -152,7 +173,7 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
           onRemoveFile={onRemoveFile}
           dropping={dragging}
           suggestion={suggestion}
-          head={open && <input className="composer-title" aria-label="Title" value={title} placeholder="Title, generated if blank" onChange={(e) => setTitle(e.target.value)} />}
+          head={open && <input className="composer-title" aria-label="Title" value={title} placeholder="Task name, generated if blank" onChange={(e) => setTitle(e.target.value)} />}
           props={
             open && (
               <>
@@ -201,7 +222,20 @@ export function NewChat({ state, target, send, files, onAddFiles, onRemoveFile, 
           onSubmitAlt={submit("backlog")}
         >
           <Tip label={open ? "Collapse" : <>Expand<span className="tip-keys">⇧↩</span></>}>
-            <button type="button" className="icon-button composer-more" aria-label={open ? "Collapse" : "Expand"} aria-expanded={open} disabled={multiline} onClick={() => setArrowsOpen(!open)}>
+            <button
+              type="button"
+              className="icon-button composer-more"
+              aria-label={open ? "Collapse" : "Expand"}
+              aria-expanded={open}
+              disabled={multiline}
+              // The cursor stays in the description.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                opening.current = !open;
+                setArrowsOpen(!open);
+                area.current?.querySelector("textarea")?.focus();
+              }}
+            >
               {open ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           </Tip>
@@ -238,11 +272,9 @@ function JustMe({ onOff }: { onOff: () => void }) {
     <span className="pill static just-me">
       <User size={14} />
       <span className="pill-label">Just me</span>
-      <Tip label="Share with team">
-        <button type="button" className="pill-remove" aria-label="Share with team" onClick={onOff}>
-          <X size={12} />
-        </button>
-      </Tip>
+      <button type="button" className="pill-remove" aria-label="Turn off Just me" onClick={onOff}>
+        <X size={12} />
+      </button>
     </span>
   );
 }

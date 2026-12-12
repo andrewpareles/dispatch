@@ -257,10 +257,9 @@
   box-shadow: inset 3px 0 var(--removed);
 }
 
-/* A pull request's lines: clicking a line's number writes a comment on it. */
+/* A pull request's lines: clicking a line's number writes a comment on it. Pointed at, a background; the number as it was. */
 .changes .commentable .diff-gutter:hover {
   background: var(--selected);
-  color: var(--text);
 }
 
 .changes .diff-widget-content {

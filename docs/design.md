@@ -128,7 +128,7 @@ still be pointed at.
 
 28 square (`.small`: 24), `--radius-sm`, its icon in `--muted`; `--hover` behind it when pointed at, its icon's color as
 it was (pointing at a thing, or its tooltip showing, never darkens it: not a row's ⋯, nor a tab's or a chip's ×);
-`--selected` while pressed (`.on`, its icon then `--text`) or its menu's open; off (disabled, or aria-disabled when its
+`--selected` while pressed (`.on`) or its menu's open, its icon as it was (clicking never darkens a thing); off (disabled, or aria-disabled when its
 tooltip says why), its icon `--faint`, nothing behind it. Named by a tooltip (`Tip`) only where its icon doesn't say
 what it does: × and a bin don't need one, nor the browser's Back, Forward and Reload, nor a + by tabs.
 
@@ -167,7 +167,7 @@ pointed at, and clicking anywhere on it toggles it.
 ### Pill — `.pill`
 
 A picker's button where there's no room for a field (the model, the effort, a worktree): 28 tall, `--radius-sm`, its
-icon and words in `--muted`; `--hover` when pointed at or open. One only to read (`.static`: the task box's You, Just me)
+icon and words in `--muted`, pointed at, open or not (clicking never darkens them); `--hover` when pointed at or open. One only to read (`.static`: the task box's You, Just me, a task's maker)
 is pointed at the same, with no text cursor and nothing to select. A × in one (Just me's), as anywhere (a file chip's, a
 pending comment's, an error's, a search's, a setting's, a dialog's), shows only while what it removes or closes is
 pointed at, as a tab's does, its room kept.
@@ -187,16 +187,11 @@ A page opened from another in the main area (a task from its project's board) ha
 with its project's name (`.crumb`; No project's chats, "No project") just as its board's title bar has it, in the same
 place, the same size and color (as Linear has a project's name over an issue), a rounded `--hover` behind it when pointed
 at, as it's clicked; then a chevron (`ChevronRight`, 14, `--faint`), then its title, cut short with an ellipsis before
-the project's name is. Clicking the project's name, or its row in the sidebar (or ⌘W), goes back to its board. The tab bar under it
-starts with the page's tabs.
-
-### Spec note — `.spec-note`
-
-A chat's spec (Chat mode), at the very top of the chat and part of it: what it says, set off by a thick rule at its left
-(3, `--border`; `--text` while it's written in), as a quote in a document is, no box, label or button; written in where
-it is: its height its text's (`--text-md`), up to 240, then scrolling; "What it should do" while it's empty. Saved once
-it's left (a click elsewhere, or Escape), and the agent told the lines that changed, as a save in the user's editor tells
-it; while it's written in, the file's changes don't overwrite it.
+the project's name is. At the title bar's right, a task's facts, as its row on the board has them (`TaskFacts`): its
+priority (a pill, its icon and name, "Priority" with none: its menu changes it, as its row's does) and who made it (a pill
+only to read: their Avatar and name), each pointed at as any pill is. No status there: it can't be changed. Clicking the
+project's name, or its row in the sidebar (or ⌘W), goes back to its board. The tab bar under it starts with the page's
+tabs.
 
 ### Just me — `.task-share`
 
@@ -210,10 +205,10 @@ team"), or just them (`User`, "Only you"); a chat in no project, nothing (those 
 
 ### Tabs — `.tab`, `.tab-bar`
 
-Words (and an icon) in `--muted`, `--text` when shown; the one shown underlined 2px. Pointed at, a tab looks the same:
-nothing darkens or gets a background; only its × shows, where it closes (it's there only while the tab's pointed at or has
-the focus, its room kept meanwhile so nothing moves). A bar's tabs are its
-height; a pane's own, in a `.tab-bar`, are 28 over its line. Each tab (and its ×) shows the pointing hand; the bar behind
+Words (and an icon) in `--muted`, shown or not, pointed at or not: nothing darkens or gets bolder. As rows have it,
+`--hover` behind one pointed at and `--selected` behind the one shown (`--radius-sm`, 28 tall in a bar, 24 in a pane's
+`.tab-bar`), no line under it; its × shows only while it's pointed at or has the focus, its room kept meanwhile so
+nothing moves. Each tab (and its ×) shows the pointing hand; the bar behind
 them, the arrow. A tab that closes has its × (18 square) at its right, 6 past its words, nothing behind it, pointed at or
 not. A count after a tab's words is a `.count`. A header tab's words are as wide as they are rounded up to a
 whole pixel, so whatever follows the tabs (a task's +) sits on whole pixels, whatever the tabs say.
@@ -400,7 +395,7 @@ tall with its icon (14) and words in `--muted`.
   capitals, where the projects' names start; the whole row a button but its +: clicked, every project's tasks on one
   board, "All projects", each row with its project's name, and the task box as every board has it (what's sent there
   goes in the project it's for: the default model's pick, by each one's name and tasks; else in none); the row's `--hover` behind it pointed at,
-  `--selected` and its words `--text` while that board shows, as a project's row) with + at its right (New
+  `--selected` while that board shows (its words as they were: clicking darkens nothing), as a project's row) with + at its right (New
   project's menu: Existing GitHub Repo, New GitHub Repo, Local), and under it a row per project: its name alone (no letter,
   where the heading's words start), nothing under it (its tasks are on its board); clicked, its
   board; picked out only while its board shows (in one of its tasks, the title says which project); double-clicked, its
@@ -411,7 +406,7 @@ tall with its icon (14) and words in `--muted`.
 - **A pane**: its bar, then its content inset 16, or a list inset 6 so its words line up with the bar's title.
 - **Nothing in a pane**: `EmptyState`, in its middle.
 - **The board** (`Kanban`): a project's home in the main area, which its row in the sidebar opens, as Linear's is. Its
-  title bar as a task's (`.page-title`, 44 over its line, its words level with the window's buttons): its name (No
+  title bar as a task's (`.page-title`, 40 over its line, its words level with the window's buttons, 13 down): its name (No
   project's: "No project", `--text-md` 500) where a task's title bar has its project's, as big; double-clicked, typed in
   place; while Just me's on, the window violet (the task box says it; nothing up here does); nothing at its right; that
   bar moves the window. Under it, at the top right of its column (as far in as its tasks), kept there as they scroll, the
@@ -431,11 +426,12 @@ tall with its icon (14) and words in `--muted`.
   worked out and shared with the team stays its own (needs you, working, ready, in PR, backlog, done: `TaskStatus`); the
   board shows each as one of these. No column names, no tabs; the column
   beside it doesn't show. With none, "No tasks yet". Under the column, kept at the bottom, the task box, as wide
-  (`--text-md`): one line at first. It's opened out, everything shown, while what's typed is more than a line (⇧↩ adds
-  one) or once its arrows open it (`Maximize2`, two at an angle, at the bottom left under it; its tooltip "Expand ⇧↩"); nothing else opens or folds it. Opening, it grows up into place, nothing in it jumping (one grid either
+  (`--text-md`): one line at first. What's typed is each board's own (its project and worktree), kept till it's sent, after a
+  restart too; another board shows its own as it is, at once, never easing open. It's opened out, everything shown, while what's typed is more than a line (⇧↩ adds
+  one; with nothing typed, ⇧↩ opens it putting no line in) or once its arrows open it (`Maximize2`, two at an angle, at the bottom left under it; its tooltip "Expand ⇧↩"; clicked, the cursor stays in the description); nothing else opens or folds it. Opening, it grows up into place, nothing in it jumping (one grid either
   way: the title grows in atop, the description to a few lines and the box's whole width, as wide as the title, its
-  scrollbar at the box's right; the choices in along its bottom; Send stays at its bottom right); nothing else in it eases (folded, typed in, or narrowed by Just me, it's as
-  it'll be at once): a title atop (`--text-lg` 600; its placeholder "Title,
+  scrollbar at the box's right; the choices in along its bottom; Send stays at its bottom right); only opening it yourself eases it (its arrows, or a second line typed); nothing else does (another board's shown open, coming back to one; folded; typed in; or narrowed by Just me, it's as
+  it'll be at once): a title atop (`--text-lg` 600; its placeholder "Task name,
   generated if blank": left blank, the task's named by the default model (a coding agent's in a turn with no tools), its first
   line till then; one typed is kept), the description a few lines at least, and along
   its bottom: its Priority (a pill, Priority icon, "Priority" till one's picked) and who's making it (You, your Avatar; only
@@ -444,7 +440,7 @@ tall with its icon (14) and words in `--muted`.
   on every pull request, the title its name, the description what it checks; Recurring, `Repeat`, with How often before
   it: Every hour, day or week; its menu shows the keys by them: ↩ by the one picked, ⌘↩ by Backlog). Just me isn't a choice here: only while it's on (the board's ⋯
   turns it on, a little hidden, as it's not for most tasks) the box says so, a pill (`User`, "Just me", an × that turns it
-  off: "Share with team"), right by Send one line, left of what it makes (and How often) opened out. Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
+  off, no tooltip), right by Send one line, left of what it makes (and How often) opened out. Their menus show the one picked by its background (`--selected`, darker than the `--hover` of the one pointed
   at), no check. Its arrows, turned in (`Minimize2`), fold it, but not while it's more than a line (they're off then);
   sending folds it, its title, priority and what it makes cleared. Under the box: its arrows, its Worktree picker (in a repository), the model and permissions; nothing says what
   it makes (Run mode, till it's opened out). Every board has the same box, every choice in it (where one can't be made, sending says why:
@@ -457,8 +453,10 @@ tall with its icon (14) and words in `--muted`.
   over its rows, each a label (104) and what it is: Name, Folder, Env variables (while its agents have asked for some),
   Reviewers (those saved to the repo, and the team's PR reviewers from elsewhere: a magnifier, its name, where it runs, ×),
   Recurring (each: its title, how often, ×), Memories and Skills ("Coming soon").
-- **A task**: what a task's row opens, in the board's place, the sidebar as it was. Its title bar (`.page-title`, 44 tall
-  over its line): its project › its title (`--text-md`, 500). Under it, its tab bar: its tabs: its chat's, one, Swarm manager
+- **A task**: what a task's row opens, in the board's place, the sidebar as it was. Its title bar (`.page-title`, 40 tall
+  over its line, 8 taller than the tab bar under it): its project › its title (`--text-md`, 500), and at its right its
+  priority and who made it (Project › title).
+  Under it, its tab bar: its tabs: its chat's, one, Swarm manager
   whichever its mode (right-clicked: Chat mode, or Spec mode, which switches it, its name the same), then Agent 1, Agent 2…
   and its subtasks (by their titles), oldest first, each with its ×, which deletes it after asking; then its reviewers';
   then + at the very right (its tooltip "New agent ⌘T"; ⌘T too): a new agent, a plain chat in the task's own worktree
@@ -519,8 +517,12 @@ tall with its icon (14) and words in `--muted`.
   owner of its own team, "<first name>’s team" (Mathew’s team), not a personal account; anyone can make another (Settings
   › Team, Create a team), as its owner. An invite link joins the team it's for, as a member; a team joined in the browser
   is the one shown once the window's back.
+- **A chat's messages** (chat mode, the default for new chats): what a task was asked is its first message, a message as any
+  other (`.message`: a bubble, every line, as typed), the name typed with it in the task box atop it, bold, no bigger
+  (`.message-title`; the agent gets it first). There's no spec and no note in chat mode, anywhere: a reviewer's
+  instructions are its first message too (and what's typed to it later, more of them).
 - **The team switcher**: once there's an account, at the sidebar's top, a row with the team picked's letter (`.mark`) and
-  name, and `ChevronsUpDown` (14, `--muted`: as the Projects heading's +, on the same line, 14 in from the row's end) at its right; it opens a menu of the account's teams (Owner, `--faint`, beside
+  name, and `ChevronsUpDown` (14, `--muted`: as the Projects heading's +, on the same line, 14 in from the row's end) at its right; it opens a menu as wide as what's in it (200 at least, not the row's width) of the account's teams (Owner, `--faint`, beside
   those they own; the one picked checked, at the item's right) and, after a separator, Invite people…, which opens Settings
   › Team. The team picked is whose shared tasks the Kanban shows, where tasks shared from then on go, and the one its
   invite link joins.

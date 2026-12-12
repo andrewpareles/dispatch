@@ -374,35 +374,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Atop a chat (chat mode): its spec, set off by a thick rule at its left, as a quote in a document is; as tall as its text, up to 240. */
-.spec-note {
-  align-self: stretch;
-  width: 100%;
-  min-height: 22px;
-  max-height: 240px;
-  padding: 1px 0 1px 14px;
-  border: 0;
-  border-left: 3px solid var(--border);
-  outline: none;
-  resize: none;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-md);
-  line-height: 1.6;
-  field-sizing: content;
-  user-select: text;
-  transition: border-color 0.12s;
-}
-
-.spec-note:focus {
-  border-left-color: var(--text);
-}
-
-.spec-note::placeholder {
-  color: var(--faint);
-}
-
 /* The plan pinned under the chat, over its input box: in the chat's column, its steps scrolling past a point. */
 .pinned-plan {
   flex: none;

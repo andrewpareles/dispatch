@@ -142,7 +142,7 @@ const save = (change: (current: SavedSettings) => SavedSettings) =>
     const current = await saved();
     await writeJson(app().settingsFile, { ...current, ...change(current) });
   });
-const modeOf = (mode: unknown): ChatMode => (mode === "legacy" ? "legacy" : "spec");
+const modeOf = (mode: unknown): ChatMode => (mode === "spec" ? "spec" : "legacy");
 /** The mode new chats start in: what a chat with none of its own goes by. */
 export const defaultChatMode = async (): Promise<ChatMode> => modeOf((await saved().catch(() => null))?.mode);
 
@@ -403,7 +403,12 @@ const update = (threadId: string, change: (thread: Thread) => void) =>
     return true;
   });
 
-const historyOf = (thread: Thread): UIMessage[] => savedLog(thread.messages).map((m) => ({ ...m, parts: m.parts.map(fileAsText) }));
+// A task's first message with the name typed for it: the agent gets the name first.
+const historyOf = (thread: Thread): UIMessage[] =>
+  savedLog(thread.messages).map((m, i) => {
+    const title = thread.messages[i]?.title;
+    return { ...m, parts: [...(title ? [{ type: "text" as const, text: `${title}\n\n` }] : []), ...m.parts.map(fileAsText)] };
+  });
 
 /** The user's /compact: the chat's summary, saved as a message of its own, which later replies go on from. */
 async function compactChat(id: string): Promise<Message> {
