@@ -36,6 +36,8 @@ fs.writeFileSync(path.join(REPO, "README.md"), "# Demo\n");
 git(REPO, "init", "-qb", "main");
 git(REPO, "add", ".");
 git(REPO, "commit", "-qm", "init");
+// On GitHub: its tasks shared with the team, Just me on its board.
+git(REPO, "remote", "add", "origin", "git@github.com:acme/demo.git");
 git(REPO, "worktree", "add", "-qb", "old", TASK);
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }]));
 const at = Date.now() - 3_600_000;
@@ -106,8 +108,8 @@ const recurring = () => (fs.existsSync(path.join(DATA, "recurring.json")) ? JSON
 
   // ---- the filters: who sees a task (the team's, or just yours), who made it
   const all = await shown();
-  await page.locator('.board-filters .segmented button[aria-label="Only just you"]').click();
-  check(same(await shown(), ["Private chore"]), "Only just you: the task made in Just me alone", await shown());
+  await page.locator('.board-filters .segmented button[aria-label="Only you"]').click();
+  check(same(await shown(), ["Private chore"]), "Only you: the task made in Just me alone", await shown());
   await page.locator('.board-filters .segmented button[aria-label="Only shared with your team"]').click();
   check(!(await shown()).includes("Private chore") && (await shown()).length === all.length - 1, "Only shared: every task but it", await shown());
   await page.locator('.board-filters .segmented button[aria-label="Only shared with your team"]').click();

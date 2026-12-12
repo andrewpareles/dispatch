@@ -37,6 +37,8 @@ for (const repo of [REPO, OTHER]) {
   git("add", ".");
   git("commit", "-qm", "init");
 }
+// demo's on GitHub (its tasks shared with the team, Just me on its board); site isn't.
+execFileSync("git", ["remote", "add", "origin", "git@github.com:acme/demo.git"], { cwd: REPO, env });
 execFileSync("git", ["worktree", "add", "-qb", "checkout", TASK], { cwd: REPO, env });
 fs.writeFileSync(path.join(DATA, "projects.json"), JSON.stringify([{ id: "p-demo", name: "demo", path: REPO }, { id: "p-site", name: "site", path: OTHER }]));
 const at = Date.now() - 3_600_000;
@@ -140,7 +142,7 @@ const byId = (id) => saved().find((t) => t.id === id);
     };
   });
   check(
-    same(placed.seen, ["Only shared with your team", "Only just you"]) && placed.inTitleBar === 0 && placed.under === 0 && Math.abs(placed.right) <= 1,
+    same(placed.seen, ["Only shared with your team", "Only you"]) && placed.inTitleBar === 0 && placed.under === 0 && Math.abs(placed.right) <= 1,
     "4. Filters (shared, or just you) and the project's ⋯ at the top right of the board, under its title bar, not in it",
     placed,
   );
@@ -334,6 +336,11 @@ const byId = (id) => saved().find((t) => t.id === id);
     emailed && { projectId: emailed.projectId, unassigned: emailed.unassigned },
   );
   check((await page.locator(".sidebar-head-label").getAttribute("aria-pressed")) === "true" && (await page.locator(".tree .row.selected").count()) === 0, "18. Projects clicked: every project's tasks, Projects picked out, no project");
+  // Each row's project, at the right end of its title's column: every row's lined up there.
+  const places = await page.locator(".kanban .task-row .task-place").evaluateAll((tags) =>
+    tags.map((tag) => Math.round(tag.closest(".task-title").getBoundingClientRect().right - tag.getBoundingClientRect().right)),
+  );
+  check(places.length > 1 && places.every((gap) => gap === 0), "48. On every project's board, each row's project right-aligned at its title's column's end", places);
   // Its box's project picker, right of the worktree's: at first the project last written to; its list the projects, No
   // project, New project. Picked, it stays (the board too) and what's sent goes there.
   const projectPill = page.locator('.kanban .composer button[aria-label="Project"]');
@@ -359,11 +366,21 @@ const byId = (id) => saved().find((t) => t.id === id);
   const toNone = await until(() => saved().find((t) => t.messages?.[0]?.text?.includes("Email the checkout page receipt once more")), 15000);
   check(!!toNone && toNone.projectId === null && (await projectPill.textContent()).trim() === "No project", "46. No project picked: what's sent goes in no project", toNone && { projectId: toNone.projectId });
   await projectPill.click();
-  await page.locator(".menu .menu-item", { hasText: "New project" }).click();
+  await page.locator(".menu .menu-item", { hasText: "New project" }).hover();
   await page.locator(".menu .menu-item", { hasText: "Local" }).waitFor({ timeout: 5000 });
-  const newProjectMenu = await menu();
+  const beside = await page.evaluate(() => {
+    const items = [...document.querySelectorAll(".menu .menu-item")];
+    const trigger = items.find((i) => i.textContent.trim() === "New project").getBoundingClientRect();
+    const sub = items.find((i) => i.textContent.includes("Local")).closest(".menu");
+    return { menus: document.querySelectorAll(".menu").length, gap: Math.round(sub.getBoundingClientRect().left - trigger.right), entries: [...sub.querySelectorAll(".menu-item > .label")].map((l) => l.textContent) };
+  });
   await page.keyboard.press("Escape");
-  check(JSON.stringify(newProjectMenu) === JSON.stringify(["Existing GitHub Repo", "New GitHub Repo", "Local"]), "47. New project, picked there, opens New project's menu, as Projects' + does", newProjectMenu);
+  if (await page.locator(".menu").count()) await page.keyboard.press("Escape");
+  check(
+    beside.menus === 2 && beside.gap >= 0 && beside.gap <= 8 && JSON.stringify(beside.entries) === JSON.stringify(["Existing GitHub Repo", "New GitHub Repo", "Local"]),
+    "47. New project, there, opens New project's menu (Projects' +'s) beside it, not at the +",
+    beside,
+  );
 
   // ---- A task's page
   await openTask();

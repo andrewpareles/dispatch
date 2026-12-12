@@ -39,6 +39,8 @@ write(MAIN, ".github/workflows/ci.yml", "name: CI\non: [push]\njobs:\n  test:\n 
 git(MAIN, "init", "-qb", "main");
 git(MAIN, "add", ".");
 git(MAIN, "commit", "-qm", "init");
+// On GitHub, as most are: its tasks say who sees them, its board has Just me.
+git(MAIN, "remote", "add", "origin", "git@github.com:acme/shop.git");
 git(MAIN, "worktree", "add", "-q", "-b", "checkout-flow", WT);
 git(MAIN, "worktree", "add", "-q", "-b", "fix-totals", WT2);
 write(WT, "src/checkout.ts", "export function checkout(cart: string[]) {\n  if (cart.length === 0) throw new Error('empty');\n  return { ok: true, items: cart.length };\n}\n");
